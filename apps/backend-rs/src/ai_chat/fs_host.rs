@@ -303,563 +303,636 @@ impl FsHost {
         match tool {
         FileTool::SearchRag => Ok(rag_search_impl(state, uid, &call.arguments, &call.id, step).await?),
         FileTool::CopyToChat => super::chat_turn_files::hand_over(state, uid, self.line.as_ref(), call, step).await,
-        FileTool::SearchFiles => {
-            let query = field_str_any(
-                &call.arguments,
-                &["query", "filename", "name", "target", "path", "file"],
-            )
-            .map(str::to_string)
-            .unwrap_or_else(|| query_text_from_value(&call.arguments));
-            let max_results = as_usize(
-                call.arguments.get("max_results"),
-                DEFAULT_MAX_SEARCH_RESULTS,
-            )
-            .clamp(1, 25);
-            let max_scan_dirs =
-                as_usize(call.arguments.get("max_scan_dirs"), DEFAULT_MAX_SCAN_DIRS).clamp(1, 5000);
-            let max_depth =
-                as_usize(call.arguments.get("max_depth"), DEFAULT_MAX_SEARCH_DEPTH).clamp(0, 64);
-            let exact_name = as_bool(call.arguments.get("exact_name")).unwrap_or(false);
-            let include_dirs = as_bool(call.arguments.get("include_dirs")).unwrap_or(true);
-            let search = search_files_impl(
-                state,
-                uid,
-                &query,
-                max_results,
-                max_scan_dirs,
-                max_depth,
-                exact_name,
-                include_dirs,
-            )
-            .await?;
-            let items = search.files;
-            let mut lines = vec![
-                format!("search_files 結果: query={query}"),
-                format!("走査ディレクトリ数: {}", search.scanned_dirs),
-            ];
-            if search.truncated {
-                lines.push("注記: 走査上限に達したため結果は一部です。".to_string());
-            }
-            if items.is_empty() {
-                lines.push("一致するファイルは見つかりませんでした。".to_string());
-            }
-            for item in &items {
-                let path = item.get("path").and_then(Value::as_str).unwrap_or("");
-                let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
-                let size = item.get("size").and_then(Value::as_u64).unwrap_or(0);
-                lines.push(format!("- {path} ({kind}, {size} bytes)"));
-            }
-            let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
-            result.sources = items
-                .iter()
-                .map(|item| {
-                    let path = item.get("path").and_then(Value::as_str).unwrap_or("");
-                    let filename = item.get("name").and_then(Value::as_str).unwrap_or(path);
-                    let uuid = item.get("uuid").and_then(Value::as_str).unwrap_or("");
-                    let kind = item.get("kind").and_then(Value::as_str).unwrap_or("file");
-                    build_file_source(
-                        path,
-                        filename,
-                        uuid,
-                        kind,
-                        item.get("size").and_then(Value::as_u64),
-                        item.get("ino").and_then(Value::as_u64),
-                    )
-                })
-                .collect();
-            result.source_count = Some(result.sources.len());
-            result.raw = Some(json!({
-                "files": items,
-                "stats": {
-                    "scanned_dirs": search.scanned_dirs,
-                    "truncated": search.truncated,
-                    "max_scan_dirs": max_scan_dirs,
-                    "max_depth": max_depth,
-                    "exact_name": exact_name,
-                    "include_dirs": include_dirs,
-                }
-            }));
-            Ok(result)
-        }
+        FileTool::SearchFiles => self.run_search_files(call, step).await,
         FileTool::ListChatFiles => Ok(super::chat_files::list_chat_files(state, uid, call, step, turn)?),
-        FileTool::ListFiles => {
-            let target = field_str_any(&call.arguments, &["target", "path", "file"]).unwrap_or("/");
-            let max_entries = as_usize(call.arguments.get("max_entries"), 80).clamp(1, 200);
-            let inode = resolve_inode_by_path(state, target, uid).await?;
-            if inode.kind != FileKind::Directory {
-                return Err("target is not a directory".to_string().into());
-            }
-            let children = list_children_as_values(state, &inode, uid, max_entries).await?;
-            let mut lines = vec![format!("list_files: {target}")];
-            for item in children.iter().take(max_entries) {
-                let path = item.get("path").and_then(Value::as_str).unwrap_or("");
-                let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
-                lines.push(format!("- {path} ({kind})"));
-            }
-            let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
-            result.raw = Some(
-                json!({"files": children.iter().take(max_entries).cloned().collect::<Vec<_>>() }),
-            );
-            Ok(result)
+        FileTool::ListFiles => self.run_list_files(call, step).await,
+        FileTool::ReadFile => self.run_read_file(call, step).await,
+        FileTool::OpenOriginalFile => self.run_open_original_file(call, step).await,
+        FileTool::GrepFiles => Ok(grep_files_impl(state, uid, &call.arguments, &call.id, step).await?),
+        FileTool::InspectFile => self.run_inspect_file(call, step).await,
+        FileTool::EditFileReplace => self.run_edit_file_replace(call, step).await,
+        FileTool::EditFileLines => self.run_edit_file_lines(call, step).await,
+        FileTool::WriteFile => self.run_write_file(call, step).await,
+        FileTool::MoveFile => self.run_move_file(call, step).await,
+        FileTool::CreateDirectory => self.run_create_directory(call, step).await,
+        FileTool::DeleteFile => self.run_delete_file(call, step).await,
+        FileTool::PhotoSearch => Ok(photo_search_impl(state, uid, &call.arguments, &call.id, step).await?),
+        FileTool::SaveChatFiles => Ok(super::save_files::save_chat_files_pending(state, uid, call, step, selected_parent_path, session).await?),
+        FileTool::PresentFiles => self.run_present_files(call, step).await,
         }
-        FileTool::ReadFile => {
-            let target = field_str_any(&call.arguments, &["target", "path", "file"])
-                .ok_or_else(|| "target is required".to_string())?;
-            let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
-            if let Some(id) = reference_id(target) {
-                let file = super::chat_files::resolve(state, uid, session, id)?;
-                let window = line_window_from_args(&call.arguments)?;
-                let numbered = as_bool(call.arguments.get("line_numbers")).unwrap_or(window.is_some());
-                let text = if numbered {
-                    let full = super::chat_files::read_text(&file, READ_WINDOW_SOURCE_CHARS).await?;
-                    render_numbered_lines(target, &full, window, max_chars)
-                } else {
-                    let content = super::chat_files::read_text(&file, max_chars).await?;
-                    format!("read_file: {target}\n\n{}", trim_text(&content, max_chars))
-                };
-                return Ok(ToolResult::ok(&call.name, &call.id, step, text));
+    }
+
+    /// `search_files`: the names under the user's folders that match a query.
+    async fn run_search_files(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let query = field_str_any(
+            &call.arguments,
+            &["query", "filename", "name", "target", "path", "file"],
+        )
+        .map(str::to_string)
+        .unwrap_or_else(|| query_text_from_value(&call.arguments));
+        let max_results = as_usize(
+            call.arguments.get("max_results"),
+            DEFAULT_MAX_SEARCH_RESULTS,
+        )
+        .clamp(1, 25);
+        let max_scan_dirs =
+            as_usize(call.arguments.get("max_scan_dirs"), DEFAULT_MAX_SCAN_DIRS).clamp(1, 5000);
+        let max_depth =
+            as_usize(call.arguments.get("max_depth"), DEFAULT_MAX_SEARCH_DEPTH).clamp(0, 64);
+        let exact_name = as_bool(call.arguments.get("exact_name")).unwrap_or(false);
+        let include_dirs = as_bool(call.arguments.get("include_dirs")).unwrap_or(true);
+        let search = search_files_impl(
+            state,
+            uid,
+            &query,
+            max_results,
+            max_scan_dirs,
+            max_depth,
+            exact_name,
+            include_dirs,
+        )
+        .await?;
+        let items = search.files;
+        let mut lines = vec![
+            format!("search_files 結果: query={query}"),
+            format!("走査ディレクトリ数: {}", search.scanned_dirs),
+        ];
+        if search.truncated {
+            lines.push("注記: 走査上限に達したため結果は一部です。".to_string());
+        }
+        if items.is_empty() {
+            lines.push("一致するファイルは見つかりませんでした。".to_string());
+        }
+        for item in &items {
+            let path = item.get("path").and_then(Value::as_str).unwrap_or("");
+            let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+            let size = item.get("size").and_then(Value::as_u64).unwrap_or(0);
+            lines.push(format!("- {path} ({kind}, {size} bytes)"));
+        }
+        let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
+        result.sources = items
+            .iter()
+            .map(|item| {
+                let path = item.get("path").and_then(Value::as_str).unwrap_or("");
+                let filename = item.get("name").and_then(Value::as_str).unwrap_or(path);
+                let uuid = item.get("uuid").and_then(Value::as_str).unwrap_or("");
+                let kind = item.get("kind").and_then(Value::as_str).unwrap_or("file");
+                build_file_source(
+                    path,
+                    filename,
+                    uuid,
+                    kind,
+                    item.get("size").and_then(Value::as_u64),
+                    item.get("ino").and_then(Value::as_u64),
+                )
+            })
+            .collect();
+        result.source_count = Some(result.sources.len());
+        result.raw = Some(json!({
+            "files": items,
+            "stats": {
+                "scanned_dirs": search.scanned_dirs,
+                "truncated": search.truncated,
+                "max_scan_dirs": max_scan_dirs,
+                "max_depth": max_depth,
+                "exact_name": exact_name,
+                "include_dirs": include_dirs,
             }
-            let inode = resolve_inode_by_path(state, target, uid).await?;
-            if inode.kind == FileKind::Directory {
-                return Err(directory_read_error(target).into());
-            }
-            // A line window (or an explicit ask) gets `NNN| ` numbered lines,
-            // so grep_files hits and edit_file_lines agree on the numbers
-            // (chat-agent-upgrade-2026-09-20.md). A plain read stays as it was.
+        }));
+        Ok(result)
+    }
+
+    /// `list_files`: the children of a folder.
+    async fn run_list_files(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let target = field_str_any(&call.arguments, &["target", "path", "file"]).unwrap_or("/");
+        let max_entries = as_usize(call.arguments.get("max_entries"), 80).clamp(1, 200);
+        let inode = resolve_inode_by_path(state, target, uid).await?;
+        if inode.kind != FileKind::Directory {
+            return Err("target is not a directory".to_string().into());
+        }
+        let children = list_children_as_values(state, &inode, uid, max_entries).await?;
+        let mut lines = vec![format!("list_files: {target}")];
+        for item in children.iter().take(max_entries) {
+            let path = item.get("path").and_then(Value::as_str).unwrap_or("");
+            let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+            lines.push(format!("- {path} ({kind})"));
+        }
+        let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
+        result.raw = Some(
+            json!({"files": children.iter().take(max_entries).cloned().collect::<Vec<_>>() }),
+        );
+        Ok(result)
+    }
+
+    /// `read_file`: a file's text, or a file of the conversation's.
+    async fn run_read_file(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let turn = self.turn.as_ref();
+        // The conversation the call runs in: where a `chat:<id>` is looked for.
+        let session = turn.map(|turn| turn.session_id.as_str());
+        let target = field_str_any(&call.arguments, &["target", "path", "file"])
+            .ok_or_else(|| "target is required".to_string())?;
+        let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
+        if let Some(id) = reference_id(target) {
+            let file = super::chat_files::resolve(state, uid, session, id)?;
             let window = line_window_from_args(&call.arguments)?;
             let numbered = as_bool(call.arguments.get("line_numbers")).unwrap_or(window.is_some());
-            let result_text = if numbered {
-                let full = read_file_content(state, &inode, READ_WINDOW_SOURCE_CHARS).await?;
+            let text = if numbered {
+                let full = super::chat_files::read_text(&file, READ_WINDOW_SOURCE_CHARS).await?;
                 render_numbered_lines(target, &full, window, max_chars)
             } else {
-                let content = read_file_content(state, &inode, max_chars).await?;
+                let content = super::chat_files::read_text(&file, max_chars).await?;
                 format!("read_file: {target}\n\n{}", trim_text(&content, max_chars))
             };
-            let mut result = ToolResult::ok(&call.name, &call.id, step, result_text);
-            let path = state.app.metadata.full_path(inode.id)
-                .unwrap_or_else(|_| target.to_string());
-            record_text_read_for_edit(state, uid, &inode, &path);
-            result.sources = vec![build_file_source(
-                &path,
-                &inode.name,
-                &inode.file_uuid,
-                "file",
-                Some(inode.size),
-                Some(inode.id),
-            )];
-            result.source_count = Some(1);
-            Ok(result)
+            return Ok(ToolResult::ok(&call.name, &call.id, step, text));
         }
-        FileTool::OpenOriginalFile => {
-            let target = field_str_any(&call.arguments, &["target", "path", "file"])
-                .ok_or_else(|| "target is required".to_string())?;
-            let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
-            let query = field_str(&call.arguments, "query").unwrap_or("");
-            let pages = field_str(&call.arguments, "pages");
-            if let Some(id) = reference_id(target) {
-                let file = super::chat_files::resolve(state, uid, session, id)?;
-                let content = super::chat_files::open_original(state, uid, &file, query, pages, max_chars, self.row.as_deref(), language).await?;
-                let mut result = ToolResult::ok(
-                    &call.name,
-                    &call.id,
-                    step,
-                    format!("open_original_file: {target}\n\n{}", trim_text(&content.text, max_chars)),
-                );
-                result.llm_images = content.llm_images;
-                return Ok(result);
-            }
-            let inode = resolve_inode_by_path(state, target, uid).await?;
-            if inode.kind == FileKind::Directory {
-                return Err(directory_read_error(target).into());
-            }
-            let content =
-                analyze_original_file(state, uid, &inode, query, pages, max_chars, self.row.as_deref(), language).await?;
+        let inode = resolve_inode_by_path(state, target, uid).await?;
+        if inode.kind == FileKind::Directory {
+            return Err(directory_read_error(target).into());
+        }
+        // A line window (or an explicit ask) gets `NNN| ` numbered lines,
+        // so grep_files hits and edit_file_lines agree on the numbers
+        // (chat-agent-upgrade-2026-09-20.md). A plain read stays as it was.
+        let window = line_window_from_args(&call.arguments)?;
+        let numbered = as_bool(call.arguments.get("line_numbers")).unwrap_or(window.is_some());
+        let result_text = if numbered {
+            let full = read_file_content(state, &inode, READ_WINDOW_SOURCE_CHARS).await?;
+            render_numbered_lines(target, &full, window, max_chars)
+        } else {
+            let content = read_file_content(state, &inode, max_chars).await?;
+            format!("read_file: {target}\n\n{}", trim_text(&content, max_chars))
+        };
+        let mut result = ToolResult::ok(&call.name, &call.id, step, result_text);
+        let path = state.app.metadata.full_path(inode.id)
+            .unwrap_or_else(|_| target.to_string());
+        record_text_read_for_edit(state, uid, &inode, &path);
+        result.sources = vec![build_file_source(
+            &path,
+            &inode.name,
+            &inode.file_uuid,
+            "file",
+            Some(inode.size),
+            Some(inode.id),
+        )];
+        result.source_count = Some(1);
+        Ok(result)
+    }
+
+    /// `open_original_file`: what the original of a file holds, pictures and pages included.
+    async fn run_open_original_file(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let turn = self.turn.as_ref();
+        let language = self.language;
+        // The conversation the call runs in: where a `chat:<id>` is looked for.
+        let session = turn.map(|turn| turn.session_id.as_str());
+        let target = field_str_any(&call.arguments, &["target", "path", "file"])
+            .ok_or_else(|| "target is required".to_string())?;
+        let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
+        let query = field_str(&call.arguments, "query").unwrap_or("");
+        let pages = field_str(&call.arguments, "pages");
+        if let Some(id) = reference_id(target) {
+            let file = super::chat_files::resolve(state, uid, session, id)?;
+            let content = super::chat_files::open_original(state, uid, &file, query, pages, max_chars, self.row.as_deref(), language).await?;
             let mut result = ToolResult::ok(
                 &call.name,
                 &call.id,
                 step,
-                format!(
-                    "open_original_file: {target}\n\n{}",
-                    trim_text(&content.text, max_chars)
-                ),
+                format!("open_original_file: {target}\n\n{}", trim_text(&content.text, max_chars)),
             );
             result.llm_images = content.llm_images;
-            let path = state.app.metadata.full_path(inode.id)
-                .unwrap_or_else(|_| target.to_string());
-            if !super::image_copy::can_copy(&file_ext_lower(&inode.name)) {
-                record_text_read_for_edit(state, uid, &inode, &path);
-            }
-            result.sources = vec![build_file_source(
-                &path,
-                &inode.name,
-                &inode.file_uuid,
-                "file",
-                Some(inode.size),
-                Some(inode.id),
-            )];
-            result.source_count = Some(1);
-            Ok(result)
+            return Ok(result);
         }
-        FileTool::GrepFiles => Ok(grep_files_impl(state, uid, &call.arguments, &call.id, step).await?),
-        FileTool::InspectFile => {
-            let target = field_str_any(&call.arguments, &["target", "path", "file"])
-                .ok_or_else(|| "target is required".to_string())?;
-            if let Some(id) = reference_id(target) {
-                let file = super::chat_files::resolve(state, uid, session, id)?;
-                return Ok(ToolResult::ok(&call.name, &call.id, step, super::chat_files::describe(&file)));
-            }
-            let inode = resolve_inode_by_path(state, target, uid).await?;
-            let path = state.app.metadata.full_path(inode.id)
-                .unwrap_or_else(|_| target.to_string());
-            let text = summarize_file(&inode, &path);
-            let mut result = ToolResult::ok(&call.name, &call.id, step, text);
-            result.sources = vec![build_file_source(
-                &path,
-                &inode.name,
-                &inode.file_uuid,
-                if inode.kind == FileKind::Directory {
-                    "directory"
-                } else {
-                    "file"
-                },
-                Some(inode.size),
-                Some(inode.id),
-            )];
-            result.source_count = Some(1);
-            Ok(result)
+        let inode = resolve_inode_by_path(state, target, uid).await?;
+        if inode.kind == FileKind::Directory {
+            return Err(directory_read_error(target).into());
         }
-        FileTool::EditFileReplace => {
-            let target = field_str_any(&call.arguments, &["target", "path", "file"])
-                .ok_or_else(|| "target is required".to_string())?;
-            let inode = resolve_inode_by_path(state, target, uid).await?;
-            let current = Arc::new(read_edit_text_for_inode(state, inode.as_ref())?);
-            let expected_sha256 = sha256_text(&current);
-            state.chat.reads.verify_before_edit(uid, target, &expected_sha256)?;
-            let outcome = match prepare_edit_replace_text_blocking(
-                Arc::clone(&current),
-                call.arguments.clone(),
-            )
-            .await
-            {
-                Ok(outcome) => outcome,
+        let content =
+            analyze_original_file(state, uid, &inode, query, pages, max_chars, self.row.as_deref(), language).await?;
+        let mut result = ToolResult::ok(
+            &call.name,
+            &call.id,
+            step,
+            format!(
+                "open_original_file: {target}\n\n{}",
+                trim_text(&content.text, max_chars)
+            ),
+        );
+        result.llm_images = content.llm_images;
+        let path = state.app.metadata.full_path(inode.id)
+            .unwrap_or_else(|_| target.to_string());
+        if !super::image_copy::can_copy(&file_ext_lower(&inode.name)) {
+            record_text_read_for_edit(state, uid, &inode, &path);
+        }
+        result.sources = vec![build_file_source(
+            &path,
+            &inode.name,
+            &inode.file_uuid,
+            "file",
+            Some(inode.size),
+            Some(inode.id),
+        )];
+        result.source_count = Some(1);
+        Ok(result)
+    }
+
+    /// `inspect_file`: what a file or folder is, without its content.
+    async fn run_inspect_file(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let turn = self.turn.as_ref();
+        // The conversation the call runs in: where a `chat:<id>` is looked for.
+        let session = turn.map(|turn| turn.session_id.as_str());
+        let target = field_str_any(&call.arguments, &["target", "path", "file"])
+            .ok_or_else(|| "target is required".to_string())?;
+        if let Some(id) = reference_id(target) {
+            let file = super::chat_files::resolve(state, uid, session, id)?;
+            return Ok(ToolResult::ok(&call.name, &call.id, step, super::chat_files::describe(&file)));
+        }
+        let inode = resolve_inode_by_path(state, target, uid).await?;
+        let path = state.app.metadata.full_path(inode.id)
+            .unwrap_or_else(|_| target.to_string());
+        let text = summarize_file(&inode, &path);
+        let mut result = ToolResult::ok(&call.name, &call.id, step, text);
+        result.sources = vec![build_file_source(
+            &path,
+            &inode.name,
+            &inode.file_uuid,
+            if inode.kind == FileKind::Directory {
+                "directory"
+            } else {
+                "file"
+            },
+            Some(inode.size),
+            Some(inode.id),
+        )];
+        result.source_count = Some(1);
+        Ok(result)
+    }
+
+    /// `edit_file_replace`: the card of a SEARCH/REPLACE edit.
+    async fn run_edit_file_replace(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let target = field_str_any(&call.arguments, &["target", "path", "file"])
+            .ok_or_else(|| "target is required".to_string())?;
+        let inode = resolve_inode_by_path(state, target, uid).await?;
+        let current = Arc::new(read_edit_text_for_inode(state, inode.as_ref())?);
+        let expected_sha256 = sha256_text(&current);
+        state.chat.reads.verify_before_edit(uid, target, &expected_sha256)?;
+        let outcome = match prepare_edit_replace_text_blocking(
+            Arc::clone(&current),
+            call.arguments.clone(),
+        )
+        .await
+        {
+            Ok(outcome) => outcome,
+            Err(error) => return edit_error_outcome(call, step, error),
+        };
+        let (parent, name) = virtual_parent_and_name(target);
+        let mut summary = format!(
+            "{target} の SEARCH/REPLACE を {} 箇所適用",
+            outcome.replacements
+        );
+        let notes = outcome
+            .strategies
+            .iter()
+            .filter_map(|strategy| strategy_note(strategy))
+            .collect::<Vec<_>>();
+        if !notes.is_empty() {
+            summary.push_str(&format!(" ({})", notes.join("、")));
+        }
+        let mut pending = pending_operation(
+            "edit_file_replace",
+            call.arguments.clone(),
+            normalize_virtual_path(&parent),
+            name,
+            summary.clone(),
+            "編集は確認待ち操作です。",
+        );
+        set_pending_expected_sha256(&mut pending, expected_sha256);
+        set_pending_diff(&mut pending, &current, &outcome.text);
+        if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+            preview.insert(
+                "replacement_count".to_string(),
+                json!(outcome.replacements),
+            );
+            preview.insert("strategies".to_string(), json!(outcome.strategies));
+        }
+        Ok(ToolResult::pending(
+            &call.name, &call.id, step, summary, pending,
+        ))
+    }
+
+    /// `edit_file_lines`: the card of an edit of a range of lines.
+    async fn run_edit_file_lines(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let target = field_str_any(&call.arguments, &["target", "path", "file"])
+            .ok_or_else(|| "target is required".to_string())?;
+        let inode = resolve_inode_by_path(state, target, uid).await?;
+        let current = read_edit_text_for_inode(state, inode.as_ref())?;
+        let expected_sha256 = sha256_text(&current);
+        state.chat.reads.verify_before_edit(uid, target, &expected_sha256)?;
+        let (new_content, start_line, end_line) =
+            match prepare_edit_lines_text(&current, &call.arguments) {
+                Ok(prepared) => prepared,
                 Err(error) => return edit_error_outcome(call, step, error),
             };
-            let (parent, name) = virtual_parent_and_name(target);
-            let mut summary = format!(
-                "{target} の SEARCH/REPLACE を {} 箇所適用",
-                outcome.replacements
-            );
-            let notes = outcome
-                .strategies
-                .iter()
-                .filter_map(|strategy| strategy_note(strategy))
-                .collect::<Vec<_>>();
-            if !notes.is_empty() {
-                summary.push_str(&format!(" ({})", notes.join("、")));
-            }
-            let mut pending = pending_operation(
-                "edit_file_replace",
-                call.arguments.clone(),
-                normalize_virtual_path(&parent),
-                name,
-                summary.clone(),
-                "編集は確認待ち操作です。",
-            );
-            set_pending_expected_sha256(&mut pending, expected_sha256);
-            set_pending_diff(&mut pending, &current, &outcome.text);
-            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
-                preview.insert(
-                    "replacement_count".to_string(),
-                    json!(outcome.replacements),
-                );
-                preview.insert("strategies".to_string(), json!(outcome.strategies));
-            }
-            Ok(ToolResult::pending(
-                &call.name, &call.id, step, summary, pending,
-            ))
+        let (parent, name) = virtual_parent_and_name(target);
+        let summary = format!("{target} の {start_line}-{end_line} 行目を置換");
+        let mut pending = pending_operation(
+            "edit_file_lines",
+            call.arguments.clone(),
+            normalize_virtual_path(&parent),
+            name,
+            summary.clone(),
+            "編集は確認待ち操作です。",
+        );
+        set_pending_expected_sha256(&mut pending, expected_sha256);
+        set_pending_diff(&mut pending, &current, &new_content);
+        if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+            preview.insert("start_line".to_string(), json!(start_line));
+            preview.insert("end_line".to_string(), json!(end_line));
         }
-        FileTool::EditFileLines => {
-            let target = field_str_any(&call.arguments, &["target", "path", "file"])
-                .ok_or_else(|| "target is required".to_string())?;
-            let inode = resolve_inode_by_path(state, target, uid).await?;
+        Ok(ToolResult::pending(
+            &call.name, &call.id, step, summary, pending,
+        ))
+    }
+
+    /// `write_file`: the card of a whole file written, new or over an old one.
+    async fn run_write_file(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let normalized_target = write_file_destination(&call.arguments)?;
+        let overwrite = as_bool(call.arguments.get("overwrite")).unwrap_or(false);
+        let existing = resolve_inode_by_path(state, &normalized_target, uid).await.ok();
+        let mut expected_sha256 = String::new();
+        let mut existing_text = String::new();
+        if let Some(inode) = existing.as_ref() {
+            if inode.kind == FileKind::Directory {
+                return Err(write_file_directory_error(&normalized_target).into());
+            }
+            if !overwrite {
+                return Err(
+                    "対象ファイルは既に存在します。全体を上書きする場合は overwrite=true を明示してください。部分的な変更なら edit_file_replace / edit_file_lines を使ってください。"
+                        .to_string()
+                        .into(),
+                );
+            }
             let current = read_edit_text_for_inode(state, inode.as_ref())?;
-            let expected_sha256 = sha256_text(&current);
-            state.chat.reads.verify_before_edit(uid, target, &expected_sha256)?;
-            let (new_content, start_line, end_line) =
-                match prepare_edit_lines_text(&current, &call.arguments) {
-                    Ok(prepared) => prepared,
-                    Err(error) => return edit_error_outcome(call, step, error),
-                };
-            let (parent, name) = virtual_parent_and_name(target);
-            let summary = format!("{target} の {start_line}-{end_line} 行目を置換");
-            let mut pending = pending_operation(
-                "edit_file_lines",
-                call.arguments.clone(),
-                normalize_virtual_path(&parent),
-                name,
-                summary.clone(),
-                "編集は確認待ち操作です。",
+            expected_sha256 = sha256_text(&current);
+            state.chat.reads.verify_before_edit(uid, &normalized_target, &expected_sha256).map_err(
+                |error| {
+                    format!(
+                        "{normalized_target} は既にあるファイルです。{error} 新しいファイルを作るつもりなら、まだ無い path を target に指定してください。"
+                    )
+                },
+            )?;
+            existing_text = current;
+        } else {
+            // A new file: check the folder it goes into now, as the
+            // approval will, instead of showing a card that fails with
+            // "path not found" (ai-chat-create-directory-2026-09-27.md).
+            let (parent_path, name) = virtual_parent_and_name(&normalized_target);
+            crate::common::names::validate_component_name(&name)?;
+            let parent = lookup_path(state, &parent_path, uid).map_err(|missing| match missing {
+                PathMissing::NotFound(_) => format!("保存先フォルダ {parent_path} がありません。先に create_directory で作成してください。"),
+                failed => failed.to_string(),
+            })?;
+            if parent.kind != FileKind::Directory {
+                return Err(format!("{parent_path} はフォルダではありません").into());
+            }
+            if !check_writable(&state.app, &parent, uid) {
+                return Err(ToolError::final_error("write access denied"));
+            }
+            if matches!(state.app.metadata.lookup(parent.id, &name), Ok(Some(_))) {
+                return Err(name_taken_error(&normalized_target).into());
+            }
+        }
+        let new_text = file_content_arg(&call.arguments).to_string();
+        let (parent, name) = virtual_parent_and_name(&normalized_target);
+        let summary = format!("ファイルを書き込みます: {normalized_target}");
+        // The approval writes where this card says, whichever argument
+        // shape the model used.
+        let mut arguments = call.arguments.clone();
+        if let Some(object) = arguments.as_object_mut() {
+            for alias in ["path", "file", "filename", "name"] {
+                object.remove(alias);
+            }
+            object.insert("target".to_string(), json!(normalized_target));
+        }
+        let mut pending = pending_operation(
+            "write_file",
+            arguments,
+            normalize_virtual_path(&parent),
+            name.clone(),
+            summary.clone(),
+            "書き込みは確認待ち操作です。",
+        );
+        set_pending_expected_sha256(&mut pending, expected_sha256);
+        set_pending_expected_absent(&mut pending, existing.is_none());
+        set_pending_diff(&mut pending, &existing_text, &new_text);
+        set_pending_create_plan(
+            &mut pending,
+            json!({
+                "mode": if existing.is_some() { "update" } else { "create" },
+                "path": normalized_target,
+                "parent_path": parent,
+                "filename": name,
+                "overwrite": overwrite,
+            }),
+        );
+        Ok(ToolResult::pending(
+            &call.name, &call.id, step, summary, pending,
+        ))
+    }
+
+    /// `move_file`: the card of a move or a rename.
+    async fn run_move_file(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let target = field_str_any(&call.arguments, &["target", "path", "file"])
+            .ok_or_else(|| "target is required".to_string())?;
+        // Resolve so existence/permission are enforced at proposal time.
+        // Unlike delete_file, a move does not require a prior read_file:
+        // the content is untouched (reversible by moving back) and most
+        // move targets are binaries (video/image/archive) that cannot be
+        // read_file'd anyway (ai-chat-move-without-read-2026-09-20.md).
+        let inode = resolve_inode_by_path(state, target, uid).await?;
+        // The destination is resolved now too, so the card says where the
+        // item goes and a move bound to fail is refused before it is shown
+        // (ai-chat-create-directory-2026-09-27.md).
+        let destination = resolve_move_destination(state, uid, &inode, &call.arguments).await?;
+        let (_, name) = virtual_parent_and_name(target);
+        let summary = if destination.parent.id == inode.parent_id {
+            format!("{target} を {} にリネームします。", destination.name)
+        } else {
+            format!("{target} を {} へ移動します。", destination.path)
+        };
+        let mut pending = pending_operation(
+            "move_file",
+            call.arguments.clone(),
+            target.to_string(),
+            name,
+            summary.clone(),
+            "移動/リネームは確認待ち操作です。",
+        );
+        if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+            preview.insert("destination".to_string(), json!(destination.path));
+        }
+        Ok(ToolResult::pending(
+            &call.name, &call.id, step, summary, pending,
+        ))
+    }
+
+    /// `create_directory`: the card of the folders to make.
+    async fn run_create_directory(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let plan = plan_create_directory(state, uid, directory_target(&call.arguments)?).await?;
+        let created = plan.created_paths();
+        if created.is_empty() {
+            return Ok(ToolResult::ok(
+                &call.name,
+                &call.id,
+                step,
+                format!("{} は既にフォルダとして存在します。作成は不要です。", plan.path),
+            ));
+        }
+        let summary = if created.len() == 1 {
+            format!("フォルダを作成します: {}", plan.path)
+        } else {
+            format!(
+                "フォルダを {} 個作成します: {}",
+                created.len(),
+                created.join(", ")
+            )
+        };
+        let (_, name) = virtual_parent_and_name(&plan.path);
+        let mut pending = pending_operation(
+            "create_directory",
+            call.arguments.clone(),
+            plan.path.clone(),
+            name,
+            summary.clone(),
+            "フォルダの作成は確認待ち操作です。",
+        );
+        if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+            preview.insert("directories".to_string(), json!(created));
+        }
+        Ok(ToolResult::pending(
+            &call.name, &call.id, step, summary, pending,
+        ))
+    }
+
+    /// `delete_file`: the card of a deletion.
+    async fn run_delete_file(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let target = field_str_any(&call.arguments, &["target", "path", "file"])
+            .ok_or_else(|| "target is required".to_string())?;
+        // Resolve first (existence/permission), then require a prior read for
+        // file targets so the model can't propose deleting something it never
+        // inspected. Directories are exempt (they can't be read_file'd).
+        let inode = resolve_inode_by_path(state, target, uid).await?;
+        if inode.kind != FileKind::Directory {
+            state.chat.reads.verify_before_destructive(uid, target, "削除")?;
+        }
+        let (_, name) = virtual_parent_and_name(target);
+        let summary = format!("{target} を削除します。");
+        let pending = pending_operation(
+            "delete_file",
+            call.arguments.clone(),
+            target.to_string(),
+            name,
+            summary.clone(),
+            "削除は確認待ち操作です。",
+        );
+        Ok(ToolResult::pending(
+            &call.name, &call.id, step, summary, pending,
+        ))
+    }
+
+    /// `present_files`: the files shown to the user.
+    async fn run_present_files(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let turn = self.turn.as_ref();
+        // The conversation the call runs in: where a `chat:<id>` is looked for.
+        let session = turn.map(|turn| turn.session_id.as_str());
+        let mut paths = Vec::new();
+        for value in [
+            call.arguments.get("path"),
+            call.arguments.get("paths"),
+            call.arguments.get("target"),
+            call.arguments.get("targets"),
+        ] {
+            for path in parse_source_values(value) {
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+        }
+        if paths.is_empty() {
+            return Err("path or paths is required".to_string().into());
+        }
+        let note = field_str_any(&call.arguments, &["note", "description"])
+            .map(|value| trim_text(value, 240))
+            .unwrap_or_default();
+        let mut lines = vec!["ユーザーへ提示するファイル:".to_string()];
+        let mut result = ToolResult::ok(&call.name, &call.id, step, String::new());
+        let mut presented_files = Vec::new();
+        let mut errors = Vec::new();
+        for path in paths.into_iter().take(20) {
+            match resolve_inode_by_path(state, &path, uid).await {
+                Ok(inode) => {
+                    let suffix = if inode.kind == FileKind::Directory {
+                        "/"
+                    } else {
+                        ""
+                    };
+                    lines.push(format!("- {path}{suffix}"));
+                    // The path as the tree has it, not as the model wrote it.
+                    let full = state.app.metadata.full_path(inode.id).unwrap_or_else(|_| path.clone());
+                    presented_files.push(build_presented_file(&full, &inode, &note));
+                }
+                // A file of the conversation is no path: it is on the screen already.
+                Err(_) if path.trim_start().starts_with(ai_harness::PREFIX) => errors.push(format!("{path}: {}", conversation_files_note(state, uid, session))),
+                Err(error) => errors.push(format!("{path}: {error}")),
+            }
+        }
+        if presented_files.is_empty() {
+            return Err(errors
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| "提示できるファイルがありません".to_string()).into());
+        }
+        if !note.is_empty() {
+            lines.push(format!("note: {note}"));
+        }
+        if !errors.is_empty() {
+            lines.push("一部の path は提示できませんでした:".to_string());
+            lines.extend(
+                errors
+                    .iter()
+                    .take(5)
+                    .map(|error| format!("- {}", trim_text(error, 300))),
             );
-            set_pending_expected_sha256(&mut pending, expected_sha256);
-            set_pending_diff(&mut pending, &current, &new_content);
-            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
-                preview.insert("start_line".to_string(), json!(start_line));
-                preview.insert("end_line".to_string(), json!(end_line));
-            }
-            Ok(ToolResult::pending(
-                &call.name, &call.id, step, summary, pending,
-            ))
         }
-        FileTool::WriteFile => {
-            let normalized_target = write_file_destination(&call.arguments)?;
-            let overwrite = as_bool(call.arguments.get("overwrite")).unwrap_or(false);
-            let existing = resolve_inode_by_path(state, &normalized_target, uid).await.ok();
-            let mut expected_sha256 = String::new();
-            let mut existing_text = String::new();
-            if let Some(inode) = existing.as_ref() {
-                if inode.kind == FileKind::Directory {
-                    return Err(write_file_directory_error(&normalized_target).into());
-                }
-                if !overwrite {
-                    return Err(
-                        "対象ファイルは既に存在します。全体を上書きする場合は overwrite=true を明示してください。部分的な変更なら edit_file_replace / edit_file_lines を使ってください。"
-                            .to_string()
-                            .into(),
-                    );
-                }
-                let current = read_edit_text_for_inode(state, inode.as_ref())?;
-                expected_sha256 = sha256_text(&current);
-                state.chat.reads.verify_before_edit(uid, &normalized_target, &expected_sha256).map_err(
-                    |error| {
-                        format!(
-                            "{normalized_target} は既にあるファイルです。{error} 新しいファイルを作るつもりなら、まだ無い path を target に指定してください。"
-                        )
-                    },
-                )?;
-                existing_text = current;
-            } else {
-                // A new file: check the folder it goes into now, as the
-                // approval will, instead of showing a card that fails with
-                // "path not found" (ai-chat-create-directory-2026-09-27.md).
-                let (parent_path, name) = virtual_parent_and_name(&normalized_target);
-                crate::common::names::validate_component_name(&name)?;
-                let parent = lookup_path(state, &parent_path, uid).map_err(|missing| match missing {
-                    PathMissing::NotFound(_) => format!("保存先フォルダ {parent_path} がありません。先に create_directory で作成してください。"),
-                    failed => failed.to_string(),
-                })?;
-                if parent.kind != FileKind::Directory {
-                    return Err(format!("{parent_path} はフォルダではありません").into());
-                }
-                if !check_writable(&state.app, &parent, uid) {
-                    return Err(ToolError::final_error("write access denied"));
-                }
-                if matches!(state.app.metadata.lookup(parent.id, &name), Ok(Some(_))) {
-                    return Err(name_taken_error(&normalized_target).into());
-                }
-            }
-            let new_text = file_content_arg(&call.arguments).to_string();
-            let (parent, name) = virtual_parent_and_name(&normalized_target);
-            let summary = format!("ファイルを書き込みます: {normalized_target}");
-            // The approval writes where this card says, whichever argument
-            // shape the model used.
-            let mut arguments = call.arguments.clone();
-            if let Some(object) = arguments.as_object_mut() {
-                for alias in ["path", "file", "filename", "name"] {
-                    object.remove(alias);
-                }
-                object.insert("target".to_string(), json!(normalized_target));
-            }
-            let mut pending = pending_operation(
-                "write_file",
-                arguments,
-                normalize_virtual_path(&parent),
-                name.clone(),
-                summary.clone(),
-                "書き込みは確認待ち操作です。",
-            );
-            set_pending_expected_sha256(&mut pending, expected_sha256);
-            set_pending_expected_absent(&mut pending, existing.is_none());
-            set_pending_diff(&mut pending, &existing_text, &new_text);
-            set_pending_create_plan(
-                &mut pending,
-                json!({
-                    "mode": if existing.is_some() { "update" } else { "create" },
-                    "path": normalized_target,
-                    "parent_path": parent,
-                    "filename": name,
-                    "overwrite": overwrite,
-                }),
-            );
-            Ok(ToolResult::pending(
-                &call.name, &call.id, step, summary, pending,
-            ))
-        }
-        FileTool::MoveFile => {
-            let target = field_str_any(&call.arguments, &["target", "path", "file"])
-                .ok_or_else(|| "target is required".to_string())?;
-            // Resolve so existence/permission are enforced at proposal time.
-            // Unlike delete_file, a move does not require a prior read_file:
-            // the content is untouched (reversible by moving back) and most
-            // move targets are binaries (video/image/archive) that cannot be
-            // read_file'd anyway (ai-chat-move-without-read-2026-09-20.md).
-            let inode = resolve_inode_by_path(state, target, uid).await?;
-            // The destination is resolved now too, so the card says where the
-            // item goes and a move bound to fail is refused before it is shown
-            // (ai-chat-create-directory-2026-09-27.md).
-            let destination = resolve_move_destination(state, uid, &inode, &call.arguments).await?;
-            let (_, name) = virtual_parent_and_name(target);
-            let summary = if destination.parent.id == inode.parent_id {
-                format!("{target} を {} にリネームします。", destination.name)
-            } else {
-                format!("{target} を {} へ移動します。", destination.path)
-            };
-            let mut pending = pending_operation(
-                "move_file",
-                call.arguments.clone(),
-                target.to_string(),
-                name,
-                summary.clone(),
-                "移動/リネームは確認待ち操作です。",
-            );
-            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
-                preview.insert("destination".to_string(), json!(destination.path));
-            }
-            Ok(ToolResult::pending(
-                &call.name, &call.id, step, summary, pending,
-            ))
-        }
-        FileTool::CreateDirectory => {
-            let plan = plan_create_directory(state, uid, directory_target(&call.arguments)?).await?;
-            let created = plan.created_paths();
-            if created.is_empty() {
-                return Ok(ToolResult::ok(
-                    &call.name,
-                    &call.id,
-                    step,
-                    format!("{} は既にフォルダとして存在します。作成は不要です。", plan.path),
-                ));
-            }
-            let summary = if created.len() == 1 {
-                format!("フォルダを作成します: {}", plan.path)
-            } else {
-                format!(
-                    "フォルダを {} 個作成します: {}",
-                    created.len(),
-                    created.join(", ")
-                )
-            };
-            let (_, name) = virtual_parent_and_name(&plan.path);
-            let mut pending = pending_operation(
-                "create_directory",
-                call.arguments.clone(),
-                plan.path.clone(),
-                name,
-                summary.clone(),
-                "フォルダの作成は確認待ち操作です。",
-            );
-            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
-                preview.insert("directories".to_string(), json!(created));
-            }
-            Ok(ToolResult::pending(
-                &call.name, &call.id, step, summary, pending,
-            ))
-        }
-        FileTool::DeleteFile => {
-            let target = field_str_any(&call.arguments, &["target", "path", "file"])
-                .ok_or_else(|| "target is required".to_string())?;
-            // Resolve first (existence/permission), then require a prior read for
-            // file targets so the model can't propose deleting something it never
-            // inspected. Directories are exempt (they can't be read_file'd).
-            let inode = resolve_inode_by_path(state, target, uid).await?;
-            if inode.kind != FileKind::Directory {
-                state.chat.reads.verify_before_destructive(uid, target, "削除")?;
-            }
-            let (_, name) = virtual_parent_and_name(target);
-            let summary = format!("{target} を削除します。");
-            let pending = pending_operation(
-                "delete_file",
-                call.arguments.clone(),
-                target.to_string(),
-                name,
-                summary.clone(),
-                "削除は確認待ち操作です。",
-            );
-            Ok(ToolResult::pending(
-                &call.name, &call.id, step, summary, pending,
-            ))
-        }
-        FileTool::PhotoSearch => Ok(photo_search_impl(state, uid, &call.arguments, &call.id, step).await?),
-        FileTool::SaveChatFiles => Ok(super::save_files::save_chat_files_pending(state, uid, call, step, selected_parent_path, session).await?),
-        FileTool::PresentFiles => {
-            let mut paths = Vec::new();
-            for value in [
-                call.arguments.get("path"),
-                call.arguments.get("paths"),
-                call.arguments.get("target"),
-                call.arguments.get("targets"),
-            ] {
-                for path in parse_source_values(value) {
-                    if !paths.contains(&path) {
-                        paths.push(path);
-                    }
-                }
-            }
-            if paths.is_empty() {
-                return Err("path or paths is required".to_string().into());
-            }
-            let note = field_str_any(&call.arguments, &["note", "description"])
-                .map(|value| trim_text(value, 240))
-                .unwrap_or_default();
-            let mut lines = vec!["ユーザーへ提示するファイル:".to_string()];
-            let mut result = ToolResult::ok(&call.name, &call.id, step, String::new());
-            let mut presented_files = Vec::new();
-            let mut errors = Vec::new();
-            for path in paths.into_iter().take(20) {
-                match resolve_inode_by_path(state, &path, uid).await {
-                    Ok(inode) => {
-                        let suffix = if inode.kind == FileKind::Directory {
-                            "/"
-                        } else {
-                            ""
-                        };
-                        lines.push(format!("- {path}{suffix}"));
-                        // The path as the tree has it, not as the model wrote it.
-                        let full = state.app.metadata.full_path(inode.id).unwrap_or_else(|_| path.clone());
-                        presented_files.push(build_presented_file(&full, &inode, &note));
-                    }
-                    // A file of the conversation is no path: it is on the screen already.
-                    Err(_) if path.trim_start().starts_with(ai_harness::PREFIX) => errors.push(format!("{path}: {}", conversation_files_note(state, uid, session))),
-                    Err(error) => errors.push(format!("{path}: {error}")),
-                }
-            }
-            if presented_files.is_empty() {
-                return Err(errors
-                    .into_iter()
-                    .next()
-                    .unwrap_or_else(|| "提示できるファイルがありません".to_string()).into());
-            }
-            if !note.is_empty() {
-                lines.push(format!("note: {note}"));
-            }
-            if !errors.is_empty() {
-                lines.push("一部の path は提示できませんでした:".to_string());
-                lines.extend(
-                    errors
-                        .iter()
-                        .take(5)
-                        .map(|error| format!("- {}", trim_text(error, 300))),
-                );
-            }
-            result.content = lines.join("\n");
-            result.file_count = Some(presented_files.len());
-            result.raw = Some(json!({
-                "presented_files": presented_files.clone(),
-                "error_count": errors.len(),
-            }));
-            result.payload = ToolPayload::Presented(PresentedPayload { presented_files });
-            Ok(result)
-        }
-        }
+        result.content = lines.join("\n");
+        result.file_count = Some(presented_files.len());
+        result.raw = Some(json!({
+            "presented_files": presented_files.clone(),
+            "error_count": errors.len(),
+        }));
+        result.payload = ToolPayload::Presented(PresentedPayload { presented_files });
+        Ok(result)
     }
 }
 
