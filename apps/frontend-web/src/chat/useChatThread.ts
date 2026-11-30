@@ -745,9 +745,17 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 seq = await fetchUserMessageSeq(transport, sessionId, fromEnd).catch(() => undefined);
             }
             if (seq === undefined) return;
-            await transport.truncateSession(sessionId, seq).catch((error) => {
+            const cut = await transport.truncateSession(sessionId, seq).then(() => true, (error) => {
                 console.warn('Failed to truncate the conversation:', error);
+                return false;
             });
+            // A version taken back gives the line back to the version sent before it, with
+            // what followed it (chat-message-edit-branch-2026-11-30.md): read it again to show it.
+            // (Read whatever the message: one just sent does not know its versions yet.)
+            if (cut && turns.isShowing(view) && !turns.current()) {
+                const detail = await transport.fetchSession(sessionId).catch(() => null);
+                if (detail && turns.isShowing(view) && !turns.current()) restoreConversation(detail);
+            }
         })());
     });
 

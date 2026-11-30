@@ -53,7 +53,7 @@ figures: Array<unknown>,
 /**
  * The other files it left (a deck, a sheet, a PDF), as rows of the
  * conversation's files: the conversation takes them in as the call ends,
- * as any tool's `generated` (chat-message-edit-branch-2026-11-30.md, run_code).
+ * as any tool's `generated` (chat-turn-fits-window-2026-11-30.md).
  */
 generated: Array<unknown>, 
 /**

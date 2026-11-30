@@ -33,4 +33,5 @@ AI-Router のログには「request (17066 / 17209 tokens) exceeds the available
 - `the_files_a_run_left_are_named_by_their_ids`: 報告に `chat:<id>` が入る。何も置けなかったときは「画面に出ます」と言わない。
 - `a_turn_over_the_window_is_cut_to_fit`: 収まるターンには手を付けない。古い画像から外し、それで足りなければ古い文を切り、最後に最新の画像を外す。
 - ai-harness 290 の試験と clippy が通った。
-- dev で試し直そうとしたが、Qwen の行が「モデルがいま使えません」になっていた。13:48 に AI-Router が「error decoding response body」を出してからの状態で、dev の AI の基盤の側の話。窓に収まって答えが出るところは、まだ見ていない。
+- **dev ではまだ確かめていない**: run_code の `generated` が呼び出しの終わりに取り込まれること、`list_chat_files` にターンの途中で出ること、窓に収まって答えが出ること。
+- dev で試し直そうとしたが、Qwen の行が「モデルがいま使えません」になっていた。13:48 に AI-Router が「error decoding response body」を出してからの状態。Qwen と Gemma4-E4B が載る 100.123.138.72 の機械には、AI-Router からも届かなかった (別の機械の gemma4-12b は生きているが、チャットのトークンでは使えない)。

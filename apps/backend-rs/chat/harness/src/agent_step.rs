@@ -131,7 +131,7 @@ pub const PROMPT_WINDOW_SHARE: f64 = 0.85;
 const SHORTENED_RESULT_CHARS: usize = 1_500;
 
 /// The turn's messages made to fit the model's window before a step is sent
-/// (chat-message-edit-branch-2026-11-30.md, the pptx that ended in a 502): the
+/// (chat-turn-fits-window-2026-11-30.md): the
 /// earlier turns were fitted as the turn began (`fit_messages`), but what this
 /// turn's tools brought (a document's pages as pictures, long results) only
 /// grows. Over [`PROMPT_WINDOW_SHARE`] of `window`, the pictures of the older

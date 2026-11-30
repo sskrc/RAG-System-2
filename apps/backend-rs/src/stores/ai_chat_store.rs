@@ -1421,27 +1421,37 @@ impl AiChatStore {
         if owned == 0 {
             return Err("chat session not found".into());
         }
-        // The line from `from_seq` on, and what hangs under it: the other versions of a
-        // message that goes, and what was set aside under any of them. A version set aside
-        // before `from_seq` (and what follows it) is another branch, and stays
-        // (chat-message-edit-branch-2026-11-30.md).
+        // A message taken back (a stop): the line from `from_seq` on, and what hangs
+        // under it, goes; the other versions of the message cut at (the version sent
+        // before, with what followed it) stay, and the newest of them comes back on the
+        // line, as the conversation stood before this version was sent
+        // (chat-message-edit-branch-2026-11-30.md). Further down, a message's other
+        // versions hang under what goes, and go with it.
         let mut gone: Vec<String> = {
-            let mut stmt = tx.prepare(concat!("SELECT id FROM ai_chat_messages WHERE session_id = ?1 AND seq >= ?2 AND ", on_line!()))?;
+            let mut stmt = tx.prepare(concat!("SELECT id FROM ai_chat_messages WHERE session_id = ?1 AND seq >= ?2 AND ", on_line!(), " ORDER BY seq"))?;
             let ids = stmt.query_map(params![session_id, from_seq], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
             ids
+        };
+        let cut_at = gone.first().cloned();
+        let cut_group: Option<(String, String)> = match cut_at.as_deref() {
+            Some(id) => tx
+                .query_row("SELECT role, COALESCE(fork_of, id) FROM ai_chat_messages WHERE id = ?1", params![id], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?,
+            None => None,
         };
         let mut seen: std::collections::HashSet<String> = gone.iter().cloned().collect();
         let mut at = 0;
         while at < gone.len() {
             let id = gone[at].clone();
             at += 1;
+            let versions_too = Some(&id) != cut_at.as_ref();
             let mut stmt = tx.prepare(
                 "SELECT id FROM ai_chat_messages WHERE session_id = ?1 AND ( \
                    stashed_in = ?2 \
-                   OR fork_of = (SELECT COALESCE(fork_of, id) FROM ai_chat_messages WHERE id = ?2 AND role = 'user') \
-                   OR id = (SELECT COALESCE(fork_of, id) FROM ai_chat_messages WHERE id = ?2 AND role = 'user'))",
+                   OR (?3 AND fork_of = (SELECT COALESCE(fork_of, id) FROM ai_chat_messages WHERE id = ?2 AND role = 'user')) \
+                   OR (?3 AND id = (SELECT COALESCE(fork_of, id) FROM ai_chat_messages WHERE id = ?2 AND role = 'user')))",
             )?;
-            let hanging = stmt.query_map(params![session_id, id], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+            let hanging = stmt.query_map(params![session_id, id, versions_too], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
             for next in hanging {
                 if seen.insert(next.clone()) {
                     gone.push(next);
@@ -1454,6 +1464,21 @@ impl AiChatStore {
             let ids = stmt.query_map(params![id], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
             attachment_ids.extend(ids);
             tx.execute("DELETE FROM ai_chat_messages WHERE id = ?1 AND session_id = ?2", params![id, session_id])?;
+        }
+        // The newest other version of the message cut at, back on the line.
+        if let Some((role, group)) = cut_group.filter(|(role, _)| role == MessageRole::User.as_str()) {
+            let _ = role;
+            let back: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM ai_chat_messages WHERE session_id = ?1 AND role = 'user' AND (id = ?2 OR fork_of = ?2) AND stashed_in = id \
+                     ORDER BY seq DESC LIMIT 1",
+                    params![session_id, group],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(back) = back {
+                tx.execute("UPDATE ai_chat_messages SET stashed_in = NULL WHERE session_id = ?1 AND stashed_in = ?2", params![session_id, back])?;
+            }
         }
         tx.execute(
             "UPDATE ai_chat_sessions SET updated_at = ?2 WHERE id = ?1",
@@ -2802,18 +2827,18 @@ mod tests {
             let cut_seq = store.list_messages(&session).unwrap()[from].seq;
             let parent = parent_of[&line[from]].clone();
             let mut gone = Vec::new();
-            for child in tree[&parent].children.clone() {
-                subtree(&tree, &child, &mut gone);
-            }
+            subtree(&tree, &line[from], &mut gone);
             store.truncate_from(&session, 1000, cut_seq).unwrap();
+            // The message cut at goes with what follows it; its other versions stay,
+            // and the newest of them is back on the line.
             let node = tree.get_mut(&parent).unwrap();
-            node.children.clear();
-            node.picked = 0;
+            node.children.retain(|child| child != &line[from]);
+            node.picked = node.children.len().saturating_sub(1);
             for id in &gone {
                 tree.remove(id);
             }
             assert_eq!(store.list_messages(&session).unwrap().into_iter().map(|message| message.id).collect::<Vec<_>>(), path(&tree), "seed {seed}");
-            assert_eq!(count(&store, &session), tree.len() as i64 - 1, "seed {seed}: the other branches stay, nothing under the cut does");
+            assert_eq!(count(&store, &session), tree.len() as i64 - 1, "seed {seed}: the other branches and versions stay, nothing under the cut does");
         }
     }
 

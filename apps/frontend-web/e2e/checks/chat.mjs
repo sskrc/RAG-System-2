@@ -246,7 +246,8 @@ const TESTS = {
         { type: 'session', session_id: 'c-code', title: '計算', user_seq: 1, assistant_seq: 2 },
         { type: 'tool_result', tool: 'run_code', call_id: 'r2', step: 1, label: 'run_code', code: 'print(2 + 2)', content: '4' },
       ])`);
-      const redrawn = await waitFor(cdp, `!!${traceLine('コードを実行')}`, 8000);
+      // The rows go in on the next frame: the old answer's row has to be gone first.
+      const redrawn = await waitFor(cdp, `![...document.querySelectorAll('[data-row-key]')].some((r) => r.getAttribute('data-row-key').startsWith('c-code-m')) && !!${traceLine('コードを実行')}`, 8000);
       const codeAfter = await evaluate(cdp, `!!document.querySelector('[class*=codeSource]')`);
       return { ok: opened && inBubble && kept && cut && redrawn && !codeAfter, detail: { opened, inBubble, kept, cut, redrawn, codeAfter } };
     } finally { cdp.close(); }
@@ -345,6 +346,8 @@ const TESTS = {
       await send(cdp, '次の質問').catch(() => {});
       const back = await waitFor(cdp, `document.querySelector('[class*=composerInput]').value === '次の質問'`, 15000);
       const notice = await evaluate(cdp, `document.querySelector('[class*=composerNotice]')?.textContent || ''`);
+      // The bubbles leave on the next frame (the thread's updates are applied once a frame).
+      await waitFor(cdp, `document.querySelectorAll('[data-row-key]').length === 2`, 5000);
       const rows = await evaluate(cdp, `document.querySelectorAll('[data-row-key]').length`);
       const idle = await evaluate(cdp, `!document.querySelector('.chat-ctl-send-button-stop')`);
       return { ok: back && notice.length > 0 && rows === 2 && idle, detail: { back, notice, rows, idle } };

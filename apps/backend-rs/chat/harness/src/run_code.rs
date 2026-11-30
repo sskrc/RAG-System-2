@@ -187,7 +187,7 @@ pub fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: boo
         };
         lines.push(format!("作業ディレクトリに残ったファイル: {names}{shown}"));
         // Each by the id the tools take: a model that knows only the name looks
-        // for the file and does not find it (chat-message-edit-branch-2026-11-30.md).
+        // for the file and does not find it (chat-turn-fits-window-2026-11-30.md).
         if !kept.is_empty() {
             let named: Vec<String> = kept
                 .iter()
@@ -555,7 +555,7 @@ mod report_tests {
 
     /// What the run left is named to the model by the id the tools take, and a
     /// save the instance does not allow does not read as if the file were lost
-    /// (chat-message-edit-branch-2026-11-30.md: a model that knew only the name
+    /// (chat-turn-fits-window-2026-11-30.md: a model that knew only the name
     /// looked for its deck, did not find it, and made it again).
     #[test]
     fn the_files_a_run_left_are_named_by_their_ids() {
