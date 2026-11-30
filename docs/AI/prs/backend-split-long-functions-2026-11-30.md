@@ -14,7 +14,9 @@ plan の S8 の行の 6 つの長い関数を、段落ごとに名前のある�
   なったかは各節に書いた。
 - 何度も出てくる塊 (失敗のログと要約の知らせの組ほか) は、段の中にそのまま置いた。1 つの関数にまとめるのは移動でなく
   直し (重複の除き) になり、同じ中身の段を 2 つ作ると `duplicate_functions::no_function_body_is_written_twice` に当たる。
-- 行の数は宣言から閉じの `}` まで (`///` は数えない)。元の数も同じ数え方で、plan の数と合う。
+- 行の数は宣言から閉じの `}` まで (`///` は数えない)。元の数も同じ数え方。plan の数は 11-24 に数えたもので、`finalize_units` は
+  その後の Issue #10 の直し (`788bba21`、古い点を消せなかったときの警告 2 つ) で 318 行から 328 行になっていた。
+  `generate_thumbnail_data` の 279 行は、いまの `render_upright` の 269 行にあたる (3 の節)。ほかの 4 つは plan の数と同じ。
 
 確かめ方 (どの関数も同じ):
 
@@ -24,9 +26,18 @@ plan の S8 の行の 6 つの長い関数を、段落ごとに名前のある�
 - 関数と段の関数の外の行 (空行を除く) は、元のファイルと 1 行も違わない。
 - `cargo clippy --workspace --all-targets -- -D warnings` と、触ったクレートの試験 (下)。
 
+| # | 関数 | 前 | 後 | 段の関数 | コミット |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `rag_index_worker/ingestion.rs` `finalize_units` | 328 | 32 | 11 | `57ec7a27` |
+| 2 | `core/src/music_score/parse.rs` `parse_tune` | 281 | 135 | 6 | `5652fb99` |
+| 3 | `common/thumbnail_maker.rs` `render_upright` (plan の `generate_thumbnail_data`) | 269 | 72 | 10 | `a3a767e4` |
+| 4 | `rag_index_worker/mod.rs` `run` | 263 | 130 | 7 | `c90fe4f6` |
+| 5 | `stores/photo_store/similarity.rs` `refresh_similarity_for_asset` | 221 | 94 | 3 | `6e94d121` |
+| 6 | `chat/harness/src/turn_loop.rs` `run_turn_over` | 219 | 136 | 7 | この記録を閉じるコミット |
+
 ## 1. `workers/rag_index_worker/ingestion.rs` の `finalize_units`
 
-328 行が 32 行になった。4 つの道 (画像・文書・歌・録画) が合流した後の、埋め込み・点の作り・Qdrant への書き込み・要約の知らせ。
+328 行が 32 行になった。モダリティごとの道が合流した後の、埋め込み・点の作り・Qdrant への書き込み・要約の知らせ。
 
 | 段の関数 | 行 | 元の段落 |
 | --- | --- | --- |
@@ -321,3 +332,70 @@ ffmpeg と ImageMagick を起こす道 (`run_thumbnail_ffmpeg`・`run_thumbnail_
 - clippy: 0 件。
 - `cargo test -p fs --lib`: 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。`photo_store` の近い写しの試験
   (鏡写しの 2 つのグループを作らない・1 人の持ち主の写真だけ・2 つのモデルではグループにしない・見直しが収まる ほか) を含む。
+
+## 6. `chat/harness/src/turn_loop.rs` の `run_turn_over` (ai-harness)
+
+219 行が 136 行になった。チャットの 1 ターンのループ: 道具とシステムの文を決め、モデルに読ませる会話を組み、手順
+(`AgentLoop`) を回し、ターンの結果 (`TurnOutcome`) を返す。11-28 の変更 (`706780e8`、定期実行の無人のモード) は試験の
+`ApprovalPolicy` の欄を足しただけで、この関数の中は変わっていない。
+
+| 段の関数 | 行 | 元の段落 |
+| --- | --- | --- |
+| `turn_tools` | 18 | ターンの道具 (質問の道具は方針が出すときだけ、答えたカードの道具を読み込む) |
+| `push_system_and_history` | 33 | 毎回送る分の見積もり、窓に入る前のターン、システムの文とその後の履歴、答えたカードのやりとり。履歴の数を返す |
+| `push_user_messages` | 23 | 会話のファイルの注記・選んだファイルの注記・利用者の文 (絵があれば絵も) |
+| `turn_session_state` | 27 | 画面が答えと描くもの (`ChatSessionState`) の始まり |
+| `failed_outcome` | 17 | モデルに聞けなかった: 流した下書きを戻し、誤りの文だけで終わる |
+| `waiting_outcome` | 35 | ポリシーが今は動かさないカードができた: カードを登録して見せ、利用者のクリックを待って終わる |
+| `finished_outcome` | 23 | 手順が答え・止まる・使い切るで終わった後の結果 |
+
+呼ぶ側に残したもの:
+
+- `TurnInput` の分解と、閉じの守り (`_closing`)。`_closing` はターンの終わりまで (どの `return` の後も) 落ちない
+  ように呼ぶ側の局所変数のまま。
+- 道具の一覧・システムの文の選び (5 行)・`added_from`・`max_agent_steps`。
+- 要求の記録 (`log_chat_trace` の 1 文、19 行): 12 個の値を 10 個の局所変数から作る 1 つの呼び出しで、段にしても引数の
+  並べ替えになるだけ。
+- `AgentLoop::new` (1 文)。
+- 手順のループ (`while`) と、その中の `steer` の取り込み・`Next`・`Answer`・`Stopped` の腕。`Answer` と `Stopped` の腕は
+  ループの `break` と `step += 1` を持つので、`if`/`match` ごと呼ぶ側に残した。
+
+`return`・`break` の行き先:
+
+- `Failed` の腕と `Pending` の腕は、元はその場で `TurnOutcome` を組んで `return` していた。腕の中身を `failed_outcome`・
+  `waiting_outcome` にし、腕は `return 段(…).await;` にした。段は `TurnOutcome` を返す (段の最後の値で、`return` は無い)。
+- ループの後の結果の組み立て (`append_of`・`thinking` と `ctx` の取り出し・`drop(agent)`・ステップを使い切ったときの文・
+  `final_answer`) は `finished_outcome` にし、関数の最後の式にした。
+- `break` はどれも呼ぶ側のループの中のまま。
+
+`agent` の持ち方: `failed_outcome`・`waiting_outcome`・`finished_outcome` は `AgentLoop` を値で受け取る。元も 3 か所とも
+`agent.thinking`・`agent.ctx` を外へ動かして終わっていた (`AgentLoop` に `Drop` は無い)。`Failed`・`Pending` の腕は値を
+動かした直後に `return` するので、ループの次の周回は無い。`finished_outcome` の中の `drop(agent)` は元の位置 (要約の文を送る前)
+のまま。後片付けの順も変わらない: `agent` が先 (段の終わり)、`_closing` ほかの呼ぶ側の局所変数がその後。
+`final_reply` も同じく値で渡す (`waiting_outcome` は `final_answer` の写しと答えに、`finished_outcome` は使い切ったときの文の
+書き換えに使う)。
+
+ほかの移動でない差 (ロジックの文の増減は無い):
+
+- 段の関数の宣言・引数・戻りの型・`}`、呼ぶ行、段の最後の値 (`tools`・`normalized_history_count`)。
+- `let ctx = ChatSessionState { … };` を `turn_session_state` の最後の式 `ChatSessionState { … }` に。
+- 呼ぶ側の `let mut tools` を `let tools` に (書き換えは `turn_tools` の中)。
+- `StepEnd::Pending { mut result, mut pending }` を `{ result, pending }` にし、`mut` は `waiting_outcome` の引数に。
+- `followup` は `&Option<OperationFollowup>` で渡し、段の中の `followup.as_ref()` は元の字のまま。
+- 受け取りを借用にしたための `&` の外し: `estimate_tokens(&user_message)` → `(user_message)`、
+  `followup.splice_into(&mut messages)` → `(messages)`、`ToolSet::for_turn_with(…, &hosts)` → `(…, hosts)`、
+  `append_of(…, &user_message, …)` 3 つ → `(…, user_message, …)`。`serde_json::to_string(&tool_schema)` は `&&[Value]` に
+  なるが、同じ JSON の配列になる (clippy も通る) ので字を変えていない。
+
+番人: `run_turn_over` を名指すのは呼び手 (`run_turn` と fs の `ai_chat/turns/run.rs`) だけで、中身を読む走査は無い。
+`chat/harness/src/guards.rs` の番人 (環境変数・`static`・プログラムの起動・答えの読み・`println!`・アプリの名前・
+AI-Router のクレート) は中身の字句を見るもので、足した段にそのどれも無い。段の関数は私的で、`lib.rs` の `pub use turn_loop::*;`
+で外に出ない。段の関数の名前 7 個は、クレートのほかのどこにも無い。
+
+確かめたこと:
+
+- 名前: 元の名前は全部残り、増えたのは段の関数 7 個だけ。関数の外の行は元と同じ。
+- clippy: 0 件。
+- `cargo test -p ai-harness --lib`: 290 件が通る (分ける前と同じ数。`turn_loop::tests` のターンの答え・道具のターン・カード・
+  ファイルの注記の試験を含む)。
+- `cargo test -p fs --lib` (fs はハーネスを使う): 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。

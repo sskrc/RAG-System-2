@@ -167,15 +167,7 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     } = input;
     // However the loop ends, nothing more is let in after it.
     let _closing = steer.clone().map(ClosesInbox);
-    // The core, with the rest named; the answered card's tool is loaded,
-    // since the request carries its call (`ToolSet`).
-    let mut tools = ToolSet::for_turn_with(state, Some(models), &hosts).await;
-    if !approval.offers_questions() {
-        tools = tools.retain(|def| def.name != ASK_USER_TOOL);
-    }
-    if let Some(followup) = followup.as_ref() {
-        tools.load_called(&followup.exchange[0]);
-    }
+    let tools = turn_tools(state, models, approval, &hosts, &followup).await;
     let tool_schema = tools.schema().to_vec();
     let tools_enabled = !tool_schema.is_empty();
     let mut messages = Vec::new();
@@ -184,61 +176,21 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     } else {
         direct_system_prompt(&state.own.prompt(), language, instructions.as_deref(), memory.as_deref())
     };
-    // What this turn sends no matter what: the history gets what the window
-    // has left after it.
-    let fixed_tokens = estimate_tokens(&system_content)
-        + estimate_tokens(&serde_json::to_string(&tool_schema).unwrap_or_default())
-        + estimate_tokens(&user_message)
-        + followup.as_ref().map_or(0, |followup| estimate_tokens(&followup.text));
-    let session = conversation.map(|conversation| conversation.session_id.as_str());
-    let history = match earlier {
-        Some(earlier) => fit_messages(earlier, window, fixed_tokens, session),
-        None => fit_previous(previous, window, fixed_tokens, session),
-    };
-    let normalized_history_count = history.len();
-    messages.push(json!({
-        "role": "system",
-        "content": system_content,
-    }));
-    messages.extend(history);
-    if let Some(followup) = followup.as_ref() {
-        followup.splice_into(&mut messages);
-    }
-    // The files the conversation held before this turn, by id: its own
-    // message ahead of this turn's, and not kept in the history, so the
-    // earlier messages are not rewritten (a thinking signature binds to
-    // them). It is the same all through the turn.
-    if let Some(note) = &files_note {
-        messages.push(json!({"role": "user", "content": note}));
-    }
-    if let Some(note) = &selected_note {
-        messages.push(json!({"role": "user", "content": note}));
-    }
-    if user_images.is_empty() {
-        messages.push(json!({"role": "user", "content": user_message}));
-    } else {
-        messages.push(json!({"role": "user", "content": user_message, "images": user_images}));
-    }
+    let normalized_history_count = push_system_and_history(
+        &mut messages,
+        system_content,
+        &tool_schema,
+        &user_message,
+        &followup,
+        earlier,
+        previous,
+        window,
+        conversation,
+    );
+    push_user_messages(&mut messages, &files_note, &selected_note, &user_message, user_images);
     // What the steps add starts after the user's message.
     let added_from = messages.len();
-    let ctx = ChatSessionState {
-        mode: if tools_enabled {
-            "native_tools".to_string()
-        } else {
-            "direct_no_tool".to_string()
-        },
-        language,
-        // An attachment, or an earlier turn that read something, is in the
-        // window already (SC-51).
-        confirm_reads: models.row().confirm_reads,
-        tools: hosts.index(),
-        has_read,
-        answered_questions: followup.as_ref().map(|followup| followup.answered_questions.clone()).unwrap_or_default(),
-        // What the approved card read is the answer's, as the same call's result
-        // would have been on a row that asks for no click.
-        sources: followup.as_ref().map(|followup| followup.sources.clone()).unwrap_or_default(),
-        ..Default::default()
-    };
+    let ctx = turn_session_state(tools_enabled, language, models, &hosts, has_read, &followup);
     let max_agent_steps = state.chat.deployment.agent_max_steps();
     log_chat_trace(
         &state.chat.trace,
@@ -318,39 +270,199 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
                 break;
             }
             StepEnd::Failed(error) => {
-                // What streamed before the failure is not kept: the row
-                // holds the error alone.
-                take_back_draft(tx, &mut agent.ctx, step, "", None).await;
-                let message = format!("(エラー: {})", shown_error(&error));
-                let _ = tx.send(LoopEvent::Token { content: message.clone() }.into_value()).await;
-                let transcript_append = append_of(followup.as_ref(), &user_message, &agent.messages[added_from..]);
-                return TurnOutcome { end: TurnEnd::Failed, final_reply: message, thinking: agent.thinking, ctx: agent.ctx, transcript_append };
+                return failed_outcome(tx, agent, step, error, &followup, &user_message, added_from).await;
             }
-            StepEnd::Pending { mut result, mut pending } => {
-                let ctx = &mut agent.ctx;
-                // The row this turn runs on, as a card names it: a card of
-                // outside data goes back to it only (SE-33).
-                stamp_card_row(&mut pending, &models.served());
-                // 承認時はサーバー側に登録した内容だけを実行する
-                register_pending_operation(state, &pending, uid, conversation.map(|conversation| conversation.session_id.as_str()));
-                // What the screen and the trace hold of a request's card has
-                // its secret headers hidden; the server runs the whole one.
-                let pending = pending_for_screen(&pending);
-                ctx.pending_operations.push(pending.clone());
-                result.pending_operation = Some(pending);
-                let event = result.clone().into_event();
-                ctx.tool_trace.push(event.clone());
-                let _ = tx.send(event).await;
-                ctx.final_answer = final_reply.clone();
-                // The turn is over even though the answer is not: the
-                // conversation holds the card the user has to click, and
-                // the continuation appends to this row.
-                let transcript_append = append_of(followup.as_ref(), &user_message, &agent.messages[added_from..]);
-                return TurnOutcome { end: TurnEnd::WaitingApproval, final_reply, thinking: agent.thinking, ctx: agent.ctx, transcript_append };
+            StepEnd::Pending { result, pending } => {
+                return waiting_outcome(state, uid, models, conversation, tx, agent, result, pending, final_reply, &followup, &user_message, added_from).await;
             }
         }
     }
-    let transcript_append = append_of(followup.as_ref(), &user_message, &agent.messages[added_from..]);
+    finished_outcome(tx, agent, stopped, max_agent_steps, step, final_reply, &followup, &user_message, added_from).await
+}
+
+/// The turn's tools: the core with the rest named, the question to the user
+/// only where the policy offers it, and the answered card's tool loaded.
+async fn turn_tools(
+    state: &ChatContext,
+    models: &TurnModels,
+    approval: &ApprovalPolicy,
+    hosts: &HostToolSet,
+    followup: &Option<OperationFollowup>,
+) -> ToolSet {
+    // The core, with the rest named; the answered card's tool is loaded,
+    // since the request carries its call (`ToolSet`).
+    let mut tools = ToolSet::for_turn_with(state, Some(models), hosts).await;
+    if !approval.offers_questions() {
+        tools = tools.retain(|def| def.name != ASK_USER_TOOL);
+    }
+    if let Some(followup) = followup.as_ref() {
+        tools.load_called(&followup.exchange[0]);
+    }
+    tools
+}
+
+/// The system message, the earlier turns the window has room for, and the
+/// answered card's exchange. How many messages of the earlier turns went in.
+fn push_system_and_history(
+    messages: &mut Vec<Value>,
+    system_content: String,
+    tool_schema: &[Value],
+    user_message: &str,
+    followup: &Option<OperationFollowup>,
+    earlier: Option<Vec<Value>>,
+    previous: Vec<Prior>,
+    window: Option<u64>,
+    conversation: Option<&TurnRecord>,
+) -> usize {
+    // What this turn sends no matter what: the history gets what the window
+    // has left after it.
+    let fixed_tokens = estimate_tokens(&system_content)
+        + estimate_tokens(&serde_json::to_string(&tool_schema).unwrap_or_default())
+        + estimate_tokens(user_message)
+        + followup.as_ref().map_or(0, |followup| estimate_tokens(&followup.text));
+    let session = conversation.map(|conversation| conversation.session_id.as_str());
+    let history = match earlier {
+        Some(earlier) => fit_messages(earlier, window, fixed_tokens, session),
+        None => fit_previous(previous, window, fixed_tokens, session),
+    };
+    let normalized_history_count = history.len();
+    messages.push(json!({
+        "role": "system",
+        "content": system_content,
+    }));
+    messages.extend(history);
+    if let Some(followup) = followup.as_ref() {
+        followup.splice_into(messages);
+    }
+    normalized_history_count
+}
+
+/// The notes of the conversation's files and of the file selected, then the
+/// user's message (with its pictures).
+fn push_user_messages(
+    messages: &mut Vec<Value>,
+    files_note: &Option<String>,
+    selected_note: &Option<String>,
+    user_message: &str,
+    user_images: Vec<String>,
+) {
+    // The files the conversation held before this turn, by id: its own
+    // message ahead of this turn's, and not kept in the history, so the
+    // earlier messages are not rewritten (a thinking signature binds to
+    // them). It is the same all through the turn.
+    if let Some(note) = &files_note {
+        messages.push(json!({"role": "user", "content": note}));
+    }
+    if let Some(note) = &selected_note {
+        messages.push(json!({"role": "user", "content": note}));
+    }
+    if user_images.is_empty() {
+        messages.push(json!({"role": "user", "content": user_message}));
+    } else {
+        messages.push(json!({"role": "user", "content": user_message, "images": user_images}));
+    }
+}
+
+/// What the screen draws with the answer, as the turn starts.
+fn turn_session_state(
+    tools_enabled: bool,
+    language: language::Language,
+    models: &TurnModels,
+    hosts: &HostToolSet,
+    has_read: bool,
+    followup: &Option<OperationFollowup>,
+) -> ChatSessionState {
+    ChatSessionState {
+        mode: if tools_enabled {
+            "native_tools".to_string()
+        } else {
+            "direct_no_tool".to_string()
+        },
+        language,
+        // An attachment, or an earlier turn that read something, is in the
+        // window already (SC-51).
+        confirm_reads: models.row().confirm_reads,
+        tools: hosts.index(),
+        has_read,
+        answered_questions: followup.as_ref().map(|followup| followup.answered_questions.clone()).unwrap_or_default(),
+        // What the approved card read is the answer's, as the same call's result
+        // would have been on a row that asks for no click.
+        sources: followup.as_ref().map(|followup| followup.sources.clone()).unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+/// The model could not be asked: the turn ends on the error alone.
+async fn failed_outcome(
+    tx: &mpsc::Sender<Value>,
+    mut agent: AgentLoop<'_>,
+    step: usize,
+    error: String,
+    followup: &Option<OperationFollowup>,
+    user_message: &str,
+    added_from: usize,
+) -> TurnOutcome {
+    // What streamed before the failure is not kept: the row
+    // holds the error alone.
+    take_back_draft(tx, &mut agent.ctx, step, "", None).await;
+    let message = format!("(エラー: {})", shown_error(&error));
+    let _ = tx.send(LoopEvent::Token { content: message.clone() }.into_value()).await;
+    let transcript_append = append_of(followup.as_ref(), user_message, &agent.messages[added_from..]);
+    TurnOutcome { end: TurnEnd::Failed, final_reply: message, thinking: agent.thinking, ctx: agent.ctx, transcript_append }
+}
+
+/// A call made a card the policy does not run now: the card is registered
+/// and shown, and the turn waits for the user's click.
+async fn waiting_outcome(
+    state: &ChatContext,
+    uid: u32,
+    models: &TurnModels,
+    conversation: Option<&TurnRecord>,
+    tx: &mpsc::Sender<Value>,
+    mut agent: AgentLoop<'_>,
+    mut result: Box<ToolResult>,
+    mut pending: Value,
+    final_reply: String,
+    followup: &Option<OperationFollowup>,
+    user_message: &str,
+    added_from: usize,
+) -> TurnOutcome {
+    let ctx = &mut agent.ctx;
+    // The row this turn runs on, as a card names it: a card of
+    // outside data goes back to it only (SE-33).
+    stamp_card_row(&mut pending, &models.served());
+    // 承認時はサーバー側に登録した内容だけを実行する
+    register_pending_operation(state, &pending, uid, conversation.map(|conversation| conversation.session_id.as_str()));
+    // What the screen and the trace hold of a request's card has
+    // its secret headers hidden; the server runs the whole one.
+    let pending = pending_for_screen(&pending);
+    ctx.pending_operations.push(pending.clone());
+    result.pending_operation = Some(pending);
+    let event = result.clone().into_event();
+    ctx.tool_trace.push(event.clone());
+    let _ = tx.send(event).await;
+    ctx.final_answer = final_reply.clone();
+    // The turn is over even though the answer is not: the
+    // conversation holds the card the user has to click, and
+    // the continuation appends to this row.
+    let transcript_append = append_of(followup.as_ref(), user_message, &agent.messages[added_from..]);
+    TurnOutcome { end: TurnEnd::WaitingApproval, final_reply, thinking: agent.thinking, ctx: agent.ctx, transcript_append }
+}
+
+/// The steps ended with an answer, a stop, or no steps left: what the turn
+/// gives back.
+async fn finished_outcome(
+    tx: &mpsc::Sender<Value>,
+    mut agent: AgentLoop<'_>,
+    stopped: bool,
+    max_agent_steps: usize,
+    step: usize,
+    mut final_reply: String,
+    followup: &Option<OperationFollowup>,
+    user_message: &str,
+    added_from: usize,
+) -> TurnOutcome {
+    let transcript_append = append_of(followup.as_ref(), user_message, &agent.messages[added_from..]);
     let thinking = std::mem::take(&mut agent.thinking);
     let mut ctx = std::mem::take(&mut agent.ctx);
     drop(agent);
