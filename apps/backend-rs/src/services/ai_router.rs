@@ -159,6 +159,7 @@ pub fn test_engines() -> Engines {
         tts: Some(SpeechEngines {
             about: Some(EngineAbout { engine: "mock".to_string(), version: Some("1".to_string()), model: None, license: Some("MIT".to_string()), credits: Vec::new() }),
             voices: vec![voice("jf_alpha", "Alpha", "ja"), voice("af_heart", "Heart", "en")],
+            params: Default::default(),
         }),
         music: Some(MusicEngines {
             engines: vec![
