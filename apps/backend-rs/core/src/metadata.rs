@@ -284,7 +284,7 @@ mod save_inode_sites {
     fn save_inode_is_only_called_where_inodes_are_made() {
         const ALLOWED: &[&str] = &[
             // The tree, and the native store making a new inode.
-            "src/storage/tree.rs",
+            "src/storage/tree/mod.rs",
             "src/storage/native.rs",
             "src/api/test_support.rs",
         ];
@@ -312,7 +312,7 @@ mod save_inode_sites {
     #[test]
     fn names_are_taken_out_and_moved_only_as_an_authorized_inode() {
         const ALLOWED: &[&str] = &[
-            "src/storage/tree.rs",
+            "src/storage/tree/names.rs",
         ];
         // Built at runtime so this test's own source does not match.
         let needles = [format!(".{}(", "unlink_child"), format!(".{}(", "rename_entry")];

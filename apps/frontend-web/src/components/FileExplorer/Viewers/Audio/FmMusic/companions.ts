@@ -6,7 +6,7 @@
    for. Nothing here reaches a place the song did not name by a name of this kind: no slash, no backslash, no dots, no drive,
    no control character, and the server's `relative` route is given the name alone (a path of one segment).
 
-   The server compares names byte for byte (the `dir_entries` table has no collation: apps/backend-rs/src/storage/tree.rs
+   The server compares names byte for byte (the `dir_entries` table has no collation: apps/backend-rs/src/storage/tree/entries.rs
    `entry_child`), so `TEST.PPC` and `test.ppc` are two files. DOS songs are written in upper case and unpacked in either, so a
    name is asked for as the song wrote it, in upper case, in lower case, and then as the file named like the song itself.
    The first that is there is taken. How many names are asked for, how large a file is taken, how long a read may take, and

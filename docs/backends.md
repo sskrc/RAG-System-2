@@ -1,6 +1,6 @@
 # ストレージ
 
-ファイルの木 (名前・属性・ACL・可視性) は、1 つのメタデータ DB に載ります ([apps/backend-rs/src/storage/tree.rs](../apps/backend-rs/src/storage/tree.rs) の `TreeStore`)。ファイルの中身は、その inode のマウントの出どころにあります。ネイティブのストア ([apps/backend-rs/src/storage/native.rs](../apps/backend-rs/src/storage/native.rs)) がストレージプールに置くか、ホストのフォルダ ([apps/backend-rs/src/storage/local_dir.rs](../apps/backend-rs/src/storage/local_dir.rs)) か Google Drive のフォルダ ([apps/backend-rs/src/storage/drive.rs](../apps/backend-rs/src/storage/drive.rs)) にあるかです。どれかを選ぶのは [apps/backend-rs/src/storage/sources.rs](../apps/backend-rs/src/storage/sources.rs) の `Sources` です。FUSE・API・WebDAV・AI ツールは、どれもこの木を読み、ファイルを変えるときは `fsops::FileOps` を通ります。
+ファイルの木 (名前・属性・ACL・可視性) は、1 つのメタデータ DB に載ります ([apps/backend-rs/src/storage/tree/](../apps/backend-rs/src/storage/tree/mod.rs) の `TreeStore`)。ファイルの中身は、その inode のマウントの出どころにあります。ネイティブのストア ([apps/backend-rs/src/storage/native.rs](../apps/backend-rs/src/storage/native.rs)) がストレージプールに置くか、ホストのフォルダ ([apps/backend-rs/src/storage/local_dir.rs](../apps/backend-rs/src/storage/local_dir.rs)) か Google Drive のフォルダ ([apps/backend-rs/src/storage/drive.rs](../apps/backend-rs/src/storage/drive.rs)) にあるかです。どれかを選ぶのは [apps/backend-rs/src/storage/sources.rs](../apps/backend-rs/src/storage/sources.rs) の `Sources` です。FUSE・API・WebDAV・AI ツールは、どれもこの木を読み、ファイルを変えるときは `fsops::FileOps` を通ります。
 
 設定 (`FS_BACKENDS`) には、ネイティブのストアを `object` の 1 つとして書きます。`object` を 2 つ書くと起動しません。木の一部を特定のディスクに置きたいときは、プールとグループで決めます。
 
