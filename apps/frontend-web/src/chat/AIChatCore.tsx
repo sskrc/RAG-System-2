@@ -159,7 +159,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const pageCount = useMemo(() => (Workspace ? simulationPagesOf(thread.messages).length : 0), [Workspace, thread.messages]);
     // Adjusted while rendering: more pages open it (a conversation read with some, a page the turn makes);
     // one the user closed stays closed for what was there, and opens for a page a turn makes.
-    // On a phone and in the side chat it waits for the header's button.
+    // On a phone and in the side chat it waits for its card in the conversation.
     const [prevPageCount, setPrevPageCount] = useState(0);
     if (pageCount !== prevPageCount) {
         setPrevPageCount(pageCount);
@@ -185,7 +185,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         }
     }
     // Adjusted while rendering (not in an effect): the panel opens when a screen arrives, closes when none is left.
-    // On a phone and in the side chat it waits for the header's button: there it would sit above the
+    // On a phone and in the side chat it waits for a screen's card: there it would sit above the
     // thread, over the same screen the call's card already shows (browser-mobile-ui-2026-11-21.md).
     const [prevBrowserCount, setPrevBrowserCount] = useState(0);
     if (browserScreens.length !== prevBrowserCount) {
@@ -194,7 +194,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
             if (!browserPanelDismissed && !compactHeader) {
                 setBrowserPanelOpen(true);
                 // While a turn uses the browser, its page live (the user watches it and may take it over);
-                // a conversation opened later shows the screens it left, and the live page on the button.
+                // a conversation opened later shows the screens it left, and the live page from a screen's card.
                 if (thread.loading) setBrowserLive(true);
             }
             setSelectedBrowserStep(null);
@@ -244,16 +244,6 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const markInComposer = (picture: File, url: string) => {
         void composer.attachFiles([picture]);
         composer.addLine(t('chat.browserLive.markAbout', { url: url || t('chat.browserPanel.title') }));
-    };
-    const toggleBrowserPanel = () => {
-        if (browserLiveUrl || browserPanelOpen) {
-            closeBrowserPanel();
-            return;
-        }
-        setBrowserPanelOpen(true);
-        setBrowserLive(true);
-        setBrowserStartUrl(lastBrowserUrl ?? null);
-        setBrowserPanelDismissed(false);
     };
     const { FilePreview, AttachmentPreview, ThumbnailSync, ShareDialog } = host;
     const Layer = host.BackLayer ?? NoBackLayer;
@@ -533,17 +523,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             onNewConversation={handleNewConversation}
                             compact={compactHeader}
                             embedded={embedded}
-                            browserScreenCount={browserScreens.length + (agent.browserOffered && sessions.activeId ? 1 : 0)}
-                            browserPanelOpen={showBrowserPanel}
-                            onToggleBrowserPanel={toggleBrowserPanel}
                             onShare={ShareDialog && sessions.activeId ? () => setShareOpen(true) : undefined}
                             listInDrawer={workspaceShown}
-                            canvasCount={Workspace ? pageCount : undefined}
-                            canvasOpen={workspaceShown}
-                            onToggleCanvas={Workspace && !inCall && pageCount > 0 ? () => {
-                                setWorkspaceDismissed(workspaceOpen);
-                                setWorkspaceOpen(!workspaceOpen);
-                            } : undefined}
                         />
 
                         <div className={`${styles.withSessions}${embedded || workspaceShown ? ` ${styles.withSessionsEmbedded}` : ''}${workspaceShown ? ` ${styles.withWorkspace}` : ''}`}>

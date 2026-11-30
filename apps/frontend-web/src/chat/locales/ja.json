@@ -523,15 +523,8 @@
             },
             "idle": "しばらく使われていないので、ブラウザから離れました (ログインの状態は残っています)。"
         },
-        "canvas": {
-            "toggle": "デザインの領域を開く/閉じる",
-            "button": "デザイン",
-            "buttonCount": "デザイン ({{count}})"
-        },
         "browserPanel": {
             "title": "ブラウザ画面",
-            "button": "ブラウザ",
-            "toggle": "ブラウザ画面の表示を切り替え",
             "live": "操作中",
             "prevStep": "前の画面",
             "nextStep": "次の画面",

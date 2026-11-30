@@ -152,9 +152,8 @@ const TESTS = {
       const picture = await waitFor(cdp, `(${FRAME_DOC}.getElementById('pic')?.getAttribute('src') || '').startsWith('data:image/png;base64,')`, 6000);
       // The page prints from the canvas (the dialog is the browser's: here it is only counted).
       await evaluate(cdp, `(${FRAME}.contentWindow.print = () => { window.__printed = (window.__printed || 0) + 1; }, true)`);
-      await jsClick(cdp, byLabel('PDF に書き出す (印刷)'));
+      await jsClick(cdp, byLabel('印刷する'));
       const printed = await waitFor(cdp, `window.__printed === 1`, 4000);
-      const headerCount = await evaluate(cdp, `${byLabel('デザインの領域を開く/閉じる')}.textContent.trim()`);
       // What reached the network (the mock refuses every address off the app: a request it saw got past the frame's policy).
       const outside = log.filter((line) => line.includes('x.example'));
       const asked = cdp.requests.map((r) => r.url).filter((url) => url.includes('x.example'));
@@ -162,15 +161,16 @@ const TESTS = {
       await evaluate(cdp, `${FRAME_DOC}.querySelector('a').click()`);
       await sleep(500);
       const linkStayed = await evaluate(cdp, `${FRAME}.contentWindow.location.href`);
-      // The area closes by its own button, and the conversation takes the page again; the header's button opens it.
+      // The area closes by its own button, and the conversation takes the page again; the page's line in the thread opens it
+      // (the header has no design button, chat-header-no-panels-2026-11-30.md).
       await jsClick(cdp, byLabel('デザインの領域を閉じる'));
       const closed = await waitFor(cdp, `!${FRAME}`, 4000);
-      await jsClick(cdp, byLabel('デザインの領域を開く/閉じる'));
+      await jsClick(cdp, `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === '右に開く').pop()`);
       const reopened = await waitFor(cdp, `!!${FRAME_DOC}?.querySelector('h1')`, 6000);
       const ok = heading === '版 2 の見出し' && sandbox === 'allow-same-origin allow-modals' && copyClean && accent === 'rgb(37, 99, 235)' && versionShown
-        && refusedByPolicy && headerCount === 'デザイン (2)' && picture && printed && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0
+        && refusedByPolicy && picture && printed && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0
         && closed && reopened;
-      return { ok, detail: { heading, asked, blocked: cdp.blocked, refusedByPolicy, headerCount, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, closed, reopened } };
+      return { ok, detail: { heading, asked, blocked: cdp.blocked, refusedByPolicy, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, closed, reopened } };
     } finally { cdp.close(); }
   },
 

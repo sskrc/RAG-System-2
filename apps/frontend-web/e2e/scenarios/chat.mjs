@@ -1142,28 +1142,29 @@ export const chatScenarios = {
     },
   },
   // Phone width, the browser tools: the calls with the screens they left. The
-  // panel stays shut until the header's button (browser-mobile-ui-2026-11-21.md).
+  // panel stays shut until a screen's card opens it (browser-mobile-ui-2026-11-21.md;
+  // the header has no browser button, chat-header-no-panels-2026-11-30.md).
   'ch-browser-mobile': {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: browserConversation }), ready: threadReady(2),
     act: imagesSettled,
   },
-  // ...with the header's browser button: the screens stepped through above the thread.
+  // ...opened from a screen's card: the screens stepped through above the thread.
   'ch-browser-panel-mobile': {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: browserConversation }), ready: threadReady(2),
     act: async (cdp) => {
       await imagesSettled(cdp);
-      await jsClick(cdp, `document.querySelector('button[aria-label="ブラウザ画面の表示を切り替え"]')`);
+      await jsClick(cdp, `[...document.querySelectorAll('button[aria-label="ブラウザ欄で開く"]')].pop()`);
       await must(cdp, `(() => { const p = document.querySelector('aside[aria-label="ブラウザ画面"]'); const t = document.querySelector('[class*="_messageList_"]'); return p && p.querySelector('img') && p.getBoundingClientRect().bottom <= t.getBoundingClientRect().top + 1; })()`, 'panel open, above the thread and not over it');
       await sleep(600);
     },
   },
-  // ...and the page live, where the server has the browser: opened with the header's button, the
+  // ...and the page live, where the server has the browser: opened from a screen's card, the
   // address bar above the page's frames (browser-server-chromium-2026-11-29.md).
   'ch-browser-live-mobile': {
     path: '/chat', mobile: true, shell: SHELL, init: FAKE_LIVE_SOCKET, routes: chatRoutes({ active: browserConversation, status: BROWSER_STATUS }), appRoutes: browserAppRoutes, ready: threadReady(2),
     act: async (cdp) => {
       await imagesSettled(cdp);
-      await jsClick(cdp, `document.querySelector('button[aria-label="ブラウザ画面の表示を切り替え"]')`);
+      await jsClick(cdp, `[...document.querySelectorAll('button[aria-label="ブラウザ欄で開く"]')].pop()`);
       await must(cdp, liveShown, 'the live page drawn');
       await sleep(600);
     },

@@ -523,15 +523,8 @@
             },
             "idle": "Left the browser after a while unused (its logins stay)."
         },
-        "canvas": {
-            "toggle": "Open or close the design area",
-            "button": "Design",
-            "buttonCount": "Design ({{count}})"
-        },
         "browserPanel": {
             "title": "Browser screen",
-            "button": "Browser",
-            "toggle": "Toggle browser screen",
             "live": "Live",
             "prevStep": "Previous step",
             "nextStep": "Next step",
