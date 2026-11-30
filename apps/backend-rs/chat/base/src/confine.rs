@@ -35,7 +35,7 @@
 //! - **What is left running by a chat server that was killed** is killed at the
 //!   next start ([`sweep_orphans`]).
 //!
-//! The launch (the MCP server's in the harness's `mcp.rs`, the browser's in the
+//! The launch (the MCP server's in the harness's `mcp/launch.rs`, the browser's in the
 //! backend) puts the rest together, with [`PRIVATE_DEV`] as its root stage: mount,
 //! IPC and PID namespaces of its own, a `/dev` of its own, an empty `/run` (every
 //! socket the machine's services listen on there, the resolver's and the journal's

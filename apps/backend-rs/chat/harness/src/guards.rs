@@ -157,7 +157,7 @@ fn a_static_that_changes_is_the_process_s_and_listed() {
     const PROCESS_WIDE: &[(&str, &str)] = &[
         ("turn_stop.rs", "TURN_STOP"),
         ("code_sandbox.rs", "GATE"),
-        ("mcp.rs", "EGRESS"),
+        ("connection.rs", "EGRESS"),
         // The tests' own (`test-support`): the lock that keeps two tests from
         // changing the one environment at once.
         ("searxng.rs", "SEARXNG_ENV_TEST_LOCK"),
@@ -185,7 +185,7 @@ fn a_static_that_changes_is_the_process_s_and_listed() {
 /// (`only_the_sandbox_broker_reaches_docker`).
 #[test]
 fn a_program_is_started_through_the_converter() {
-    const ELSEWHERE: &[&str] = &["mcp.rs"];
+    const ELSEWHERE: &[&str] = &["launch.rs"];
     for (path, text) in sources() {
         let file = path.file_name().unwrap().to_string_lossy().to_string();
         if ELSEWHERE.contains(&file.as_str()) || file == "guards.rs" {
@@ -1137,7 +1137,7 @@ fn the_names_guards_find_what_they_look_for() {
 /// of the production line to a closure that answers none would pass every test but this).
 #[test]
 fn connect_asks_the_real_check_of_the_environment() {
-    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mcp.rs")).unwrap();
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mcp/connection.rs")).unwrap();
     let code: String = code_lines(&text).collect::<Vec<_>>().join("\n");
     assert!(
         code.contains("#[cfg(not(any(test, feature = \"test-support\")))]\nfn library_problem_here() -> Option<String> {\n    ai_chat_base::confine::library_proxy_problem_here()\n}"),

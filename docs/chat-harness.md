@@ -86,7 +86,7 @@ LLM の応答 (Ollama / OpenAI 互換の応答から読み取った形):
 - `ai_chat_mcp_timeout_seconds`: MCP 操作のタイムアウト秒数。既定値 `20`。一覧の取得は、サーバーを同時に問い合わせて、全体でもこの秒数までです
 - `ai_chat_mcp_idle_seconds`: つなぎっぱなしのサーバーを、使われないまま何秒で閉じるか。既定値 `300`
 
-サーバーが答えなかったとき、設定の画面は失敗の種類を `invalid`・`blocked`・`not_started`・`unreachable`・`timeout`・`unauthorized`・`protocol` のコードで受け、種類ごとの日本語の文と、「詳しく」に生の文を出します (コードは `McpFailureCode`、型を見分ける場所は `chat/harness/src/mcp.rs` の `connect_with` と `classify_sdk_error`。文面から決めません。ai-chat-move-back-c11-2026-11-20.md)。
+サーバーが答えなかったとき、設定の画面は失敗の種類を `invalid`・`blocked`・`not_started`・`unreachable`・`timeout`・`unauthorized`・`protocol` のコードで受け、種類ごとの日本語の文と、「詳しく」に生の文を出します (コードは `McpFailureCode`、型を見分ける場所は `chat/harness/src/mcp/connection.rs` の `connect_with` と `classify_sdk_error`。文面から決めません。ai-chat-move-back-c11-2026-11-20.md)。
 
 ツールの結果の画像と音声のブロックは、会話のファイルとして取り込みます。
 画像は、サーバーが送った形のままではなく、変換用の利用者の ImageMagick が作り直した JPEG (長辺 1536px まで・メタデータなし) を、ターンの assistant の行の添付 (`mcp-image-<n>.jpg`) として置きます (security-review-2026-10-07.md SC-25 と同じく、モデルのサーバーとブラウザが読むのは、こちらのエンコーダーが書いた形だけです)。ターンの行が画像を読めるときは、その JPEG をモデルに画像として渡します (`open_original_file` の画像と同じ渡し方)。読めない行には、`chat:<id>` を `open_original_file` に渡すよう伝えます。変換できなかった画像・大きすぎる画像 (変換後 `AI_CHAT_DIRECT_IMAGE_MAX_BYTES`)・9 件目からの分は、取り込まずに理由を結果に書きます。
