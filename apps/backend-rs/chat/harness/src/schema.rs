@@ -21,7 +21,7 @@ pub mod defs {
         let save_note = if offer.liveness.deployment().sandbox().save_enabled {
             "成果物を利用者のファイルとして保存したいときだけ save_outputs=true と output_parent_path を指定してください (保存は確認待ちになります)。"
         } else {
-            "このインスタンスでは成果物をファイルとして保存できません。結果は会話の中にだけ残ります。"
+            "このインスタンスでは、成果物を利用者のフォルダへ保存すること (save_outputs) はできません。作業ディレクトリに保存したファイルは、そのまま会話のファイルになります。"
         };
         tool_def(
             "run_code",

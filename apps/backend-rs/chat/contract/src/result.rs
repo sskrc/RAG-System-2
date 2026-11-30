@@ -188,6 +188,12 @@ pub struct CodePayload {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(type = "Array<unknown>"))]
     pub figures: Vec<Value>,
+    /// The other files it left (a deck, a sheet, a PDF), as rows of the
+    /// conversation's files: the conversation takes them in as the call ends,
+    /// as any tool's `generated` (chat-message-edit-branch-2026-11-30.md, run_code).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(type = "Array<unknown>"))]
+    pub generated: Vec<Value>,
     /// Whether its outputs go into the app (a card asks), when they were
     /// asked to.
     #[serde(skip_serializing_if = "Option::is_none")]

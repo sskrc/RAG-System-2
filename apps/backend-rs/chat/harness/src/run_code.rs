@@ -140,7 +140,7 @@ pub fn unique_name(name: &str, taken: &[SandboxInput]) -> String {
 
 /// What the model reads back. The exit status comes first because that is
 /// what decides whether it should try again.
-pub fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: bool, files_kept: bool) -> String {
+pub fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: bool, kept: &[Value]) -> String {
     let mut lines = Vec::new();
     if run.timed_out {
         lines.push("結果: 時間切れで打ち切りました。処理を軽くするか、対象を絞ってください。".to_string());
@@ -180,12 +180,21 @@ pub fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: boo
         // conversation's too: a model that does not know it hands it again
         // with another tool, by a path no folder has
         // (chat-attachments-documents-office-2026-11-29.md B4).
-        let shown = match (figures_shown, files_kept) {
+        let shown = match (figures_shown, kept.is_empty()) {
             (true, _) => " (画像はそのままユーザーの画面に出ています。ほかのファイルも会話のファイルとして画面に出ます。ほかの道具でもう一度渡す必要はありません)",
-            (false, true) => " (会話のファイルとして利用者の画面に出ます。ほかの道具でもう一度渡す必要はありません)",
-            (false, false) => "",
+            (false, false) => " (会話のファイルとして利用者の画面に出ます。ほかの道具でもう一度渡す必要はありません)",
+            (false, true) => "",
         };
         lines.push(format!("作業ディレクトリに残ったファイル: {names}{shown}"));
+        // Each by the id the tools take: a model that knows only the name looks
+        // for the file and does not find it (chat-message-edit-branch-2026-11-30.md).
+        if !kept.is_empty() {
+            let named: Vec<String> = kept
+                .iter()
+                .map(|file| format!("{} {}", file.get("name").and_then(Value::as_str).unwrap_or_default(), super::ports::reference(file.get("id").and_then(Value::as_str).unwrap_or_default())))
+                .collect();
+            lines.push(format!("会話のファイルとしての id (ほかの道具には chat:<id> で渡します): {}", named.join("、")));
+        }
     }
     if run.dropped_outputs > 0 {
         lines.push(format!(
@@ -394,8 +403,10 @@ pub async fn run_code_impl(
     // the calculation: the chart in the conversation is most of the value.
     // Run it, then say why the file did not land.
     let save_requested = as_bool(call.arguments.get("save_outputs")).unwrap_or(false);
+    // The app's folders, not the conversation: what the run left is the
+    // conversation's whatever this says.
     let save_blocked = (save_requested && !sandbox.save_enabled).then_some(
-        "このインスタンスでは成果物をファイルとして保存できません (管理者設定)。結果は会話の中にだけ残ります",
+        "save_outputs (アプリのフォルダへの保存) はこのインスタンスでは使えないので、フォルダには保存していません (管理者設定)。作業ディレクトリに残ったファイルは、上のとおり会話のファイルになっています",
     );
 
     let run = run_python(&code, &inputs, &limits, slot).await?;
@@ -415,7 +426,7 @@ pub async fn run_code_impl(
         &call.name,
         &call.id,
         step,
-        model_report(&run, &input_notes, !figures.is_empty(), !stored.is_empty()),
+        model_report(&run, &input_notes, !figures.is_empty(), &stored),
     );
     result.summary = Some(if run.timed_out {
         "時間切れ".to_string()
@@ -468,7 +479,9 @@ pub async fn run_code_impl(
     // The trace is a JSON column with a size cap, and a column over it is
     // dropped whole. A long generated script must not be what costs the
     // turn its trace, so the panel gets a readable prefix.
-    let mut ran = CodePayload { code: trim_text(&code, 8_000), figures, save_to_app: None };
+    // The files that are no figure, taken into the conversation as the call ends.
+    let generated: Vec<Value> = stored.iter().filter(|file| file.get("kind").and_then(Value::as_str) != Some("image")).cloned().collect();
+    let mut ran = CodePayload { code: trim_text(&code, 8_000), figures, generated, save_to_app: None };
 
     // Only now, and only when asked: the run is over, the bytes are parked,
     // and writing them into the user's tree is a separate decision they
@@ -532,6 +545,35 @@ mod figure_tests {
         let copy = BASE64_STANDARD.decode(&images[0]).unwrap();
         assert!(copy.starts_with(&[0xff, 0xd8]), "a JPEG the converter wrote");
         assert_ne!(copy, png);
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::*;
+    use crate::code_sandbox::SandboxOutput;
+
+    /// What the run left is named to the model by the id the tools take, and a
+    /// save the instance does not allow does not read as if the file were lost
+    /// (chat-message-edit-branch-2026-11-30.md: a model that knew only the name
+    /// looked for its deck, did not find it, and made it again).
+    #[test]
+    fn the_files_a_run_left_are_named_by_their_ids() {
+        let run = SandboxRun {
+            exit_code: Some(0),
+            stdout: "saved".to_string(),
+            stderr: String::new(),
+            timed_out: false,
+            outputs: vec![SandboxOutput { name: "deck_revised.pptx".to_string(), bytes: b"PK".to_vec(), mime: "application/zip".to_string() }],
+            dropped_outputs: 0,
+            duration_ms: 5,
+        };
+        let kept = vec![json!({"id": "file_0123", "name": "deck_revised.pptx", "kind": "document"})];
+        let report = model_report(&run, &[], false, &kept);
+        assert!(report.contains("deck_revised.pptx chat:file_0123"), "{report}");
+        assert!(report.contains("会話のファイルとして利用者の画面に出ます"), "{report}");
+        let nowhere = model_report(&run, &[], false, &[]);
+        assert!(!nowhere.contains("chat:") && !nowhere.contains("画面に出ます"), "only what was filed is said to be on the screen: {nowhere}");
     }
 }
 

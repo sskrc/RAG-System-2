@@ -124,6 +124,69 @@ pub fn is_inline_picture(text: &str) -> bool {
         || (text.len() > 4096 && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')))
 }
 
+/// The share of the model's window a step's prompt may fill: the rest is the
+/// answer's, which a server counts against the same window.
+pub const PROMPT_WINDOW_SHARE: f64 = 0.85;
+/// What is left of an older result's text when the turn has to fit its window.
+const SHORTENED_RESULT_CHARS: usize = 1_500;
+
+/// The turn's messages made to fit the model's window before a step is sent
+/// (chat-message-edit-branch-2026-11-30.md, the pptx that ended in a 502): the
+/// earlier turns were fitted as the turn began (`fit_messages`), but what this
+/// turn's tools brought (a document's pages as pictures, long results) only
+/// grows. Over [`PROMPT_WINDOW_SHARE`] of `window`, the pictures of the older
+/// results go first, then the older results' text is cut short, and last the
+/// newest pictures; each says so, so the model can open them again. Whether
+/// anything was taken out.
+pub fn fit_turn_to_window(messages: &mut [Value], tools: &[Value], window: u64, measured: Option<MeasuredStep>) -> bool {
+    let limit = (window as f64 * PROMPT_WINDOW_SHARE) as u64;
+    let over = |messages: &[Value]| estimate_prompt(prompt_size(messages, tools), measured) > limit;
+    if !over(messages) {
+        return false;
+    }
+    let pictured: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, message)| message.get("images").and_then(Value::as_array).is_some_and(|images| !images.is_empty()))
+        .map(|(at, _)| at)
+        .collect();
+    let drop_pictures = |message: &mut Value| {
+        if let Some(map) = message.as_object_mut() {
+            map.remove("images");
+            let content = map.get("content").and_then(Value::as_str).unwrap_or_default().to_string();
+            map.insert("content".to_string(), Value::String(format!("{content}\n(この結果の画像は、モデルの文脈の窓に収めるため外しました。もう一度見るには、元のファイルを開き直してください)")));
+        }
+    };
+    // The older results' pictures, oldest first.
+    for &at in pictured.iter().take(pictured.len().saturating_sub(1)) {
+        drop_pictures(&mut messages[at]);
+        if !over(messages) {
+            return true;
+        }
+    }
+    // The older results' text, oldest first; the two newest stand.
+    let results: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, message)| message.get("role").and_then(Value::as_str) == Some("tool"))
+        .map(|(at, _)| at)
+        .collect();
+    for &at in results.iter().take(results.len().saturating_sub(2)) {
+        let content = messages[at].get("content").and_then(Value::as_str).unwrap_or_default().to_string();
+        if content.chars().count() > SHORTENED_RESULT_CHARS {
+            let kept: String = content.chars().take(SHORTENED_RESULT_CHARS).collect();
+            messages[at]["content"] = Value::String(format!("{kept}\n…(モデルの文脈の窓に収めるため、ここで切りました)"));
+            if !over(messages) {
+                return true;
+            }
+        }
+    }
+    if let Some(&at) = pictured.last() {
+        drop_pictures(&mut messages[at]);
+    }
+    true
+}
+
 /// What the messages and the tool definitions a step sends come to.
 pub fn prompt_size(messages: &[Value], tools: &[Value]) -> PromptSize {
     fn walk(value: &Value, size: &mut PromptSize) {
@@ -303,6 +366,13 @@ impl<'a> AgentLoop<'a> {
         // server that says what it read only with the reply leaves the gauge
         // on the last step until the answer is done, so the guess goes first
         // (chat-ui-feedback-2026-10-29.md U2).
+        // What this turn's tools brought is made to fit the window first: a step
+        // over it is refused by the model's server, and the turn ends on it.
+        if let Some(window) = self.models.window(self.state).await {
+            if fit_turn_to_window(&mut self.messages, self.tools.schema(), window, self.measured) {
+                tracing::info!(step, window, "AI chat: the turn's results were cut to fit the model's window");
+            }
+        }
         let sent_bytes = if self.streams() { prompt_size(&self.messages, self.tools.schema()) } else { PromptSize::default() };
         if self.streams() && !self.models.says_prompt_first() {
             if let Some(window) = self.models.window(self.state).await {
@@ -1514,5 +1584,38 @@ mod tests {
         assert!(!told[0].contains("直前と同じ"), "the first is new");
         assert!(told[1].contains("直前と同じ引数の呼び出しで、結果も同じでした"), "{}", told[1]);
         assert!(told[2].contains("実行しません") && told[3].contains("実行しません"), "{told:?}");
+    }
+
+    /// A turn whose results outgrow the window is cut to fit before the step is
+    /// sent: the older pictures go first, then the older text, and the newest
+    /// picture last; a turn that fits is left as it is.
+    #[test]
+    fn a_turn_over_the_window_is_cut_to_fit() {
+        let picture = format!("data:image/jpeg;base64,{}", "A".repeat(5000));
+        let tool = |text: &str, pictures: usize| {
+            let mut message = json!({"role": "tool", "tool_call_id": "c", "content": text});
+            if pictures > 0 {
+                message["images"] = json!(vec![picture.clone(); pictures]);
+            }
+            message
+        };
+        let long = "x".repeat(6_000);
+        let mut messages = vec![json!({"role": "user", "content": "deck を直して"}), tool(&long, 3), tool(&long, 3), tool("short", 2)];
+        let fits = |messages: &[Value], window: u64| estimate_prompt(prompt_size(messages, &[]), None) <= (window as f64 * PROMPT_WINDOW_SHARE) as u64;
+        // A window it fits is left alone.
+        let mut wide = messages.clone();
+        assert!(!fit_turn_to_window(&mut wide, &[], 100_000, None));
+        assert_eq!(wide, messages);
+        // One that drops the older pictures is enough.
+        assert!(fit_turn_to_window(&mut messages, &[], 10_000, None));
+        assert!(fits(&messages, 10_000), "{}", estimate_prompt(prompt_size(&messages, &[]), None));
+        assert!(messages[1].get("images").is_none(), "the oldest pictures went first");
+        assert_eq!(messages[3]["images"].as_array().unwrap().len(), 2, "the newest pictures stay");
+        assert!(messages[1]["content"].as_str().unwrap().contains("窓に収めるため外しました"));
+        // A narrower one cuts the older text too, and last the newest pictures.
+        let mut narrow = vec![json!({"role": "user", "content": "q"}), tool(&long, 1), tool(&long, 0), tool(&long, 0), tool("short", 2)];
+        assert!(fit_turn_to_window(&mut narrow, &[], 4_000, None));
+        assert!(narrow[1]["content"].as_str().unwrap().contains("ここで切りました"));
+        assert!(narrow[4].get("images").is_none(), "the newest pictures went last");
     }
 }
