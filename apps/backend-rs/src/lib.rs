@@ -146,7 +146,7 @@ mod mutable_statics {
         // code sandbox's containers.
         ("core/src/util.rs", "SLOTS"),
         ("src/api/editor_collab/mod.rs", "INTEGRATION_SLOTS"),
-        ("src/api/files.rs", "SLOTS"),
+        ("src/api/files/save.rs", "SLOTS"),
         ("src/common/heavy_read.rs", "READ"),
         ("src/common/heavy_read.rs", "STREAM"),
         ("core/src/arbiter/mod.rs", "ARBITER"),

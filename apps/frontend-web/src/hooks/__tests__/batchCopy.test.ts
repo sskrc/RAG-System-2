@@ -17,12 +17,12 @@ describe('chunkInos', () => {
     });
 
     it('is the number the backend refuses past (MAX_BATCH_COPY_INOS)', async () => {
-        const source = backendSource('src/api/files.rs');
+        const source = backendSource('src/api/files/crud.rs');
         expect(source).toContain(`pub const MAX_BATCH_COPY_INOS: usize = ${BATCH_COPY_MAX_INOS};`);
     });
 
     it('moves and empty folders are split at the numbers the backend refuses past', () => {
-        expect(backendSource('src/api/files.rs')).toContain(`pub const MAX_BATCH_MOVE_INOS: usize = ${BATCH_MOVE_MAX_INOS};`);
+        expect(backendSource('src/api/files/crud.rs')).toContain(`pub const MAX_BATCH_MOVE_INOS: usize = ${BATCH_MOVE_MAX_INOS};`);
         expect(backendSource('src/api/upload.rs')).toContain(`pub const MAX_UPLOAD_DIR_PATHS: usize = ${UPLOAD_DIRS_MAX_PATHS};`);
     });
 });

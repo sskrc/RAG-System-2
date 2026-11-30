@@ -1,0 +1,60 @@
+use super::*;
+use crate::api::test_support::{make_inode, test_state};
+use crate::common::inode::{FileKind, Permission};
+use crate::common::metadata::ROOT_INODE;
+
+fn put(state: &Arc<crate::api::ApiState>, inode: Inode) -> Arc<Inode> {
+    let inode = Arc::new(inode);
+    state.metadata.save_inode(inode.clone()).unwrap();
+    state
+        .metadata
+        .link_child(inode.parent_id, &inode.name, inode.id)
+        .unwrap();
+    inode
+}
+
+fn file(id: u64, parent: u64, owner: u32, size: u64) -> Inode {
+    let mut inode = make_inode(id, parent, &format!("f{id}"), FileKind::File, owner);
+    inode.size = size;
+    inode
+}
+
+/// /F (owner 1001) is shared with 1002 by an ACL Read. A file below it
+/// that 1002 cannot see stays out of the size 1002 is shown, however the
+/// size was reached first: the cache is not shared between callers.
+#[test]
+fn a_shared_folder_does_not_report_the_size_of_files_the_reader_cannot_see() {
+    // Inos high enough not to meet another test's rows in the process-wide
+    // size cache.
+    let state = test_state();
+    let mut dir = make_inode(910_001, ROOT_INODE, "F", FileKind::Directory, 1001);
+    dir.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+    let dir = put(&state, dir);
+    let sub = put(
+        &state,
+        make_inode(910_002, dir.id, "sub", FileKind::Directory, 1001),
+    );
+    put(&state, file(910_003, dir.id, 1001, 1000));
+    put(&state, file(910_004, sub.id, 1001, 7000));
+    let mut shared = file(910_005, sub.id, 1001, 20);
+    shared.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+    put(&state, shared);
+    put(&state, file(910_006, dir.id, 1002, 3));
+
+    // The owner asks first, so a cache keyed by the folder alone would
+    // hand the owner's total to the reader.
+    assert_eq!(inode_for_viewer(&state, &dir, 1001).size, 1000 + 7000 + 20);
+    assert_eq!(inode_for_viewer(&state, &dir, 1002).size, 20 + 3);
+    // A folder seen only through what is below it keeps its own size.
+    assert_eq!(inode_for_viewer(&state, &sub, 1002).size, 0);
+    // An admin still sees everything, and asking again changes nothing.
+    assert_eq!(inode_for_viewer(&state, &dir, 0).size, 1000 + 7000 + 20 + 3);
+    assert_eq!(inode_for_viewer(&state, &dir, 1002).size, 20 + 3);
+    // A stranger with no Read on the folder sees none of it.
+    assert_eq!(recursive_sizes(&state, &[dir.id], 1003).get(&dir.id), Some(&0));
+    // The listing's prefetch warms the same viewer's entry.
+    let dirs = [dir.id, sub.id];
+    let warmed = recursive_sizes(&state, &dirs, 1002);
+    assert_eq!(warmed[&dir.id], 20 + 3);
+    assert_eq!(warmed[&sub.id], 20);
+}

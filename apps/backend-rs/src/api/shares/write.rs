@@ -195,7 +195,7 @@ pub async fn upload_public_share_file(
             target_path.as_ref(),
         )?;
         // The share's creator's rights, and written by nobody: a reference in
-        // it is resolved for no one (files.rs `get_file_relative_content`,
+        // it is resolved for no one (files/download.rs `get_file_relative_content`,
         // SR-12).
         let visitor = crate::fsops::OpCtx::new(
             crate::fsops::Actor::ShareVisitor { creator: scope.owner_uid(), token: share.token.clone() },

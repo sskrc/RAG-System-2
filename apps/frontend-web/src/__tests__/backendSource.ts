@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * RAG-System's backend source, for the tests that hold a number, a list or a
  * route of this app to the one the server has: `path` is under
- * `apps/backend-rs` (`src/api/files.rs`, `core/src/media_types.rs`). The
+ * `apps/backend-rs` (`src/api/files/crud.rs`, `core/src/media_types.rs`). The
  * backend is several crates, and a file moves between them; a test that reads
  * one fails by naming the path, not by finding nothing to compare and passing.
  *

@@ -12,7 +12,7 @@
  *
  * What a CSP cannot stop is the frame navigating itself, or a popup the reader
  * clicks. That is why the server also refuses to resolve a reference to a file
- * the document's owner could not read (files.rs `get_file_relative_content`).
+ * the document's owner could not read (files/download.rs `get_file_relative_content`).
  */
 const PREVIEW_CSP = [
     "default-src 'none'",

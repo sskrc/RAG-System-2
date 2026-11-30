@@ -2,12 +2,12 @@ import { isApiError } from '../lib/api';
 
 /**
  * 一括コピーで 1 回の要求に載せられる項目数。バックエンドの MAX_BATCH_COPY_INOS
- * (api/files.rs) と同じ値で、超えると 413 になる (security-review-2026-10-12.md SE-59)。
+ * (api/files/crud.rs) と同じ値で、超えると 413 になる (security-review-2026-10-12.md SE-59)。
  */
 export const BATCH_COPY_MAX_INOS = 1000;
 
 /**
- * 一括移動で 1 回の要求に載せられる項目数。バックエンドの MAX_BATCH_MOVE_INOS (api/files.rs)。
+ * 一括移動で 1 回の要求に載せられる項目数。バックエンドの MAX_BATCH_MOVE_INOS (api/files/crud.rs)。
  * 空のフォルダを作る要求 (`uploadDirs`) のパスの数も同じ値 (MAX_UPLOAD_DIR_PATHS、api/upload.rs)。
  * 超えると 413 になる (github-issues-2-13-2026-11-24.md A4)。
  */
