@@ -196,3 +196,75 @@ ffmpeg と ImageMagick を起こす道 (`run_thumbnail_ffmpeg`・`run_thumbnail_
 - clippy: 0 件。
 - `cargo test -p fs --lib`: 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。このファイルの `video_poster_tests`、
   `generate_whole_thumbnail_data` を呼ぶ `common::thumbnail` と `common::converter_media_tests` の試験 (録画・PPM・巨大な PNG ほか) を含む。
+
+## 4. `workers/rag_index_worker/mod.rs` の `run`
+
+263 行が 130 行になった。索引のワーカーの入口で、起動の支度の後、消す・名前を変える・索引の親・段 (モデルごと) の
+キューを回り続けるループ。
+
+| 段の関数 | 行 | 元の段落 |
+| --- | --- | --- |
+| `reset_worker_at_start` | 16 | 前の自分が持っていたタスクを返してもらう (30 回まで 2 秒おきに) |
+| `give_back_on_stop` | 22 | 止める求めで、持っているものを返して終わるタスクを起こす |
+| `drain_deletions` | 20 | 消すキューを空になるまで |
+| `take_repaths` | 16 | 名前を変えるキューを 1 回分 (`REPATH_PER_TURN` まで)。埋まっていたら `true` |
+| `claim_index_batch` | 9 | 索引の親のキューを 1 回取る |
+| `coordinate_batch` | 31 | 取った親を 1 つずつ振り分けるか仕上げる (埋め込みの場所が無ければ残りを返す) |
+| `wait_while_idle` | 36 | 何も進まなかった回の待ち |
+
+呼ぶ側に残したもの:
+
+- 起動の支度の頭 (`clear_work_dir`・`from_env`・`use_backend_gate`・`BackendClient::new`・埋め込みと Qdrant の支度)。
+  下の番人が `run` の中に `use_backend_gate(` と `BackendClient::new(config.internal_api_url` を探すため、ここは動かさなかった
+  (どのみち順に並ぶ文で、段に分けても読みやすくならない)。
+- ループの頭の設定の読み直し (7 行): ループの 2 つの値 (`remote_flags`・`last_remote_refresh`) に書き直すので、段にすると
+  `&mut` を 2 つ渡して `*` を付けるだけになる。
+- `progressed`・`batch_limit` の計算、`close_idle`、段 (モデルごと) の `dispatch` (4 行)。
+- 段が走っている間の `continue` (`stages.busy()`) は、ループの `continue` なので呼ぶ側に。
+- 索引の親の `LeaseKeeper` (`let _leases = …`) は呼ぶ側の `if` の中に残し、`coordinate_batch` はその後に呼ぶ。リースを守る
+  間 (`if` の終わりまで) は前と同じ。
+
+`return`・`break`・`continue` の行き先: 段の中の `break` は、どれも段の中のループ (`reset_worker_at_start` の `for`、
+`drain_deletions` の `loop`、`coordinate_batch` の `for`) を抜けるもので、前と同じループを抜ける。`run` の `?` 2 つ
+(`from_env`・`ensure_collection`) と `continue` は呼ぶ側に残した。段の中に `return` は無い。
+
+形の決め:
+
+- **関数の中の `const` 4 つ (`TASK_LEASE_SECONDS`・`DELETE_LEASE_SECONDS`・`IDLE_POLL_SECONDS`・`IDLE_WAIT_SECONDS`) を、
+  `run` の真上 (`REPATH_PER_TURN`・`DELETE_BATCH` の後) に、コメントごと移した。** 段の関数から見えるようにするため。
+  値も名前も変えていない。モジュールの私的な定数で、`photo_index_worker.rs` にある同じ名前の `TASK_LEASE_SECONDS` (関数の中) とは
+  別のモジュール。子の片 (`use super::*`) に同じ名前は無い。
+- `give_back_on_stop` は、元の `{ … }` の塊 (クローンを `tokio::spawn` に渡すための塊) の中身で、関数そのものが塊の役をするので
+  塊の `{`・`}` を外した。`let worker_id = worker_id.clone();` は、受け取りが `&str` になったので `worker_id.to_string()` にした
+  (`async move` に渡す同じ `String`)。
+
+文の突き合わせで、移動でない差は上のもののほか、次のものだけだった。ロジックの文の増減は無い。
+
+- 段の関数の宣言・引数・`}`、呼ぶ行。
+- 受け取りを借用にしたための `&` の外し: `claim_now(&backend, …, &worker_id, …)` 3 つ、`process_deletion(&backend, &qdrant, …)`、
+  `process_repath(&config, &backend, &qdrant, …)`、`settle(&backend, …)` 3 つ、`release_batch(&backend, …)`、
+  `coordinate_or_finalize(&config, &backend, &qdrant, task, &remote_flags)`、`backend.reset_worker(&worker_id)` (起動のとき)。
+
+番人:
+
+- **`the_full_token_is_sent_only_after_the_listener_is_checked` (同じファイルの試験)**: `mod.rs` の文字から
+  `pub async fn run()` を探し、そこから最初の `\n}\n` までを `run` の中身として読み、その中の `use_backend_gate(…);` に
+  `Some(crate::common::loopback_owner::BACKEND_UID)` が、`BackendClient::new(config.internal_api_url…;` に
+  `.requiring_listener_owner(crate::common::loopback_owner::BACKEND_UID)` があるかを確かめる (SE-80: 全部の鍵を持つトークンを、
+  聞き手の uid を確かめる前に送らない)。探す 2 つの文は `run` の中に残したので、番人は変えずに意味を保つ。番人の切り方を Python で
+  写して分ける前と後の文字にかけ、どちらも 2 つとも見つかって当たることを確かめた (`run` として読む行は 262 行から 129 行になった)。
+  段の関数は `run` の後ろにあり、`run` の中身の切り方に入らない。
+- `only_run_takes_the_client_with_the_full_token`: このディレクトリの各ファイルで `clients.backend` を数え、`mod.rs` だけ 2 つを許す。
+  2 つとも `run` の中のまま (数は 2)。
+- `the_rust_bodies_of_private_pid_units_catch_sigterm`: `mod.rs` に `process::stop_requested()` があるか。`give_back_on_stop` に移ったが
+  同じ `mod.rs` の中。
+- `core/src/http.rs` の AI のクライアントの表 (`AI_SERVICE_FILES`・`NO_REPLY_READ`) は `mod.rs` を名指す。ファイルは変わらず、
+  `clients.ai` を使う行は増えていない。
+- 段の関数の名前 7 個は、クレートのほかのどこにも無い。
+
+確かめたこと:
+
+- 名前: 元の名前は全部残り、増えたのは段の関数 7 個だけ。関数と段の関数の外の行で元と違うのは、移した `const` 4 つと
+  そのコメントだけ。
+- clippy: 0 件。
+- `cargo test -p fs --lib`: 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。上の 3 つの番人を含む。

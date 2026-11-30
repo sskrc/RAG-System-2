@@ -575,6 +575,15 @@ const REPATH_PER_TURN: usize = 32;
 /// empty.
 const DELETE_BATCH: usize = 64;
 
+// Long enough to cover a whole stage-major batch (video transcription
+// included); a background heartbeat renews it, and it expires on crash
+// so tasks are redelivered.
+const TASK_LEASE_SECONDS: u64 = 3600;
+const DELETE_LEASE_SECONDS: u64 = 600;
+const IDLE_POLL_SECONDS: u64 = 2;
+// How long the server may hold an idle wait open (at most
+// `protocol::MAX_WAIT_SECONDS`).
+const IDLE_WAIT_SECONDS: u64 = crate::services::task_queue::protocol::MAX_WAIT_SECONDS;
 
 pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Downloads a previous run was killed in the middle of.
@@ -612,51 +621,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     );
 
     let worker_id = worker_identity().to_string();
-    // Recover anything our previous incarnation left claimed: its tasks. (Its
-    // windows lapse at the router.)
-    // Retried because the backend often (re)starts at the same moment.
-    for attempt in 0..30u32 {
-        match backend.reset_worker(&worker_id).await {
-            Ok(()) => break,
-            Err(error) => {
-                if attempt == 29 {
-                    tracing::error!(%error, "RAG index worker startup reset failed");
-                }
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        }
-    }
-    // On a stop request: give back what this worker holds, then end. The
-    // unit's body is PID 1 of its namespace, so ending it ends the converters
-    // under it too (open-research-priority-fixes-2026-10-26.md).
-    {
-        let backend = backend.clone();
-        let worker_id = worker_id.clone();
-        let embedding = config.embedding.clone();
-        tokio::spawn(async move {
-            crate::common::process::stop_requested().await;
-            // A wait for the embedding's window ends here.
-            embedding.stop();
-            tracing::info!("RAG index worker: stop requested; returning its tasks");
-            let returned = tokio::time::timeout(Duration::from_secs(10), backend.reset_worker(&worker_id)).await;
-            match returned {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => tracing::warn!(%error, "RAG index worker could not return its tasks; its lease will expire"),
-                Err(_) => tracing::warn!("RAG index worker timed out returning its tasks; its lease will expire"),
-            }
-            crate::common::scratch::clear_work_dir(WORK_KIND);
-            std::process::exit(0);
-        });
-    }
-    // Long enough to cover a whole stage-major batch (video transcription
-    // included); a background heartbeat renews it, and it expires on crash
-    // so tasks are redelivered.
-    const TASK_LEASE_SECONDS: u64 = 3600;
-    const DELETE_LEASE_SECONDS: u64 = 600;
-    const IDLE_POLL_SECONDS: u64 = 2;
-    // How long the server may hold an idle wait open (at most
-    // `protocol::MAX_WAIT_SECONDS`).
-    const IDLE_WAIT_SECONDS: u64 = crate::services::task_queue::protocol::MAX_WAIT_SECONDS;
+    reset_worker_at_start(&backend, &worker_id).await;
+    give_back_on_stop(&config, &backend, &worker_id);
 
     // The backend's queue, for the batches that outlive a pass.
     let queue: std::sync::Arc<dyn QueueClient> = std::sync::Arc::new(backend.clone());
@@ -682,24 +648,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
         // Deletions first: cheap, no GPU involved, highest priority.
         if ingesting {
-            loop {
-                let tasks = match claim_now(&backend, DELETE_QUEUE_NAME, &worker_id, DELETE_LEASE_SECONDS, DELETE_BATCH).await {
-                    Ok(tasks) => tasks,
-                    Err(error) => {
-                        tracing::error!(queue = DELETE_QUEUE_NAME, %error, "RAG index worker claim error");
-                        tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
-                        break;
-                    }
-                };
-                let drained = tasks.len() < DELETE_BATCH;
-                for task in tasks {
-                    let success = process_deletion(&backend, &qdrant, &task).await;
-                    settle(&backend, &task, success.then_some(Ack::OK), "rag_delete failed").await;
-                }
-                if drained {
-                    break;
-                }
-            }
+            drain_deletions(&backend, &qdrant, &worker_id).await;
         }
 
         // Renames / moves next: a payload update plus at most one embedding,
@@ -710,20 +659,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let repaths_left = if !ingesting {
             false
         } else {
-            match claim_now(&backend, REPATH_QUEUE_NAME, &worker_id, DELETE_LEASE_SECONDS, REPATH_PER_TURN).await {
-                Ok(tasks) => {
-                    let full = tasks.len() == REPATH_PER_TURN;
-                    for task in tasks {
-                        let success = process_repath(&config, &backend, &qdrant, &task).await;
-                        settle(&backend, &task, success.then_some(Ack::OK), "rag_repath failed").await;
-                    }
-                    full
-                }
-                Err(error) => {
-                    tracing::error!(queue = REPATH_QUEUE_NAME, %error, "RAG index worker repath claim error");
-                    false
-                }
-            }
+            take_repaths(&config, &backend, &qdrant, &worker_id).await
         };
 
         let batch_limit = remote_flags.settings.ai_index_batch_size.max(1) as usize;
@@ -739,39 +675,12 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let coordinated = if !ingesting {
             Vec::new()
         } else {
-            match claim_now(&backend, INDEX_QUEUE_NAME, &worker_id, TASK_LEASE_SECONDS, batch_limit).await {
-                Ok(tasks) => tasks,
-                Err(error) => {
-                    tracing::error!(queue = INDEX_QUEUE_NAME, %error, "RAG index worker claim error");
-                    Vec::new()
-                }
-            }
+            claim_index_batch(&backend, &worker_id, batch_limit).await
         };
         if !coordinated.is_empty() {
             progressed = true;
             let _leases = LeaseKeeper::start(queue.clone(), &coordinated, &worker_id, TASK_LEASE_SECONDS);
-            for (index, task) in coordinated.iter().enumerate() {
-                tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
-                match coordinate_or_finalize(&config, &backend, &qdrant, task, &remote_flags).await
-                {
-                    CoordinationOutcome::Finalized { success, ack } => {
-                        settle(&backend, task, success.then_some(ack), "rag_index failed").await;
-                    }
-                    CoordinationOutcome::SpawnedChildren => {
-                        // The parent is now 'waiting' server-side and
-                        // reactivates when the last child reports in.
-                    }
-                    CoordinationOutcome::WaitsForRoom => {
-                        // No window for the embedding: this file and the rest
-                        // of the batch go back at once, attempts unspent
-                        // (the embedding's gate stays shut for a while).
-                        release_batch(&backend, &coordinated[index..], "AI-Router has no room for the embedding").await;
-                        // The gate looks again, and finds the embedding shut.
-                        gate.checked = None;
-                        break;
-                    }
-                }
-            }
+            coordinate_batch(&config, &backend, &qdrant, &coordinated, &remote_flags, &mut gate).await;
         }
 
         // The embedding's window goes back when nothing has been embedded for
@@ -802,41 +711,176 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
 
         if !progressed {
-            // Idle: the backend holds a request open until a queue this
-            // loop takes from has work. The stages' own queues are not in it:
-            // a stage whose window the router has not given has work it
-            // cannot start (`blocked`).
-            let request = WaitRequest {
-                queues: [DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME].map(str::to_string).to_vec(),
-                wait_seconds: IDLE_WAIT_SECONDS,
-            };
-            // While the parents wait for the embedding or Qdrant, their
-            // queues' work does not end the wait: it runs its length, and the
-            // next round asks the gate again.
-            let queued = async {
-                if ingesting {
-                    backend.wait(&request).await.map(|_| ())
-                } else {
-                    tokio::time::sleep(Duration::from_secs(IDLE_WAIT_SECONDS)).await;
-                    Ok(())
+            wait_while_idle(&backend, ingesting, blocked).await;
+        }
+    }
+}
+
+/// Recovers what this worker's previous incarnation left claimed.
+async fn reset_worker_at_start(backend: &BackendClient, worker_id: &str) {
+    // Recover anything our previous incarnation left claimed: its tasks. (Its
+    // windows lapse at the router.)
+    // Retried because the backend often (re)starts at the same moment.
+    for attempt in 0..30u32 {
+        match backend.reset_worker(worker_id).await {
+            Ok(()) => break,
+            Err(error) => {
+                if attempt == 29 {
+                    tracing::error!(%error, "RAG index worker startup reset failed");
                 }
-            };
-            let waited = if !blocked {
-                queued.await
-            } else {
-                // A stage has work and no window yet: ask again soon (the
-                // router keeps the demand for a minute, which is how the
-                // stage keeps its place).
-                tokio::select! {
-                    queued = queued => queued,
-                    _ = tokio::time::sleep(BLOCKED_RETRY) => Ok(()),
-                }
-            };
-            if let Err(error) = waited {
-                tracing::error!(%error, "RAG index worker idle wait failed");
-                tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+                tokio::time::sleep(Duration::from_secs(2)).await;
             }
         }
+    }
+}
+
+/// Starts the task that, on a stop request, gives back what this worker
+/// holds and ends the process.
+fn give_back_on_stop(config: &RuntimeConfig, backend: &BackendClient, worker_id: &str) {
+    // On a stop request: give back what this worker holds, then end. The
+    // unit's body is PID 1 of its namespace, so ending it ends the converters
+    // under it too (open-research-priority-fixes-2026-10-26.md).
+    let backend = backend.clone();
+    let worker_id = worker_id.to_string();
+    let embedding = config.embedding.clone();
+    tokio::spawn(async move {
+        crate::common::process::stop_requested().await;
+        // A wait for the embedding's window ends here.
+        embedding.stop();
+        tracing::info!("RAG index worker: stop requested; returning its tasks");
+        let returned = tokio::time::timeout(Duration::from_secs(10), backend.reset_worker(&worker_id)).await;
+        match returned {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(%error, "RAG index worker could not return its tasks; its lease will expire"),
+            Err(_) => tracing::warn!("RAG index worker timed out returning its tasks; its lease will expire"),
+        }
+        crate::common::scratch::clear_work_dir(WORK_KIND);
+        std::process::exit(0);
+    });
+}
+
+/// Takes the delete queue until it is empty (or a claim fails).
+async fn drain_deletions(backend: &BackendClient, qdrant: &Qdrant, worker_id: &str) {
+    loop {
+        let tasks = match claim_now(backend, DELETE_QUEUE_NAME, worker_id, DELETE_LEASE_SECONDS, DELETE_BATCH).await {
+            Ok(tasks) => tasks,
+            Err(error) => {
+                tracing::error!(queue = DELETE_QUEUE_NAME, %error, "RAG index worker claim error");
+                tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+                break;
+            }
+        };
+        let drained = tasks.len() < DELETE_BATCH;
+        for task in tasks {
+            let success = process_deletion(backend, qdrant, &task).await;
+            settle(backend, &task, success.then_some(Ack::OK), "rag_delete failed").await;
+        }
+        if drained {
+            break;
+        }
+    }
+}
+
+/// One turn of the repath queue (at most [`REPATH_PER_TURN`]). `true` when
+/// the turn was full, so more may be waiting.
+async fn take_repaths(config: &RuntimeConfig, backend: &BackendClient, qdrant: &Qdrant, worker_id: &str) -> bool {
+    match claim_now(backend, REPATH_QUEUE_NAME, worker_id, DELETE_LEASE_SECONDS, REPATH_PER_TURN).await {
+        Ok(tasks) => {
+            let full = tasks.len() == REPATH_PER_TURN;
+            for task in tasks {
+                let success = process_repath(config, backend, qdrant, &task).await;
+                settle(backend, &task, success.then_some(Ack::OK), "rag_repath failed").await;
+            }
+            full
+        }
+        Err(error) => {
+            tracing::error!(queue = REPATH_QUEUE_NAME, %error, "RAG index worker repath claim error");
+            false
+        }
+    }
+}
+
+/// One claim of the index queue, for the coordinator / finalize pass.
+async fn claim_index_batch(backend: &BackendClient, worker_id: &str, batch_limit: usize) -> Vec<Task> {
+    match claim_now(backend, INDEX_QUEUE_NAME, worker_id, TASK_LEASE_SECONDS, batch_limit).await {
+        Ok(tasks) => tasks,
+        Err(error) => {
+            tracing::error!(queue = INDEX_QUEUE_NAME, %error, "RAG index worker claim error");
+            Vec::new()
+        }
+    }
+}
+
+/// Fans out or finalizes each claimed task in turn. When the embedding has
+/// no room, the rest of the batch goes back and the gate looks again.
+async fn coordinate_batch(
+    config: &RuntimeConfig,
+    backend: &BackendClient,
+    qdrant: &Qdrant,
+    coordinated: &[Task],
+    remote_flags: &RemoteFlags,
+    gate: &mut IngestionGate,
+) {
+    for (index, task) in coordinated.iter().enumerate() {
+        tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
+        match coordinate_or_finalize(config, backend, qdrant, task, remote_flags).await
+        {
+            CoordinationOutcome::Finalized { success, ack } => {
+                settle(backend, task, success.then_some(ack), "rag_index failed").await;
+            }
+            CoordinationOutcome::SpawnedChildren => {
+                // The parent is now 'waiting' server-side and
+                // reactivates when the last child reports in.
+            }
+            CoordinationOutcome::WaitsForRoom => {
+                // No window for the embedding: this file and the rest
+                // of the batch go back at once, attempts unspent
+                // (the embedding's gate stays shut for a while).
+                release_batch(backend, &coordinated[index..], "AI-Router has no room for the embedding").await;
+                // The gate looks again, and finds the embedding shut.
+                gate.checked = None;
+                break;
+            }
+        }
+    }
+}
+
+/// Idle: waits until a queue this loop takes from has work (or, while a
+/// stage waits for its window, a short while).
+async fn wait_while_idle(backend: &BackendClient, ingesting: bool, blocked: bool) {
+    // Idle: the backend holds a request open until a queue this
+    // loop takes from has work. The stages' own queues are not in it:
+    // a stage whose window the router has not given has work it
+    // cannot start (`blocked`).
+    let request = WaitRequest {
+        queues: [DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME].map(str::to_string).to_vec(),
+        wait_seconds: IDLE_WAIT_SECONDS,
+    };
+    // While the parents wait for the embedding or Qdrant, their
+    // queues' work does not end the wait: it runs its length, and the
+    // next round asks the gate again.
+    let queued = async {
+        if ingesting {
+            backend.wait(&request).await.map(|_| ())
+        } else {
+            tokio::time::sleep(Duration::from_secs(IDLE_WAIT_SECONDS)).await;
+            Ok(())
+        }
+    };
+    let waited = if !blocked {
+        queued.await
+    } else {
+        // A stage has work and no window yet: ask again soon (the
+        // router keeps the demand for a minute, which is how the
+        // stage keeps its place).
+        tokio::select! {
+            queued = queued => queued,
+            _ = tokio::time::sleep(BLOCKED_RETRY) => Ok(()),
+        }
+    };
+    if let Err(error) = waited {
+        tracing::error!(%error, "RAG index worker idle wait failed");
+        tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
     }
 }
 
