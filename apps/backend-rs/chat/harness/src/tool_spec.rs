@@ -16,7 +16,7 @@
 use super::*;
 use ai_contract::ai_services::{Family, ServiceKind};
 use ai_contract::engine::SeparationModel;
-use ai_router_client::engines::{MeshEngines, MusicEngine};
+use ai_router_client::engines::{MeshEngines, MusicEngine, UpscaleModel};
 use ai_host_contract::tool_policy::{ToolPolicy, ToolProvider as P};
 
 // A tool's failure is the contract's: the app's tools answer with it too.
@@ -181,6 +181,13 @@ pub trait Reachability: Send + Sync {
     fn separation_models(&self) -> &[SeparationModel] {
         &[]
     }
+
+    /// The upscale models AI-Router said its machine has (`GET /v1/engines`,
+    /// `upscale.models`), the first being its default: what `image_upscale` offers
+    /// and holds a call to. Not known (empty, the default): no model is named.
+    fn upscale_models(&self) -> &[UpscaleModel] {
+        &[]
+    }
 }
 
 impl<T: Reachability + ?Sized> Reachability for Arc<T> {
@@ -202,6 +209,10 @@ impl<T: Reachability + ?Sized> Reachability for Arc<T> {
 
     fn separation_models(&self) -> &[SeparationModel] {
         (**self).separation_models()
+    }
+
+    fn upscale_models(&self) -> &[UpscaleModel] {
+        (**self).upscale_models()
     }
 }
 

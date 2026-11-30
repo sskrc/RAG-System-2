@@ -72,6 +72,12 @@ impl Liveness {
         self.app.router().separation_models()
     }
 
+    /// The upscale models AI-Router last said (`GET /v1/engines`, `upscale.models`),
+    /// the first being its default: what `image_upscale` names. Empty before it has said.
+    pub fn upscale_models(&self) -> Vec<ai_router_client::engines::UpscaleModel> {
+        self.app.router().upscale_models()
+    }
+
     /// [`Self::router`], and while no round has asked yet, the first answer
     /// waited for `max` at most (a turn's start).
     pub async fn router_waiting(&self, max: Duration) -> RouterNow {

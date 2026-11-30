@@ -22,11 +22,17 @@
   いつも先頭のモデルになっていた)。AI-Router が何も言っていないときは、欄をそのまま送って AI-Router に任せる。
 - 試験 `a_separation_names_the_models_ai_router_said_and_sends_the_one_asked_for`。
 
+## U1: image_upscale (同じ日の後から)
+
+- 利用者の指示: 高解像度化のモデルを指定できるようにする。S1 と同じ道 (`Reachability::upscale_models`・`ChatReach::upscale`・
+  `Liveness::upscale_models`) で、AI-Router が言う `upscale.models` (`id`・`scale`・`label`・`description`) を道具に渡す。
+- `upscale_model` を言われたモデルの id の enum にし、説明にモデルごとの倍率と言葉、既定のモデルを書いた。外れた id は頼む前に
+  モデルが直せる誤りにする (`upscale_params`)。AI-Router が何も言っていないときは、そのまま送って AI-Router に任せる。
+- 試験 `an_upscale_names_the_models_ai_router_said_and_sends_the_one_asked_for`。`cargo test -p fs --lib ai_chat::turns` 59 件・
+  harness 291 件、clippy 0 件。
+
 ## 確かめたこと
 
 - `cargo clippy --workspace --all-targets -- -D warnings` 0 件。`cargo test -p ai-harness --lib` 291 件、`cargo test -p fs --lib` 1,644 件 (1 ignored)。
 - 本物のモデルと AI-Router では、まだ試していない。
 
-## 気づいたこと (直していない)
-
-- `image_upscale` の `upscale_model` も「高解像度化のモデル (省略可)」だけで、AI-Router の言うモデル (`upscale.models`) を道具に示していない。同じ形の問題。

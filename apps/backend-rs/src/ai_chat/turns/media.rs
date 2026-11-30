@@ -150,8 +150,43 @@ fn def_convert(_: &Offer) -> ToolDef {
     )
 }
 
-fn def_upscale(_: &Offer) -> ToolDef {
-    tool_def(UPSCALE, "画像を高解像度化し、新しいファイルを作ります。作ったファイルは chat:<id> で返ります。", target_schema(json!({"upscale_model": {"type": "string", "description": "高解像度化のモデル (省略可)。"}}), &[]))
+/// `image_upscale`'s definition: the models AI-Router said (`GET /v1/engines`,
+/// `upscale.models`), with the scale and the words its upscaler gives each, the
+/// first being its default. Not said: the field without the list.
+fn def_upscale(offer: &Offer) -> ToolDef {
+    let models = offer.liveness.upscale_models();
+    let mut description = "画像を高解像度化し、新しいファイルを作ります。作ったファイルは chat:<id> で返ります。".to_string();
+    let mut model = json!({"type": "string", "description": "高解像度化のモデルの id (省略すると先頭のモデル)。"});
+    if let Some(first) = models.first() {
+        let each: Vec<String> = models
+            .iter()
+            .map(|model| {
+                let words = [model.label.trim(), model.description.trim()].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("、");
+                format!("{} ({} 倍{})", model.id, model.scale, if words.is_empty() { String::new() } else { format!("、{}", trim_text(&words, 80)) })
+            })
+            .collect();
+        description.push_str(&format!("モデル (upscale_model) は次から選べます: {}。省略すると {} です。", each.join("。"), first.id));
+        model["enum"] = json!(models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>());
+    }
+    tool_def(UPSCALE, &description, target_schema(json!({"upscale_model": model}), &[]))
+}
+
+/// What an upscale asks AI-Router (`params` of an `upscale` job): the model the
+/// call named, one AI-Router said (`upscale.models`) before anything is asked (a
+/// call out of them is the model's to correct). Nothing said: as given, for
+/// AI-Router to judge.
+fn upscale_params(models: &[ai_router_client::engines::UpscaleModel], args: &Value) -> Result<Value, Failure> {
+    let Some(value) = args.get("upscale_model").filter(|value| !value.is_null()) else {
+        return Ok(json!({}));
+    };
+    let Some(id) = value.as_str().map(str::trim).filter(|id| !id.is_empty()) else {
+        return Err(Failure::retryable("upscale_model はモデルの id (文字列) です"));
+    };
+    if !models.is_empty() && !models.iter().any(|model| model.id == id) {
+        let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
+        return Err(Failure::retryable(format!("upscale_model は {} のどれかです", ids.join("・"))));
+    }
+    Ok(json!({"upscale_model": id}))
 }
 
 /// `separate_audio`'s definition: the models AI-Router said (`GET /v1/engines`,
@@ -1063,7 +1098,10 @@ impl ChatMedia {
             FRAMES => self.frames(args).await,
             CONVERT => self.convert(args).await,
             IMAGE => self.pictures(args, call_id).await,
-            UPSCALE => self.job(JobKind::Upscale, Some(target()?), None, some(&["upscale_model"]), &[Kind::Image], call_id).await,
+            UPSCALE => {
+                let params = upscale_params(self.reach.upscale_models(), args)?;
+                self.job(JobKind::Upscale, Some(target()?), None, params, &[Kind::Image], call_id).await
+            }
             SEPARATE => {
                 let params = separation_params(self.reach.separation_models(), args)?;
                 self.job(JobKind::Separation, Some(target()?), None, params, &[Kind::Audio, Kind::Video], call_id).await
@@ -1584,6 +1622,37 @@ mod tests {
         assert_eq!(parameters["properties"]["seed"]["maximum"], json!(2_147_483_647u64));
         assert_eq!(parameters["required"], json!(["target"]));
         assert!(parameters["properties"].get("mc_resolution").is_none());
+    }
+
+    /// A machine whose AI-Router said these upscale models.
+    struct Upscalers(Vec<ai_router_client::engines::UpscaleModel>);
+    impl ai_harness::Reachability for Upscalers {
+        fn deployment(&self) -> &dyn ai_harness::Deployment {
+            static MACHINE: std::sync::OnceLock<ai_harness::FixedDeployment> = std::sync::OnceLock::new();
+            MACHINE.get_or_init(Default::default)
+        }
+        fn upscale_models(&self) -> &[ai_router_client::engines::UpscaleModel] {
+            &self.0
+        }
+    }
+
+    /// `image_upscale` names the models AI-Router said, their scale and words, and
+    /// sends the one asked for, held to them (chat-http-image-context-separation-2026-11-30.md, U1).
+    #[test]
+    fn an_upscale_names_the_models_ai_router_said_and_sends_the_one_asked_for() {
+        let model = |id: &str, scale: u32, label: &str| ai_router_client::engines::UpscaleModel { id: id.to_string(), scale, label: label.to_string(), description: String::new() };
+        let models = vec![model("realesrgan-x4plus", 4, "写真"), model("realesrgan-x4plus-anime", 4, "イラスト")];
+        let settings = TurnSettings::default();
+        let definition = def_upscale(&Offer::new(&settings, &Upscalers(models.clone()), &[]));
+        assert_eq!(definition.parameters["properties"]["upscale_model"]["enum"], json!(["realesrgan-x4plus", "realesrgan-x4plus-anime"]));
+        assert!(definition.description.contains("realesrgan-x4plus-anime (4 倍、イラスト)") && definition.description.contains("省略すると realesrgan-x4plus"), "{}", definition.description);
+        assert!(def_upscale(&Offer::new(&settings, &Upscalers(Vec::new()), &[])).parameters["properties"]["upscale_model"].get("enum").is_none());
+        assert_eq!(upscale_params(&models, &json!({"target": "chat:a"})).ok(), Some(json!({})), "AI-Router's default");
+        assert_eq!(upscale_params(&models, &json!({"upscale_model": " realesrgan-x4plus-anime "})).ok(), Some(json!({"upscale_model": "realesrgan-x4plus-anime"})));
+        for bad in [json!({"upscale_model": "waifu"}), json!({"upscale_model": 2}), json!({"upscale_model": ""})] {
+            assert!(upscale_params(&models, &bad).err().is_some_and(|failure| failure.retryable), "{bad}");
+        }
+        assert_eq!(upscale_params(&[], &json!({"upscale_model": "x"})).ok(), Some(json!({"upscale_model": "x"})), "nothing said: AI-Router judges");
     }
 
     /// A machine whose AI-Router said these separation models.

@@ -190,7 +190,7 @@ pub async fn start(state: Engine, token: Caller, conversation: &str, body: TurnB
     for record in given {
         files.give(record);
     }
-    let reach = Arc::new(ChatReach { deployment: turns.deployment.clone(), router: router.and_then(Result::ok), music: turns.liveness.music_engines(), mesh: turns.liveness.mesh_engines(), separation: turns.liveness.separation_models() });
+    let reach = Arc::new(ChatReach { deployment: turns.deployment.clone(), router: router.and_then(Result::ok), music: turns.liveness.music_engines(), mesh: turns.liveness.mesh_engines(), separation: turns.liveness.separation_models(), upscale: turns.liveness.upscale_models() });
     own.tools = Some(Arc::new(ChatMedia::with_progress(turns.clone(), files.clone(), reach.clone(), settings.clone(), Some(events.clone()))));
     let mut hosts = own.build(&callers).map_err(|error| invalid(error.code()))?;
     hosts.timeout = turns.config.host_call();
