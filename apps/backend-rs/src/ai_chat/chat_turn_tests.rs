@@ -115,6 +115,12 @@ async fn a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept() {
     assert!(body["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "read_file"), "the files' tools are ours to run");
     assert!(body["app_prompt"]["identity"].as_str().unwrap().contains("RAG"), "the app says what it is, in the rules");
     assert!(body["app_prompt"]["rules"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().contains("read_file")), "and how its tools are used");
+    // No page is open: every tool is loaded when asked, and its lines are read then (chat-tools-on-demand-2026-11-30.md).
+    assert!(body["tools"].as_array().unwrap().iter().all(|tool| tool.get("up_front").is_none()), "nothing up front: {}", body["tools"]);
+    assert!(body["app_prompt"]["tool_guides"]["read_file"][0].as_str().unwrap().starts_with("read_file は"));
+    assert!(body["app_prompt"]["tool_guides"]["browser_click"][0].as_str().unwrap().starts_with("browser_click は"));
+    let rules: ai_host_contract::contract::AppRules = serde_json::from_value(body["app_prompt"].clone()).unwrap();
+    assert!(rules.within_limits(), "the engine takes the rules: {} lines, {} tools guided", rules.rules.len(), rules.tool_guides.len());
     assert_eq!(body["instructions"], "", "what the user wrote of their own is all that is in `instructions`");
     assert_eq!(body["approval_mode"], "ask");
     assert_eq!(body["end_user"], BOB.to_string(), "the turn names the user it is for");
@@ -220,7 +226,7 @@ async fn a_turn_carries_the_users_memory_and_its_tools() {
     assert_eq!(body["memory"], format!("[{}] 表で答えてほしい", kept.id));
     let tools: Vec<&str> = body["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
     assert!(tools.contains(&"memory_save") && tools.contains(&"memory_forget"), "{tools:?}");
-    assert!(body["app_prompt"]["rules"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().starts_with("memory_save は")));
+    assert!(body["app_prompt"]["tool_guides"]["memory_save"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().starts_with("memory_save は")), "read when the tool is loaded");
 
     state.app.ai_chat_store.set_memory_enabled(BOB, false).unwrap();
     line.plan(vec![started(), ended("done", "はい", json!([]))]);

@@ -67,10 +67,14 @@ pub struct HostToolSpec {
     /// a card of the arguments and calls `Execute` alone.
     #[serde(default)]
     pub preview: bool,
-    /// Named in one line, its definition loaded when the model asks
-    /// (`tool_search`): for the tools a turn seldom needs.
-    #[serde(default)]
-    pub defer: bool,
+    /// Given in full from the turn's start. Every other tool starts named in
+    /// one line of the prompt, its definition loaded when the model asks
+    /// (`tool_search`) or calls it by name: the app says this of a tool for
+    /// one turn, not of the tool (the browser's main tools, in a conversation
+    /// whose page is open: chat-tools-on-demand-2026-11-30.md).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+    pub up_front: bool,
     /// The name the screen shows for a call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<String>,
@@ -107,7 +111,7 @@ pub struct HostToolSpec {
 
 impl HostToolSpec {
     /// A tool that runs at once and reads nothing: the plain form
-    /// (`approval: none`, no preview, not deferred, no drafts).
+    /// (`approval: none`, no preview, loaded when asked, no drafts).
         pub fn new(name: impl Into<String>, description: impl Into<String>, input_schema: Value) -> Self {
         Self {
             name: name.into(),
@@ -116,7 +120,7 @@ impl HostToolSpec {
             approval: HostApproval::None,
             reads: false,
             preview: false,
-            defer: false,
+            up_front: false,
             display: None,
             target_args: Vec::new(),
             family: None,
@@ -308,9 +312,10 @@ pub struct AppRules {
     pub child_rules: Vec<String>,
     /// Lines the app puts under a tool's own guide, by the tool's name: the
     /// model reads them only where it reads the tool's guide (the prompt of a
-    /// turn that has the tool loaded, and `tool_search`'s answer that loads a
-    /// deferred one), so a turn that never uses the tool does not carry them
-    /// (chat-design-memory-schedule-2026-11-23.md).
+    /// turn that has the tool up front, and the answer that loads it), so a
+    /// turn that never uses the tool does not carry them
+    /// (chat-design-memory-schedule-2026-11-23.md). An app's tool that is not
+    /// up front has its lines here (chat-tools-on-demand-2026-11-30.md).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub tool_guides: std::collections::BTreeMap<String, Vec<String>>,
 }
@@ -326,7 +331,9 @@ impl AppRules {
         fits(&self.rules)
             && fits(&self.cautions)
             && fits(&self.child_rules)
-            && self.tool_guides.len() <= Self::MAX_LINES
+            // The guides are by tool, one for each tool a request may carry: every app's tool
+            // that is not up front has its lines there (chat-tools-on-demand-2026-11-30.md).
+            && self.tool_guides.len() <= crate::turn_api::MAX_HOST_TOOLS
             && self.tool_guides.iter().all(|(name, lines)| name.chars().count() <= 128 && fits(lines))
             && self.identity.as_ref().is_none_or(|identity| identity.chars().count() <= Self::MAX_LINE_CHARS)
     }

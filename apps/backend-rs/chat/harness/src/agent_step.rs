@@ -1031,7 +1031,7 @@ mod tests {
         let text = told["content"].as_str().unwrap();
         assert_eq!(told["role"], "user");
         assert!(text.contains("空でした") && text.contains(TOOL_SEARCH_TOOL) && text.contains("そのままでは呼べません: ") && text.contains("run_code"), "{text}");
-        assert!(text.find(TODO_TOOL_NAME).unwrap() < text.find("そのままでは呼べません").unwrap(), "what is loaded, then what is not: {text}");
+        assert!(text.find(TOOL_SEARCH_TOOL).unwrap() < text.find("そのままでは呼べません").unwrap() && text.find("そのままでは呼べません").unwrap() < text.find(TODO_TOOL_NAME).unwrap(), "what is loaded, then what is not: {text}");
         match agent.step(2).await {
             StepEnd::Answer(answer) => assert!(answer.trim().is_empty(), "once: the second is taken as it is"),
             _ => panic!("sent back once only"),
@@ -1187,7 +1187,9 @@ mod tests {
         let mut calls = list_calls(5);
         calls[2] = json!({"index": 2, "id": "c3", "function": {"name": "todo_write", "arguments": json!({"todos": [{"content": "x", "status": "completed"}]}).to_string()}});
         let (state, models) = reads_context(vec![json!({"tool_calls": calls})], 4).await;
-        let tools = ToolSet::for_turn_with(&state, None, &files_hosts()).await;
+        let mut tools = ToolSet::for_turn_with(&state, None, &files_hosts()).await;
+        // The checklist loaded, as after a search for it.
+        assert!(tools.load(TODO_TOOL_NAME).is_some());
         let (tx, mut rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
         let messages = vec![json!({"role": "user", "content": "見て"})];
@@ -1293,7 +1295,7 @@ mod tests {
         for (tool, ask, read_only) in seeded {
             let name = format!("mcp__srv__{tool}");
             state.chat.mcp.seed_for_test(&name, mapping(tool, ask, read_only)).await;
-            offered.push(ToolDef { name, description: String::new(), parameters: json!({"type": "object", "properties": {}}), defer: None });
+            offered.push(ToolDef { name, description: String::new(), parameters: json!({"type": "object", "properties": {}}), up_front: false });
         }
         let mut tools = ToolSet::from_offered(offered, files_hosts().index());
         for (tool, _, _) in seeded {
@@ -1399,7 +1401,7 @@ mod tests {
         }
 
         fn tools(&self) -> Vec<HostToolSpec> {
-            vec![HostToolSpec { reads: self.0, ..HostToolSpec::new("find_doc", "d", json!({"type": "object"})) }]
+            vec![HostToolSpec { reads: self.0, up_front: true, ..HostToolSpec::new("find_doc", "d", json!({"type": "object"})) }]
         }
 
         async fn call(&self, call: HostToolCall) -> HostToolOutcome {
@@ -1553,7 +1555,8 @@ mod tests {
     /// after two refusals the turn stops and says why.
     #[tokio::test]
     async fn a_call_asked_again_and_again_unchanged_stops_the_turn() {
-        let call = json!({"tool_calls": [{"index": 0, "id": "c", "function": {"name": "tool_search", "arguments": "{\"query\": \"write\"}"}}]});
+        // A search that finds nothing to load: the same answer each time.
+        let call = json!({"tool_calls": [{"index": 0, "id": "c", "function": {"name": "tool_search", "arguments": "{\"query\": \"天気\"}"}}]});
         let base = scripted_model(vec![call.clone(); 8]).await;
         let chat = test_chat();
         chat.settings.edit(|layer| {

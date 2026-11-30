@@ -60,44 +60,44 @@ fn model_to_ask(state: &ServerChat, capabilities: Option<&ai_host_contract::capa
 }
 
 /// The app's rules for the turn (`app_prompt` of the request): who the assistant is, how
-/// the files' tools are used (their guides), what to be wary of. They stand among the turn's
+/// the tools are used (their guides), what to be wary of. They stand among the turn's
 /// own rules, above the user's instructions.
+///
+/// A tool's guide goes where the model reads the tool: among the rules when the turn gives the
+/// tool up front, else under the tool (`tool_guides`), read when the model loads it
+/// (chat-tools-on-demand-2026-11-30.md).
 pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
     let mut rules = base_rules();
     // How a design is made, under the design tools' own guides: only a turn
     // that loads them reads it (chat-design-memory-schedule-2026-11-23.md I1).
     rules.tool_guides = super::design::tool_guides();
     rules.rules.push(super::design::POINTER.to_string());
-    for tool in FileTool::ALL {
-        let facts = tool.facts();
-        if offered.iter().any(|offer| offer.name == facts.name) {
-            rules.rules.extend(facts.guide.iter().map(|line| line.to_string()));
-        }
-    }
-    // The browser's deferred tools, like the schedules': their lines go with their guides, read
-    // only by a turn that loads them (browser-tools-more-2026-11-29.md L12).
-    for tool in BrowserTool::ALL {
-        if offered.iter().any(|offer| offer.name == tool.name()) {
-            let lines = tool.guide().iter().map(|line| line.to_string());
-            if tool.host_spec().defer {
-                rules.tool_guides.insert(tool.name().to_string(), lines.collect());
-            } else {
-                rules.rules.extend(lines);
-            }
-        }
-    }
-    for tool in super::memory::MemoryTool::ALL {
-        if offered.iter().any(|offer| offer.name == tool.name()) {
-            rules.rules.extend(tool.guide().iter().map(|line| line.to_string()));
-        }
-    }
-    // The schedules' tools are deferred: their lines go with their guides.
-    for tool in super::schedules::ScheduleTool::ALL {
-        if offered.iter().any(|offer| offer.name == tool.name()) {
-            rules.tool_guides.insert(tool.name().to_string(), tool.guide().iter().map(|line| line.to_string()).collect());
+    for offer in offered {
+        let lines = guide_of(&offer.name).iter().map(|line| line.to_string());
+        if offer.up_front {
+            rules.rules.extend(lines);
+        } else if !guide_of(&offer.name).is_empty() {
+            rules.tool_guides.entry(offer.name.clone()).or_default().extend(lines);
         }
     }
     rules
+}
+
+/// The lines the model is told of one of this app's tools.
+fn guide_of(name: &str) -> &'static [&'static str] {
+    if let Some(tool) = FileTool::named(name) {
+        return tool.facts().guide;
+    }
+    if let Some(tool) = BrowserTool::named(name) {
+        return tool.guide();
+    }
+    if let Some(tool) = super::memory::MemoryTool::named(name) {
+        return tool.guide();
+    }
+    if let Some(tool) = super::schedules::ScheduleTool::named(name) {
+        return tool.guide();
+    }
+    &[]
 }
 
 
@@ -839,6 +839,12 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
                 && !matches!(super::schedules::ScheduleTool::named(&tool.name), Some(super::schedules::ScheduleTool::Create | super::schedules::ScheduleTool::Update | super::schedules::ScheduleTool::Delete))
         });
     }
+    // The browser's tools that browse come up front while the conversation's page is open.
+    let page_open = match session_id.as_deref() {
+        Some(session) => state.app.browsers.has_page(uid, session).await,
+        None => false,
+    };
+    super::browser_host::give_up_front(&mut tools, page_open);
     let instructions = user_instructions(&state, uid);
     let app_prompt = app_rules(&tools);
     let memory = super::memory::memory_lines(&state, uid);

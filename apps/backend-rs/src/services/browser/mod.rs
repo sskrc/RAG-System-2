@@ -392,6 +392,16 @@ impl Browsers {
         }
     }
 
+    /// Whether `conversation` has a page in `uid`'s browser, the browser running (nothing is
+    /// started for it, and nothing of the page is read: a dialog it holds stays for the model).
+    pub async fn has_page(&self, uid: u32, conversation: &str) -> bool {
+        let slot = self.slot(uid);
+        let held = slot.lock().await;
+        let Some(browser) = held.as_ref().filter(|browser| !browser.cdp.is_closed()) else { return false };
+        let has = browser.tabs.lock().await.contains_key(conversation);
+        has
+    }
+
     /// The address of `conversation`'s page in `uid`'s browser, when the browser runs and the
     /// page is there (nothing is started for it).
     pub async fn page_url(&self, uid: u32, conversation: &str) -> Option<String> {

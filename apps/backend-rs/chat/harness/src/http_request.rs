@@ -730,12 +730,12 @@ pub async fn execute_http_request_operation(state: &ChatContext, operation: &Val
 mod tests {
     use super::*;
 
-    /// The tool is deferred: before it is loaded the model reads only the first
+    /// Before the tool is loaded the model reads only the first
     /// sentence of its description (`ToolSet::index_lines`), which has to say that
     /// a picture or a PDF is downloaded as a file of the conversation, uncut
     /// (chat-http-image-context-separation-2026-11-30.md, H1).
     #[test]
-    fn the_line_a_deferred_tool_is_named_by_says_it_downloads_files() {
+    fn the_line_the_tool_is_named_by_says_it_downloads_files() {
         let line = crate::tool_set::summary(&http_request_tool_definition().description);
         assert!(line.contains("画像") && line.contains("ダウンロード") && line.contains("chat:<id>"), "{line}");
         assert!(line.ends_with('。'), "the sentence is whole, not cut at SUMMARY_CHARS: {line}");

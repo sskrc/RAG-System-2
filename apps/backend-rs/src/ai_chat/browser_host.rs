@@ -100,6 +100,12 @@ impl BrowserTool {
         }
     }
 
+    /// The tools that browse a page: what a turn of a conversation whose page is open is
+    /// given up front (`give_up_front`).
+    pub(super) fn browses(self) -> bool {
+        matches!(self, Self::Navigate | Self::Snapshot | Self::Click | Self::Type | Self::Scroll | Self::Press | Self::Select | Self::History | Self::Wait | Self::Handoff)
+    }
+
     /// Whether a call of the tool can be a card (and so a click on one can name it).
     pub(super) fn asks(self) -> bool {
         self.approval() != HostApproval::None
@@ -196,7 +202,7 @@ impl BrowserTool {
             ),
             Self::Press => tool_def(
                 self.name(),
-                "キーを押します (Enter・Escape・Tab・ArrowUp/Down/Left/Right・Backspace・Delete・Home・End・PageUp・PageDown・Space・1 文字、Control+A のような組み合わせ)。ref_id か selector があれば、その要素にフォーカスしてから押します。",
+                "開いているページでキーを押します (Enter・Escape・矢印・Control+A などの組み合わせ)。押せるのは Enter・Escape・Tab・ArrowUp/Down/Left/Right・Backspace・Delete・Home・End・PageUp・PageDown・Space・1 文字と、Control+A のような組み合わせです。ref_id か selector があれば、その要素にフォーカスしてから押します。",
                 object_schema(
                     json!({
                         "key": {"type": "string", "description": "押すキー (例: Escape, ArrowDown, Control+A)"},
@@ -293,7 +299,7 @@ impl BrowserTool {
             ),
             Self::PreviewHtml => tool_def(
                 self.name(),
-                "design_create / design_update / create_simulation / update_simulation で作成した HTML をブラウザのページで開き、レイアウト確認用のスクリーンショットを返します。プレビューの間はブラウザの外との通信を止めます。開いているページは置き換わります。",
+                "作成したデザインやシミュレーションの HTML をブラウザのページで開き、レイアウト確認用のスクリーンショットを返します。開けるのは design_create / design_update / create_simulation / update_simulation で作成した HTML です。プレビューの間はブラウザの外との通信を止めます。開いているページは置き換わります。",
                 object_schema(
                     json!({
                         "source_id": {"type": "string", "description": "確認するシミュレーション id (例: file_... または chat:file_...)"},
@@ -311,10 +317,6 @@ impl BrowserTool {
         HostToolSpec {
             approval: self.approval(),
             preview: self.asks(),
-            // The ones that browse are offered at once: a model that has to find them with
-            // `tool_search` first (Gemma4-E4B) answers "open example.com" with `web_search`
-            // instead (browser-dev-followup-2026-11-21.md).
-            defer: !matches!(self, Self::Navigate | Self::Snapshot | Self::Click | Self::Type | Self::Scroll | Self::Press | Self::Select | Self::History | Self::Wait | Self::Handoff),
             // What a page says comes into the conversation: once read, the next address opened asks
             // (K15). The pages are the user's own logins' too.
             // A hover and a wait say nothing of the page but that they were done (L13).
@@ -571,10 +573,18 @@ fn pdf_name(title: &str) -> String {
     format!("{base}.pdf")
 }
 
-/// Every browser tool as a turn holds it (for the tests of what a turn carries).
-#[cfg(test)]
-pub(crate) fn all_specs() -> Vec<HostToolSpec> {
-    BrowserTool::ALL.iter().map(|tool| tool.host_spec()).collect()
+/// A turn of a conversation whose page is open (`Browsers::has_page`) is about the page: the
+/// tools that browse it are given up front (`HostToolSpec::up_front`), so the model goes on
+/// browsing without loading them first; a model that had to find them with `tool_search` answered
+/// "open example.com" with `web_search` instead (Gemma4-E4B, browser-dev-followup-2026-11-21.md).
+/// Every other turn loads them as it loads any tool (chat-tools-on-demand-2026-11-30.md).
+pub(super) fn give_up_front(tools: &mut [HostToolSpec], page_open: bool) {
+    if !page_open {
+        return;
+    }
+    for tool in tools.iter_mut().filter(|tool| BrowserTool::named(&tool.name).is_some_and(BrowserTool::browses)) {
+        tool.up_front = true;
+    }
 }
 
 /// The point a click names by the picture's pixels (`x` and `y`, both), when it does.
@@ -1174,7 +1184,7 @@ mod tests {
         assert_eq!(point["approval_key"], "browser:browser_click:example.com", "{point}");
         assert_eq!(point_of(&json!({"x": 1})), None, "both or neither");
         assert_eq!(BrowserTool::Pdf.approval(), HostApproval::None);
-        assert!(BrowserTool::Pdf.host_spec().reads && BrowserTool::Pdf.host_spec().defer);
+        assert!(BrowserTool::Pdf.host_spec().reads && !BrowserTool::Pdf.browses());
         assert_eq!(pdf_name("Example / Domain"), "Example   Domain.pdf");
         assert_eq!(pdf_name(" "), "page.pdf");
         assert_eq!(BrowserTool::Hover.approval(), HostApproval::None);

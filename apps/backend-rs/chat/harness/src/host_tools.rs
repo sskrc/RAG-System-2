@@ -217,8 +217,8 @@ impl HostToolSet {
         Drafted::of(self.entries.iter().filter(|entry| entry.spec.drafts).map(|entry| entry.spec.name.clone()))
     }
 
-    /// The tools as the turn offers them, after the built-in ones. A deferred
-    /// one says so (`ToolDef::defer`); the others are given in full.
+    /// The tools as the turn offers them, after the built-in ones: named in one
+    /// line until loaded, but those the app gives up front (`ToolDef::up_front`).
     pub fn definitions(&self) -> Vec<ToolDef> {
         self.entries
             .iter()
@@ -226,7 +226,7 @@ impl HostToolSet {
                 name: entry.spec.name.clone(),
                 description: entry.spec.description.clone(),
                 parameters: entry.spec.input_schema.clone(),
-                defer: Some(entry.spec.defer),
+                up_front: entry.spec.up_front,
             })
             .collect()
     }
@@ -724,8 +724,8 @@ mod tests {
     use std::sync::Mutex;
 
     /// An app with five tools: a read, a card that the app makes, a tool that is
-    /// a card only after a read, a deferred one, and a card the turn makes from
-    /// the arguments.
+    /// a card only after a read, one it does not give up front, and a card the
+    /// turn makes from the arguments.
     #[derive(Default)]
     struct NoteHost {
         log: Mutex<Vec<String>>,
@@ -755,11 +755,11 @@ mod tests {
 
         fn tools(&self) -> Vec<HostToolSpec> {
             vec![
-                HostToolSpec { reads: true, display: Some("メモを探す".into()), ..HostToolSpec::new("find_note", "メモを探して中身を返します。", schema()) },
-                HostToolSpec { approval: HostApproval::Always, preview: true, ..HostToolSpec::new("save_note", "メモを保存します。", schema()) },
-                HostToolSpec { approval: HostApproval::AfterRead, ..HostToolSpec::new("rename_note", "メモの名前を変えます。", schema()) },
-                HostToolSpec { defer: true, ..HostToolSpec::new("archive_notes", "古いメモをまとめて書庫へ移します。", schema()) },
-                HostToolSpec { approval: HostApproval::Always, ..HostToolSpec::new("trash_note", "メモを捨てます。", schema()) },
+                HostToolSpec { reads: true, display: Some("メモを探す".into()), up_front: true, ..HostToolSpec::new("find_note", "メモを探して中身を返します。", schema()) },
+                HostToolSpec { approval: HostApproval::Always, preview: true, up_front: true, ..HostToolSpec::new("save_note", "メモを保存します。", schema()) },
+                HostToolSpec { approval: HostApproval::AfterRead, up_front: true, ..HostToolSpec::new("rename_note", "メモの名前を変えます。", schema()) },
+                HostToolSpec::new("archive_notes", "古いメモをまとめて書庫へ移します。", schema()),
+                HostToolSpec { approval: HostApproval::Always, up_front: true, ..HostToolSpec::new("trash_note", "メモを捨てます。", schema()) },
             ]
         }
 
@@ -796,6 +796,7 @@ mod tests {
                 }
                 ("rename_note", HostPhase::Execute) => HostToolOutcome::Done { content: "renamed".into(), summary: None, sources: Vec::new(), images: Vec::new(), data: None, files: Vec::new() },
                 ("trash_note", HostPhase::Execute) => HostToolOutcome::Done { content: "trashed".into(), summary: None, sources: Vec::new(), images: Vec::new(), data: None, files: Vec::new() },
+                ("archive_notes", HostPhase::Execute) => HostToolOutcome::Done { content: "archived".into(), summary: None, sources: Vec::new(), images: Vec::new(), data: None, files: Vec::new() },
                 (name, phase) => HostToolOutcome::Failed { message: format!("{name} cannot {phase:?} here"), retryable: false, message_without_content: None },
             }
         }
@@ -866,10 +867,10 @@ mod tests {
         assert_eq!(spec, HostToolSpec::new("a", "d", json!({"type": "object"})), "every fact has a plain default");
         let spec: HostToolSpec = serde_json::from_value(json!({
             "name": "a", "description": "d", "input_schema": {"type": "object"},
-            "approval": "after_read", "reads": true, "preview": true, "defer": true, "display": "あ",
+            "approval": "after_read", "reads": true, "preview": true, "up_front": true, "display": "あ",
         }))
         .unwrap();
-        assert_eq!((spec.approval, spec.reads, spec.preview, spec.defer, spec.display.as_deref()), (HostApproval::AfterRead, true, true, true, Some("あ")));
+        assert_eq!((spec.approval, spec.reads, spec.preview, spec.up_front, spec.display.as_deref()), (HostApproval::AfterRead, true, true, true, Some("あ")));
 
         let call = HostToolCall { call_id: "c1".into(), name: "a".into(), arguments: json!({"x": 1}), phase: HostPhase::Preview, operation_ref: None };
         assert_eq!(serde_json::to_value(&call).unwrap(), json!({"call_id": "c1", "name": "a", "arguments": {"x": 1}, "phase": "preview"}));
@@ -963,15 +964,17 @@ mod tests {
         assert!(HostToolSet::new(Vec::new()).unwrap().definitions().is_empty());
     }
 
-    /// The app's tools come after the built-in ones: in full, except the one that
-    /// says it is deferred, which is named in the prompt and loaded by
-    /// `tool_search` (or by its name) like any other.
+    /// The app's tools come after the built-in ones: in full, the ones the app
+    /// gives up front; the other is named in the prompt and loaded by
+    /// `tool_search` (or by its name) like any other, with the lines the app put
+    /// under it (chat-tools-on-demand-2026-11-30.md).
     #[tokio::test]
-    async fn the_apps_tools_follow_the_built_in_ones_and_a_deferred_one_is_loaded_when_asked() {
+    async fn the_apps_tools_follow_the_built_in_ones_and_one_not_given_up_front_is_loaded_when_asked() {
         let state = test_chat();
         let host = Arc::new(NoteHost::default());
         let hosts = set_of(&host);
         let mut tools = ToolSet::for_turn_with(&state.context, None, &hosts).await;
+        tools.app.tool_guides.insert("archive_notes".into(), vec!["書庫へ移す前に一覧を見せます。".into()]);
         let names = tools.names();
         let built_in = ToolSet::from_offered(build_tool_definitions(&state.context, None, &ToolIndex::default()).await, ToolIndex::default()).names();
         assert_eq!(names[..built_in.len()], built_in[..], "the built-in tools keep their places");
@@ -982,10 +985,34 @@ mod tests {
         let call = ToolCall { id: "s".into(), name: TOOL_SEARCH_TOOL.into(), arguments: json!({"query": "書庫"}) };
         let found = tools.search(&call, 1);
         assert_eq!(found.raw.as_ref().unwrap()["loaded"], json!(["archive_notes"]));
+        assert!(found.content.contains("  - 書庫へ移す前に一覧を見せます。"), "an app's tool has no row: its lines are the app's: {}", found.content);
         assert_eq!(tools.names().last().map(String::as_str), Some("archive_notes"), "a loaded definition goes at the end");
         // Named straight away, it is loaded too.
         let mut again = ToolSet::for_turn_with(&state.context, None, &hosts).await;
         assert!(again.check("archive_notes").is_err() && again.names().contains(&"archive_notes".to_string()));
+    }
+
+    /// Through the loop: a tool not loaded, called by name, is loaded (the call is a
+    /// retryable error that says so), and the same call again runs with its
+    /// definition sent (chat-tools-on-demand-2026-11-30.md).
+    #[tokio::test]
+    async fn a_tool_called_by_name_before_it_is_loaded_runs_when_called_again() {
+        let (base, seen) = recording_model(vec![
+            calls("c1", "archive_notes", json!({"title": "古い"})),
+            calls("c2", "archive_notes", json!({"title": "古い"})),
+            json!({"content": "移しました"}),
+        ])
+        .await;
+        let state = state_on(&base);
+        let host = Arc::new(NoteHost::default());
+        let events = run_turn(&state, request(&set_of(&host))).await;
+        assert_eq!(host.log(), ["archive_notes:Execute:-"], "the first call only loaded it");
+        let loaded = events.iter().find(|event| event["call_id"] == "c1" && event["type"] == "tool_error").expect("the first call says it loaded");
+        assert!(loaded["error"].as_str().unwrap().contains("読み込みました") && loaded["retryable"] == true, "{loaded}");
+        assert!(events.iter().any(|event| event["call_id"] == "c2" && event["type"] == "tool_result"), "the same call again runs");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        assert!(!tool_names(&seen[0]).contains(&"archive_notes".to_string()) && tool_names(&seen[1]).contains(&"archive_notes".to_string()), "the definition is sent from the next step");
     }
 
     /// The whole way: a read runs at once; a tool that changes something becomes a
@@ -1009,7 +1036,7 @@ mod tests {
         assert_eq!(host.log(), ["find_note:Execute:-", "save_note:Preview:-"], "the read ran; the write only said what it would do");
         assert_eq!(seen.lock().unwrap().len(), 2, "the turn stopped at the card");
         let offered = tool_names(&seen.lock().unwrap()[0]);
-        assert!(offered.contains(&"find_note".to_string()) && offered.contains(&TODO_TOOL_NAME.to_string()) && !offered.contains(&"archive_notes".to_string()), "{offered:?}");
+        assert_eq!(offered, [TOOL_SEARCH_TOOL, "find_note", "save_note", "rename_note", "trash_note"], "the built-in tools and archive_notes are named in the prompt; what the app gives up front is in full");
         let started = events.iter().find(|event| event["type"] == "tool_start" && event["tool"] == "find_note").expect("the read starts");
         assert_eq!(started["label"], "メモを探す", "the screen's name for the call");
         let read = events.iter().find(|event| event["type"] == "tool_result" && event["tool"] == "find_note").expect("the read's result");
@@ -1343,14 +1370,15 @@ mod tests {
 
         fn tools(&self) -> Vec<HostToolSpec> {
             let schema = json!({"type": "object", "properties": {"folder": {"type": "string"}}});
+            // Given up front: the model calls them straight away.
             vec![
-                HostToolSpec { reads: true, sources: Sources::Kept, ..HostToolSpec::new("list_shelf", "棚の本を一覧します。", schema.clone()) },
-                HostToolSpec { reads: true, ..HostToolSpec::new("peek_shelf", "棚をのぞきます。", schema.clone()) },
-                HostToolSpec { reads: true, ..HostToolSpec::new("long_shelf", "長い棚の本を一覧します。", schema.clone()) },
-                HostToolSpec { reads: true, ..HostToolSpec::new("show_cover", "本の表紙をモデルに見せます。", schema.clone()) },
+                HostToolSpec { reads: true, sources: Sources::Kept, up_front: true, ..HostToolSpec::new("list_shelf", "棚の本を一覧します。", schema.clone()) },
+                HostToolSpec { reads: true, up_front: true, ..HostToolSpec::new("peek_shelf", "棚をのぞきます。", schema.clone()) },
+                HostToolSpec { reads: true, up_front: true, ..HostToolSpec::new("long_shelf", "長い棚の本を一覧します。", schema.clone()) },
+                HostToolSpec { reads: true, up_front: true, ..HostToolSpec::new("show_cover", "本の表紙をモデルに見せます。", schema.clone()) },
                 // Cards by their own `approval`, whatever the row does with reads.
-                HostToolSpec { approval: HostApproval::Always, ..HostToolSpec::new("long_note", "長い控えを作ります。", schema.clone()) },
-                HostToolSpec { reads: true, approval: HostApproval::Always, ..HostToolSpec::new("long_read_note", "長い控えを読みます。", schema) },
+                HostToolSpec { approval: HostApproval::Always, up_front: true, ..HostToolSpec::new("long_note", "長い控えを作ります。", schema.clone()) },
+                HostToolSpec { reads: true, approval: HostApproval::Always, up_front: true, ..HostToolSpec::new("long_read_note", "長い控えを読みます。", schema) },
             ]
         }
 

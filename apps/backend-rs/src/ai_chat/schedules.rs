@@ -566,7 +566,6 @@ impl ScheduleTool {
         HostToolSpec {
             approval: if self.asks() { HostApproval::Always } else { HostApproval::None },
             preview: self.asks(),
-            defer: true,
             ..HostToolSpec::new(self.name(), description, parameters)
         }
     }

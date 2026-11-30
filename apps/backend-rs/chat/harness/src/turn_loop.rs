@@ -675,7 +675,7 @@ mod tests {
         }
 
         fn tools(&self) -> Vec<HostToolSpec> {
-            vec![HostToolSpec { reads: true, ..HostToolSpec::new("find_note", "メモを探します。", json!({"type": "object"})) }]
+            vec![HostToolSpec { reads: true, up_front: true, ..HostToolSpec::new("find_note", "メモを探します。", json!({"type": "object"})) }]
         }
 
         async fn call(&self, _: HostToolCall) -> HostToolOutcome {
@@ -747,7 +747,8 @@ mod tests {
     #[tokio::test]
     async fn a_card_goes_through_the_pending_store_the_loop_is_given() {
         let question = json!({"questions": [{"question": "どの形式にしますか？", "header": "形式", "options": ["mp4", "webm"]}]});
-        let (base, seen) = recording_model(vec![call_of("c1", ASK_USER_TOOL, question)]).await;
+        // The question is loaded first, as every tool is (chat-tools-on-demand-2026-11-30.md).
+        let (base, seen) = recording_model(vec![call_of("s", TOOL_SEARCH_TOOL, json!({"query": ASK_USER_TOOL})), call_of("c1", ASK_USER_TOOL, question)]).await;
         let chat = state_on(&base);
         let state = &chat.context;
         let models = TurnModels::resolve(state, Some("row")).unwrap();
@@ -760,7 +761,7 @@ mod tests {
         let outcome = run_turn(state, given, &tx).await;
 
         assert_eq!(outcome.end, TurnEnd::WaitingApproval);
-        assert_eq!(seen.lock().unwrap().len(), 1, "the turn stopped at the card");
+        assert_eq!(seen.lock().unwrap().len(), 2, "the turn stopped at the card");
         let events = events_of(&mut rx).await;
         let card = events.iter().find_map(|event| event.get("pending_operation").filter(|card| !card.is_null())).expect("the card on the stream");
         let id = field_str(card, "operation_id").unwrap();
@@ -809,9 +810,10 @@ mod tests {
             run_turn(state, input(&models, &approval, Vec::new(), "こんにちは"), &tx).await;
         }
         let seen = seen.lock().unwrap();
-        let has_ask = |body: &Value| body["tools"].as_array().is_some_and(|tools| tools.iter().any(|tool| tool.to_string().contains("\"ask_user\"")));
+        let system = |body: &Value| body["messages"][0]["content"].as_str().unwrap_or_default().to_string();
+        // Offered, it is named in one line, to be loaded.
+        let has_ask = |body: &Value| system(body).contains(&format!("  - {ASK_USER_TOOL}: "));
         assert!(!has_ask(&seen[0]) && has_ask(&seen[1]), "full: no ask_user, ask: ask_user");
-        let system = |body: &Value| body["messages"][0]["content"].to_string();
         assert!(system(&seen[0]).contains("ユーザーには質問せず") && !system(&seen[0]).contains("ask_user"), "{}", system(&seen[0]));
         assert!(system(&seen[1]).contains("ask_user"));
     }

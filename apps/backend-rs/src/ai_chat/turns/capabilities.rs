@@ -35,7 +35,7 @@ use ai_harness::capabilities::{
     Capabilities, ConnectionInfo, ConnectionKind, ConnectionState, RouterInfo, RouterService, RowInfo, RowKind, RowState, ServerInfo, ServiceInfo, ServiceState, TokenInfo, ToolsInfo,
 };
 use ai_harness::tool_policy::{mcp_provider, ToolPolicy, MCP_PREFIX};
-use ai_harness::{delegable_rows, offered_tools, ModelRow, Offer, Tool, TOOL_SEARCH_TOOL};
+use ai_harness::{delegable_rows, offered_tools, ModelRow, Offer, TOOL_SEARCH_TOOL};
 use std::sync::Arc;
 
 /// What a turn of `token` (for `end_user`, whose files `holder` keeps) can do now.
@@ -180,7 +180,8 @@ pub(crate) async fn answer(state: &Engine, token: &Caller, end_user: Option<&str
 /// The built-in tools a turn of `token` is offered now, `builtin` aside: the
 /// harness's rows, the server's own tools and the MCP servers' tools, each by the
 /// pieces a turn is made of; `tool_search` only when something of them is
-/// deferred (as a turn's tool set has it).
+/// left to load (as a turn's tool set has it: every tool but `tool_search` and
+/// the app's up-front ones, which are not built-in, is).
 async fn offered_names(state: &Engine, token: &Caller, holder: Holder, tools: &ToolPolicy, rows: Vec<ModelRow>, side: Option<Arc<crate::ai_chat::turns::services::RouterSide>>) -> Vec<String> {
     let turns = &state.turns;
     // `task` is offered on a row a child may run on: some row answers and is not
@@ -194,8 +195,8 @@ async fn offered_names(state: &Engine, token: &Caller, holder: Holder, tools: &T
     let files = Arc::new(TurnFiles::new(state.files.clone(), holder, String::new()));
     names.extend(ChatMedia::new(turns.clone(), files, reach.clone(), settings.clone()).offered().into_iter().map(str::to_string));
     names.extend(turns.chat.mcp.offered_names(tools).await);
-    // The server's own tools and the MCP servers' start deferred; the harness's by their rows.
-    let deferred = names.iter().any(|name| name != TOOL_SEARCH_TOOL && Tool::named(name).is_none_or(|tool| tool.spec().defer));
+    // Every built-in tool starts named in one line (chat-tools-on-demand-2026-11-30.md).
+    let deferred = names.iter().any(|name| name != TOOL_SEARCH_TOOL);
     if !deferred {
         names.retain(|name| name != TOOL_SEARCH_TOOL);
     }

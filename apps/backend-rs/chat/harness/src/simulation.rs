@@ -98,7 +98,7 @@ pub fn update_design_tool_definition() -> ToolDef {
 pub fn update_simulation_tool_definition() -> ToolDef {
     tool_def(
         UPDATE_SIMULATION_TOOL,
-        "既存の create_simulation / update_simulation で出した HTML ページを差分編集し、新しいプレビューとして出し直します (200 KB まで)。",
+        "create_simulation / update_simulation で出した HTML ページを差分編集し、新しいプレビューとして出し直します (200 KB まで)。",
         object_schema(
             json!({
                 "source_id": {"type": "string", "description": "更新元のシミュレーション id (例: file_... または chat:file_...)"},

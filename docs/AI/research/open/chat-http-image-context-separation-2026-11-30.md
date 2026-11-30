@@ -55,3 +55,22 @@
   drums などを頼むと、先頭のモデルに無い音源として `invalid_stems` で断られる。
 - AI-Router は使えるモデルと音源を `GET /v1/engines` の `separation.models` (`id`・`label`・`stems`) で言う。RAG-System は
   これを読んでいる (`services/ai_router.rs` の `separation_models`) が、チャットの道具には渡していない。
+
+## 4. 全部を後で読み込むようにした後の、名前で呼んだときの扱い (11-30、D1 の後)
+
+D1 (`chat-tools-on-demand-2026-11-30.md`) で、`tool_search` と最初から渡す道具のほかは全部、後で読み込むようになった。
+小さいモデルは一覧の 1 行を見て、`tool_search` を通さずに道具を名前で呼ぶことが多い。そのときの扱いは前のまま:
+
+- 名前で呼ぶと読み込み、「定義を読み込みました。…もう一度呼んでください」を**再試行できる失敗** (`tool_error`、`retryable: true`) で返す
+  (`ToolSet::check`)。
+- ループはこれを本物の失敗として扱う (`AgentLoop::finish_call` → `note_failed_call`):
+  - `workflow_state.failed_calls` に 1 件入り、そのターンの後の道具の結果に (最新 12 件まで) 毎回付く。
+  - 道具の結果の `next_action_instruction` と retryable の催促は「同じ Tool を同じ引数で繰り返してはいけません」と言う
+    (読み込みの知らせは「もう一度呼んで」と言う)。
+  - 繰り返しの番人 (`RepeatGuard`、2 回で断る) が 1 回の失敗と数える。書き換える道具 (`write_file` など) は、やり残しの台帳にも入る。
+  - 画面には失敗の行として出る。
+- `ask_user` を名前で呼ぶと、1 回目は読み込みの知らせ、2 回目は「直前の Tool error は retryable です。聞く前に試して」で断られ
+  (`asked_after_failure`)、3 回目でカードになる (試験の台本で確かめた)。前は `ask_user` を最初から渡していたので起きなかった。
+- 名前で呼んで読み込んだ道具の案内 (`guide`・`tool_guides`) は、モデルに出ない。出るのは `tool_search` の答えだけ。
+  前は `read_file` の「行頭の番号| は中身でない」や、編集の前に読む決まりなどが、いつもシステムプロンプトにあった。
+- 同じ呼び出しを 2 回目にすると動く (`a_tool_called_by_name_before_it_is_loaded_runs_when_called_again`)。

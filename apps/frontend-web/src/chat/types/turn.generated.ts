@@ -263,9 +263,10 @@ child_rules: Array<string>,
 /**
  * Lines the app puts under a tool's own guide, by the tool's name: the
  * model reads them only where it reads the tool's guide (the prompt of a
- * turn that has the tool loaded, and `tool_search`'s answer that loads a
- * deferred one), so a turn that never uses the tool does not carry them
- * (chat-design-memory-schedule-2026-11-23.md).
+ * turn that has the tool up front, and the answer that loads it), so a
+ * turn that never uses the tool does not carry them
+ * (chat-design-memory-schedule-2026-11-23.md). An app's tool that is not
+ * up front has its lines here (chat-tools-on-demand-2026-11-30.md).
  */
 tool_guides?: { [key in string]?: Array<string> }, };
 

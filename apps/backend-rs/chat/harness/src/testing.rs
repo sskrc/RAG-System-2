@@ -381,7 +381,8 @@ pub fn test_chat() -> TestChat {
 
 /// The files' tools of an app of the process, made up for the loop's tests: the
 /// reads answer at once, a write of `/` fails as writing a folder does, and
-/// the app keeps nothing. What the loop knows of such an app is its rows
+/// the app keeps nothing; it gives its tools up front, so a test's model calls
+/// them straight away. What the loop knows of such an app is its rows
 /// (`files_rows`: the class of each tool, what a call changes), as it knows
 /// the rows of the router's own tools.
 pub struct FakeFiles;
@@ -434,7 +435,7 @@ impl HostTools for FakeFiles {
                 let changes = spec.class.asks_first();
                 // A tool that writes a file's text says so, as an app of the files would.
                 let drafts = spec.class == ToolClass::EditText;
-                HostToolSpec { reads: !changes, approval: if changes { HostApproval::Always } else { HostApproval::None }, preview: changes, drafts, ..HostToolSpec::new(spec.name, "d", json!({"type": "object", "properties": {}})) }
+                HostToolSpec { reads: !changes, approval: if changes { HostApproval::Always } else { HostApproval::None }, preview: changes, drafts, up_front: true, ..HostToolSpec::new(spec.name, "d", json!({"type": "object", "properties": {}})) }
             })
             .collect()
     }

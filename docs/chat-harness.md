@@ -181,11 +181,11 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 
 ### 定義を省くツール (`tool_search`)
 
-ツールの定義と使い方の行を全部プロンプトに入れると、小さいモデルの文脈を食います。そこで、ターンの最初に定義を渡すのは中核 (読む・探す・書く・ファイル操作・`present_files`・`todo_write`・`ask_user`・`web_search`・`photo_search`・音声と動画を読むツール) だけにします。
-残り (yt-dlp の 4 つ・`ffmpeg_convert`・`image_upscale`・`run_code`・`task`、表の行の `ToolSpec::defer`) と MCP のツールは全部、システムプロンプトに名前と 1 行の説明だけを並べます。
-モデルが `tool_search` を呼ぶと、当てはまるツール (名前の一致、または説明に語が入っているもの。最大 5 つ) の定義を読み込み、そのターンの間、次の呼び出しから使えます。ツールの使い方の行は、その結果に入ります (システムプロンプトはターンの初めのまま)。
-読み込んでいないツールを名前で直接呼ぶと、その場で読み込み、「次の呼び出しから使える」と再試行できる失敗で返します。出していないツール (スイッチが切れているものなど) は、使えるツールと読み込めるツールの名前を添えた失敗です。
-読み込んだ定義はツールの一覧の末尾に足し、前の定義の並びは変えません。前から一致を見るプロンプトの写し (llama-server・Anthropic) が崩れないためです。次のターンは中核から始めます。承認したカードの続きのターンは、カードのツールを読み込んだ状態で始めます (要求にその呼び出しが入るため)。
+ツールの定義と使い方の行を全部プロンプトに入れると、小さいモデルの文脈を食います。ローカルの AI が前提なので、**ツールは全部、後で読み込みます**。例外は `tool_search` 自身と、アプリがそのターンだけ最初から渡すと言ったツール (`HostToolSpec::up_front`) です。今それを言うのは、ブラウザのページが開いている会話でのブラウザの主な 10 の道具だけです (下の「ブラウザ操作」)。ツールが自分で「後で読む」と言う旗はありません (chat-tools-on-demand-2026-11-30.md)。
+読み込む前のツールは、システムプロンプトに名前と 1 行 (説明の最初の文、90 字まで) だけを並べます。モデルはこの 1 行で道具を選ぶので、全部の道具の最初の文が切れずに用途を言うことを試験で押さえています (ハーネスの `every_built_in_tool_is_named_by_a_whole_first_sentence`、アプリの `every_tool_is_named_by_a_whole_first_sentence`)。
+モデルが `tool_search` を呼ぶと、当てはまるツール (名前の一致、または説明に語が入っているもの。最大 5 つ) の定義を読み込み、そのターンの間、次の呼び出しから使えます。ツールの使い方の行 (表の行の `guide` と、アプリの `tool_guides`) は、その結果に入ります (システムプロンプトはターンの初めのまま)。最初から渡すツールの使い方の行は、アプリが規則 (`rules`) に置きます。
+読み込んでいないツールを名前で直接呼ぶと、その場で読み込み、「次の呼び出しから使える」と再試行できる失敗で返します (使い方の行は添えません。`tool_search` の答えにだけ入ります)。出していないツール (スイッチが切れているものなど) は、使えるツールと読み込めるツールの名前を添えた失敗です。
+読み込んだ定義はツールの一覧の末尾に足し、前の定義の並びは変えません。前から一致を見るプロンプトの写し (llama-server・Anthropic) が崩れないためです。次のターンは初めの状態から始めます。承認したカードの続きのターンは、カードのツールを読み込んだ状態で始めます (要求にその呼び出しが入るため)。
 サブエージェントも同じ仕組みです (子に許すツールのうち、省いたものを名前で並べる)。Anthropic のネイティブのツール検索 (`defer_loading`) は、系統で道を分けないため使いません。
 
 ## エージェントのツール
@@ -288,7 +288,7 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 
 ブラウザの道具は、**サーバーで利用者ごとに動く Chromium** を操作します (browser-server-chromium-2026-11-29.md。`apps/backend-rs/src/services/browser/`、道具は `src/ai_chat/browser_host.rs`)。会話ごとに 1 ページ (タブ) を持ち、同じ利用者の会話どうしはクッキー (ログイン) を共有し、別の利用者とは分かれます。設定 `ai_chat_browser` (既定 true) で出し入れし、ログインの無い構成では使えません (誰もが同じ利用者になり、残ったログインを他人が使えるため)。
 
-- **提供ツール** (browser-tools-more-2026-11-29.md): 即座に渡すのは `browser_navigate` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_scroll` / `browser_press` / `browser_select` / `browser_history` / `browser_wait` / `browser_handoff`。`browser_hover` / `browser_drag` / `browser_screenshot` / `browser_pdf` / `browser_console` / `browser_network` / `browser_evaluate` / `browser_preview_html` は `defer` で、その説明の行は道具の案内 (`tool_guides`) に置き、読み込んだターンだけが読みます (渡した道具の説明を全部 `rules` に足すと 32 行を超え、エンジンが `invalid_app_prompt` で断る)。小さいモデル (dev の既定 Gemma4-E4B) は `tool_search` を呼ばず、後から読み込む道具に届きません。
+- **提供ツール** (browser-tools-more-2026-11-29.md・chat-tools-on-demand-2026-11-30.md): ほかのツールと同じく、全部を後で読み込みます。ただし、ターンの初めにその会話のページがブラウザに開いている (`Browsers::has_page`) ときは、ページを操作する主な道具 `browser_navigate` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_scroll` / `browser_press` / `browser_select` / `browser_history` / `browser_wait` / `browser_handoff` を最初から渡し (`browser_host::give_up_front`)、その説明の行を規則 (`rules`) に置きます。小さいモデル (Gemma4-E4B) は `tool_search` で探さずに `web_search` で答えたことがあり、ページを開いている会話はページの話だからです。`browser_hover` / `browser_drag` / `browser_screenshot` / `browser_pdf` / `browser_console` / `browser_network` / `browser_evaluate` / `browser_preview_html` は、いつも後で読み込み、説明の行は道具の案内 (`tool_guides`) に置きます。
 - **読み方**: `browser_snapshot` は要素ごとに役割 (明示の role か暗黙の役割) と状態 (checked・selected・expanded・disabled・required) を付け、同じオリジンの iframe と開いた shadow root の中も通しの番号で読みます (別オリジンの枠は「中は読めない」と 1 行)。番号は最初の snapshot で全部の要素に振り、`text_offset`・`element_offset` で続きを読んでも振り直しません。
 - **操作の道具**: `browser_press` (Enter・Escape・矢印・`Control+A` の形の組み合わせ)・`browser_select` (`<select>` を値か表示名で)・`browser_hover`・`browser_drag` (HTML の drag and drop は `Input.setInterceptDrags` と `dispatchDragEvent`)・`browser_history` (戻る・進む・再読み込み)・`browser_wait` (文字か要素が出る・消えるまで、30 秒まで)。キーが文書に届くよう `Emulation.setFocusEmulationEnabled` を入れています。`browser_click {x, y}` は**直前の表示範囲の `browser_screenshot` の画素**で押します。スクリーンショットは CSS ピクセルで長い辺 1536 まで (モデルに渡る写しと同じ大きさ) に撮り、その倍率をタブに覚えて戻します。切り抜きは文書の座標なので、見えている所の位置 (`cssVisualViewport` の `pageX`・`pageY`) と縮小表示の倍率を足します。撮った後に画面の大きさが変わった・画像の外・ページ全体の画像 (`full_page`、縦 8000 まで) では押せず、画像を読めない行では座標を断ります。
 - **引き継ぎ**: `browser_handoff {reason}` はログイン・CAPTCHA・支払いを利用者に頼むカードです (`owner_only`: 確認を省く設定でも「常に許可」でも本人のクリックだけ)。カードがある間はブラウザ欄が自分でライブを開いて帯に理由を出し、帯の「済んだ」がカードの承認、「やめる」が却下です。承認の後の結果はその時のページ。

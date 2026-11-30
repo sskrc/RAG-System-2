@@ -129,7 +129,7 @@ pub async fn build_tool_definitions(
                 .get("parameters")
                 .cloned()
                 .unwrap_or_else(|| json!({"type":"object","properties":{}})),
-            defer: None,
+            up_front: false,
         });
     }
     tools

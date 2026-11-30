@@ -9,11 +9,9 @@ pub struct ToolDef {
     pub name: String,
     pub description: String,
     pub parameters: Value,
-    /// Whether the tool starts out named in one line instead of given in
-    /// full (`ToolSet`): the app's tools say it themselves (`HostToolSpec::defer`);
-    /// `None` leaves it to the table (a built-in tool's `defer`) and to the
-    /// rule for MCP tools.
-    pub defer: Option<bool>,
+    /// Given in full from the turn's start (`HostToolSpec::up_front`). Every
+    /// other tool but `tool_search` starts named in one line (`ToolSet`).
+    pub up_front: bool,
 }
 
 /// Whether a call's result is its answer or its failure: the `type` of the event.

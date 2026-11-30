@@ -561,9 +561,8 @@ pub struct Tool {
 /// The server's own tools, in the order they are offered.
 pub fn table() -> Vec<Tool> {
     use ToolClass::*;
-    let read = |name, provider, switch: Switch, definition: fn(&Offer) -> ToolDef, args: &'static [&'static str]| ToolSpec { defer: true, heavy: true, ..row(name, provider, Read, switch, definition, Detail::Args(args), Sources::Dropped) };
+    let read = |name, provider, switch: Switch, definition: fn(&Offer) -> ToolDef, args: &'static [&'static str]| ToolSpec { heavy: true, ..row(name, provider, Read, switch, definition, Detail::Args(args), Sources::Dropped) };
     let make = |name, provider, switch: Switch, definition: fn(&Offer) -> ToolDef, args: &'static [&'static str], job: ToolJob| ToolSpec {
-        defer: true,
         heavy: true,
         shown_whole: true,
         job: Some(job),
@@ -571,7 +570,6 @@ pub fn table() -> Vec<Tool> {
     };
     // yt-dlp sends the model's URL or words to a site: the cards of `outbound_approval`.
     let outbound = |name, definition: fn(&Offer) -> ToolDef, args: &'static [&'static str]| ToolSpec {
-        defer: true,
         heavy: true,
         shown_whole: true,
         job: Some(ToolJob::YtDlp),
@@ -581,7 +579,6 @@ pub fn table() -> Vec<Tool> {
     // time (`approval_of`), as yt-dlp's are: the call is `Outbound`, and what it starts is
     // a generation. A song or a 3D model of a few minutes is not (`approval_of`).
     let heavy = |name, provider, switch: Switch, definition: fn(&Offer) -> ToolDef, args: &'static [&'static str]| ToolSpec {
-        defer: true,
         heavy: true,
         shown_whole: true,
         job: Some(ToolJob::Generation),
@@ -1401,7 +1398,6 @@ impl HostTools for ChatMedia {
                     // What a call brings in is in the conversation: a read of the
                     // conversation's file, or what a site said of its videos.
                     reads: tool.spec.class == ToolClass::Read || matches!(tool.spec.name, YT_INFO | YT_SEARCH),
-                    defer: tool.spec.defer,
                     approval,
                     preview: approval != HostApproval::None,
                     ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
@@ -1530,7 +1526,7 @@ mod tests {
     }
 
     /// Every tool of the server's own is a built-in tool of a provider of its own
-    /// kind, deferred and heavy; one that makes files says the job of its line; a
+    /// kind, and heavy; one that makes files says the job of its line; a
     /// tool given the conversation's file counts it as read; the cards are yt-dlp's and the video's.
     #[test]
     fn the_table_says_what_each_tool_is() {
@@ -1538,7 +1534,7 @@ mod tests {
         assert_eq!(tools.len(), 19);
         for tool in &tools {
             let spec = &tool.spec;
-            assert!(spec.defer && spec.heavy, "{}", spec.name);
+            assert!(spec.heavy, "{}", spec.name);
             assert!(ai_harness::Tool::named(spec.name).is_none(), "{} is not the harness's", spec.name);
             let takes_a_file = (spec.definition)(&Offer::new(&TurnSettings::default(), &ai_harness::testing::AllUp::default(), &[])).parameters["properties"].get("target").is_some();
             assert_eq!(takes_a_file, spec.class == ToolClass::Read || !spec.reads_args.is_empty(), "{}: a file it is given is read", spec.name);

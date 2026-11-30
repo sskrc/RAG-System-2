@@ -47,10 +47,13 @@ reads: boolean,
  */
 preview: boolean, 
 /**
- * Named in one line, its definition loaded when the model asks
- * (`tool_search`): for the tools a turn seldom needs.
+ * Given in full from the turn's start. Every other tool starts named in
+ * one line of the prompt, its definition loaded when the model asks
+ * (`tool_search`) or calls it by name: the app says this of a tool for
+ * one turn, not of the tool (the browser's main tools, in a conversation
+ * whose page is open: chat-tools-on-demand-2026-11-30.md).
  */
-defer: boolean, 
+up_front?: boolean, 
 /**
  * The name the screen shows for a call.
  */

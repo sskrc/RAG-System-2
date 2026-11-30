@@ -525,6 +525,11 @@ mod tests {
         json!({"tool_calls": [{"index": 0, "id": id, "function": {"name": ASK_USER_TOOL, "arguments": arguments.to_string()}}]})
     }
 
+    /// The model loads the question first, as it loads every tool (chat-tools-on-demand-2026-11-30.md).
+    fn loads_the_question() -> Value {
+        json!({"tool_calls": [{"index": 0, "id": "s", "function": {"name": TOOL_SEARCH_TOOL, "arguments": json!({"query": ASK_USER_TOOL}).to_string()}}]})
+    }
+
     fn chat_on(base: &str) -> crate::testing::TestChat {
         let chat = crate::testing::test_chat_with_files();
         chat.settings.edit(|layer| layer.llm_rows = Some(crate::testing::rows_of(json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row"}]))));
@@ -540,14 +545,14 @@ mod tests {
     async fn a_question_waits_for_the_answer_and_the_answer_reaches_the_model() {
         use crate::testing::{drive, recording_model, Turn};
         let question = json!({"questions": [{"question": "どの形式にしますか？", "header": "形式", "options": ["mp4", "webm"]}]});
-        let (base, seen) = recording_model(vec![asks("c1", question.clone()), asks("c2", question.clone()), json!({"content": "webm にします"})]).await;
+        let (base, seen) = recording_model(vec![loads_the_question(), asks("c1", question.clone()), asks("c2", question.clone()), json!({"content": "webm にします"})]).await;
         let chat = chat_on(&base);
         let state = chat.context.clone();
         let (events, _) = drive(&state, 1000, "row", Turn { text: "動画を変換して".into(), ..Default::default() }).await;
         let card = events.iter().find_map(|event| event.get("pending_operation").filter(|pending| is_question(pending))).expect("the question's card").clone();
         assert!(events.iter().all(|event| event.get("auto_approved").is_none()), "no policy answers for the user");
         let operation_id = field_str(&card, "operation_id").unwrap().to_string();
-        assert_eq!(seen.lock().unwrap().len(), 1, "the turn stopped at the question");
+        assert_eq!(seen.lock().unwrap().len(), 2, "the turn stopped at the question");
 
         let mut followup = Turn {
             text: "続けてください。".into(),
@@ -559,11 +564,11 @@ mod tests {
             ..Default::default()
         };
         let (events, _) = drive(&state, 1000, "row", followup.clone()).await;
-        let sent = seen.lock().unwrap()[1]["messages"].clone();
+        let sent = seen.lock().unwrap()[2]["messages"].clone();
         let messages = sent.as_array().unwrap();
-        let call = messages.iter().find(|message| message.get("tool_calls").is_some()).expect("the call");
-        assert_eq!(call["tool_calls"][0]["function"]["name"], ASK_USER_TOOL);
-        let result = messages.iter().find(|message| message["role"] == "tool").expect("the result");
+        let call = messages.iter().find(|message| message["tool_calls"][0]["function"]["name"] == ASK_USER_TOOL).expect("the call");
+        let call_id = call["tool_calls"][0]["id"].clone();
+        let result = messages.iter().find(|message| message["role"] == "tool" && message["tool_call_id"] == call_id).expect("the result");
         let answers: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
         assert_eq!(answers, json!({"answers": [{"question": "どの形式にしますか？", "selected": ["webm"]}]}));
         let user = messages.last().unwrap();
@@ -588,6 +593,7 @@ mod tests {
         use crate::testing::{drive, files_hosts, recording_model, Turn};
         let question = json!({"question": "どのファイルですか？"});
         let (base, seen) = recording_model(vec![
+            loads_the_question(),
             json!({"tool_calls": [{"index": 0, "id": "r1", "function": {"name": "read_file", "arguments": "{\"target\": \"/no-such-file.txt\"}"}}]}),
             asks("c1", question.clone()),
             asks("c2", question),
@@ -602,6 +608,6 @@ mod tests {
         assert_eq!(errors[1]["tool"], ASK_USER_TOOL);
         assert!(errors[1]["error"].as_str().unwrap().contains("retryable"), "{}", errors[1]);
         assert!(events.iter().any(|event| event.get("pending_operation").is_some_and(is_question)), "the second ask is the card");
-        assert_eq!(seen.lock().unwrap().len(), 3);
+        assert_eq!(seen.lock().unwrap().len(), 4);
     }
 }

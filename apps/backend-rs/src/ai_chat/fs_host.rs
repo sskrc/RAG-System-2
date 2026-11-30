@@ -123,7 +123,7 @@ impl FileTool {
                 switch: |settings| settings.photo_explorer_enabled,
                 ..file_tool("photo_search", P::Photos, Role::Reads)
             },
-            FileTool::SaveChatFiles => FileToolFacts { guide: &["会話のファイル (利用者の添付も、generate_image / generate_music を output=chat で作ったものも) は、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、list_chat_files や結果に書かれたファイルの id と保存先の parent_path を渡します。"], defer: true, ..file_tool("save_chat_files", P::Files, Role::ChangesFiles) },
+            FileTool::SaveChatFiles => FileToolFacts { guide: &["会話のファイル (利用者の添付も、generate_image / generate_music を output=chat で作ったものも) は、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、list_chat_files や結果に書かれたファイルの id と保存先の parent_path を渡します。"], ..file_tool("save_chat_files", P::Files, Role::ChangesFiles) },
             FileTool::PresentFiles => FileToolFacts { guide: &["present_files はユーザーに見せるべきファイルだけに使ってください。"], ..file_tool("present_files", P::Files, Role::Shows) },
             FileTool::CopyToChat => FileToolFacts {
                 guide: &["フォルダのファイル (/ から始まる path) を run_code の input_files やメディアの道具など chat:<id> を受け取る道具に渡すときは、先に copy_to_chat で会話のファイルにし、結果に書かれた chat:<id> を渡してください。読むだけ・編集するだけなら path のまま read_file などを使います。copy_to_chat が返した chat:<id> は、このアプリのファイルの道具 (read_file・save_chat_files など) には渡せません: そちらには元の path を使います。"],
@@ -168,7 +168,6 @@ impl FileTool {
             approval: if changes { HostApproval::Always } else { HostApproval::None },
             reads: matches!(facts.role, Role::Reads | Role::EditsText),
             preview: changes,
-            defer: facts.defer,
             // What a call changes is named by the arguments the ledger of work left
             // undone reads: the chat server's turn follows a failed edit, move or delete
             // by them. The tools that edit text stand for each other.
@@ -220,13 +219,11 @@ pub(super) struct FileToolFacts {
     pub role: Role,
     /// Whether the admin's settings offer the tool.
     pub switch: fn(&Settings) -> bool,
-    /// Named in one line, its definition loaded when the model asks
-    /// (`tool_search`): the tools a turn seldom needs.
-    pub defer: bool,
     /// A call names the place it changes by `TARGET_ARGS`, for the ledger of work
     /// left undone.
     pub tracked: bool,
-    /// The prompt's lines about this tool, given while it is offered.
+    /// The model's lines about this tool, read when it is loaded, or among the rules
+    /// when the turn gives it up front (`chat_turn::app_rules`).
     pub guide: &'static [&'static str],
     /// Whether the sources of a call's result are the answer's.
     pub sources: Sources,
@@ -234,7 +231,7 @@ pub(super) struct FileToolFacts {
 
 /// A tool of the files without a switch, a guide, a ledger or sources.
 fn file_tool(name: &'static str, provider: P, role: Role) -> FileToolFacts {
-    FileToolFacts { name, provider, role, switch: |_| true, defer: false, tracked: false, guide: &[], sources: Sources::Dropped }
+    FileToolFacts { name, provider, role, switch: |_| true, tracked: false, guide: &[], sources: Sources::Dropped }
 }
 
 
@@ -1265,8 +1262,8 @@ mod tests {
     }
 
     /// The app offers the files' tools with what the loop asks of a tool: a
-    /// card for what changes something (made by `Preview`), a read counts as a
-    /// read, and the one the model seldom needs is deferred.
+    /// card for what changes something (made by `Preview`), and a read counts as a
+    /// read. None is up front of itself: that is the turn's to say (`give_up_front`).
     #[test]
     fn the_app_offers_the_files_tools_with_the_facts_of_the_rows() {
         let state = test_chat();
@@ -1285,20 +1282,20 @@ mod tests {
         assert_eq!(names, expected);
         let fact = |name: &str| {
             let spec = specs.iter().find(|spec| spec.name == name).unwrap();
-            (spec.approval, spec.reads, spec.preview, spec.defer)
+            (spec.approval, spec.reads, spec.preview)
         };
-        assert_eq!(fact("read_file"), (HostApproval::None, true, false, false));
-        assert_eq!(fact("edit_file_replace"), (HostApproval::Always, true, true, false), "an edit that misses can quote the file: a read");
-        assert_eq!(fact("write_file"), (HostApproval::Always, true, true, false), "a write over a file that was read is a read as well: its \"always allow\" is the row's, narrower than the tool's alone (ai-chat-s4-fixes-2026-11-14.md)");
-        assert_eq!(fact("move_file"), (HostApproval::Always, false, true, false));
-        assert_eq!(fact("save_chat_files"), (HostApproval::Always, false, true, true));
-        assert_eq!(fact("present_files"), (HostApproval::None, false, false, false));
-        assert_eq!(fact("browser_navigate"), (HostApproval::AfterRead, true, true, false), "browsing is offered at once (a small model does not search for it), asks once something was read, and what it opens is read (K15)");
-        assert_eq!(fact("browser_snapshot"), (HostApproval::None, true, false, false), "a page's words come into the conversation: the next address opened asks");
+        assert!(specs.iter().all(|spec| !spec.up_front), "the turn gives tools up front, not the tool");
+        assert_eq!(fact("read_file"), (HostApproval::None, true, false));
+        assert_eq!(fact("edit_file_replace"), (HostApproval::Always, true, true), "an edit that misses can quote the file: a read");
+        assert_eq!(fact("write_file"), (HostApproval::Always, true, true), "a write over a file that was read is a read as well: its \"always allow\" is the row's, narrower than the tool's alone (ai-chat-s4-fixes-2026-11-14.md)");
+        assert_eq!(fact("move_file"), (HostApproval::Always, false, true));
+        assert_eq!(fact("save_chat_files"), (HostApproval::Always, false, true));
+        assert_eq!(fact("present_files"), (HostApproval::None, false, false));
+        assert_eq!(fact("browser_navigate"), (HostApproval::AfterRead, true, true), "browsing asks once something was read, and what it opens is read (K15)");
+        assert_eq!(fact("browser_snapshot"), (HostApproval::None, true, false), "a page's words come into the conversation: the next address opened asks");
         assert_eq!(fact("browser_preview_html").0, HostApproval::AfterRead, "a preview's HTML is the model's: once something was read, it asks");
-        assert!(fact("browser_screenshot").3);
-        assert_eq!(fact("browser_click"), (HostApproval::Always, true, true, false), "a click on a page asks first, and the page after it is read");
-        assert_eq!(fact("browser_type"), (HostApproval::Always, true, true, false));
+        assert_eq!(fact("browser_click"), (HostApproval::Always, true, true), "a click on a page asks first, and the page after it is read");
+        assert_eq!(fact("browser_type"), (HostApproval::Always, true, true));
         // Every schema is the row's own.
         assert!(specs.iter().all(|spec| spec.input_schema["type"] == "object" && !spec.description.is_empty()));
         // A task's child is given the files' tools by what they do: the reads
@@ -1549,35 +1546,61 @@ mod tests {
         }
     }
 
-    /// The prompt says of the tools offered and of no other: the photo search's
-    /// lines come with it, and go when the switch takes it out.
+    /// The prompt says of the tools offered and of no other. A tool's lines are read when
+    /// the model loads it (`tool_guides`); a turn of a conversation whose page is open gives the
+    /// browser's tools that browse up front, with their lines among the rules. Either way the
+    /// rules are within what the engine takes (chat-tools-on-demand-2026-11-30.md).
     #[test]
     fn the_rules_guide_the_tools_offered() {
-        let tools = |settings: &dyn Fn(&mut Settings)| {
-            let state = test_chat();
-            let mut current = (*state.settings.current()).clone();
-            current.photo_explorer_enabled = true;
-            settings(&mut current);
-            FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&current).is_none()).map(FileTool::host_spec).collect::<Vec<_>>()
-        };
-        let with = super::super::chat_turn::app_rules(&tools(&|_| {})).rules.join("\n");
-        assert!(with.contains("photo_search の query/queries には"), "{with}");
-        assert!(with.contains("edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には"), "{with}");
-        let without = super::super::chat_turn::app_rules(&tools(&|settings| settings.photo_explorer_enabled = false)).rules.join("\n");
-        assert!(!without.contains("photo_search の query/queries には"), "{without}");
-        // The app's own rules come first, and every guide is a line of a tool of the table.
-        let rules = super::super::chat_turn::app_rules(&tools(&|_| {}));
-        assert!(rules.rules.len() > super::super::chat_turn::base_rules().rules.len());
-        assert!(rules.within_limits(), "the router refuses rules past the limits of a request");
-        // With every browser tool too: still within them, the deferred ones' lines under their own guides.
-        let mut every = tools(&|_| {});
-        every.extend(crate::ai_chat::browser_host::all_specs());
-        let rules = super::super::chat_turn::app_rules(&every);
-        // The memory's two lines come on top in a turn that has them: room for them is left.
-        assert!(rules.rules.len() + super::super::memory::MemoryTool::ALL.len() <= ai_host_contract::contract::AppRules::MAX_LINES, "{} lines", rules.rules.len());
-        assert!(rules.within_limits(), "the router refuses rules past the limits of a request: {} lines", rules.rules.len());
-        assert!(rules.tool_guides.contains_key("browser_pdf") && !rules.rules.iter().any(|line| line.starts_with("browser_pdf")), "{:?}", rules.tool_guides.keys().collect::<Vec<_>>());
-        assert!(rules.rules.iter().any(|line| line.starts_with("browser_click")), "an immediate tool's lines are in the prompt");
+        use super::super::chat_turn::{app_rules, base_rules};
+        let state = test_chat();
+        let mut layer = state.settings.stored();
+        layer.photo_explorer_enabled = Some(true);
+        state.settings.save(&layer).unwrap();
+        let offered = FsHost::for_card(&state, BOB).tools();
+        let names = offered.iter().map(|spec| spec.name.as_str()).collect::<Vec<_>>();
+        assert!(["photo_search", "edit_file_replace", "browser_click", "browser_pdf", "memory_save", "schedule_create"].iter().all(|name| names.contains(name)), "every kind of tool is offered: {names:?}");
+        let guide = |rules: &AppRules, name: &str| rules.tool_guides.get(name).map(|lines| lines.join("\n")).unwrap_or_default();
+        let in_rules = |rules: &AppRules, start: &str| rules.rules.iter().any(|line| line.starts_with(start));
+        for page_open in [false, true] {
+            let mut tools = offered.clone();
+            browser_host::give_up_front(&mut tools, page_open);
+            let rules = app_rules(&tools);
+            assert!(rules.within_limits(), "the engine refuses rules past the limits of a request: {} lines, {} tools guided", rules.rules.len(), rules.tool_guides.len());
+            assert!(guide(&rules, "photo_search").contains("photo_search の query/queries には") && !in_rules(&rules, "photo_search"), "{page_open}");
+            assert!(guide(&rules, "edit_file_replace").contains("edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には"));
+            assert!(guide(&rules, "memory_save").starts_with("memory_save は") && guide(&rules, "schedule_create").starts_with("schedule_create は"));
+            assert!(guide(&rules, "browser_pdf").starts_with("browser_pdf は") && !in_rules(&rules, "browser_pdf"), "a tool that does not browse is loaded when asked");
+            assert_eq!(in_rules(&rules, "browser_click"), page_open, "the tools that browse are up front while the page is open");
+            assert_eq!(rules.tool_guides.contains_key("browser_click"), !page_open);
+            let browsing = BrowserTool::ALL.iter().filter(|tool| page_open && tool.browses()).map(|tool| tool.guide().len()).sum::<usize>();
+            assert_eq!(rules.rules.len(), base_rules().rules.len() + 1 + browsing, "the app's own rules, the pointer to the design tools and the up-front tools' lines: {:?}", rules.rules);
+        }
+        // A tool the switch takes out takes its lines with it.
+        layer.photo_explorer_enabled = Some(false);
+        state.settings.save(&layer).unwrap();
+        let without = app_rules(&FsHost::for_card(&state, BOB).tools());
+        assert!(!without.tool_guides.contains_key("photo_search") && !without.rules.join("\n").contains("photo_search"));
+    }
+
+    /// Before the model loads a tool it knows it by one line, the first sentence of its
+    /// description: every tool of this app's and of the server's own says there what it is
+    /// for, whole (chat-tools-on-demand-2026-11-30.md D3; the harness's are its own test's).
+    #[test]
+    fn every_tool_is_named_by_a_whole_first_sentence() {
+        let state = test_chat();
+        let mut layer = state.settings.stored();
+        layer.photo_explorer_enabled = Some(true);
+        state.settings.save(&layer).unwrap();
+        let settings = ai_harness::TurnSettings::default();
+        let all_up = ai_harness::testing::AllUp::default();
+        let offer = ai_harness::Offer::new(&settings, &all_up, &[]);
+        let apps = FsHost::for_card(&state, BOB).tools().into_iter().map(|spec| ai_harness::ToolDef { name: spec.name, description: spec.description, parameters: spec.input_schema, up_front: false });
+        let own = super::super::turns::media::table().into_iter().map(|tool| (tool.spec.definition)(&offer));
+        let defs = apps.chain(own).collect::<Vec<_>>();
+        assert!(defs.len() > 50, "every tool: {}", defs.len());
+        let cut = defs.iter().filter_map(ai_harness::tool_set::cut_summary).collect::<Vec<_>>();
+        assert!(cut.is_empty(), "{cut:#?}");
     }
 
     /// The screen's table of the files' tools: what each does, for the icon of a

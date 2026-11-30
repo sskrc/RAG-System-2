@@ -9,7 +9,7 @@ pub fn tool_def(name: &str, description: &str, parameters: Value) -> ToolDef {
         name: name.to_string(),
         description: description.to_string(),
         parameters,
-        defer: None,
+        up_front: false,
     }
 }
 

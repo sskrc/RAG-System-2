@@ -2,17 +2,22 @@
 //! (chat-features-2026-10-22.md K).
 //!
 //! Every definition and every guide line in the prompt costs a small model
-//! its window, and most turns use a few reading and writing tools. The core
-//! is given in full; the rest (`ToolSpec::defer`, and every MCP tool) is
-//! named with one line in the system prompt, and its definition is loaded
-//! when the model asks for it with `tool_search`, or calls it by name. A
-//! loaded definition goes at the end of the list, so the definitions sent
+//! its window, and a turn uses a few of its tools. So every tool offered
+//! starts named with one line in the system prompt (`index_lines`: the first
+//! sentence of its description), and its definition, with its guide lines, is
+//! loaded when the model asks for it with `tool_search`, or calls it by name.
+//! Two are given in full from the start: `tool_search` itself, and the tools
+//! the app gives up front for this turn (`HostToolSpec::up_front`: the
+//! browser's main tools while the conversation's page is open). No tool says
+//! of itself that it is loaded later or not (chat-tools-on-demand-2026-11-30.md).
+//!
+//! A loaded definition goes at the end of the list, so the definitions sent
 //! before it keep their order, and a server's prompt cache, which matches from
 //! the front, still holds up to them (llama-server). The set only grows: on
 //! Anthropic a thinking block's signature holds only under the tools it was
 //! made with, and the turn's replies from before a load go back without their
 //! thoughts (`anthropic_compat::bind_blocks`). The set lives for the turn: the
-//! next turn starts from the core again.
+//! next turn starts from the start again.
 //!
 //! The conversation, a task's child and the tests take the same set (the
 //! conversation's and a child's are built once each, `for_turn`).
@@ -23,7 +28,9 @@ pub const TOOL_SEARCH_TOOL: &str = "tool_search";
 
 /// Definitions one search loads at most.
 pub const SEARCH_LIMIT: usize = 5;
-/// The one line a deferred tool gets in the prompt.
+/// The one line a tool not loaded gets in the prompt: its description's first
+/// sentence, which says what the tool is for in this many characters or fewer
+/// (a test holds every tool to it).
 pub const SUMMARY_CHARS: usize = 90;
 
 #[derive(Debug, Clone, Default)]
@@ -42,11 +49,10 @@ pub struct ToolSet {
     pub app: AppPrompt,
 }
 
-/// Whether an offered tool starts out deferred: an app's by its own say, a
-/// built-in by its row, an MCP tool always (the servers' tools are the ones
-/// that pile up).
-pub fn starts_deferred(index: &ToolIndex, def: &ToolDef) -> bool {
-    def.defer.unwrap_or_else(|| index.spec(&def.name).is_none_or(|spec| spec.defer))
+/// Whether an offered tool starts out named in one line: every one but
+/// `tool_search` and the ones the app gives up front for the turn.
+pub fn starts_deferred(def: &ToolDef) -> bool {
+    def.name != TOOL_SEARCH_TOOL && !def.up_front
 }
 
 impl ToolSet {
@@ -61,7 +67,7 @@ impl ToolSet {
     }
 
     pub fn from_offered(offered: Vec<ToolDef>, index: ToolIndex) -> Self {
-        let (deferred, mut loaded): (Vec<_>, Vec<_>) = offered.into_iter().partition(|def| starts_deferred(&index, def));
+        let (deferred, mut loaded): (Vec<_>, Vec<_>) = offered.into_iter().partition(starts_deferred);
         // Nothing to load: no search for it.
         if deferred.is_empty() {
             loaded.retain(|def| def.name != TOOL_SEARCH_TOOL);
@@ -91,7 +97,7 @@ impl ToolSet {
         self.loaded.iter().map(|def| def.name.clone()).collect()
     }
 
-    /// The deferred tools, as the system prompt names them: one line each,
+    /// The tools not loaded, as the system prompt names them: one line each,
     /// with how to load them. Empty when none is left.
     pub fn index_lines(&self) -> String {
         if self.deferred.is_empty() {
@@ -128,8 +134,8 @@ impl ToolSet {
 
     /// Whether a call of `name` may run now. The model may name a tool it
     /// was not given (one a switch turned off, an old alias): that is an
-    /// error it reads, not a call that runs (AR-61). A deferred tool named straight
-    /// away is loaded, and the model is told to call again with its
+    /// error it reads, not a call that runs (AR-61). A tool not loaded yet, named
+    /// straight away, is loaded, and the model is told to call again with its
     /// definition in hand (the arguments it guessed may not fit).
     pub fn check(&mut self, name: &str) -> Result<(), ToolError> {
         if self.loaded.iter().any(|def| def.name == name) {
@@ -160,13 +166,10 @@ impl ToolSet {
             .collect::<Vec<_>>();
         let mut lines = Vec::new();
         let mut names = Vec::new();
-        let index = self.index.clone();
         for name in found {
             let Some(def) = self.load(&name) else { continue };
             lines.push(format!("- {}: {}", def.name, def.description));
-            if let Some(spec) = index.spec(&def.name) {
-                lines.extend(tool_guide_lines(&spec, &self.app).into_iter().map(|line| format!("  - {line}")));
-            }
+            lines.extend(self.guide_lines(&name).into_iter().map(|line| format!("  - {line}")));
             names.push(name);
         }
         let content = if names.is_empty() {
@@ -187,7 +190,18 @@ impl ToolSet {
         result
     }
 
-    /// The deferred tools `query` asks for, best first: the ones it names,
+    /// What the model reads of the tool `name` with its definition: its row's
+    /// lines (`ToolSpec::guide`, with the app's words put in), and the lines the
+    /// app puts under it (`AppPrompt::tool_guides`), whether the tool has a row
+    /// (the harness's, the server's own) or is an app's that is only talked to.
+    pub fn guide_lines(&self, name: &str) -> Vec<String> {
+        match self.index.spec(name) {
+            Some(spec) => tool_guide_lines(&spec, &self.app),
+            None => self.app.tool_guides.get(name).cloned().unwrap_or_default(),
+        }
+    }
+
+    /// The tools not loaded yet that `query` asks for, best first: the ones it names,
     /// else the ones whose name and description share its words, else (a
     /// phrase with no spaces, as Japanese is written) its two-letter pieces.
     pub fn matches(&self, query: &str) -> Vec<String> {
@@ -242,15 +256,26 @@ pub fn pieces(query: &str) -> Vec<String> {
     out
 }
 
+/// A description's first sentence (up to its `。` or the end of its first line).
+pub fn first_sentence(description: &str) -> &str {
+    description.split_inclusive(['。', '\n']).next().unwrap_or(description).trim()
+}
+
+/// Why the one line `def` is named by does not say what it is for, if it does
+/// not: it has no first sentence, or the first sentence is cut at
+/// `SUMMARY_CHARS`. The tests of every tool offered ask it (an app's too).
+pub fn cut_summary(def: &ToolDef) -> Option<String> {
+    let first = first_sentence(&def.description);
+    let chars = first.chars().count();
+    if first.is_empty() {
+        return Some(format!("{}: no first sentence", def.name));
+    }
+    (chars > SUMMARY_CHARS).then(|| format!("{}: the first sentence is cut at {SUMMARY_CHARS} ({chars} chars): {first}", def.name))
+}
+
 /// A description's first sentence, cut to one line.
 pub fn summary(description: &str) -> String {
-    let first = description
-        .split_inclusive(['。', '\n'])
-        .next()
-        .unwrap_or(description)
-        .trim()
-        .trim_end_matches('\n');
-    trim_text(first, SUMMARY_CHARS)
+    trim_text(first_sentence(description), SUMMARY_CHARS)
 }
 
 #[cfg(test)]
@@ -258,19 +283,18 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// An app's tool says whether it starts deferred (`HostToolSpec::defer`), as
-    /// the app's tools do when the turn is made.
+    /// The app gives `read_file` up front for the turn (`HostToolSpec::up_front`);
+    /// every other tool is named in one line.
     fn def(name: &str, description: &str) -> ToolDef {
-        let deferred = name == "yt_dlp_download" || name.starts_with("mcp__");
-        ToolDef { name: name.to_string(), description: description.to_string(), parameters: json!({"type": "object", "properties": {}}), defer: Some(deferred) }
+        ToolDef { name: name.to_string(), description: description.to_string(), parameters: json!({"type": "object", "properties": {}}), up_front: name == "read_file" }
     }
 
     fn call(name: &str, arguments: Value) -> ToolCall {
         ToolCall { id: "c1".to_string(), name: name.to_string(), arguments }
     }
 
-    /// read_file is the core, yt_dlp_download is deferred, `mcp__s__t` is an
-    /// MCP tool (deferred), and tool_search comes with them.
+    /// read_file is given up front, yt_dlp_download and the MCP tool `mcp__s__issue`
+    /// are named, and tool_search comes with them.
     fn set() -> ToolSet {
         ToolSet::from_offered(vec![
             def("read_file", "ファイルを読みます。"),
@@ -281,23 +305,23 @@ mod tests {
     }
 
     #[test]
-    fn the_core_is_loaded_and_the_rest_is_named() {
+    fn what_is_given_up_front_is_loaded_and_the_rest_is_named() {
         let tools = set();
         assert_eq!(tools.names(), ["read_file", TOOL_SEARCH_TOOL]);
         let index = tools.index_lines();
         assert!(index.contains("  - yt_dlp_download: yt-dlp で動画をダウンロードする確認待ち操作を作成します。"), "{index}");
         assert!(index.contains("  - mcp__s__issue: GitHub の issue を作ります。"), "{index}");
-        // Nothing deferred: no search either.
+        // Nothing to load: no search either.
         let core = ToolSet::from_offered(vec![def("read_file", "x"), def(TOOL_SEARCH_TOOL, "y")], ToolIndex::default());
         assert_eq!(core.names(), ["read_file"]);
         assert_eq!(core.index_lines(), "");
     }
 
-    /// A deferred tool called by name is loaded and the model is told to
+    /// A tool not loaded, called by name, is loaded and the model is told to
     /// call again; one not offered at all is a final error that names what
     /// can be loaded.
     #[test]
-    fn calling_a_deferred_tool_loads_it_and_asks_again() {
+    fn calling_a_tool_not_loaded_loads_it_and_asks_again() {
         let mut tools = set();
         let error = tools.check("yt_dlp_download").unwrap_err();
         assert_eq!(error.kind, Failure::Retryable, "{error}");
@@ -350,5 +374,19 @@ mod tests {
         let with_mcp = set().retain(|def| def.name != "yt_dlp_download");
         assert_eq!(with_mcp.names(), ["read_file", TOOL_SEARCH_TOOL]);
         assert!(with_mcp.index_lines().contains("mcp__s__issue"));
+    }
+
+    /// Before it is loaded, the model knows a tool by one line: its first
+    /// sentence. So every built-in tool's first sentence says what it is for,
+    /// whole, within the line (chat-tools-on-demand-2026-11-30.md D3).
+    #[test]
+    fn every_built_in_tool_is_named_by_a_whole_first_sentence() {
+        let chat = crate::testing::test_chat();
+        let mut settings = (*chat.settings.current()).clone();
+        settings.code_sandbox_enabled = true;
+        let rows = TurnModels::for_test(&chat.context).rows().to_vec();
+        let offer = Offer::new(&settings, &*chat.liveness, &rows);
+        let cut = Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).filter_map(|def| cut_summary(&def)).collect::<Vec<_>>();
+        assert!(cut.is_empty(), "{cut:#?}");
     }
 }

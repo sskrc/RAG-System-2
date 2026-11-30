@@ -173,7 +173,7 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 
 チャットを呼ぶアプリは、組み込みのツールのほかに、自分のツールをターンに渡せます (ai-router-2026-11-01.md B3a。取り決めの型は `chat/contract` の `ai-host-contract` の `HostToolSpec` ほか)。ファイルのツール (`search_rag`・`read_file`・`edit_file_*`・`write_file`・`move_file`・`delete_file`・`create_directory`・`photo_search`・`save_chat_files`・`present_files` など 18 個) も、この形で渡しています (B3b、サーバー自身の呼び手 `FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`。下の「ファイルのツールは `FsHost`」)。ターンの要求の `tools` に載せる道です (`FsHost` もこの道です)。画面や RAG-System の API からは、アプリのツールは渡せません。
 
-- ツール 1 つは `HostToolSpec`: `name`・`description`・`input_schema` に、`approval` (`none`・`always`・`after_read`)・`reads` (呼ぶと「読んだ」ことになるか)・`preview` (確認待ちのカードの中身を呼び手が作るか)・`defer` (定義を `tool_search` で後から読むか)・`display` (画面での名前) を持ちます。
+- ツール 1 つは `HostToolSpec`: `name`・`description`・`input_schema` に、`approval` (`none`・`always`・`after_read`)・`reads` (呼ぶと「読んだ」ことになるか)・`preview` (確認待ちのカードの中身を呼び手が作るか)・`up_front` (このターンだけ定義を最初から渡すか。既定 false で、`tool_search` か名前で呼んだときに読み込む)・`display` (画面での名前) を持ちます。
 - 名前が組み込みのツール・MCP のツール (`mcp__…`)・`tool_search` とぶつかる、呼び手の間で重なる、モデルが呼べない綴り (`[A-Za-z0-9_-]` で 64 文字まで) の場合、`HostToolSet::new` が断り、ターンは始まりません (`host_tool_name_taken`・`host_tool_duplicate`・`host_tool_invalid_name`・`host_tool_invalid_schema`・`host_duplicate`)。
 - ターンは呼び手に `HostToolCall` (`call_id`・`name`・`arguments`・`phase`・`operation_ref`) を送り、`HostToolOutcome` (`preview`・`done`・`failed`) を受けます。確認が要るかは `approval` と `reads` で決まります。`always` は毎回、`after_read` は会話が何かを読んだ後 (添付・読むツールの結果) だけ、`reads` のツールは、結果を見るモデルの行が読みを確認する行 (別のノード) のときです。
 - 確認が要るとき: `preview` のツールには `phase: preview` で呼び、カード (`ApprovalCard`: `title`・`summary`・`preview` (`format`: `diff`・`markdown`・`json`・`text`)・`approval_key`・`kind`) と `operation_ref` を受けて、ほかの確認待ちと同じ表に登録し、ターンを止めます。`preview` でないツールは、引数から作ったカードで、`operation_ref` なしです。押す (承認する) と `phase: execute` で、`operation_ref` を付けて呼びます。フルアクセスと「常に許可」の判定は、ほかのカードと同じ `settle_pending_result` の 1 か所です。
@@ -194,7 +194,7 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 - `operation_ref` は、カードを作ったときに固定した欄 (`operation_id`・`kind`・`target`・`expected_sha256`・`expected_absent`・`create_plan`) の JSON です。引数は押したときにカードから戻ります。画面に出すカードには `operation_ref` を載せません。
 - カードに載るのは、それまでと同じ `kind`・`arguments`・`target`・`preview` に、押したときに誰が実行するかを表す `host_call` (`host`・`tool`・`call_id`) を足したものです。
 - 読むツールは、読みを確認する行ではループが `read_tool` のカードで止めます (鍵は行ごと)。続けて読むツールは同時に走ります。
-- 変えるツール (`edit_file_*`・`write_file`・`move_file`・`delete_file`・`create_directory`・`save_chat_files`) は `approval: always`・`preview: true`、読むツールは `approval: none`・`reads: true`、`save_chat_files` だけが `defer: true` です。ツールの行 (種類・提供元・スイッチ・案内の文・実行中の 1 行) は `fs_host.rs` の `FileTool::spec` に置き、`spec_of` が表の行と同じに引きます。
+- 変えるツール (`edit_file_*`・`write_file`・`move_file`・`delete_file`・`create_directory`・`save_chat_files`) は `approval: always`・`preview: true`、読むツールは `approval: none`・`reads: true` です。どれも後で読み込み、案内の行は `tool_guides` に置きます (chat-tools-on-demand-2026-11-30.md)。ツールの行 (種類・提供元・スイッチ・案内の文・実行中の 1 行) は `fs_host.rs` の `FileTool::spec` に置き、`spec_of` が表の行と同じに引きます。
 
 
 ## RAG 検索ツール
