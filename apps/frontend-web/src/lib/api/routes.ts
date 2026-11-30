@@ -147,6 +147,8 @@ export const routes = {
     shareChat: pub('shares/:token/chat', 'GET'),
     shareChatMessageDetails: pub('shares/:token/chat/messages/:message_id/details', 'GET'),
     shareChatAttachment: pub('shares/:token/chat/attachments/:attachment_id', 'GET'),
+    /** `aiChatAttachmentOffice`, for the link's visitor. */
+    shareChatAttachmentOffice: pub('shares/:token/chat/attachments/:attachment_id/office', 'GET'),
     shareUpload: pub('shares/:token/upload', 'POST'),
     shareUploadInit: pub('shares/:token/upload/init', 'POST'),
     shareUploadChunk: pub('shares/:token/upload/chunk/:upload_id', 'POST'),
@@ -200,6 +202,8 @@ export const routes = {
     aiChatAttachment: fs('ai/chat/sessions/:session_id/attachments/:attachment_id', 'GET'),
     /** `{parent_path}`: a file of a conversation copied into a folder the user chose (chat-files-2026-10-30.md). */
     aiChatAttachmentSave: fs('ai/chat/sessions/:session_id/attachments/:attachment_id/save', 'POST'),
+    /** `{identifier, access_token}`: Collabora's WOPI for a file of a conversation, read only (chat-attachment-office-2026-11-30.md). */
+    aiChatAttachmentOffice: fs('ai/chat/sessions/:session_id/attachments/:attachment_id/office', 'GET'),
     /** The words a camera frame left in a message, deleted (chat-camera-text-2026-10-30.md). */
     aiChatCameraWords: fs('ai/chat/sessions/:session_id/attachments/:attachment_id/camera-words', 'DELETE'),
     /** The call's full-duplex dialogue with a speech-to-speech model: a WebSocket (voice-call-dialogue-2026-11-21.md). */

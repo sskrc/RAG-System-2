@@ -179,6 +179,22 @@ async fn public_chat_attachment(
     crate::api::ai_chat::serve_attachment(&state, chat.owner, &chat.session_id, &attachment_id, &query, &headers).await
 }
 
+/// `GET /api/v1/public/shares/:token/chat/attachments/:attachment_id/office`:
+/// Collabora's token for a file of the shared conversation, read only
+/// (chat-attachment-office-2026-11-30.md). Collabora has no unlock cookie: the
+/// token is the proof that this visitor passed the password.
+async fn public_chat_attachment_office(
+    State(state): State<Arc<ApiState>>,
+    Path((token, attachment_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let chat = match shared_chat(&state, &token, &headers) {
+        Ok(chat) => chat,
+        Err(error) => return error.into_response(),
+    };
+    crate::api::wopi::issue_chat_file_token(&state, chat.owner, &chat.session_id, &attachment_id, Some(&token), None)
+}
+
 /// The owner's routes: under the conversation, like its other routes.
 pub fn internal_router() -> Router<Arc<ApiState>> {
     Router::new().route(
@@ -194,6 +210,7 @@ pub(crate) fn public_routes() -> Router<Arc<ApiState>> {
         .route("/api/v1/public/shares/:token/chat", get(public_chat_session))
         .route("/api/v1/public/shares/:token/chat/messages/:message_id/details", get(public_chat_message_details))
         .route("/api/v1/public/shares/:token/chat/attachments/:attachment_id", get(public_chat_attachment))
+        .route("/api/v1/public/shares/:token/chat/attachments/:attachment_id/office", get(public_chat_attachment_office))
 }
 
 #[cfg(test)]

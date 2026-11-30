@@ -2,6 +2,7 @@ import { useContext, type ComponentType } from 'react';
 import type { ChatAttachmentPreviewProps } from '../../chat/chatHost';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { ShareContext } from '../FileExplorer/Viewers/Common/ShareContext';
+import { officeUrlOf } from './attachmentOffice';
 
 /**
  * The explorer's own file viewer for a file of the conversation
@@ -15,7 +16,8 @@ import { ShareContext } from '../FileExplorer/Viewers/Common/ShareContext';
  * a share it still goes with the share's token: what a viewer asks of the
  * server beside the bytes (a video's storyboard) then goes to the share's
  * routes and finds nothing, instead of to the owner's, which a visitor is
- * refused.
+ * refused. An Office file of the conversation opens in Collabora, read
+ * only, through the conversation's own WOPI (`officeUrlOf`).
  */
 const RagAttachmentPreview: ComponentType<ChatAttachmentPreviewProps> = ({ attachment, url, ...rest }) => {
     const { shareToken } = useContext(ShareContext);
@@ -27,7 +29,7 @@ const RagAttachmentPreview: ComponentType<ChatAttachmentPreviewProps> = ({ attac
             {...rest}
             filename={attachment.name}
             shareToken={shareToken}
-            detachedFile={{ id: attachment.id, url, size: attachment.size, mime: attachment.mime || undefined }}
+            detachedFile={{ id: attachment.id, url, size: attachment.size, mime: attachment.mime || undefined, office: officeUrlOf(url) }}
         />
     );
 };

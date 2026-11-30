@@ -121,6 +121,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const isShareMode = !!shareToken;
     const bytesOnly = Boolean(detachedFile);
+    // A file outside the explorer that its owner serves to Collabora (`DetachedFile.office`).
+    const detachedOffice = detachedFile?.office;
+    const served = React.useMemo(() => (detachedOffice ? ['office'] : []), [detachedOffice]);
     // A file outside the explorer has its bytes and nothing else to read.
     const resolveUrl = useCallback((kind: PreviewEndpointKind = 'content') => {
         if (detachedUrl !== undefined) return kind === 'content' ? detachedUrl : '';
@@ -157,7 +160,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         archiveRoute: archiveRouting.route,
         bytesOnly,
     };
-    const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null, { bytesOnly }), head: 'unread' });
+    const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null, { bytesOnly, served }), head: 'unread' });
     const headRead = usePreviewHead({
         contentKey,
         contentUrl: resolveUrl('content'),
@@ -166,8 +169,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const headBytes = headRead.head?.bytes ?? null;
     // useMemo keeps the viewer's identity across renders.
     const viewerChoice = React.useMemo(
-        () => chooseViewer(actualFilename, richMetadata, headBytes, { bytesOnly }),
-        [actualFilename, richMetadata, headBytes, bytesOnly]
+        () => chooseViewer(actualFilename, richMetadata, headBytes, { bytesOnly, served }),
+        [actualFilename, richMetadata, headBytes, bytesOnly, served]
     );
     const plan = planPreviewBody({
         ...bodyInput,
@@ -465,6 +468,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         setIsDirty: text.setIsDirty,
         registerSaveHandler: text.registerSaveHandler,
         openAt,
+        detachedOffice,
     };
     // The text editor writes the file itself, whoever opened the preview (the
     // server refuses a user who may not write it); another body has no text

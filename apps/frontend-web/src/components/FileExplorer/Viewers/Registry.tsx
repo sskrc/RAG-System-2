@@ -684,8 +684,9 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         component: DocumentPreview,
         needsServer: true,
         // Collabora saves through WOPI itself, and when its frame closes it
-        // saves what is left: the preview offers no save of its own.
-        props: (c) => ({ readOnly: c.readOnly }),
+        // saves what is left: the preview offers no save of its own. A file of
+        // a conversation is read through its own WOPI (`detachedOffice`).
+        props: (c) => ({ readOnly: c.readOnly, wopiFrom: c.detachedOffice }),
     }),
     defineViewer({
         id: 'drawio',
@@ -780,11 +781,12 @@ export const chooseViewer = (
     filename: string,
     richMetadata: RichMetadata | null | undefined,
     head: Uint8Array | null,
-    { bytesOnly = false }: { bytesOnly?: boolean } = {},
+    { bytesOnly = false, served = [] }: { bytesOnly?: boolean; served?: readonly string[] } = {},
 ): ViewerChoice => {
     for (const viewer of viewerCandidates(filename, richMetadata)) {
-        // A file with only its bytes (`needsServer`) goes on to the next candidate, then to text or hex.
-        if (bytesOnly && viewer.needsServer) continue;
+        // A file with only its bytes (`needsServer`) goes on to the next candidate, then to text or hex,
+        // unless its owner serves it to that viewer (`served`: a conversation's file to Collabora).
+        if (bytesOnly && viewer.needsServer && !served.includes(viewer.id)) continue;
         if (!sniffsHead(viewer, filename)) return { kind: 'viewer', viewer };
         if (!head) return { kind: 'needs-head' };
         if (viewer.sniff?.test(head, filename)) return { kind: 'viewer', viewer };

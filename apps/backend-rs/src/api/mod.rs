@@ -678,6 +678,12 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/browser/live",
             get(ai_chat_browser::connect).layer(axum::middleware::from_fn(util::require_same_origin)),
         )
+        // Collabora's token for a file of a conversation, read only
+        // (chat-attachment-office-2026-11-30.md).
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/attachments/:attachment_id/office",
+            get(ai_chat::attachment_office),
+        )
         // A file of a conversation into a folder the user chose.
         .route(
             "/api/fs/ai/chat/sessions/:session_id/attachments/:attachment_id/save",

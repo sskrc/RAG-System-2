@@ -43,6 +43,8 @@ export interface PreviewViewerContext {
   registerSaveHandler: (handler: () => Promise<boolean>) => () => void;
   /** Where to open the file (`PreviewOpenAt`). */
   openAt?: PreviewOpenAt;
+  /** A file outside the explorer that Collabora reads: where its WOPI is asked (`DetachedFile.office`). */
+  detachedOffice?: string;
 }
 
 /**
@@ -58,4 +60,10 @@ export interface DetachedFile {
   /** Bytes; 0 when not known. */
   size: number;
   mime?: string;
+  /**
+   * Where Collabora's WOPI for it is asked (`{identifier, access_token}`),
+   * when its owner serves it to Collabora: an Office file of a conversation
+   * then opens there, read only (chat-attachment-office-2026-11-30.md).
+   */
+  office?: string;
 }

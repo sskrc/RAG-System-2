@@ -600,6 +600,20 @@ pub(crate) async fn serve_attachment(
     AppError::not_found("Attachment bytes are gone").into_response()
 }
 
+/// `GET /ai/chat/sessions/:session_id/attachments/:id/office`: what the viewer
+/// hands Collabora to show a file of the conversation, read only
+/// (chat-attachment-office-2026-11-30.md). The token lasts while the login
+/// session it was asked for in does.
+pub async fn attachment_office(
+    AuthUid(uid): AuthUid,
+    Path((session, attachment_id)): Path<(String, String)>,
+    State(state): State<Arc<ApiState>>,
+    login: Option<axum::Extension<crate::services::sessions::SessionBinding>>,
+) -> axum::response::Response {
+    let login = login.as_ref().map(|axum::Extension(binding)| binding);
+    crate::api::wopi::issue_chat_file_token(&state, uid, &session, &attachment_id, None, login)
+}
+
 /// What the screen sends to save a file of a conversation in a folder.
 #[derive(Debug, Deserialize)]
 pub struct SaveAttachmentRequest {

@@ -118,6 +118,12 @@ describe('viewer registry index', () => {
         expect(chooseViewer('paper.pdf', null, null, { bytesOnly: true })).toMatchObject({ kind: 'viewer', viewer: { id: 'pdf' } });
     });
 
+    // A conversation's Office file is served to Collabora by its owner (chat-attachment-office-2026-11-30.md).
+    it('offers a file with only its bytes to a viewer its owner serves it to', () => {
+        expect(chooseViewer('slides.pptx', null, null, { bytesOnly: true, served: ['office'] })).toMatchObject({ kind: 'viewer', viewer: { id: 'office' } });
+        expect(chooseViewer('app.sqlite', null, null, { bytesOnly: true, served: ['office'] })).toEqual({ kind: 'none' });
+    });
+
     it('returns nothing for a file no viewer claims', () => {
         expect(findViewer('notes.zzzz')).toBeNull();
         expect(findViewer('noextension')).toBeNull();
