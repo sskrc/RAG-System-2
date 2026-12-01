@@ -294,6 +294,9 @@
 ## チャンクアップロードの一時ディレクトリ (プールと同じディスクに置くと取り込みが rename で済む。/tmp は tmpfs = メモリ)
 #FS_UPLOAD_TEMP_DIR = "$RAG_CONTAINER_DATA_DIR/tmp/uploads"
 
+## バックエンドから見たアプリの入口URL (チャットの view_file が、ファイルを描くページの画面をここから取る)
+#FS_APP_INTERNAL_URL = "http://127.0.0.1:${APP_SERVICE_PORT}"
+
 ## バックエンドから見た Collabora の入口URL
 #FS_COLLABORA_INTERNAL_URL = "http://127.0.0.1:${APP_SERVICE_PORT}"
 

@@ -67,7 +67,6 @@ mod response_types;
 pub mod tasks;
 pub mod upload;
 pub mod util;
-pub mod view_grant;
 pub mod webdav;
 pub mod webdav_login;
 pub mod office_ai;
@@ -857,9 +856,35 @@ fn dav_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
 }
 
 /// Every route of the API server, with its layers.
+/// What answers the chat's `view_file` page with the API's own routes
+/// (`ai_chat::view_page::PageServer`): weak, as the API holds the chat's state.
+pub(crate) struct ViewPageServer(std::sync::Weak<ApiState>);
+
+impl ViewPageServer {
+    pub(crate) fn new(state: &Arc<ApiState>) -> Self {
+        ViewPageServer(Arc::downgrade(state))
+    }
+}
+
+impl crate::ai_chat::PageServer for ViewPageServer {
+    fn router(&self) -> Option<Router> {
+        self.0.upgrade().map(build_router)
+    }
+
+    fn file_bytes(
+        &self,
+        file: tokio::fs::File,
+        request: axum::http::HeaderMap,
+        head_only: bool,
+        base: axum::http::response::Builder,
+    ) -> futures::future::BoxFuture<'static, axum::response::Response> {
+        Box::pin(async move { serve::serve_ranged(file, &request, head_only, base).await })
+    }
+}
+
 pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
     // The chat's `view_file` page reads through this router (`ai_chat::view_page`).
-    let _ = state.chat.api.set(Arc::downgrade(&state));
+    let _ = state.chat.page_server.set(Arc::new(ViewPageServer::new(&state)));
     let auth_state = auth::AuthState {
         api_state: state.clone(),
     };

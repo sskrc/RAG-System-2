@@ -95,7 +95,7 @@ mod chat_files_of_the_server {
     use crate::common::source_scan::rust_sources;
 
     const FILES: &[&str] = &[
-        "attachments", "browser_host", "chat_cards", "chat_files", "chat_line", "chat_screen", "chat_turn", "chat_turn_files", "config", "context", "deployment_env", "design", "dialogue", "edit_match", "engine_status", "fs_helpers", "fs_host", "grep_tool", "host_schema", "image_copy", "interrupted", "live_turns", "media_kind", "memory", "mod", "operations", "persistence", "provider", "rag_search", "router_user", "router_vision", "runtime", "safety", "save_files", "schedules", "sent_at", "server_ports", "status_payload", "text_diff", "tools", "turn_context", "turns", "uploads", "util", "versions", "voice",
+        "attachments", "browser_host", "chat_cards", "chat_files", "chat_line", "chat_screen", "chat_turn", "chat_turn_files", "config", "context", "deployment_env", "design", "dialogue", "edit_match", "engine_status", "fs_helpers", "fs_host", "grep_tool", "host_schema", "image_copy", "interrupted", "live_turns", "media_kind", "memory", "mod", "operations", "persistence", "provider", "rag_search", "router_user", "router_vision", "runtime", "safety", "save_files", "schedules", "sent_at", "server_ports", "status_payload", "text_diff", "tools", "turn_context", "turns", "uploads", "util", "versions", "view_file", "view_page", "voice",
     ];
 
     #[test]
@@ -141,7 +141,7 @@ mod mutable_statics {
         // of the turn being run.
         ("src/common/heavy_read.rs", "REQUESTER"),
         // The grant of one drawing of a file, in the server's own call of its router.
-        ("src/api/view_grant.rs", "GRANT"),
+        ("src/common/view_grant.rs", "GRANT"),
         // Bounds on the machine's resources: CPU (Argon2, the editor's
         // merges), memory (the JSON saves), the disks' reads, the arbiter
         // (the GPU groups, the media tools' slots and their leases), the

@@ -103,6 +103,22 @@ const READ_BODY: &str = r#"() => {
   };
 }"#;
 
+/// What answers a drawing's page with the server's own routes. The API is a layer above the
+/// chat: it gives the chat this when it builds its router (`ServerState::page_server`).
+pub(crate) trait PageServer: Send + Sync {
+    /// The server's router, as the site's requests reach it (its middleware too).
+    fn router(&self) -> Option<axum::Router>;
+    /// A file's bytes, the part the request's `Range` asks or all of them, as every file's
+    /// bytes are answered (`api::serve::serve_ranged`), on `base` (its content type).
+    fn file_bytes(
+        &self,
+        file: tokio::fs::File,
+        request: axum::http::HeaderMap,
+        head_only: bool,
+        base: axum::http::response::Builder,
+    ) -> futures::future::BoxFuture<'static, axum::response::Response>;
+}
+
 /// `name` (read from `source`) drawn by the app's viewers in `uid`'s browser on the server.
 pub(super) async fn draw(state: &ServerChat, uid: u32, name: &str, source: Source, ask: &ViewAsk) -> Result<Drawing, ToolError> {
     let settings = state.app.settings.current();
@@ -111,8 +127,8 @@ pub(super) async fn draw(state: &ServerChat, uid: u32, name: &str, source: Sourc
             "このサーバーではチャットのブラウザが無効なので、{name} をビューアで描けません (文書と画像は描けます)"
         )));
     }
-    let api = state.chat.api.get().and_then(std::sync::Weak::upgrade).ok_or_else(|| ToolError::final_error("ファイルを描くページを用意できません (API がありません)".to_string()))?;
-    let (address, answerer) = page_for(state, api, crate::common::deployment::app_internal_url(), uid, name, source, ask);
+    let server = state.chat.page_server.get().cloned().ok_or_else(|| ToolError::final_error("ファイルを描くページを用意できません (API がありません)".to_string()))?;
+    let (address, answerer) = page_for(state, server, crate::common::deployment::app_internal_url(), uid, name, source, ask)?;
     let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: density_for(ask.region), mobile: false };
     let limits = crate::services::browser::Limits::from_settings(&settings);
     let turn = state.app.browsers.page_turn(uid, PAGE);
@@ -201,7 +217,7 @@ fn part_of(area: [f64; 4], region: Region) -> [f64; 4] {
 }
 
 /// The page's address for `source`, and what answers its requests.
-fn page_for(state: &ServerChat, api: Arc<crate::api::ApiState>, site: String, uid: u32, name: &str, source: Source, ask: &ViewAsk) -> (String, Answerer) {
+fn page_for(state: &ServerChat, server: Arc<dyn PageServer>, site: String, uid: u32, name: &str, source: Source, ask: &ViewAsk) -> Result<(String, Answerer), ToolError> {
     let mut query: Vec<(&str, String)> = vec![("name", name.to_string())];
     if let Some(page) = ask.page {
         query.push(("page", page.to_string()));
@@ -214,7 +230,7 @@ fn page_for(state: &ServerChat, api: Arc<crate::api::ApiState>, site: String, ui
     }
     let (grant, bytes) = match source {
         Source::Stored { uuid, root } => {
-            let grant = crate::api::view_grant::ViewGrant::new(uid, root);
+            let grant = crate::common::view_grant::ViewGrant::new(uid, root);
             query.push(("token", grant.token().to_string()));
             query.push(("uuid", uuid));
             (Some(grant), None)
@@ -228,7 +244,8 @@ fn page_for(state: &ServerChat, api: Arc<crate::api::ApiState>, site: String, ui
     };
     let address = format!("{ORIGIN}{ROUTE}?{}", url::form_urlencoded::Serializer::new(String::new()).extend_pairs(query).finish());
     let page = Arc::new(Page {
-        router: crate::api::build_router(api),
+        router: server.router().ok_or_else(|| ToolError::final_error("ファイルを描くページを用意できません (API がありません)".to_string()))?,
+        server,
         grant,
         bytes,
         site: site.trim_end_matches('/').to_string(),
@@ -238,13 +255,14 @@ fn page_for(state: &ServerChat, api: Arc<crate::api::ApiState>, site: String, ui
         let page = page.clone();
         Box::pin(async move { page.answer(asked).await })
     });
-    (address, answerer)
+    Ok((address, answerer))
 }
 
 /// What answers one drawing's page.
 struct Page {
     router: axum::Router,
-    grant: Option<crate::api::view_grant::ViewGrant>,
+    server: Arc<dyn PageServer>,
+    grant: Option<crate::common::view_grant::ViewGrant>,
     bytes: Option<(PathBuf, String)>,
     site: String,
     client: reqwest::Client,
@@ -264,7 +282,7 @@ impl Page {
         let range = header(&asked, "range");
         if path == BYTES_PATH {
             return match &self.bytes {
-                Some((file, mime)) => bytes_of(file, mime, range.as_deref(), asked.method == "HEAD").await,
+                Some((file, mime)) => bytes_of(self.server.as_ref(), file, mime, range.as_deref(), asked.method == "HEAD").await,
                 None => not_found(),
             };
         }
@@ -359,7 +377,7 @@ fn too_large() -> Answered {
 
 /// A conversation's file's bytes, the part `range` asks or all of them: answered as every
 /// file's bytes are (`api::serve::serve_ranged`).
-async fn bytes_of(path: &FsPath, mime: &str, range: Option<&str>, head_only: bool) -> Answered {
+async fn bytes_of(server: &dyn PageServer, path: &FsPath, mime: &str, range: Option<&str>, head_only: bool) -> Answered {
     let Ok(file) = tokio::fs::File::open(path).await else { return not_found() };
     let mut request = axum::http::HeaderMap::new();
     if let Some(range) = range.and_then(|range| axum::http::HeaderValue::from_str(range).ok()) {
@@ -367,7 +385,7 @@ async fn bytes_of(path: &FsPath, mime: &str, range: Option<&str>, head_only: boo
     }
     let kind = if mime.is_empty() { "application/octet-stream" } else { mime };
     let base = axum::http::Response::builder().header(axum::http::header::CONTENT_TYPE, kind);
-    answered(crate::api::serve::serve_ranged(file, &request, head_only, base).await).await
+    answered(server.file_bytes(file, request, head_only, base).await).await
 }
 
 /// An answer of the server's, as the page is given it.
@@ -423,6 +441,7 @@ mod tests {
         std::fs::write(&file, b"solid x\nendsolid x\n").unwrap();
         let page = Page {
             router: crate::api::build_router(state.clone()),
+            server: Arc::new(crate::api::ViewPageServer::new(&state)),
             grant: None,
             bytes: Some((file, "model/stl".to_string())),
             // Nothing listens there: the site's answer is a refusal.
@@ -450,7 +469,7 @@ mod tests {
             assert_eq!(status(&page.answer(ask("GET", &format!("{ORIGIN}{handed_on}"), vec![])).await), 404, "{handed_on}: never asked of the site");
         }
         // A share's route with a grant's token, outside the grant: nothing.
-        let token = crate::api::view_grant::ViewGrant::new(1000, 1);
+        let token = crate::common::view_grant::ViewGrant::new(1000, 1);
         let stolen = page.answer(ask("GET", &format!("{ORIGIN}/api/v1/public/shares/{}/info", token.token()), vec![])).await;
         assert_eq!(status(&stolen), 404);
     }
@@ -490,7 +509,7 @@ mod tests {
             ("stored", Source::Stored { uuid: inode.file_uuid.clone(), root: 3 }),
             ("chat", Source::Chat { path: source.clone(), mime: "model/stl".to_string(), size: std::fs::metadata(&source).unwrap().len() }),
         ] {
-            let (address, answerer) = page_for(&state, api.clone(), site.clone(), OWNER, "cube.stl", source, &whole);
+            let (address, answerer) = page_for(&state, Arc::new(crate::api::ViewPageServer::new(&api)), site.clone(), OWNER, "cube.stl", source, &whole).unwrap();
             let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: 1.0, mobile: false };
             let drawing = draw_in(&tab, &address, viewport, answerer, "cube.stl", &whole).await.unwrap_or_else(|error| panic!("{label}: {}", error.message));
             assert_eq!((drawing.body.as_str(), drawing.viewer.as_str()), ("viewer", "3d"), "{label}");
@@ -504,7 +523,7 @@ mod tests {
         }
         // A part, drawn at a higher density.
         let part = ViewAsk { region: Region { x: 0.25, y: 0.25, width: 0.5, height: 0.5 }, ..whole.clone() };
-        let (address, answerer) = page_for(&state, api.clone(), site.clone(), OWNER, "cube.stl", Source::Stored { uuid: inode.file_uuid.clone(), root: 3 }, &part);
+        let (address, answerer) = page_for(&state, Arc::new(crate::api::ViewPageServer::new(&api)), site.clone(), OWNER, "cube.stl", Source::Stored { uuid: inode.file_uuid.clone(), root: 3 }, &part).unwrap();
         let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: density_for(part.region), mobile: false };
         let drawing = draw_in(&tab, &address, viewport, answerer, "cube.stl", &part).await.unwrap();
         if let Some(out) = &out {
@@ -565,7 +584,7 @@ mod tests {
         for (name, viewer) in [("test.dcm", "dicom"), ("cube.stp", "step"), ("demo.kicad_pcb", "kicad"), ("thing.obj", "3d")] {
             let ino = state.app.metadata.lookup(3, name).unwrap().unwrap();
             let inode = state.app.metadata.get_inode(ino).unwrap().unwrap();
-            let (address, answerer) = page_for(&state, api.clone(), site.clone(), OWNER, name, Source::Stored { uuid: inode.file_uuid.clone(), root: 3 }, &whole);
+            let (address, answerer) = page_for(&state, Arc::new(crate::api::ViewPageServer::new(&api)), site.clone(), OWNER, name, Source::Stored { uuid: inode.file_uuid.clone(), root: 3 }, &whole).unwrap();
             let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: 1.0, mobile: false };
             let started = Instant::now();
             match draw_in(&tab, &address, viewport, answerer, name, &whole).await {

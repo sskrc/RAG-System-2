@@ -20,7 +20,7 @@
 - `services/browser/tab.rs`: `Tab::serve`。ページ・frame・worker (`Target.setAutoAttach` で止めてから) の要求を `Fetch` で止め、
   答える関数 (`Answerer`) の答えで `Fetch.fulfillRequest`、無ければ失敗。`quiet_for`・`ask_page`・`glance_of_area`。
   `preview` と `navigate` は答える関数を外す。
-- `api/view_grant.rs`: 描く 1 回の許し。`tokio::task_local!` の値で、サーバーが router を呼ぶ間だけ効く。
+- `common/view_grant.rs`: 描く 1 回の許し。`tokio::task_local!` の値で、サーバーが router を呼ぶ間だけ効く。
   `load_public_share_record` は `view-` で始まるトークンだけをこの許しに問う。`mutable_statics` の表に足した。
 - `ai_chat/view_page.rs`: ページの答え手 (画面のファイルは `FS_APP_INTERNAL_URL`、`/api/v1/public/` は自分の router、
   会話のファイルは `serve_ranged`、ほかは断る) と、描き終わりの判定・撮影。`ServerState::api` (弱い参照、`build_router` が置く)。
@@ -39,6 +39,14 @@
   無い要求としてサーバーに届き、ログインの無いサーバー (demo) ではそれが運用者になるため。
 - 結果の言葉に、ビューアが受けた欄 (`data-preview-takes`) と受けなかった欄を書く。`region` は「region を付けずに見た全体の画像
   (文書は頁全体) に対する比率」と言う (2 回目の拡大も全体に対して)。
+
+### 層の向き (12-01 の続き)
+
+- チャット (`ai_chat`) は API (`api`) より下の層なので、API を名指さない (`layering` の試験)。描くページへの答え (router と、ファイルの
+  bytes の `serve_ranged`) は、API が router を作るときに `ServerState::page_server` に渡す `view_page::PageServer`
+  (`api::ViewPageServer`) を通す。許し (`view_grant`) は共通の層 (`common`) に移した。
+- `scripts/build-info.sh` の sources に `deploy/proxy-routes.json` (`view_page` が include する)。`docs/settings-reference.toml` に
+  `FS_APP_INTERNAL_URL`。
 
 ## 確かめたこと
 

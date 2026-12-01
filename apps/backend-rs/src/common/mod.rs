@@ -45,6 +45,7 @@ pub mod thumbnail;
 pub mod thumbnail_maker;
 pub mod video_extract;
 pub mod video_frames;
+pub mod view_grant;
 pub mod view_region;
 mod converter_media_tests;
 

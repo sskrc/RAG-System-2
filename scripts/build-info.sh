@@ -21,6 +21,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 sources=(
   apps/backend-rs
   deploy/content-security-policies.env
+  deploy/proxy-routes.json
   setup/constants.json
 )
 

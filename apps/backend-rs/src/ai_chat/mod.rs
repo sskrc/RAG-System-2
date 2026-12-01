@@ -189,6 +189,7 @@ pub(crate) mod turns;
 mod uploads;
 mod view_file;
 mod view_page;
+pub(crate) use view_page::PageServer;
 mod util;
 mod voice;
 mod dialogue;

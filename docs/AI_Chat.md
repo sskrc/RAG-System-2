@@ -370,7 +370,7 @@ UUID、inode、`file_uuid`、`source_uuid`、`job_id`、確認待ちの `operati
 
 - 利用者のブラウザ (サーバーの Chromium) の、会話のものでないページ `file-view` に、画面の `/file-view` (`pages/FileView.tsx`) を開く。これは `FullPreviewOverlay` をそのまま共有の形で開いたもので、ビューアの選び方 (`planPreviewBody`・`chooseViewer`) も同じ。サーバーはビューアの一覧を持たないので、ビューアを足せば、その日から `view_file` でも描ける
 - ページの要求は全部サーバーが答え、網には出ない (`Tab::serve`、`Fetch.fulfillRequest`。frame・worker の要求も)。ページの名前は実在しない `https://rag-file-view.invalid`。答えるのは、画面のファイル (`FS_APP_INTERNAL_URL`、既定 `http://127.0.0.1:28080` = Caddy。dev は Vite)、公開の道 (`/api/v1/public/…`、サーバー自身の router をこのプロセスで、だれもログインしていない形で呼ぶ)、会話のファイルの bytes だけ。ログインした利用者の道 (`/api/fs/…`) と GET・HEAD 以外は断る。1 回の答えは 96 MiB まで
-- ストレージのファイルは共有の道で読む。トークンは描く 1 回だけの乱数で、サーバーが router を呼ぶ間だけ task の値 (`api/view_grant.rs`) として効く読み取りだけの許し。根はファイルのあるフォルダ (3D のテクスチャや KiCad のライブラリのため。利用者が決めた)。利用者がそのフォルダを見られなければファイルだけ。外から来た HTTP には効かない
+- ストレージのファイルは共有の道で読む。トークンは描く 1 回だけの乱数で、サーバーが router を呼ぶ間だけ task の値 (`common/view_grant.rs`) として効く読み取りだけの許し。根はファイルのあるフォルダ (3D のテクスチャや KiCad のライブラリのため。利用者が決めた)。利用者がそのフォルダを見られなければファイルだけ。外から来た HTTP には効かない
 - 会話のファイル (`chat:<id>`) は bytes だけで描く (`DetachedFile`)。bytes だけで描けないビューア (アーカイブ、ガーバーの zip、SQLite など) は使えない
 - 描き終わりは、本体の種類 (`data-preview-body`) が決まり、要求が 0.8 秒止み、スピナー (`.animate-spin`) が無く、2 回の撮影が同じになったとき。準備ができてから 4 秒動き続けるビューアは、そのとき撮る (40 秒で打ち切り)。本体が文字・16 進・一覧なら「見た目のビューアが無い」と返す
 - ページは止まった絵を撮る形 (`still`) で開く: 自分で回る 3D (3D・VOX) は回らない。ビューアの行は受ける欄を `takes` で宣言し (`page`・`seconds`・`view`)、`registry.test.ts` が `props` と突き合わせる

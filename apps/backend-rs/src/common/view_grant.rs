@@ -7,7 +7,9 @@
 //! of the store's. It stands for a share only inside the server's own call of
 //! its router for that page ([`ViewGrant::scope`], a task's value): a request
 //! that came in over the network, whatever token it carries, is never in that
-//! scope, so a token that got out of the page opens nothing.
+//! scope, so a token that got out of the page opens nothing. It is the common
+//! layer's: the share lookup (`api`) asks it, and the chat (`ai_chat`, below
+//! `api`) makes it.
 
 use crate::common::metadata::{Share, ShareTarget};
 use std::future::Future;
