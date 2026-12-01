@@ -1,6 +1,6 @@
 # ブラウザが描けない画像 6 形式を、サムネイルと高品質 PNG で見られるようにする (2026-12-01)
 
-調査は `browser-unreadable-images-2026-12-01.md` (research)。
+調査は `browser-unreadable-images-2026-12-01.md` (research)。修正の記録は同じ名前の prs。
 
 ## 目標
 
@@ -69,7 +69,7 @@
 | --- | --- | --- |
 | 1 | 形式の表に `hif`・`wdp`・`full_png`、族の判定 (A)・JXL を ffmpeg で (B)・EXR を写しで (B2)・`OwnDecoder` (C)、試験 | ✅ |
 | 2 | 高品質 PNG を広げる (D)、試験 (設定が切れていれば作らない・404) | ✅ |
-| 3 | 画面 (E)、試験 | |
+| 3 | 画面 (E)、試験 | ✅ |
 
 ## 入れたあと (dev・demo)
 

@@ -120,7 +120,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: FileImage, tint: 'netpbmImage', kinds: ['netpbm'] },
     // EPS had a colour of its own that the image rule always reached first.
     { icon: FileImage, tint: 'eps', kinds: ['eps'] },
-    { icon: FileImage, tint: 'image', kinds: ['image', 'psd', 'xcf', 'xbm', 'xpm', 'dds', 'tga', 'heic', 'ani', 'vector', 'ai', 'embeddedPreview'] },
+    { icon: FileImage, tint: 'image', kinds: ['image', 'psd', 'xcf', 'xbm', 'xpm', 'tga', 'heic', 'ani', 'vector', 'ai', 'embeddedPreview'] },
     // Video and sound.
     { icon: FileVideo, tint: 'mkvVideo', extensions: ['mkv'] },
     { icon: FileVideo, tint: 'aviVideo', extensions: ['avi'] },

@@ -107,7 +107,7 @@ RAG_FFMPEG_HWACCEL|cb|auto|メディア変換/フレーム抽出の ffmpeg HWア
 FS_PHOTO_EXPLORER_ENABLED|cb|true|写真エクスプローラ機能を有効にするか
 PHOTO_FACE_DETECTION_ENABLED|cb|true|写真の顔検出を有効にするか
 PHOTO_DERIVATIVE_GENERATION_ENABLED|cb|true|写真の派生画像 (プレビュー) 生成を有効にするか
-PHOTO_HEIC_HIGH_QUALITY_ENABLED|cb|true|HEIC の高品質変換を有効にするか
+PHOTO_HEIC_HIGH_QUALITY_ENABLED|cb|true|ブラウザで開けない画像 (HEIC・JPEG XR・JPEG XL・EXR・DDS) の原寸の PNG (高品質) を作るか
 PHOTO_PREVIEW_MAX_EDGE|cb|1280|プレビュー画像の最大辺ピクセル (SVG/PSD等のフォールバック用)
 PHOTO_PREVIEW_WEBP_QUALITY|cb|80|プレビュー WebP の品質
 PHOTO_PREVIEW_VIDEO_CRF|cb|63|動画プレビューの CRF (0〜63、大きいほど低画質で小さい。63 が最小)

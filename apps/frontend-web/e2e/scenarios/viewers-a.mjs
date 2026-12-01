@@ -508,7 +508,7 @@ export const viewerScenariosA = {
       for (let i = 0; i < 4 && !(await evaluate(cdp, cardText('コマ 2 / 4'))); i++) await press(cdp, buttonLabel('次のコマ'));
       await must(cdp, cardText('コマ 2 / 4') + ' && ' + cardText('フレーム 2 / 3'), 'second step');
     } }),
-  // DdsPreview (Object storage: the server's PNG rendering).
+  // A DDS texture: the browser cannot draw it, so the preview shows the server's thumbnail (Object storage).
   'vwa-dds': single({ name: 'texture.dds', path: V('tex.dds'), mime: 'image/vnd-ms.dds', extra: OBJ }, {
     routeOpts: { thumbs: { 100: S('art.png') } },
     ready: `!!(${byText('texture.dds')}) && ${imagesLoaded}`,

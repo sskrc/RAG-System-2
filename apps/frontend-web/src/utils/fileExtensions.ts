@@ -88,7 +88,6 @@ export const FILE_KIND_EXTENSIONS = {
     exifRotatableImage: ['jpg', 'jpeg', 'jpe', 'tif', 'tiff', 'webp', 'png', 'heic', 'heif', 'hif'],
     xbm: ['xbm'],
     xpm: ['xpm'],
-    dds: ['dds'],
     tga: ['tga'],
     // HEIF (`.hif` is Fujifilm's name for it).
     heic: ['heic', 'heif', 'hif'],

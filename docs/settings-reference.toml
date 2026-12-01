@@ -243,7 +243,7 @@
 ## 写真の派生画像 (プレビュー) 生成を有効にするか
 #PHOTO_DERIVATIVE_GENERATION_ENABLED = "true"
 
-## HEIC の高品質変換を有効にするか
+## ブラウザで開けない画像 (HEIC・JPEG XR・JPEG XL・EXR・DDS) の原寸の PNG (高品質) を作るか
 #PHOTO_HEIC_HIGH_QUALITY_ENABLED = "true"
 
 ## プレビュー画像の最大辺ピクセル (SVG/PSD等のフォールバック用)

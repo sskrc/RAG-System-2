@@ -569,9 +569,7 @@
             "whiteBackdrop": "White background",
             "tgaLoading": "Loading TGA...",
             "tgaAlt": "TGA preview",
-            "ddsUnavailable": "DDS preview is unavailable.",
             "psdFlattened": "This file uses a format the browser cannot read (such as 16 bits per channel), so the image the server drew flat is shown. Layers are not available.",
-            "ddsAlt": "DDS preview",
             "ani": {
                 "alt": "Animated cursor",
                 "invalid": "This animated cursor cannot be read ({{reason}}).",
@@ -2606,7 +2604,7 @@
             "photoExplorerDescription": "Controls face grouping, duplicate detection, lightweight previews, and video face analysis. RAG image/OCR indexing follows the Image / OCR settings above.",
             "photoFaceDetectionEnabled": "Face Detection",
             "photoDerivativeGenerationEnabled": "Generate lightweight previews",
-            "photoHeicHighQualityEnabled": "Generate high-quality HEIC PNG",
+            "photoHeicHighQualityEnabled": "Generate high-quality PNGs of images browsers cannot open (HEIC, JPEG XR, JPEG XL, EXR, DDS)",
             "photoSimilarityDetectionEnabled": "Similarity Detection",
             "photoSemanticSearchEnabled": "Semantic (image) search",
             "photoVideoAnalysisEnabled": "Video Analysis",

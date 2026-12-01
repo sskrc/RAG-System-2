@@ -193,7 +193,6 @@ const XbmPreview = React.lazy(() => import('./Image/XbmPreview'));
 const XpmPreview = React.lazy(() => import('./Image/XpmPreview'));
 const NetpbmPreview = React.lazy(() => import('./Image/NetpbmPreview'));
 const NetronPreview = React.lazy(() => import('./Specialized/NetronPreview'));
-const DdsPreview = React.lazy(() => import('./Image/DdsPreview'));
 const TgaPreview = React.lazy(() => import('./Image/TgaPreview'));
 const AniPreview = React.lazy(() => import('./Image/AniPreview'));
 const TorrentPreview = React.lazy(() => import('./Specialized/TorrentPreview'));
@@ -268,14 +267,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('netpbm'),
         test: (name) => utils.isNetpbmFile(name),
         component: NetpbmPreview,
-    }),
-    defineViewer({
-        id: 'dds',
-        extensions: fromKinds('dds'),
-        test: (name) => utils.isDdsFile(name),
-        component: DdsPreview,
-        // Drawn from the server's thumbnail of it.
-        needsServer: true,
     }),
     defineViewer({
         id: 'tga',

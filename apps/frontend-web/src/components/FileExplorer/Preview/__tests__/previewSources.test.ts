@@ -55,18 +55,25 @@ describe('previewMediaSources', () => {
         expect(sources.readyPreviewUrl).toBe('/p.webp');
     });
 
-    it('offers the HEIC high-quality rendering as the original', () => {
-        const heic = previewMediaSources({
-            ...base,
-            filename: 'a.HEIC',
-            photoAsset: { ...base.photoAsset, high_quality_url: '/hq.jpg' },
-        });
-        expect(heic.canLoadHeicHighQuality).toBe(true);
-        expect(heic.imageHighResolutionUrl).toBe('/hq.jpg');
-        expect(heic.showPreviewSourceMenu).toBe(true);
-        const off = previewMediaSources({ ...base, filename: 'a.heic', heicHighQualityEnabled: false, photoAsset: { ...base.photoAsset, high_quality_url: '/hq.jpg' } });
+    it('offers the full-resolution PNG the server made as the original', () => {
+        // The server names one for the photos the browser cannot draw (HEIC, JPEG XR, JPEG XL, OpenEXR, DDS).
+        for (const filename of ['a.HEIC', 'a.hif', 'a.jxr', 'a.wdp', 'a.jxl', 'a.exr', 'a.dds']) {
+            const sources = previewMediaSources({
+                ...base,
+                filename,
+                photoAsset: { ...base.photoAsset, high_quality_url: '/hq.png' },
+            });
+            expect(sources.canLoadHighQuality, filename).toBe(true);
+            expect(sources.imageHighResolutionUrl, filename).toBe('/hq.png');
+            expect(sources.showPreviewSourceMenu, filename).toBe(true);
+        }
+        // With the setting off, nothing is offered: the preview stays, the thumbnail is the original.
+        const off = previewMediaSources({ ...base, filename: 'a.jxr', heicHighQualityEnabled: false, photoAsset: { ...base.photoAsset, high_quality_url: '/hq.png' } });
+        expect(off.canLoadHighQuality).toBe(false);
         expect(off.imageHighResolutionUrl).toBe('/th?whole=1');
         expect(off.showPreviewSourceMenu).toBe(false);
+        // A photo the server made none for (no URL) has none.
+        expect(previewMediaSources({ ...base, filename: 'a.exr' }).canLoadHighQuality).toBe(false);
     });
 
     it('shows an image the browser cannot draw by its whole thumbnail, not the square one', () => {

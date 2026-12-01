@@ -35,11 +35,9 @@ export const isXbmFile = (name: string) => hasKind(name, 'xbm');
 
 export const isXpmFile = (name: string) => hasKind(name, 'xpm');
 
-export const isDdsFile = (name: string) => hasKind(name, 'dds');
 
 export const isTgaFile = (name: string) => hasKind(name, 'tga');
 
-export const isHeicFile = (name: string) => hasKind(name, 'heic');
 
 export const isAniFile = (name: string) => hasKind(name, 'ani');
 

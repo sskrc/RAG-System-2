@@ -1,4 +1,4 @@
-import { isBrowserViewableImage, isEpsFile, isHeicFile } from '../../../utils/fileUtils';
+import { isBrowserViewableImage, isEpsFile } from '../../../utils/fileUtils';
 import { wholeThumbnailUrl } from '../Viewers/Common/fileUrls';
 
 interface MediaUrls {
@@ -8,13 +8,17 @@ interface MediaUrls {
 
 export interface PreviewMediaSourceInput {
   filename: string;
-  /** The photo library's record of the file, when it has one. */
+  /**
+   * The photo library's record of the file, when it has one. `high_quality_url` is the
+   * full-resolution PNG the server makes of a photo the browser cannot draw (HEIC, JPEG XR,
+   * JPEG XL, OpenEXR, DDS): it names it only for those.
+   */
   photoAsset?: (MediaUrls & { high_quality_url?: string | null; derivative_status?: string | null }) | null;
   /** The URLs the listing gave the file. */
   fileUrls?: MediaUrls | null;
   /** Off when the server does not make previews: then there is never one to show. */
   derivativeGenerationEnabled: boolean;
-  /** The high-quality HEIC rendering may be offered. */
+  /** The full-resolution PNG may be offered (`photo_heic_high_quality_enabled`). */
   heicHighQualityEnabled: boolean;
   /** The file plays as a video (a `.ts` only once its first packets said so). */
   showsAsVideo: boolean;
@@ -44,12 +48,11 @@ export const previewMediaSources = (input: PreviewMediaSourceInput) => {
   const hasPreviewSource = input.derivativeGenerationEnabled
     && (asset?.derivative_status || '').toLowerCase() === 'ready'
     && Boolean(previewUrl);
-  const canLoadHeicHighQuality = isHeicFile(input.filename)
-    && input.heicHighQualityEnabled
-    && Boolean(highQualityUrl);
+  // Which formats have one is the server's to say (its format table's `full_png`).
+  const canLoadHighQuality = input.heicHighQualityEnabled && Boolean(highQualityUrl);
   const canLoadOriginal = input.showsAsVideo
     || isBrowserViewableImage(input.filename)
-    || canLoadHeicHighQuality;
+    || canLoadHighQuality;
   const previewSourceVisible = hasPreviewSource && !input.originalRequested;
   // An image the browser cannot draw (and EPS) is shown by its thumbnail.
   const imageFallbackUrl = !isBrowserViewableImage(input.filename) || isEpsFile(input.filename)
@@ -59,13 +62,13 @@ export const previewMediaSources = (input: PreviewMediaSourceInput) => {
     /** The made preview, whether or not it is ready (a viewer may check it itself). */
     previewUrl,
     posterUrl,
-    canLoadHeicHighQuality,
+    canLoadHighQuality,
     previewSourceVisible,
     /** The "load the original" menu: shown over a made preview that has an original to swap to. */
     showPreviewSourceMenu: previewSourceVisible && canLoadOriginal,
     /** The made preview, only once it is ready. */
     readyPreviewUrl: hasPreviewSource ? previewUrl : null,
-    /** What "load the original" shows for an image: the HEIC high-quality rendering, or the file. */
-    imageHighResolutionUrl: canLoadHeicHighQuality ? highQualityUrl : imageFallbackUrl,
+    /** What "load the original" shows for an image: the full-resolution PNG, or the file. */
+    imageHighResolutionUrl: canLoadHighQuality ? highQualityUrl : imageFallbackUrl,
   };
 };

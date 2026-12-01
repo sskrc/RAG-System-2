@@ -569,9 +569,7 @@
             "whiteBackdrop": "白い背景",
             "tgaLoading": "TGAを読み込み中...",
             "tgaAlt": "TGA プレビュー",
-            "ddsUnavailable": "DDS プレビューを利用できません。",
             "psdFlattened": "このファイルはブラウザでは読めない形式 (チャンネルあたり 16 ビットなど) なので、サーバーで 1 枚の画像に合成して表示しています。レイヤーは表示できません。",
-            "ddsAlt": "DDS プレビュー",
             "ani": {
                 "alt": "アニメーションカーソル",
                 "invalid": "このアニメーションカーソルは読めません ({{reason}})。",
@@ -2606,7 +2604,7 @@
             "photoExplorerDescription": "顔検出、類似画像の検出、軽量プレビュー、動画解析など、写真エクスプローラーの処理を切り替えます。RAG の画像 / OCR インデックスは、この設定ではなく上の「画像 / OCR 解析」に従います。",
             "photoFaceDetectionEnabled": "顔検出",
             "photoDerivativeGenerationEnabled": "軽量プレビューを生成",
-            "photoHeicHighQualityEnabled": "HEICの高品質PNGを生成",
+            "photoHeicHighQualityEnabled": "ブラウザで開けない画像 (HEIC・JPEG XR・JPEG XL・EXR・DDS) の高品質PNGを生成",
             "photoSimilarityDetectionEnabled": "類似画像検出",
             "photoSemanticSearchEnabled": "意味検索 (画像)",
             "photoVideoAnalysisEnabled": "動画解析",

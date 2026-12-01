@@ -346,7 +346,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         : (photoDetail ?? localPhotoDetail);
     const {
         posterUrl: photoPreviewPosterUrl,
-        canLoadHeicHighQuality,
+        canLoadHighQuality,
         showPreviewSourceMenu,
         readyPreviewUrl,
         imageHighResolutionUrl,
@@ -584,7 +584,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 <PreviewSourceMenu
                     visible={showPreviewSourceMenu}
                     onLoadOriginal={handleLoadOriginalPreview}
-                    loadHighQuality={canLoadHeicHighQuality}
+                    loadHighQuality={canLoadHighQuality}
                 />
             )}
         </>
