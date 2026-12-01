@@ -69,6 +69,8 @@ pub(super) struct Drawing {
     pub viewer: String,
     /// The drawing stopped changing before the limit.
     pub settled: bool,
+    /// What the viewer took of `page`, `seconds`, `view`.
+    pub takes: Vec<String>,
 }
 
 /// What the page says of its body.
@@ -80,6 +82,8 @@ struct BodyState {
     area: Option<[f64; 4]>,
     busy: bool,
     alert: String,
+    /// Which of `page`, `seconds`, `view` the viewer took (`data-preview-takes`).
+    takes: String,
 }
 
 /// The page's body: what it is, where it is, whether a spinner turns in it,
@@ -95,6 +99,7 @@ const READ_BODY: &str = r#"() => {
     area: [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height],
     busy: Boolean(body.querySelector('.animate-spin, [aria-busy="true"], [data-view-busy]')),
     alert: alert ? (alert.textContent || '').trim().slice(0, 300) : '',
+    takes: body.getAttribute('data-preview-takes') || '',
   };
 }"#;
 
@@ -164,7 +169,8 @@ async fn draw_in(tab: &Arc<Tab>, address: &str, viewport: Viewport, answerer: An
     let png = tab.shot_of_area(part, scale).await.map_err(|error| ToolError::final_error(error.to_string()))?;
     let picture = image::load_from_memory(&png).map_err(|error| ToolError::final_error(format!("撮った画像を読めませんでした: {error}")))?;
     let jpeg = super::image_copy::cut_part(&picture, Region::WHOLE, VIEW_EDGE).map_err(ToolError::final_error)?;
-    Ok(Drawing { jpeg, body: state.body, viewer: state.viewer, settled })
+    let takes = state.takes.split(',').map(str::trim).filter(|key| !key.is_empty()).map(str::to_string).collect();
+    Ok(Drawing { jpeg, body: state.body, viewer: state.viewer, settled, takes })
 }
 
 /// The model's error for a file the preview shows as no drawing.
@@ -265,7 +271,7 @@ impl Page {
         if path.starts_with("/api/v1/public/") {
             return self.by_router(&asked.method, rest, range.as_deref()).await;
         }
-        if path == "/api" || path.starts_with("/api/") {
+        if !is_screen_file(path) {
             return not_found();
         }
         self.by_site(&asked.method, rest).await
@@ -306,6 +312,29 @@ impl Page {
             Err(_) => Answered::Refused,
         }
     }
+}
+
+/// The paths the app's site hands on to the server or to Collabora (Caddy, and Vite in dev):
+/// the rows of `deploy/proxy-routes.json`, and `/share` (production's own), `/api` whole.
+const PROXIED: &str = include_str!("../../../../deploy/proxy-routes.json");
+
+/// Whether `path` is a file of the screen the site answers itself, never one it hands on:
+/// the page's requests to the site carry no one's credentials, and a server that runs
+/// without sign-in takes such a request as its operator. A path spelled so that it could
+/// be read as another (`%`, `\`, `//`, a `.` or `..` part) is refused whole.
+fn is_screen_file(path: &str) -> bool {
+    let table: Value = serde_json::from_str(PROXIED).unwrap_or(Value::Null);
+    let mut prefixes: Vec<String> = table
+        .get("routes")
+        .and_then(Value::as_array)
+        .map(|routes| routes.iter().filter_map(|route| route.get("path").and_then(Value::as_str)).map(str::to_ascii_lowercase).collect())
+        .unwrap_or_default();
+    prefixes.extend(["/api", "/share", "/dav", "/pages"].map(str::to_string));
+    if !path.starts_with('/') || path.contains(['%', '\\']) || path.contains("//") || path.split('/').any(|part| part == "." || part == "..") {
+        return false;
+    }
+    let lower = path.to_ascii_lowercase();
+    !prefixes.iter().any(|prefix| lower == *prefix || lower.starts_with(&format!("{}/", prefix.trim_end_matches('/'))) || (prefix.ends_with(".html") && lower.starts_with(prefix.as_str())))
 }
 
 /// A request's header, by its name in any case.
@@ -354,6 +383,16 @@ async fn answered(response: axum::response::Response) -> Answered {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_screens_own_files_are_asked_of_the_site() {
+        for file in ["/file-view", "/assets/index-abc.js", "/src/main.tsx", "/@vite/client", "/libs/x/y.wasm", "/theme-init.js", "/node_modules/.vite/deps/react.js"] {
+            assert!(is_screen_file(file), "{file}");
+        }
+        for path in ["/api/fs/x", "/api", "/dav", "/dav/a", "/pages/x", "/share/t", "/browser/dist/cool.html?x", "/browser/a", "/hosting/x", "/cool/x", "/API/fs", "/a%2fb", "/a//b", "/a/../dav", "/a\\b", "x"] {
+            assert!(!is_screen_file(path), "{path}");
+        }
+    }
 
     #[test]
     fn a_part_is_taken_from_the_body() {
@@ -407,6 +446,9 @@ mod tests {
         assert_eq!(status(&page.answer(ask("POST", &format!("{ORIGIN}/api/v1/public/config/shell"), vec![])).await), 0, "a write");
         assert_eq!(status(&page.answer(ask("GET", "https://example.com/x.js", vec![])).await), 0, "another site");
         assert_eq!(status(&page.answer(ask("GET", &format!("{ORIGIN}/assets/app.js"), vec![])).await), 0, "the site is down: refused");
+        for handed_on in ["/dav/x", "/DAV/x", "/pages/a", "/share/t", "/browser/x", "/cool/x", "/api", "/a/%2e%2e/api/fs/x", "/a//api", "/x/../dav"] {
+            assert_eq!(status(&page.answer(ask("GET", &format!("{ORIGIN}{handed_on}"), vec![])).await), 404, "{handed_on}: never asked of the site");
+        }
         // A share's route with a grant's token, outside the grant: nothing.
         let token = crate::api::view_grant::ViewGrant::new(1000, 1);
         let stolen = page.answer(ask("GET", &format!("{ORIGIN}/api/v1/public/shares/{}/info", token.token()), vec![])).await;
@@ -471,6 +513,81 @@ mod tests {
         browsers.stop_all().await;
         let _ = std::fs::remove_dir_all(homes);
         let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// The screen's own viewers draw the app's samples through the grant (a DICOM, a STEP, a
+    /// KiCad board), and a model whose material and texture are files beside it (the grant
+    /// is of the folder). Same environment as the test above; pictures to `RAG_TEST_VIEW_OUT`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_samples_are_drawn_by_their_viewers() {
+        let (Some(program), Some(site)) = (std::env::var_os("RAG_TEST_CHROMIUM"), std::env::var("RAG_TEST_APP_SITE").ok()) else {
+            rag_core::converter::skipped("RAG_TEST_CHROMIUM and RAG_TEST_APP_SITE name no Chromium and site");
+            return;
+        };
+        const OWNER: u32 = 1000;
+        let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend-web/e2e/samples");
+        let (api, pool) = crate::api::test_support::test_state_with_pool();
+        let state = api.chat_context();
+        let folder = crate::api::test_support::make_inode(3, crate::common::metadata::ROOT_INODE, "mine", FileKind::Directory, OWNER);
+        state.app.metadata.save_inode(Arc::new(folder)).unwrap();
+        state.app.metadata.link_child(crate::common::metadata::ROOT_INODE, "mine", 3).unwrap();
+        let staging = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-view-page-samples").unwrap();
+        let red = {
+            let picture = image::RgbImage::from_pixel(16, 16, image::Rgb([230, 20, 20]));
+            let mut out = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::ImageRgb8(picture).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+        let obj = "mtllib thing.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\nusemtl red\nf 1/1/1 2/2/1 3/3/1\nf 1/1/1 3/3/1 4/4/1\n";
+        let mtl = "newmtl red\nKd 1 1 1\nmap_Kd tex.png\n";
+        let files: Vec<(&str, Vec<u8>)> = vec![
+            ("test.dcm", std::fs::read(samples.join("test.dcm")).unwrap()),
+            ("cube.stp", std::fs::read(samples.join("vwc/cube.stp")).unwrap()),
+            ("demo.kicad_pcb", std::fs::read(samples.join("vwc/demo.kicad_pcb")).unwrap()),
+            ("thing.obj", obj.as_bytes().to_vec()),
+            ("thing.mtl", mtl.as_bytes().to_vec()),
+            ("tex.png", red),
+        ];
+        let ctx = crate::fsops::OpCtx::user(OWNER, crate::fsops::Source::Web);
+        for (name, bytes) in &files {
+            let source = staging.path().join(name);
+            std::fs::write(&source, bytes).unwrap();
+            let plan = state.app.files.plan_create(&ctx, 3, name, false).unwrap();
+            state.app.files.commit_create(&ctx, &plan, crate::fsops::Origin::Kept(&source)).await.unwrap();
+        }
+        let homes = std::env::temp_dir().join(format!("rag-view-page-browsers-{}", uuid::Uuid::new_v4()));
+        let browsers = crate::services::browser::Browsers::for_tests(std::path::PathBuf::from(program), homes.clone(), false);
+        let limits = crate::services::browser::Limits { idle: Duration::from_secs(600), max_running: 1, memory_mb: 2048 };
+        let tab = browsers.tab(OWNER, PAGE, limits).await.unwrap();
+        let out = std::env::var_os("RAG_TEST_VIEW_OUT").map(std::path::PathBuf::from);
+        let whole = ViewAsk { page: None, seconds: None, region: Region::WHOLE, view: None };
+        let mut wrong = Vec::new();
+        for (name, viewer) in [("test.dcm", "dicom"), ("cube.stp", "step"), ("demo.kicad_pcb", "kicad"), ("thing.obj", "3d")] {
+            let ino = state.app.metadata.lookup(3, name).unwrap().unwrap();
+            let inode = state.app.metadata.get_inode(ino).unwrap().unwrap();
+            let (address, answerer) = page_for(&state, api.clone(), site.clone(), OWNER, name, Source::Stored { uuid: inode.file_uuid.clone(), root: 3 }, &whole);
+            let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: 1.0, mobile: false };
+            let started = Instant::now();
+            match draw_in(&tab, &address, viewport, answerer, name, &whole).await {
+                Ok(drawing) => {
+                    if started.elapsed() > SETTLE_LIMIT {
+                        wrong.push(format!("{name}: took {:?}", started.elapsed()));
+                    }
+                    if drawing.viewer != viewer {
+                        wrong.push(format!("{name}: drawn by {} {}", drawing.body, drawing.viewer));
+                    }
+                    if let Some(out) = &out {
+                        std::fs::write(out.join(format!("sample-{name}.jpg")), &drawing.jpeg).unwrap();
+                    }
+                }
+                Err(error) => wrong.push(format!("{name}: {}", error.message)),
+            }
+            let _ = tab.preview("").await;
+        }
+        browsers.stop_all().await;
+        let _ = std::fs::remove_dir_all(homes);
+        let _ = std::fs::remove_dir_all(pool);
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// A cube, as an ASCII STL.

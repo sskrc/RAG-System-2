@@ -95,14 +95,14 @@ pub mod host_defs {
     pub fn view_file() -> ToolDef {
         tool_def(
             "view_file",
-            "ファイルの見た目を、このアプリのビューアで描いた画像にして見ます (文書の頁・図面・3D モデル・基板・医用画像など)。頁 (page) と場所 (region、画像の幅・高さに対する比率) を選べ、選んだ場所はその大きさに合わせて高い解像度で描き直します。まず全体を見て、細かい字や部分は region で見てください。1 回に返す画像は 1 枚です。中身の文字が要るときは read_file / open_original_file を使います。",
+            "ファイルの見た目を、このアプリのビューアで描いた画像にして見ます (文書の頁・図面・3D モデル・基板・医用画像など)。頁 (page) と場所 (region、全体の画像の幅・高さに対する比率) を選べ、選んだ場所はその大きさに合わせて高い解像度で描き直します。まず全体を見て、細かい字や部分は region で見てください。1 回に返す画像は 1 枚です。中身の文字が要るときは read_file / open_original_file を使います。",
             object_schema(
                 json!({
                     "target": {"type": "string", "description": TARGET_OR_CHAT_FILE},
                     "page": {"type": "integer", "minimum": 1, "description": "見る頁 (1 から)。文書と、頁のあるビューアで使う。省くと 1 頁目"},
                     "region": {
                         "type": "object",
-                        "description": "見る場所。前に見た画像の幅・高さに対する比率 (0〜1)。例: 右下の 4 分の 1 は {\"x\": 0.5, \"y\": 0.5, \"width\": 0.5, \"height\": 0.5}。省くと全体",
+                        "description": "見る場所。region を付けずに見た全体の画像 (文書は頁全体) の幅・高さに対する比率 (0〜1)。2 回目の拡大も全体に対して書く。例: 右下の 4 分の 1 は {\"x\": 0.5, \"y\": 0.5, \"width\": 0.5, \"height\": 0.5}。省くと全体",
                         "properties": {
                             "x": {"type": "number", "minimum": 0, "maximum": 1},
                             "y": {"type": "number", "minimum": 0, "maximum": 1},

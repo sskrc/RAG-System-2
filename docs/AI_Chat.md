@@ -351,7 +351,7 @@ UUID、inode、`file_uuid`、`source_uuid`、`job_id`、確認待ちの `operati
 | --- | --- | --- |
 | `target` | Yes | ストレージの path か `chat:<id>` |
 | `page` | No | 見る頁 (1 から)。文書と、頁を受けるビューア |
-| `region` | No | 見る場所。前に見た画像の幅・高さに対する比率 `{x, y, width, height}` (0〜1)。画素では受けない |
+| `region` | No | 見る場所。region を付けずに見た全体の画像 (文書は頁全体) の幅・高さに対する比率 `{x, y, width, height}` (0〜1)。画素では受けない |
 | `view` | No | 向き。3D は `front`・`back`・`left`・`right`・`top`・`bottom`・`iso`、基板は `top`・`bottom` |
 | `seconds` | No | 時刻 (秒)。時間を受けるビューア |
 | `query` | No | 画像を受けないモデルのとき、見た目を言葉にするモデルへの観点 |

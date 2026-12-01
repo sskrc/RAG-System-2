@@ -149,7 +149,7 @@ async fn document(name: &str, path: &FsPath, extension: &str, ask: &ViewAsk) -> 
             part.dpi
         )
     };
-    text.push_str(" 細かいところは region (頁に対する比率) で選ぶと、高い解像度で描き直します。");
+    text.push_str(" 細かいところは region (頁全体に対する比率) で選ぶと、高い解像度で描き直します。");
     note_unused(&mut text, ask, &["page"]);
     text.push_str(&format!("\n\n{} 頁の文字:\n{}", part.number, trim_text(&part.words, 4000)));
     Ok(Drawn { jpeg: part.jpeg, text })
@@ -193,9 +193,11 @@ async fn viewer(state: &ServerChat, uid: u32, target: ViewTarget<'_>, name: &str
     } else {
         format!("{name} の、このアプリのビューア ({by}) で描いた画面の {} を、この tool 結果に添付しました。", ask.region.describe())
     };
-    text.push_str(" ビューアの画面をそのまま撮ったものなので、ビューアのボタンや欄も写っています。細かいところは region (この画像に対する比率) で選ぶと、高い解像度で描き直します。");
-    if ask.page.is_some() || ask.seconds.is_some() || ask.view.is_some() {
-        text.push_str(" (page・seconds・view は、それを受けるビューアだけが使います。)");
+    text.push_str(" ビューアの画面をそのまま撮ったものなので、ビューアのボタンや欄も写っています。細かいところは region (region を付けずに見た全体の画像に対する比率) で選ぶと、高い解像度で描き直します。");
+    let takes: Vec<&str> = drawing.takes.iter().map(String::as_str).collect();
+    note_unused(&mut text, ask, &takes);
+    if !takes.is_empty() {
+        text.push_str(&format!(" このビューアは {} を受けます。", takes.join("・")));
     }
     if !drawing.settled {
         text.push_str(" 描き終わる前に撮ったかもしれません (動き続けるビューアか、描くのに時間のかかるファイル)。");

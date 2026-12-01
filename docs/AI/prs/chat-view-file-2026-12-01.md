@@ -32,6 +32,14 @@
   ガーバーは `view` の `top`・`bottom` で最初の面。行は受ける欄を `takes` で宣言し、`registry.test.ts` が `props` と突き合わせる。
 - `docs/AI_Chat.md` に `view_file` の節。
 
+### 守りと結果の言葉 (12-01 の続き)
+
+- 画面のファイルとしてサイト (Caddy・Vite) に頼む道を絞った (`is_screen_file`): `deploy/proxy-routes.json` の道と `/share`・`/api`・
+  `/dav`・`/pages` (大文字小文字を問わず) と、`%`・`\`・`//`・`.`・`..` を含む道は頼まない。サイトが向こうに渡す道は、だれの資格も
+  無い要求としてサーバーに届き、ログインの無いサーバー (demo) ではそれが運用者になるため。
+- 結果の言葉に、ビューアが受けた欄 (`data-preview-takes`) と受けなかった欄を書く。`region` は「region を付けずに見た全体の画像
+  (文書は頁全体) に対する比率」と言う (2 回目の拡大も全体に対して)。
+
 ## 確かめたこと
 
 - ホストの実物の Chromium (dev と同じ 158.0.8127.88): `a_served_page_is_answered_by_the_server_alone` (文書・スクリプト・
@@ -39,6 +47,8 @@
 - ホストの Chromium + dev の画面 (Vite、Caddy 経由): `a_model_is_drawn_by_the_screens_own_viewer` で STL を、許しの形と会話の
   ファイルの形の両方で `3d` のビューアが描き、11 秒で落ち着いた。場所を選んだ絵は高い倍率で描き直された。
   初めは 3D が自分で回り続けて落ち着かず、`still` と「準備ができて 4 秒動き続けたら撮る」を足した。
+- 同じ形で、DICOM・STEP・KiCad と、隣の .mtl とテクスチャを読む OBJ を、それぞれのビューアが描いた (許しのフォルダの読みで
+  テクスチャが乗った)。
 - 試験: fs の `ai_chat`・`api`・`common`・`services::browser`・`mutable_statics`、rag-core、ハーネスの `guards`、clippy、画面の vitest
   (FileExplorer・`__tests__`・pages)・tsc・eslint。
 - dev に `ca27e29b` を入れた (clean-src から release、rag-backend・rag-index-worker を入れ直した)。
