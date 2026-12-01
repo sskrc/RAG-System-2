@@ -202,4 +202,90 @@ mod tests {
         assert!(crate::common::thumbnail_maker::generate_whole_thumbnail_data(&list, "mkv").await.is_none());
         let _ = std::fs::remove_dir_all(&pool);
     }
+
+    /// The six pictures the browser cannot draw (and HEIF's other name) get
+    /// a thumbnail and the full-resolution PNG the viewer opens as the
+    /// original, each by its decoder: JPEG XR by JxrDecApp (`.wdp` too),
+    /// HEIF by heif-thumbnailer (`.hif` too), JPEG XL by ffmpeg's libjxl,
+    /// OpenEXR and DDS by ImageMagick (browser-unreadable-images-2026-12-01.md).
+    /// A sample whose encoder is missing here is skipped and says so.
+    #[tokio::test]
+    async fn the_pictures_the_browser_cannot_draw_have_a_thumbnail_and_a_full_png() {
+        let (dir, _) = closed_directory();
+        // A 64x48 picture, red to blue left to right.
+        let source = dir.path().join("source.png");
+        let mut rgb = image::RgbImage::new(64, 48);
+        for (x, _, pixel) in rgb.enumerate_pixels_mut() {
+            let t = (x * 255 / 63) as u8;
+            *pixel = image::Rgb([255 - t, 40, t]);
+        }
+        rgb.save(&source).unwrap();
+        let tif = dir.path().join("source.tif");
+        rgb.save(&tif).unwrap();
+        let run = |program: &str, args: &[&std::ffi::OsStr]| -> bool {
+            installed(program)
+                && std::process::Command::new(program)
+                    .args(args)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|status| status.success())
+        };
+        let magick = if installed("magick") { "magick" } else { "convert" };
+        for (extension, decoder) in [
+            ("jxr", "JxrDecApp"),
+            ("wdp", "JxrDecApp"),
+            ("hif", "heif-thumbnailer"),
+            ("jxl", "ffmpeg"),
+            ("exr", magick),
+            ("dds", magick),
+        ] {
+            let sample = dir.path().join(format!("sample.{extension}"));
+            let ffmpeg = |options: &[&str]| -> bool {
+                let mut args: Vec<&std::ffi::OsStr> =
+                    ["-hide_banner", "-loglevel", "error", "-y", "-i"].iter().map(std::ffi::OsStr::new).collect();
+                args.push(source.as_os_str());
+                args.extend(options.iter().map(std::ffi::OsStr::new));
+                args.push(sample.as_os_str());
+                run("ffmpeg", &args)
+            };
+            let made = installed(decoder)
+                && match extension {
+                    "jxr" | "wdp" => {
+                        let jxr = dir.path().join(format!("{extension}.jxr"));
+                        run("JxrEncApp", &["-i".as_ref(), tif.as_os_str(), "-o".as_ref(), jxr.as_os_str()])
+                            && std::fs::rename(&jxr, &sample).is_ok()
+                    }
+                    "hif" => ffmpeg(&["-frames:v", "1", "-c:v", "libaom-av1", "-still-picture", "1", "-f", "avif"]),
+                    "jxl" => ffmpeg(&["-c:v", "libjxl", "-distance", "0", "-f", "image2"]),
+                    _ => run(magick, &[source.as_os_str(), sample.as_os_str()]),
+                };
+            if !made {
+                skipped(&format!("{decoder}, or an encoder for the .{extension} sample, is not installed"));
+                continue;
+            }
+            std::fs::set_permissions(&sample, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+            let thumbnail = crate::common::thumbnail_maker::generate_whole_thumbnail_data(&sample, extension)
+                .await
+                .unwrap_or_else(|| panic!("a thumbnail of the .{extension}"));
+            let thumbnail = crate::common::thumbnail::decode_image(&thumbnail).unwrap();
+            assert_eq!(thumbnail.width() * 3, thumbnail.height() * 4, "the whole .{extension}");
+
+            let png = dir.path().join(format!("full-{extension}.png"));
+            crate::services::photo_derivatives::write_full_png(&sample, extension, &png)
+                .unwrap_or_else(|error| panic!("the full PNG of the .{extension}: {error}"));
+            let full = image::open(&png).unwrap().to_rgb8();
+            assert_eq!(full.dimensions(), (64, 48), ".{extension}");
+            // As bright as the source (OpenEXR is linear light, the PNG sRGB),
+            // within what the lossy encoders and DDS's blocks move.
+            for x in [0, 32, 63] {
+                let (got, want) = (full.get_pixel(x, 24), rgb.get_pixel(x, 24));
+                for channel in 0..3 {
+                    let diff = (i32::from(got[channel]) - i32::from(want[channel])).abs();
+                    assert!(diff <= 24, ".{extension} at x={x}: {got:?} for {want:?}");
+                }
+            }
+        }
+    }
 }

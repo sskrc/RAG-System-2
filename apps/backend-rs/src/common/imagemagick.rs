@@ -76,10 +76,16 @@ pub fn run(
     for program in PROGRAMS {
         let mut command = command(program);
         let input = match source {
-            Source::File { path, extension, first_frame } => {
-                let fd = command.input(path);
-                input(fd, extension, *first_frame).unwrap_or_default()
-            }
+            Source::File { path, extension, first_frame } => match copied_input(extension, *first_frame) {
+                Some((name, input)) => {
+                    command.copy_in(path, &name);
+                    input
+                }
+                None => {
+                    let fd = command.input(path);
+                    input(fd, extension, *first_frame).unwrap_or_default()
+                }
+            },
             Source::Bytes { coder, .. } => format!("{coder}:-"),
         };
         command.arg(input).args(args);
@@ -127,9 +133,8 @@ pub fn coder_for_extension(extension: &str) -> Option<&'static str> {
         "ico" => "ico",
         "cur" => "cur",
         "tif" | "tiff" => "tiff",
-        "heic" | "heif" => "heic",
+        "heic" | "heif" | "hif" => "heic",
         "avif" => "avif",
-        "jxl" => "jxl",
         "jp2" => "jp2",
         "j2k" => "j2k",
         "j2c" => "j2c",
@@ -163,6 +168,23 @@ pub fn coder_for_extension(extension: &str) -> Option<&'static str> {
     })
 }
 
+/// The coders that open the file by its name: OpenEXR's library opens and
+/// seeks a named file, so `exr:fd:N` reads nothing ("Unable to open file").
+/// Such a file goes in as a copy in the converter's workspace, as the
+/// path-only decoders' do (`thumbnail::decode_jxr_primary_png`; SR-44), never
+/// as `/dev/fd/N`, which the converter user may not open again.
+const READ_BY_NAME: &[&str] = &["exr"];
+
+/// For a coder of [`READ_BY_NAME`]: the name of the copy in the workspace,
+/// and the input naming it.
+fn copied_input(extension: &str, first_frame: bool) -> Option<(String, String)> {
+    let coder = coder_for_extension(extension).filter(|coder| READ_BY_NAME.contains(coder))?;
+    let frame = if first_frame { "[0]" } else { "" };
+    let name = format!("input.{coder}");
+    let input = format!("{coder}:{name}{frame}");
+    Some((name, input))
+}
+
 /// The input argument for the descriptor `fd` the program inherits: its
 /// coder, the descriptor, and `[0]` for the first frame or layer when
 /// `first_frame`. `None` when no coder reads the extension — the caller has
@@ -186,6 +208,9 @@ mod tests {
         assert_eq!(input(7, "svg", false), None);
         assert_eq!(input(7, "txt", false), None);
         assert_eq!(input(7, "", false), None);
+        // OpenEXR reads a named file: a copy in the workspace.
+        assert_eq!(copied_input("EXR", true), Some(("input.exr".to_string(), "exr:input.exr[0]".to_string())));
+        assert_eq!(copied_input("psd", true), None);
     }
 
     /// The real ImageMagick reads a file it was handed open, from a

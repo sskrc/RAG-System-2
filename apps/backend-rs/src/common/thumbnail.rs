@@ -315,6 +315,53 @@ pub fn decode_jxr_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<
     Ok(png_buf.into_inner())
 }
 
+/// The pictures read by a decoder of their own, not by the image crate or
+/// ImageMagick's plain path: the thumbnail, the photo preview, the face crop
+/// and the full-resolution PNG all ask this one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnDecoder {
+    /// HEIF's primary image (heif-thumbnailer): `.heic`, `.heif`, `.hif`.
+    Heif,
+    /// JPEG XR (JxrDecApp): `.jxr`, `.wdp`.
+    JpegXr,
+    /// JPEG XL (ffmpeg's libjxl): `.jxl`.
+    JpegXl,
+}
+
+impl OwnDecoder {
+    /// The decoder of a file of `extension`, if it has one of its own.
+    pub fn of(extension: &str) -> Option<Self> {
+        use crate::common::media_types::{is_heif_extension, is_jpeg_xr_extension};
+        if is_heif_extension(extension) {
+            Some(Self::Heif)
+        } else if is_jpeg_xr_extension(extension) {
+            Some(Self::JpegXr)
+        } else if extension.trim_start_matches('.').eq_ignore_ascii_case("jxl") {
+            Some(Self::JpegXl)
+        } else {
+            None
+        }
+    }
+
+    /// The format's name, for a message.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Heif => "HEIC",
+            Self::JpegXr => "JXR",
+            Self::JpegXl => "JXL",
+        }
+    }
+
+    /// The picture at `path` as PNG, within `max_edge` a side when given.
+    pub fn decode_png(self, path: &Path, max_edge: Option<u32>) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Heif => decode_heic_primary_png(path, max_edge),
+            Self::JpegXr => decode_jxr_primary_png(path, max_edge),
+            Self::JpegXl => crate::common::jpeg_xl::decode_png(path, max_edge),
+        }
+    }
+}
+
 pub fn encode_webp_lossy(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
     // Flatten transparent pixels first so the thumbnail is always opaque.
     let rgb = if image.has_alpha() {
@@ -475,6 +522,26 @@ mod tests {
             assert_eq!((decoded.width(), decoded.height()), (8, 6));
         } else {
             skipped("JxrDecApp or JxrEncApp is not installed");
+        }
+    }
+
+    /// Each family's names go to its own decoder; the others to none.
+    #[test]
+    fn own_decoders_by_extension() {
+        use super::OwnDecoder;
+        for (extension, decoder) in [
+            ("heic", Some(OwnDecoder::Heif)),
+            ("HEIF", Some(OwnDecoder::Heif)),
+            ("hif", Some(OwnDecoder::Heif)),
+            ("jxr", Some(OwnDecoder::JpegXr)),
+            (".wdp", Some(OwnDecoder::JpegXr)),
+            ("JXL", Some(OwnDecoder::JpegXl)),
+            ("exr", None),
+            ("dds", None),
+            ("avif", None),
+            ("jpg", None),
+        ] {
+            assert_eq!(OwnDecoder::of(extension), decoder, "{extension}");
         }
     }
 

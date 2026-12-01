@@ -79,19 +79,19 @@ export const FILE_KIND_EXTENSIONS = {
     fit: ['fit'],
     image: [
         'ani', 'apng', 'arw', 'avif', 'bmp', 'cr2', 'cr3', 'cur', 'dds', 'dng', 'eps', 'exr', 'gif',
-        'hdr', 'heic', 'heif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2', 'jpc', 'jpe', 'jpeg', 'jpg',
+        'hdr', 'heic', 'heif', 'hif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2', 'jpc', 'jpe', 'jpeg', 'jpg',
         'jxr', 'jxl', 'ktx', 'ktx2', 'nef', 'orf', 'pam', 'pbm', 'pgm', 'png', 'pnm', 'ppm',
-        'psb', 'psd', 'raf', 'rw2', 'svg', 'tga', 'tif', 'tiff', 'webp', 'xbm', 'xcf', 'xpm',
+        'psb', 'psd', 'raf', 'rw2', 'svg', 'tga', 'tif', 'tiff', 'wdp', 'webp', 'xbm', 'xcf', 'xpm',
     ],
     // Formats whose EXIF Orientation tag can be rewritten via exiftool — keep in sync
     // with the rows marked `rotate()` in apps/backend-rs/core/src/media_types.rs.
-    exifRotatableImage: ['jpg', 'jpeg', 'jpe', 'tif', 'tiff', 'webp', 'png', 'heic', 'heif'],
+    exifRotatableImage: ['jpg', 'jpeg', 'jpe', 'tif', 'tiff', 'webp', 'png', 'heic', 'heif', 'hif'],
     xbm: ['xbm'],
     xpm: ['xpm'],
     dds: ['dds'],
     tga: ['tga'],
-    // HEIC and HEIF: the browser cannot draw them, the server makes a high-quality rendering.
-    heic: ['heic', 'heif'],
+    // HEIF (`.hif` is Fujifilm's name for it).
+    heic: ['heic', 'heif', 'hif'],
     ani: ['ani'],
     browserViewableImage: ['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'gif', 'webp', 'bmp', 'svg'],
     audio: [
@@ -342,7 +342,7 @@ export const SERVER_THUMBNAIL_EXTENSIONS: ReadonlySet<string> = new Set([
     'bik', 'bmp', 'caf', 'cin', 'cr2', 'cr3', 'cur', 'dae', 'dav', 'dds', 'dff', 'dib', 'divx',
     'dng', 'dpx', 'dsd', 'dsf', 'dts', 'dtshd', 'dv', 'dvr-ms', 'eac3', 'evo', 'exe', 'exr', 'f32',
     'f4v', 'f64', 'farbfeld', 'fbx', 'ff', 'flac', 'flc', 'fli', 'flv', 'gif', 'gifv', 'glb',
-    'gltf', 'gsm', 'h264', 'h265', 'hdr', 'heic', 'heif', 'hevc', 'icns', 'ico', 'it', 'j2c',
+    'gltf', 'gsm', 'h264', 'h265', 'hdr', 'heic', 'heif', 'hevc', 'hif', 'icns', 'ico', 'it', 'j2c',
     'j2k', 'jfif', 'jp2', 'jpc', 'jpe', 'jpeg', 'jpg', 'jxl', 'jxr', 'ktx', 'ktx2', 'm1v', 'm2t', 'm2ts',
     'm2v', 'm4a', 'm4b', 'm4p', 'm4v', 'mjpeg', 'mjpg', 'mk3d', 'mka', 'mkv', 'mlp', 'mng', 'mod',
     'mov', 'mp1', 'mp2', 'mp3', 'mp4', 'mpa', 'mpc', 'mpe', 'mpeg', 'mpg', 'mpv', 'mts', 'mxf',
@@ -350,7 +350,7 @@ export const SERVER_THUMBNAIL_EXTENSIONS: ReadonlySet<string> = new Set([
     'pcx', 'pfm', 'pgm', 'pic', 'pict', 'ply', 'png', 'pnm', 'ppm', 'psb', 'psd', 'qoi', 'qt',
     'ra', 'raf', 'ram', 'ras', 'raw', 'rgb', 'rgba', 'rm', 'rmi', 'rmvb', 'roq', 'rw2', 's3m',
     'sgi', 'shn', 'smk', 'snd', 'spx', 'sr', 'stl', 'svg', 'swf', 'tak', 'tga', 'tif', 'tiff',
-    'tod', 'trp', 'ts', 'tta', 'usdz', 'vob', 'voc', 'vqf', 'vro', 'w64', 'wav', 'weba', 'webm',
+    'tod', 'trp', 'ts', 'tta', 'usdz', 'vob', 'voc', 'vqf', 'vro', 'w64', 'wav', 'wdp', 'weba', 'webm',
     'webp', 'wm', 'wma', 'wmv', 'wtv', 'wv', 'x3d', 'xbm', 'xcf', 'xm', 'xpm', 'xvid', 'y4m',
     'yuv',
 ]);

@@ -230,7 +230,7 @@ pub async fn get_file_thumbnail(
     tracing::debug!(uuid, uid = access.uid(), "thumbnail requested");
 
     let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
-    let is_heic = matches!(ext.as_str(), "heic" | "heif");
+    let is_heic = crate::common::media_types::is_heif_extension(&ext);
 
     // Thumbnails can be replaced in place (after an EXIF rotation), so they
     // are served to be revalidated: the ETag of the file's time and size,

@@ -86,7 +86,7 @@ async fn generate_for_asset(
     let preview_enabled = settings_store.current().photo_derivative_generation_enabled;
     let heic_high_quality_enabled =
         settings_store.current().photo_heic_high_quality_enabled
-            && crate::services::photo_derivatives::is_heic_asset(&asset);
+            && crate::services::photo_derivatives::has_full_png(&asset);
     if !preview_enabled && !heic_high_quality_enabled {
         return Ok(());
     }
@@ -104,18 +104,18 @@ async fn generate_for_asset(
             Ok(Some(path)) => tracing::info!(
                 filename = asset.filename,
                 path = %path.display(),
-                "photo preview worker cached the HEIC high-quality PNG"
+                "photo preview worker cached the high-quality PNG"
             ),
             Ok(None) => tracing::warn!(
                 filename = asset.filename,
                 uuid = asset.file_uuid,
-                "photo preview worker: HEIC original not found"
+                "photo preview worker: the original of the high-quality PNG was not found"
             ),
             Err(error) => tracing::error!(
                 filename = asset.filename,
                 uuid = asset.file_uuid,
                 %error,
-                "photo preview worker failed to cache the HEIC high-quality PNG"
+                "photo preview worker failed to cache the high-quality PNG"
             ),
         }
     }
@@ -510,7 +510,7 @@ fn needs_derivatives(
         && crate::services::photo_derivatives::photo_preview_extension(&asset.media_type).is_some()
         && crate::services::photo_derivatives::fresh_cached_photo_preview(storage, files, asset).is_none();
     let heic_missing = heic_enabled
-        && crate::services::photo_derivatives::is_heic_asset(asset)
+        && crate::services::photo_derivatives::has_full_png(asset)
         && crate::services::photo_derivatives::fresh_cached_photo_heic_high_quality(storage, files, asset)
             .is_none();
     preview_missing || heic_missing

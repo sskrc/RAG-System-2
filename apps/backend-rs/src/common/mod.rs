@@ -22,6 +22,7 @@ pub mod ffmpeg_containers;
 pub mod fs_error;
 pub mod hwaccel;
 pub mod imagemagick;
+pub mod jpeg_xl;
 pub mod media_probe;
 pub mod mem;
 pub mod media_values;

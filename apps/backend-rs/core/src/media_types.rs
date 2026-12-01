@@ -95,6 +95,11 @@ pub struct ExtInfo {
     pub upscale_in: bool,
     /// An image whose bytes are text too (SVG): the chat reads it as text.
     pub textual: bool,
+    /// A photo the browser cannot draw whose whole picture the photo
+    /// pipeline makes a full-resolution PNG of (HEIC's high-quality PNG,
+    /// `photo_heic_high_quality_enabled`), the viewer's "load the original"
+    /// (browser-unreadable-images-2026-12-01.md).
+    pub full_png: bool,
 }
 
 impl ExtInfo {
@@ -109,6 +114,7 @@ impl ExtInfo {
             rotate: false,
             upscale_in: false,
             textual: false,
+            full_png: false,
         }
     }
     const fn photo(mut self) -> Self {
@@ -137,6 +143,10 @@ impl ExtInfo {
     }
     const fn text(mut self) -> Self {
         self.textual = true;
+        self
+    }
+    const fn full_png(mut self) -> Self {
+        self.full_png = true;
         self
     }
 
@@ -246,7 +256,7 @@ pub const FORMATS: &[ExtInfo] = &[
     image("cur").photo().convert().magick(),
     model("dae"),
     video("dav").convert(),
-    image("dds").photo().convert(),
+    image("dds").photo().convert().full_png(),
     audio("dff").convert(),
     image("dib").convert(),
     text("diff"),
@@ -265,7 +275,7 @@ pub const FORMATS: &[ExtInfo] = &[
     audio("eac3").convert(),
     video("evo").convert(),
     executable("exe"),
-    image("exr").photo().convert().magick(),
+    image("exr").photo().convert().magick().full_png(),
     audio("f32").convert(),
     video("f4v").convert(),
     audio("f64").convert(),
@@ -289,10 +299,12 @@ pub const FORMATS: &[ExtInfo] = &[
     video("h264").convert(),
     video("h265").convert(),
     image("hdr").photo().convert(),
-    image("heic").photo().convert().magick().rotate().upscale(),
-    image("heif").photo().convert().magick().rotate().upscale(),
+    image("heic").photo().convert().magick().rotate().upscale().full_png(),
+    image("heif").photo().convert().magick().rotate().upscale().full_png(),
     song("hes"),
     video("hevc").convert(),
+    // `.hif` is HEIF as Fujifilm's cameras name it.
+    image("hif").photo().convert().magick().rotate().upscale().full_png(),
     text("hpp"),
     text("htm"),
     text("html"),
@@ -314,8 +326,9 @@ pub const FORMATS: &[ExtInfo] = &[
     text("json"),
     text("jsonl"),
     text("jsx"),
-    image("jxl").photo().convert().magick(),
-    image("jxr").photo().convert(),
+    // Read by ffmpeg's libjxl: the distribution's ImageMagick has no JPEG XL coder.
+    image("jxl").photo().convert().full_png(),
+    image("jxr").photo().convert().full_png(),
     song("kss"),
     image("ktx").photo().convert().magick(),
     image("ktx2").photo().convert().magick(),
@@ -454,6 +467,8 @@ pub const FORMATS: &[ExtInfo] = &[
     video("vro").convert(),
     audio("w64").convert(),
     audio("wav").convert(),
+    // `.wdp` is JPEG XR as Windows Media Photo named it.
+    image("wdp").photo().convert().full_png(),
     audio("weba").convert(),
     video("webm").photo().convert(),
     image("webp").photo().convert().browser().rotate().upscale(),
@@ -660,6 +675,22 @@ pub const CONVERSION_AUDIO_TARGET_FORMATS: &[&str] = &["mp3", "wav", "flac"];
 pub const CONVERSION_VIDEO_TARGET_FORMATS: &[&str] = &["mp4", "webm", "gif", "mp3", "wav"];
 pub const CONVERSION_IMAGE_TARGET_FORMATS: &[&str] = &["jpg", "png", "webp", "gif"];
 
+/// HEIF's extensions: its primary image is read by heif-thumbnailer.
+pub fn is_heif_extension(extension: &str) -> bool {
+    matches!(extension.trim_start_matches('.').to_ascii_lowercase().as_str(), "heic" | "heif" | "hif")
+}
+
+/// JPEG XR's extensions: read by JxrDecApp.
+pub fn is_jpeg_xr_extension(extension: &str) -> bool {
+    matches!(extension.trim_start_matches('.').to_ascii_lowercase().as_str(), "jxr" | "wdp")
+}
+
+/// A photo of `extension` the photo pipeline makes a full-resolution PNG of
+/// (the row's `full_png`).
+pub fn has_full_png(extension: &str) -> bool {
+    ext_info(extension).is_some_and(|row| row.full_png)
+}
+
 pub fn is_exif_rotatable_extension(extension: &str) -> bool {
     ext_info(extension).is_some_and(|row| row.rotate)
 }
@@ -714,7 +745,9 @@ fn content_type_override(extension: &str) -> Option<&'static str> {
         "bmp" => "image/bmp",
         "svg" => "image/svg+xml",
         "heic" => "image/heic",
-        "heif" => "image/heif",
+        "heif" | "hif" => "image/heif",
+        "jxr" | "wdp" => "image/vnd.ms-photo",
+        "jxl" => "image/jxl",
         "xbm" => "image/x-xbitmap",
         "xpm" => "image/x-xpixmap",
         "pdf" => "application/pdf",
@@ -1074,8 +1107,31 @@ mod tests {
             assert!(!row.rotate || (row.photo && row.kind == Kind::Image), "{row:?}");
             assert!(!row.upscale_in || (row.photo && row.kind == Kind::Image), "{row:?}");
             assert!(!row.textual || row.kind == Kind::Image, "{row:?}");
+            assert!(!row.full_png || (row.photo && row.kind == Kind::Image && !row.browser), "{row:?}");
             assert_eq!(row.thumb().is_some(), !matches!(row.kind, Kind::Text | Kind::Document | Kind::Song), "{row:?}");
         }
+    }
+
+    /// The other names of HEIF and JPEG XR are the same photos: read by the
+    /// same decoder, and given the same full-resolution PNG
+    /// (browser-unreadable-images-2026-12-01.md).
+    #[test]
+    fn the_other_names_of_heif_and_jpeg_xr_are_the_same_photos() {
+        for (other, name) in [("hif", "heif"), ("wdp", "jxr")] {
+            let (other_row, row) = (ext_info(other).unwrap(), ext_info(name).unwrap());
+            assert_eq!(ExtInfo { ext: name, ..*other_row }, *row, "{other} is {name}");
+        }
+        for extension in ["heic", "HEIF", ".hif"] {
+            assert!(is_heif_extension(extension) && !is_jpeg_xr_extension(extension), "{extension}");
+        }
+        for extension in ["jxr", "WDP"] {
+            assert!(is_jpeg_xr_extension(extension) && !is_heif_extension(extension), "{extension}");
+        }
+        let full_png: Vec<&str> = FORMATS.iter().filter(|row| row.full_png).map(|row| row.ext).collect();
+        assert_eq!(full_png, ["dds", "exr", "heic", "heif", "hif", "jxl", "jxr", "wdp"]);
+        assert!(!has_full_png("jpg") && !has_full_png("png") && has_full_png("JXL"));
+        assert_eq!(content_type_for_name("a.hif"), "image/heif");
+        assert_eq!(content_type_for_name("a.wdp"), "image/vnd.ms-photo");
     }
 
     /// The app's own answer must win over `mime_guess` wherever the two
@@ -1131,7 +1187,7 @@ mod tests {
         let extensions = [
             "mp4", "webm", "ogg", "mp3", "wav", "flac", "dsf", "dsd", "onnx", "tflite", "pdmodel",
             "mlmodel", "mlpackage", "mid", "midi", "abc", "png", "jpg", "jpeg", "jpe", "jfif", "webp", "gif",
-            "bmp", "svg", "heic", "heif", "xbm", "xpm", "pdf", "txt", "log", "php", "json", "ico",
+            "bmp", "svg", "heic", "heif", "hif", "jxr", "wdp", "jxl", "xbm", "xpm", "pdf", "txt", "log", "php", "json", "ico",
             "woff", "woff2", "otf", "ttf", "pmx", "pmd", "vmd", "vpd", "sb", "sb2", "sb3", "tlh",
             "vbs", "bat", "vsh", "cmd", "ini", "htaccess", "ps1", "config", "ahk", "kt", "user",
             "list", "cfg", "pbm", "pgm", "ppm", "pnm", "unity", "prefab", "anim", "controller",

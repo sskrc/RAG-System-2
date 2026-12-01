@@ -129,7 +129,7 @@ fn asset_response(shared: Option<&SharedGallery>, mut asset: PhotoAsset) -> supe
         thumbnail_url: format!("{}?v={thumbnail_version}", file_url(shared, &asset.file_uuid, "thumbnail")),
         content_url: file_url(shared, &asset.file_uuid, ""),
         preview_url: format!("{photos}/assets/{}/preview?v={version}", asset.id),
-        high_quality_url: super::is_heic_asset(&asset)
+        high_quality_url: super::has_full_png(&asset)
             .then(|| format!("{photos}/assets/{}/high-quality?v={version}", asset.id)),
         asset,
         match_frame_ms: None,

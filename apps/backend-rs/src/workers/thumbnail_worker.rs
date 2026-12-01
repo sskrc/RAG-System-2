@@ -248,7 +248,7 @@ pub(crate) async fn write_thumbnail(
         };
         crate::storage::area::replace_derivative(path, data).await?;
         let heic_marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
-        if matches!(ext, "heic" | "heif") {
+        if crate::common::media_types::is_heif_extension(ext) {
             tokio::fs::write(heic_marker, b"").await?;
         } else {
             let _ = tokio::fs::remove_file(heic_marker).await;

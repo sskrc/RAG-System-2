@@ -592,6 +592,54 @@ mod tests {
         assert_eq!(visible.iter().map(|person| person.id).collect::<Vec<_>>(), vec![taro.id]);
     }
 
+    /// The full-resolution PNG is offered for the photos the browser cannot
+    /// draw, and only while `photo_heic_high_quality_enabled` is on: off, the
+    /// route answers 404 as it does for HEIC; a JPEG has none (415)
+    /// (browser-unreadable-images-2026-12-01.md).
+    #[tokio::test]
+    async fn the_full_png_is_offered_for_the_pictures_the_browser_cannot_draw() {
+        use crate::api::test_support::{seed_photo_asset, test_state_with_pool};
+        use axum::extract::{Path, State};
+        use axum::response::IntoResponse;
+        let (state, pool) = test_state_with_pool();
+        let names = ["a.wdp", "b.jxr", "c.exr", "d.hif", "e.jxl", "f.dds", "g.heic", "h.jpg"];
+        for (ino, name) in (10..).zip(names) {
+            seed_photo_asset(&state, ino, name, "image", None);
+        }
+        let asset = |ino: u64| state.photo_store.get_asset_by_file_uuid(&format!("uuid-{ino}")).unwrap().unwrap();
+        let status = |id: i64| {
+            let state = state.clone();
+            async move {
+                let params = HashMap::from([("id".to_string(), id.to_string())]);
+                super::high_quality_asset(super::PhotoAccess::owner_for_test(1000), HeaderMap::new(), Path(params), State(state))
+                    .await
+                    .into_response()
+                    .status()
+            }
+        };
+        for (ino, name) in (10..).zip(names) {
+            let offered = super::access::owner_asset_response(asset(ino)).high_quality_url.is_some();
+            let jpeg = name.ends_with(".jpg");
+            assert_eq!(offered, !jpeg, "{name}");
+            // Not made yet (no worker here): not found; a JPEG has none to make.
+            let expected = if jpeg { StatusCode::UNSUPPORTED_MEDIA_TYPE } else { StatusCode::NOT_FOUND };
+            assert_eq!(status(asset(ino).id).await, expected, "{name}");
+        }
+
+        // Once the worker made it, it is served; with the setting off, not.
+        let made = crate::services::photo_derivatives::current_photo_heic_high_quality_paths(&state.storage, "uuid-10").remove(0);
+        std::fs::create_dir_all(made.parent().unwrap()).unwrap();
+        crate::services::photo_derivatives::write_derivative(&made, b"\x89PNG").unwrap();
+        assert_eq!(status(asset(10).id).await, StatusCode::OK, "the .wdp's PNG");
+        state
+            .settings
+            .save(&crate::common::settings::SettingsLayer { photo_heic_high_quality_enabled: Some(false), ..Default::default() })
+            .unwrap();
+        assert!(!state.settings.current().photo_heic_high_quality_enabled);
+        assert_eq!(status(asset(10).id).await, StatusCode::NOT_FOUND, "off, the made one is not served");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
     /// Two photos: 10 is 1000's, 11 is 2000's and private. 田中太郎 is on
     /// 10, 田中花子 on 11, 混在 on both; one similarity group of 11 alone and
     /// a person group of 田中花子 alone.
@@ -1692,6 +1740,7 @@ mod tests {
     fn high_quality_derivative_is_limited_to_heic_extensions() {
         assert!(is_heic_extension("HEIC"));
         assert!(is_heic_extension(".heif"));
+        assert!(is_heic_extension("HIF"));
         assert!(!is_heic_extension("jpg"));
         assert!(!is_heic_extension("avif"));
     }

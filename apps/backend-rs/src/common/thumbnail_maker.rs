@@ -411,8 +411,7 @@ fn render_upright(read_path_buf: std::path::PathBuf, ext_string: String) -> Opti
     let is_3d = thumb == Thumb::Placeholder;
     let needs_imagemagick = thumb == Thumb::ImageMagick;
     let needs_ffmpeg_image_fallback = matches!(ext_string.as_str(), "apng" | "avif");
-    let is_heic = matches!(ext_string.as_str(), "heic" | "heif");
-    let is_jxr = ext_string == "jxr";
+    let own_decoder = crate::common::thumbnail::OwnDecoder::of(&ext_string);
     let needs_first_frame = matches!(
         ext_string.as_str(),
         "apng"
@@ -425,7 +424,6 @@ fn render_upright(read_path_buf: std::path::PathBuf, ext_string: String) -> Opti
             | "j2k"
             | "jp2"
             | "jpc"
-            | "jxl"
             | "nef"
             | "orf"
             | "psb"
@@ -451,10 +449,8 @@ fn render_upright(read_path_buf: std::path::PathBuf, ext_string: String) -> Opti
         // largest icon as the PNG the crate wrote.
         let png = crate::common::parse_helper::icns_png(&read_path_buf).ok()?;
         return Some(Raster { image: crate::common::thumbnail::decode_image(&png).ok()?, lossless: true });
-    } else if is_heic {
-        heic_png(&read_path_buf)?
-    } else if is_jxr {
-        jxr_png(&read_path_buf)?
+    } else if let Some(decoder) = own_decoder {
+        own_decoder_png(decoder, &read_path_buf)?
     } else if is_svg {
         svg_png(&read_path_buf)?
     } else if needs_imagemagick {
@@ -606,30 +602,16 @@ fn ani_frame_png(read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
     Some(buf.into_inner())
 }
 
-/// A HEIC's primary image, as PNG.
-fn heic_png(read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
-    match crate::common::thumbnail::decode_heic_primary_png(read_path_buf, Some(512)) {
+/// A picture its own decoder reads (HEIF, JPEG XR, JPEG XL), as PNG.
+fn own_decoder_png(decoder: crate::common::thumbnail::OwnDecoder, read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
+    match decoder.decode_png(read_path_buf, Some(512)) {
         Ok(bytes) => Some(bytes),
         Err(error) => {
             tracing::warn!(
                 path = %read_path_buf.display(),
+                format = decoder.name(),
                 %error,
-                "thumbnail: failed to decode the HEIC primary image"
-            );
-            None
-        }
-    }
-}
-
-/// A JPEG XR's primary image, as PNG.
-fn jxr_png(read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
-    match crate::common::thumbnail::decode_jxr_primary_png(read_path_buf, Some(512)) {
-        Ok(bytes) => Some(bytes),
-        Err(error) => {
-            tracing::warn!(
-                path = %read_path_buf.display(),
-                %error,
-                "thumbnail: failed to decode the JXR primary image"
+                "thumbnail: failed to decode the picture"
             );
             None
         }

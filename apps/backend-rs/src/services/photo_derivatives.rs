@@ -41,18 +41,23 @@ pub fn photo_preview_content_type(media_type: &str) -> Option<&'static str> {
     }
 }
 
+/// HEIF (`.heic`, `.heif`, `.hif`): its thumbnails and previews are of the
+/// primary image, and say so by a marker.
 pub fn is_heic_extension(extension: &str) -> bool {
-    matches!(
-        extension
-            .trim_start_matches('.')
-            .to_ascii_lowercase()
-            .as_str(),
-        "heic" | "heif"
-    )
+    crate::common::media_types::is_heif_extension(extension)
 }
 
 pub fn is_heic_asset(asset: &PhotoAsset) -> bool {
     asset.media_type == "image" && is_heic_extension(&asset.extension)
+}
+
+/// A photo the browser cannot draw, of which a full-resolution PNG is made
+/// when `photo_heic_high_quality_enabled` is on: HEIF, JPEG XR, JPEG XL,
+/// OpenEXR, DDS (the format table's `full_png`;
+/// browser-unreadable-images-2026-12-01.md). Not [`is_heic_asset`], which
+/// also decides the primary-image marker.
+pub fn has_full_png(asset: &PhotoAsset) -> bool {
+    asset.media_type == "image" && crate::common::media_types::has_full_png(&asset.extension)
 }
 
 /// Before a derivative is written into `parent`: its directory in the pool.
@@ -293,7 +298,6 @@ fn reads_first_frame(extension: &str) -> bool {
             | "j2k"
             | "jp2"
             | "jpc"
-            | "jxl"
             | "raf"
             | "rw2"
             | "orf"
@@ -503,14 +507,14 @@ pub async fn clear_photo_heic_high_quality_cache(storage: &crate::storage::Stora
     }
 }
 
-/// The cached HEIC high-quality PNG that is still current for `asset`, if
-/// one exists — stat only, like [`fresh_cached_photo_preview`].
+/// The cached high-quality PNG ([`has_full_png`]) that is still current for
+/// `asset`, if one exists — stat only, like [`fresh_cached_photo_preview`].
 pub fn fresh_cached_photo_heic_high_quality(
     storage: &crate::storage::Storage,
     files: &crate::fsops::FileOps,
     asset: &PhotoAsset,
 ) -> Option<std::path::PathBuf> {
-    if !is_heic_asset(asset) {
+    if !has_full_png(asset) {
         return None;
     }
     let readable = files.read_uuid(&asset.file_uuid).ok()?;
@@ -522,8 +526,11 @@ pub fn fresh_cached_photo_heic_high_quality(
         .find(|path| cached_preview_is_current(path, original_modified))
 }
 
-/// `class` is the media-job class the conversion queues under: `Preview`
-/// from the upload pipeline, `Index` from the reconcile pass.
+/// The full-resolution PNG of a photo the browser cannot draw
+/// ([`has_full_png`]): HEIC's high-quality PNG, made the same way for the
+/// others (browser-unreadable-images-2026-12-01.md). `class` is the
+/// media-job class the conversion queues under: `Preview` from the upload
+/// pipeline, `Index` from the reconcile pass.
 pub async fn ensure_cached_photo_heic_high_quality(
     runs: &DerivativeRuns,
     storage: &crate::storage::Storage,
@@ -531,9 +538,10 @@ pub async fn ensure_cached_photo_heic_high_quality(
     asset: &PhotoAsset,
     class: MediaJobClass,
 ) -> Result<Option<std::path::PathBuf>, String> {
-    if !is_heic_asset(asset) {
-        return Err("High-quality PNG is only available for HEIC images".to_string());
+    if !has_full_png(asset) {
+        return Err("High-quality PNG is only available for images the browser cannot draw".to_string());
     }
+    let extension = asset.extension.trim_start_matches('.').to_ascii_lowercase();
 
     let Ok(readable) = files.read_uuid(&asset.file_uuid) else {
         return Ok(None);
@@ -554,7 +562,7 @@ pub async fn ensure_cached_photo_heic_high_quality(
     let primary = output_paths
         .first()
         .cloned()
-        .ok_or_else(|| "No HEIC high-quality cache path available".to_string())?;
+        .ok_or_else(|| "No high-quality PNG cache path available".to_string())?;
     let _guard = runs.locks.lock(primary.clone()).await;
     // Another run may have finished while we waited for the lock.
     if let Some(current) = output_paths
@@ -569,7 +577,7 @@ pub async fn ensure_cached_photo_heic_high_quality(
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let parent = task_output_path
             .parent()
-            .ok_or_else(|| "HEIC high-quality output path has no parent".to_string())?;
+            .ok_or_else(|| "High-quality PNG output path has no parent".to_string())?;
         prepare_derivative_dir(parent).map_err(|error| error.to_string())?;
         let _room = derivative_room(parent, HEIC_PNG_ROOM)?;
         let filename = task_output_path
@@ -578,13 +586,10 @@ pub async fn ensure_cached_photo_heic_high_quality(
             .unwrap_or("high-quality.png");
         let temp_path = parent.join(format!(".{}.{}.tmp.png", filename, uuid::Uuid::new_v4()));
 
-        let result =
-            crate::common::thumbnail::write_heic_primary_png(&task_read_path, &temp_path, None)
-                .and_then(|()| {
-                    std::fs::rename(&temp_path, &task_output_path).map_err(|error| {
-                        format!("HEIC high-quality PNG could not be saved: {error}")
-                    })
-                });
+        let result = write_full_png(&task_read_path, &extension, &temp_path).and_then(|()| {
+            std::fs::rename(&temp_path, &task_output_path)
+                .map_err(|error| format!("High-quality PNG could not be saved: {error}"))
+        });
         if result.is_err() {
             let _ = std::fs::remove_file(temp_path);
         }
@@ -604,12 +609,36 @@ pub async fn ensure_cached_photo_heic_high_quality(
                 from = %primary.display(),
                 to = %mirror.display(),
                 %error,
-                "HEIC high-quality: failed to mirror the preview"
+                "high-quality PNG: failed to mirror it"
             );
         }
     }
 
     Ok(Some(primary))
+}
+
+/// The whole picture of the photo at `read_path`, of `extension`, at full
+/// resolution as a PNG written to `output_path`: by its own decoder (HEIF
+/// straight from heif-thumbnailer's workspace), else by ImageMagick (OpenEXR,
+/// DDS). Blocking.
+pub(crate) fn write_full_png(read_path: &std::path::Path, extension: &str, output_path: &std::path::Path) -> Result<(), String> {
+    use crate::common::thumbnail::OwnDecoder;
+    match OwnDecoder::of(extension) {
+        Some(OwnDecoder::Heif) => crate::common::thumbnail::write_heic_primary_png(read_path, output_path, None),
+        Some(decoder) => decoder.decode_png(read_path, None).and_then(|png| write_derivative(output_path, &png)),
+        None => {
+            let output = crate::common::converter::create_output(output_path).map_err(|error| error.to_string())?;
+            let source = crate::common::imagemagick::Source::File { path: read_path, extension, first_frame: true };
+            crate::common::imagemagick::run(
+                &source,
+                &["-auto-orient".to_string(), "-colorspace".to_string(), "sRGB".to_string()],
+                &crate::common::imagemagick::Sink::File(&output, "png"),
+                IMAGEMAGICK_PREVIEW_LIMIT,
+                None,
+            )
+            .map(drop)
+        }
+    }
 }
 
 /// The cached preview that is still current for `asset`, if one exists —
@@ -831,26 +860,17 @@ pub async fn generate_photo_preview_file(
         } else if media_type == "image" {
             let quality = settings.webp_quality;
             let max_edge = (settings.max_edge > 0).then_some(settings.max_edge);
-            if matches!(ext.as_str(), "heic" | "heif") {
-                crate::common::thumbnail::decode_heic_primary_png(&read_path, max_edge)
+            if let Some(decoder) = crate::common::thumbnail::OwnDecoder::of(&ext) {
+                let name = decoder.name();
+                decoder
+                    .decode_png(&read_path, max_edge)
                     .and_then(|png| {
                         crate::common::thumbnail::decode_image(&png)
-                            .map_err(|error| format!("Decoded HEIC PNG is invalid: {error}"))
+                            .map_err(|error| format!("Decoded {name} PNG is invalid: {error}"))
                     })
                     .and_then(|image| {
                         crate::common::thumbnail::encode_webp_lossy(&image, quality)
-                            .ok_or_else(|| "Failed to encode HEIC preview as WebP".to_string())
-                    })
-                    .and_then(|webp| write_derivative(&temp_path, &webp))
-            } else if ext == "jxr" {
-                crate::common::thumbnail::decode_jxr_primary_png(&read_path, max_edge)
-                    .and_then(|png| {
-                        crate::common::thumbnail::decode_image(&png)
-                            .map_err(|error| format!("Decoded JXR PNG is invalid: {error}"))
-                    })
-                    .and_then(|image| {
-                        crate::common::thumbnail::encode_webp_lossy(&image, quality)
-                            .ok_or_else(|| "Failed to encode JXR preview as WebP".to_string())
+                            .ok_or_else(|| format!("Failed to encode {name} preview as WebP"))
                     })
                     .and_then(|webp| write_derivative(&temp_path, &webp))
             } else if ext == "ani" {
@@ -985,13 +1005,8 @@ pub async fn generate_face_thumbnail_data(
                 return None;
             }
             crate::common::thumbnail::decode_image(&output.stdout).ok()?
-        } else if matches!(ext.as_str(), "heic" | "heif") {
-            let png_data =
-                crate::common::thumbnail::decode_heic_primary_png(&read_path, None).ok()?;
-            crate::common::thumbnail::decode_image(&png_data).ok()?
-        } else if ext == "jxr" {
-            let png_data =
-                crate::common::thumbnail::decode_jxr_primary_png(&read_path, None).ok()?;
+        } else if let Some(decoder) = crate::common::thumbnail::OwnDecoder::of(&ext) {
+            let png_data = decoder.decode_png(&read_path, None).ok()?;
             crate::common::thumbnail::decode_image(&png_data).ok()?
         } else if ext == "svg" {
             // Not ImageMagick, which draws SVG through MVG (PA-154).

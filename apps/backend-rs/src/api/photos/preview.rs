@@ -142,8 +142,9 @@ fn derivative_not_ready() -> axum::response::Response {
         .into_response()
 }
 
-/// A HEIC photo as a full-resolution PNG, for its owner side or a share's
-/// visitor.
+/// A photo the browser cannot draw (HEIC, JPEG XR, JPEG XL, OpenEXR, DDS) as
+/// a full-resolution PNG, for its owner side or a share's visitor
+/// (browser-unreadable-images-2026-12-01.md).
 pub async fn high_quality_asset(
     access: PhotoAccess,
     headers: axum::http::HeaderMap,
@@ -155,7 +156,7 @@ pub async fn high_quality_asset(
         Err(error) => return error.into_response(),
     };
     if !state.settings.current().photo_heic_high_quality_enabled {
-        return AppError::not_found("HEIC high-quality PNG generation is disabled")
+        return AppError::not_found("High-quality PNG generation is disabled")
             .into_response();
     }
 
@@ -169,8 +170,8 @@ pub async fn high_quality_asset(
     if !access.sees(&state, &asset) {
         return AppError::not_found("Photo asset not found").into_response();
     }
-    if !is_heic_asset(&asset) {
-        return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "High-quality PNG is only available for HEIC images")
+    if !has_full_png(&asset) {
+        return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "High-quality PNG is only available for images the browser cannot draw")
             .into_response();
     }
 
@@ -219,15 +220,7 @@ pub async fn get_face_thumbnail(
     if !access.sees(&state, &asset) {
         return AppError::not_found("Face not found").into_response();
     }
-    let is_heic = asset.media_type == "image"
-        && matches!(
-            asset
-                .extension
-                .trim_start_matches('.')
-                .to_ascii_lowercase()
-                .as_str(),
-            "heic" | "heif"
-        );
+    let is_heic = is_heic_asset(&asset);
 
     let crop_paths = state
         .storage
