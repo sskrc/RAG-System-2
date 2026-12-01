@@ -3,7 +3,11 @@
 2026-12-01。利用者の問い: 「画像生成 (Qwen-Image 2.1) で透過画像を出せるか。資料に使うイラストを出したい」。
 事実だけを書く (直し方は書かない)。
 
-## 答え: 今はできない
+> **2026-12-01 追記 (同じ日)**: AI-Router v0.10.0 に BiRefNet の背景の除去 (`POST /v1/images/background-removal`) が入り、
+> チャットに道具 `image_remove_background` を足した (`chat-background-removal-2026-12-01.md`)。`generate_image` で作った画像を
+> この道具に渡すと、背景が透明な PNG になる。生成そのものが alpha を出す道は、下の表のとおり今も無い。
+
+## 答え: 今はできない (生成の段では)
 
 背景が透明な画像を作る道は、どの段にも無い。
 
@@ -14,6 +18,7 @@
 | AI-Router の API | `POST /v1/images/generations` は OpenAI の `background` (`"transparent"` など) を受けずに捨てる。捨てた欄は呼び手に知らせる | AI-Router の `router/src/image_api.rs` の `LEFT_OUT` |
 | チャットの道具 | `generate_image` の引数は `prompt`・`negative_prompt`・`n`・`size` だけ | `apps/backend-rs/src/ai_chat/turns/media.rs` の `def_image` |
 | 背景の除去 | rembg は TripoSR・TRELLIS.2 のエンジンの中にだけある (3D を作る前の段)。画像を切り抜くだけのサービス・道具は無い | AI-Router の `mesh_job.rs`・`trellis2-remove-background-2026-11-30.md` |
+| 背景の除去 (12-01 追記) | AI-Router v0.10.0 の `background-removal` (BiRefNet、ai-worker のモード `birefnet`) と、チャットの道具 `image_remove_background` | AI-Router の `birefnet-background-removal-2026-12-01.md`、ここの `turns/cutout.rs` |
 
 透過 PNG を受け取る側は揃っている。AI-Router の画像の子は alpha のある PNG を壊さずに扱い
 (どこも不透明な alpha だけを落とす)、チャットのファイルは PNG をそのまま保存する。

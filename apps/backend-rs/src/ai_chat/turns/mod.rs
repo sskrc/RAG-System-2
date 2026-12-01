@@ -23,6 +23,7 @@ pub mod caller;
 pub mod capabilities;
 pub mod card;
 pub mod config;
+pub mod cutout;
 pub mod connections;
 pub mod db;
 pub mod engine;

@@ -48,6 +48,7 @@ use ai_router_client::engines::MusicEngine;
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::services::ImageRequest;
 use serde_json::{json, Value};
+use super::cutout::def_cutout;
 use super::make3d::{def_3d_hq, Engine, TRELLIS2, TRIPOSR};
 use std::path::Path;
 use std::sync::Arc;
@@ -61,6 +62,7 @@ pub const VIEW: &str = "view_image";
 pub const FRAMES: &str = "video_frames";
 pub const CONVERT: &str = "ffmpeg_convert";
 pub const UPSCALE: &str = "image_upscale";
+pub const CUTOUT: &str = "image_remove_background";
 pub const SEPARATE: &str = "separate_audio";
 pub const IMAGE: &str = "generate_image";
 pub const MUSIC: &str = "generate_music";
@@ -523,6 +525,7 @@ fn not_on_router(tool: &str) -> ToolError {
 
 const WHISPER: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::Whisper), not_on_router);
 const UPSCALER: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::Upscale), not_on_router);
+const CUTTER: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::BackgroundRemoval), not_on_router);
 const SEPARATION: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::Separation), not_on_router);
 const IMAGE_GEN: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::ImageGen), not_on_router);
 const SONGS: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::Music), not_on_router);
@@ -593,6 +596,8 @@ pub fn table() -> Vec<Tool> {
         Tool { spec: read(FRAMES, P::Media, Switch::ALWAYS, def_frames, &["target"]), needs: Needs::Ffmpeg, makes_files: true },
         Tool { spec: reading(make(CONVERT, P::Media, Switch::ALWAYS, def_convert, &["target", "format"], ToolJob::Conversion)), needs: Needs::Ffmpeg, makes_files: true },
         Tool { spec: reading(make(UPSCALE, P::Media, UPSCALER, def_upscale, &["target"], ToolJob::Upscale)), needs: router(ServiceKind::Upscale, None, true), makes_files: true },
+        // The picture with its background taken away comes back in the answer: not a job.
+        Tool { spec: reading(make(CUTOUT, P::Media, CUTTER, def_cutout, &["target"], ToolJob::Generation)), needs: router(ServiceKind::BackgroundRemoval, None, false), makes_files: true },
         Tool { spec: reading(make(SEPARATE, P::Media, SEPARATION, def_separate, &["target"], ToolJob::Separation)), needs: router(ServiceKind::Separation, None, true), makes_files: true },
         // The pictures come back in the answer: not a job.
         Tool { spec: make(IMAGE, P::Generate, IMAGE_GEN, def_image, &["prompt"], ToolJob::Generation), needs: router(ServiceKind::ImageGen, None, false), makes_files: true },
@@ -805,6 +810,11 @@ impl ChatMedia {
     /// What AI-Router last said its TRELLIS.2 engines take (`mesh-gen.trellis2`).
     pub(super) fn trellis2_engines(&self) -> Option<&ai_router_client::engines::Trellis2Engines> {
         self.reach.mesh.as_ref().and_then(|mesh| mesh.trellis2.as_ref())
+    }
+
+    /// What AI-Router last said a background removal takes (`background-removal`).
+    pub(super) fn background_removal(&self) -> Option<&ai_router_client::engines::BackgroundRemovalEngines> {
+        self.reach.background_removal.as_ref()
     }
 
     pub(super) fn router(&self) -> Result<&RouterSide, Failure> {
@@ -1135,6 +1145,7 @@ impl ChatMedia {
                 let params = upscale_params(self.reach.upscale_models(), args)?;
                 self.job(JobKind::Upscale, Some(target()?), None, params, &[Kind::Image], call_id).await
             }
+            CUTOUT => self.remove_background(args).await,
             SEPARATE => {
                 let params = separation_params(self.reach.separation_models(), args)?;
                 self.job(JobKind::Separation, Some(target()?), None, params, &[Kind::Audio, Kind::Video], call_id).await
@@ -1574,7 +1585,7 @@ mod tests {
     #[test]
     fn the_table_says_what_each_tool_is() {
         let tools = table();
-        assert_eq!(tools.len(), 19);
+        assert_eq!(tools.len(), 20);
         for tool in &tools {
             let spec = &tool.spec;
             assert!(spec.heavy, "{}", spec.name);

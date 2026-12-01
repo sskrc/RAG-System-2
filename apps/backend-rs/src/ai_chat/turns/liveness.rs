@@ -78,6 +78,12 @@ impl Liveness {
         self.app.router().upscale_models()
     }
 
+    /// What AI-Router last said a background removal takes (`GET /v1/engines`,
+    /// `background-removal`): what `image_remove_background` names. None before it has said.
+    pub fn background_removal(&self) -> Option<ai_router_client::engines::BackgroundRemovalEngines> {
+        self.app.router().engines().and_then(|engines| engines.background_removal.clone())
+    }
+
     /// [`Self::router`], and while no round has asked yet, the first answer
     /// waited for `max` at most (a turn's start).
     pub async fn router_waiting(&self, max: Duration) -> RouterNow {

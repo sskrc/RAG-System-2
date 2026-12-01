@@ -24,7 +24,7 @@ use ai_contract::lease::LeaseClass;
 use crate::services::router_jobs::{self, InputFile, JobFault, JobSink};
 use ai_router_client::jobs::JobRequest;
 use ai_router_client::search::{SearchAnswer, SearchRequest};
-use ai_router_client::services::{GeneratedImage, ImageRequest, SpeechRequest, Transcription, Upload};
+use ai_router_client::services::{CutOutput, GeneratedImage, ImageRequest, SpeechRequest, Transcription, Upload};
 use ai_router_client::{Availability, CallOptions, Capabilities, Error, Reach, RouterClient, ServiceKind};
 use std::sync::Arc;
 use std::time::Duration;
@@ -194,6 +194,19 @@ impl RouterSide {
             return Err(RouterFailure::own("speech_too_large", false));
         }
         Ok(bytes)
+    }
+
+    /// The picture `name` (its bytes) with its background taken away (`POST
+    /// /v1/images/background-removal`), as the PNG's bytes: AI-Router keeps nothing of
+    /// it. The client takes only a PNG; what is no larger than `cap` is taken
+    /// (the room the tool writes it into).
+    pub async fn remove_background(&self, name: &str, bytes: Vec<u8>, model: Option<&str>, output: CutOutput, cap: u64) -> Result<Vec<u8>, RouterFailure> {
+        let _place = self.place().await;
+        let cut = self.client.remove_background(Upload::bytes(name, bytes), model, output, None, &self.options()).await.map_err(|error| RouterFailure::of(&error))?;
+        if cut.len() as u64 > cap {
+            return Err(RouterFailure::own("output_too_large", false));
+        }
+        Ok(cut)
     }
 
     /// A job (`POST /v1/jobs`) asked for in the turn's class and waited for until

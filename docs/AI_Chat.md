@@ -151,7 +151,9 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 
 `list_chat_files` の使い方の行・`photo_search` の使い方の行など、モデルへの案内の文は `fs_host.rs` の `FileToolFacts::guide` にあり、そのツールを渡しているときだけプロンプトに入ります。
 
-エンジン自身のツール (Web 検索・コード実行・MCP・サブエージェント・ffmpeg による変換・音の分離・高解像度化・生成・音声と動画を読む・ブラウザほか) は、`chat/harness` と `src/ai_chat/turns/` にあります。出す・出さないは `ai_tool_policy` と `ai_chat_*` のスイッチで決めます。
+エンジン自身のツール (Web 検索・コード実行・MCP・サブエージェント・ffmpeg による変換・音の分離・高解像度化・背景の除去・生成・音声と動画を読む・ブラウザほか) は、`chat/harness` と `src/ai_chat/turns/` にあります。出す・出さないは `ai_tool_policy` と `ai_chat_*` のスイッチで決めます。
+
+背景の除去 (`image_remove_background`、`builtin:media`、`turns/cutout.rs`) は、会話の画像 1 枚を AI-Router の `POST /v1/images/background-removal` (BiRefNet) に送り、背景が透明な PNG (`output: rgba`、既定) か前景の形だけの白黒の PNG (`output: mask`) を会話のファイルにします。モデル (`background_removal_model`) と出力の選択肢は AI-Router の `GET /v1/engines` の `background-removal` が言うものです。AI-Router が `background-removal` を使えると言うときだけ出ます (トークンの方針に `background-removal` が要る)。ジョブではなく 1 回の要求で、入力は 64 MiB まで。
 
 ### ツールの提供元と方針
 

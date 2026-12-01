@@ -16,7 +16,7 @@
 use super::*;
 use ai_contract::ai_services::{Family, ServiceKind};
 use ai_contract::engine::SeparationModel;
-use ai_router_client::engines::{MeshEngines, MusicEngine, UpscaleModel};
+use ai_router_client::engines::{BackgroundRemovalEngines, MeshEngines, MusicEngine, UpscaleModel};
 use ai_host_contract::tool_policy::{ToolPolicy, ToolProvider as P};
 
 // A tool's failure is the contract's: the app's tools answer with it too.
@@ -188,6 +188,14 @@ pub trait Reachability: Send + Sync {
     fn upscale_models(&self) -> &[UpscaleModel] {
         &[]
     }
+
+    /// What AI-Router said a background removal takes (`GET /v1/engines`,
+    /// `background-removal`): its models, the first being the default, its outputs and
+    /// the most pixels a picture may have. What `image_remove_background` offers and
+    /// holds a call to; not known (`None`, the default): no model or output is named.
+    fn background_removal(&self) -> Option<&BackgroundRemovalEngines> {
+        None
+    }
 }
 
 impl<T: Reachability + ?Sized> Reachability for Arc<T> {
@@ -213,6 +221,10 @@ impl<T: Reachability + ?Sized> Reachability for Arc<T> {
 
     fn upscale_models(&self) -> &[UpscaleModel] {
         (**self).upscale_models()
+    }
+
+    fn background_removal(&self) -> Option<&BackgroundRemovalEngines> {
+        (**self).background_removal()
     }
 }
 

@@ -19,7 +19,7 @@ overrides:
   axios>follow-redirects: ^1.16.2
   monaco-editor>dompurify: ^3.4.17
   katex: ^0.19.1
-  '@sskrc/ai-router-types': file:vendor/ai-router-packages/sskrc-ai-router-types-0.9.0.tgz
+  '@sskrc/ai-router-types': file:vendor/ai-router-packages/sskrc-ai-router-types-0.10.0.tgz
 
 importers:
 
@@ -61,8 +61,8 @@ importers:
         specifier: npm:@jsr/sevenc-nanashi__valuetree-ts@0.2.1
         version: '@jsr/sevenc-nanashi__valuetree-ts@0.2.1'
       '@sskrc/ai-router-types':
-        specifier: file:../../vendor/ai-router-packages/sskrc-ai-router-types-0.9.0.tgz
-        version: file:vendor/ai-router-packages/sskrc-ai-router-types-0.9.0.tgz
+        specifier: file:../../vendor/ai-router-packages/sskrc-ai-router-types-0.10.0.tgz
+        version: file:vendor/ai-router-packages/sskrc-ai-router-types-0.10.0.tgz
       '@theprogrammingiantpanda/xcfreader':
         specifier: ^1.1.0
         version: 1.1.0(pngjs@7.0.0)
@@ -1303,8 +1303,8 @@ packages:
     resolution: {integrity: sha512-t09vSN3MdfsyCHoFcTRCH/iUtG7OJ0CsjzB8cjAmKc/va/kIgeDI/TxsigdncE/4be734m0cvIYwNaV4i2XqAw==}
     engines: {node: '>=10'}
 
-  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.9.0.tgz':
-    resolution: {integrity: sha512-hYKjGZLXwOupeCEmxCYI81E7/5vHuPjuXTA9YxYTolFeVLafNuvtujv5Qfk4smAaRAxssCIvgi5vkfRLPF4LeQ==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.9.0.tgz}
+  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.10.0.tgz':
+    resolution: {integrity: sha512-zHZCtvecdjwVED9deJQ/e0OJrb8ARdGXxxmJryth5WMDOA6mcT7UPu3LsfZL04mRlRUtO6GblBjaddAOWL0WYA==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.10.0.tgz}
     version: 0.9.0
 
   '@thaunknown/simple-peer@10.1.0':
@@ -5447,7 +5447,7 @@ snapshots:
 
   '@sindresorhus/is@4.6.0': {}
 
-  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.9.0.tgz': {}
+  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.10.0.tgz': {}
 
   '@thaunknown/simple-peer@10.1.0':
     dependencies:

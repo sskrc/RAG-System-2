@@ -22,6 +22,7 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     video_frames: { class: 'read', provider: 'builtin:media' },
     ffmpeg_convert: { class: 'bookkeeping', provider: 'builtin:media', job: 'conversion' },
     image_upscale: { class: 'bookkeeping', provider: 'builtin:media', job: 'upscale' },
+    image_remove_background: { class: 'bookkeeping', provider: 'builtin:media', job: 'generation' },
     separate_audio: { class: 'bookkeeping', provider: 'builtin:media', job: 'separation' },
     generate_image: { class: 'bookkeeping', provider: 'builtin:generate', job: 'generation' },
     generate_music: { class: 'bookkeeping', provider: 'builtin:generate', job: 'generation' },
