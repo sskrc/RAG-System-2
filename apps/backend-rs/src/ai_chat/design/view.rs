@@ -43,12 +43,13 @@ const LOAD_WAIT: Duration = Duration::from_secs(30);
 /// How long the screen may take to make the copy.
 const COPY_WAIT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(200);
-/// The most pictures one call shows the model.
-const MAX_PICTURES: usize = 4;
+/// The most pictures one call shows the model: a picture is a thousand or two of the
+/// window's tokens (a small window, as dev's 16k, holds a few of them with the prompt).
+const MAX_PICTURES: usize = 3;
 /// A page without sheets is shown from its top in pieces this tall (CSS pixels).
 const PIECE: f64 = 1280.0;
-/// The longest side of a picture, in pixels.
-const EDGE: f64 = 1280.0;
+/// The longest side of a picture, in pixels: a desktop's width drawn at 0.8.
+const EDGE: f64 = 1024.0;
 /// The most a design posted may be, its pictures in it (the export's).
 const MAX_HTML_BYTES: usize = super::export::EXPORT_HTML_MAX_BYTES;
 
@@ -57,7 +58,16 @@ const READ_COPY: &str = r#"() => ({
   state: document.body ? document.body.getAttribute('data-design-copy') || '' : '',
   error: document.body ? document.body.getAttribute('data-design-copy-error') || '' : '',
 })"#;
-const TAKE_COPY: &str = "() => typeof window.designViewCopy === 'string' ? window.designViewCopy : ''";
+/// The copy, and the paper the design area lays it out at (`pageSizeOf`), or none.
+const TAKE_COPY: &str = "() => ({copy: typeof window.designViewCopy === 'string' ? window.designViewCopy : '', paper: window.designViewPaper || null})";
+
+/// The copy the screen made, and the paper it is laid out at.
+struct Copy {
+    html: String,
+    /// `[width, height]` in CSS pixels: the design's `@page { size }`, which the design
+    /// area lays a design without sheets out at (`DesignCanvas`); none for a screen's width.
+    paper: Option<[f64; 2]>,
+}
 
 /// `html` drawn for `uid` as the design area draws it: the first sheets, or the top of
 /// a page without them, and what of it they show.
@@ -82,8 +92,10 @@ pub(crate) async fn draw_design(app: &AppContext, uid: u32, html: &str) -> Resul
 }
 
 async fn draw_in(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::Client) -> Result<DesignShots, String> {
-    let copy = copy_of(tab, html, site, client).await?;
-    tab.draw_static(&copy, WIDTH).await.map_err(|error| error.to_string())?;
+    let Copy { html: copy, paper } = copy_of(tab, html, site, client).await?;
+    // The width the design area lays it out at: its paper's, else a desktop's.
+    let width = paper.map_or(WIDTH, |[width, _]| width.round().clamp(200.0, 4000.0) as u32);
+    tab.draw_static(&copy, width).await.map_err(|error| error.to_string())?;
     let sheets = tab.sheets().await.map_err(|error| error.to_string())?;
     let papers = copy.contains("data-design-page") && !sheets.is_empty();
     let (areas, shown) = if papers {
@@ -92,7 +104,8 @@ async fn draw_in(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::Client
         (areas, shown)
     } else {
         let whole = sheets.first().map(|sheet| sheet.area).ok_or("描くものがありません")?;
-        pieces_of(whole)
+        // A page made for paper is shown a paper's height at a time.
+        pieces_of(whole, paper.map_or(PIECE, |[_, height]| height.max(100.0)))
     };
     let mut pictures = Vec::with_capacity(areas.len());
     for area in areas {
@@ -103,7 +116,7 @@ async fn draw_in(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::Client
 }
 
 /// The copy the screen makes of `html` (`staticDesignDocument`).
-async fn copy_of(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::Client) -> Result<String, String> {
+async fn copy_of(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::Client) -> Result<Copy, String> {
     let address = format!("{ORIGIN}{ROUTE}?{}", url::form_urlencoded::Serializer::new(String::new()).append_pair("page", &format!("{ORIGIN}{PAGE_PATH}")).finish());
     let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: 1.0, mobile: false };
     let opened = tab.serve(&address, viewport, answerer(site.to_string(), client, Bytes::from(html.to_owned())), LOAD_WAIT).await.map_err(|error| error.to_string())?;
@@ -120,21 +133,26 @@ async fn copy_of(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::Client
             _ => tokio::time::sleep(POLL).await,
         }
     }
-    let copy = tab.ask_page(TAKE_COPY, &Value::Null).await.map_err(|error| error.to_string())?;
-    copy.as_str().filter(|copy| !copy.is_empty()).map(str::to_string).ok_or_else(|| "画面の写しが空でした".to_string())
+    let taken = tab.ask_page(TAKE_COPY, &Value::Null).await.map_err(|error| error.to_string())?;
+    let html = taken.get("copy").and_then(Value::as_str).filter(|copy| !copy.is_empty()).ok_or("画面の写しが空でした")?.to_string();
+    let side = |key: &str| taken.get("paper").and_then(|paper| paper.get(key)).and_then(Value::as_f64).filter(|value| value.is_finite() && *value > 0.0);
+    let paper = side("width").zip(side("height")).map(|(width, height)| [width, height]);
+    Ok(Copy { html, paper })
 }
 
-/// The pieces a page without sheets is shown in: from its top, [`PIECE`] tall, at most
+/// The pieces a page without sheets is shown in: from its top, `piece` tall, at most
 /// [`MAX_PICTURES`]; and what of the page they show.
-fn pieces_of(whole: [f64; 4]) -> (Vec<[f64; 4]>, String) {
+fn pieces_of(whole: [f64; 4], piece: f64) -> (Vec<[f64; 4]>, String) {
     let [x, y, width, height] = whole;
     let mut areas = Vec::new();
     let mut top = 0.0;
     while top < height && areas.len() < MAX_PICTURES {
-        areas.push([x, y + top, width, PIECE.min(height - top)]);
-        top += PIECE;
+        areas.push([x, y + top, width, piece.min(height - top)]);
+        top += piece;
     }
-    let shown = if top >= height {
+    let shown = if areas.len() == 1 && top >= height {
+        format!("ページ全体。幅 {} px・高さ {} px", width.round(), height.round())
+    } else if top >= height {
         format!("ページ全体。幅 {} px・高さ {} px を上から {} 枚に分けて", width.round(), height.round(), areas.len())
     } else {
         format!("ページの上から {} px まで。ページの高さは {} px で、その下は見せていません", top.round(), height.round())
@@ -181,16 +199,19 @@ mod tests {
 
     #[test]
     fn a_tall_page_is_shown_from_its_top_in_pieces() {
-        let (areas, shown) = pieces_of([0.0, 0.0, 1280.0, 900.0]);
+        let (areas, shown) = pieces_of([0.0, 0.0, 1280.0, 900.0], PIECE);
         assert_eq!(areas, [[0.0, 0.0, 1280.0, 900.0]]);
-        assert!(shown.starts_with("ページ全体"), "{shown}");
-        let (areas, shown) = pieces_of([0.0, 0.0, 1280.0, 3000.0]);
+        assert_eq!(shown, "ページ全体。幅 1280 px・高さ 900 px");
+        let (areas, shown) = pieces_of([0.0, 0.0, 1280.0, 3000.0], PIECE);
         assert_eq!(areas.len(), 3);
         assert_eq!(areas[2], [0.0, 2560.0, 1280.0, 440.0]);
         assert!(shown.contains("3 枚"), "{shown}");
-        let (areas, shown) = pieces_of([0.0, 0.0, 1280.0, 9000.0]);
+        let (areas, shown) = pieces_of([0.0, 0.0, 1280.0, 9000.0], PIECE);
         assert_eq!(areas.len(), MAX_PICTURES);
-        assert!(shown.contains("5120 px まで") && shown.contains("9000"), "{shown}");
+        assert!(shown.contains("3840 px まで") && shown.contains("9000"), "{shown}");
+        // A page made for A4 (794 x 1123), a paper at a time.
+        let (areas, _) = pieces_of([0.0, 0.0, 794.0, 2246.0], 1123.0);
+        assert_eq!(areas, [[0.0, 0.0, 794.0, 1123.0], [0.0, 1123.0, 794.0, 1123.0]]);
     }
 
     /// The whole drawing with a real Chromium and the screen of a running site
@@ -216,7 +237,7 @@ mod tests {
         let client = reqwest::Client::new();
         let drawn = draw_in(&tab, &papers, site.trim_end_matches('/'), client.clone()).await.unwrap();
         assert_eq!(drawn.pictures.len(), MAX_PICTURES);
-        assert_eq!(drawn.shown, "紙 5 枚のうち初めの 4 枚");
+        assert_eq!(drawn.shown, "紙 5 枚のうち初めの 3 枚");
         for (at, png) in drawn.pictures.iter().enumerate() {
             let picture = image::load_from_memory(png).unwrap().to_rgb8();
             assert_eq!((picture.width(), picture.height()), (600, 400));
@@ -227,12 +248,22 @@ mod tests {
             }
         }
         let tall = r#"<!doctype html><html><body style="margin:0"><div style="height:3000px;background:linear-gradient(#fff,#000)"><h1>LP</h1></div></body></html>"#;
-        let drawn = draw_in(&tab, tall, site.trim_end_matches('/'), client).await.unwrap();
+        let drawn = draw_in(&tab, tall, site.trim_end_matches('/'), client.clone()).await.unwrap();
         assert_eq!(drawn.pictures.len(), 3, "{}", drawn.shown);
         assert!(drawn.shown.starts_with("ページ全体"), "{}", drawn.shown);
+        let top = image::load_from_memory(&drawn.pictures[0]).unwrap();
+        assert_eq!((top.width(), top.height()), (1024, 1024), "a desktop's width at 0.8");
         if let Some(out) = &out {
             std::fs::write(out.join("design-top.png"), &drawn.pictures[0]).unwrap();
         }
+        // A page made for A4 with no sheets is laid out at the paper's width, as the design area lays it out.
+        let a4 = r#"<!doctype html><html><head><style>@page { size: A4; margin: 0 } body{margin:0} p{width:100%;height:20px;background:#00ff00}</style></head><body><p></p><div style="height:1500px"></div></body></html>"#;
+        let drawn = draw_in(&tab, a4, site.trim_end_matches('/'), client).await.unwrap();
+        let first = image::load_from_memory(&drawn.pictures[0]).unwrap();
+        // 794 x 1123 at 1024 / 1123.
+        assert_eq!(first.height(), 1024, "{}", drawn.shown);
+        assert!(first.width().abs_diff(724) <= 1, "laid out at the paper's width: {}", first.width());
+        assert_eq!(drawn.pictures.len(), 2, "{}", drawn.shown);
         browsers.stop_all().await;
         let _ = std::fs::remove_dir_all(homes);
     }

@@ -107,10 +107,10 @@ pub struct Turns {
     pub pictures: Arc<dyn ai_harness::ImageCopies>,
     /// Whether there is such a child (`view_image` is offered only then).
     pub sees_pictures: bool,
-    /// What draws a design for the model that made it (`engine::FsDesigns`, the
-    /// app's browser: design-capture-for-model-2026-12-01.md). Elsewhere
-    /// `NoDesignViews`, and a design is made without a picture.
-    pub designs: Arc<dyn ai_harness::DesignViews>,
+    /// What draws a design for the model that made it (the app's browser:
+    /// design-capture-for-model-2026-12-01.md), for each turn's user
+    /// ([`Self::designs_for`]). None in a test: a design is made without a picture.
+    designs: Option<Arc<engine::FsDesigns>>,
     /// Whether the media programs (ffmpeg, yt-dlp) run confined: as a converter's
     /// user of its own, with no network of the server's, out of reach of the
     /// server's data. Only a server that runs as root, on a machine with the
@@ -152,6 +152,12 @@ fn confines_children(root: bool, can_start: impl FnOnce() -> bool) -> bool {
     root && can_start()
 }
 
+/// The backend's user a turn's end user names (`Caller::of_user` names the user by its
+/// number), whose browser draws the turn's designs.
+fn design_user(end_user: Option<&str>) -> Option<u32> {
+    end_user.and_then(|user| user.parse::<u32>().ok())
+}
+
 /// Why a turn was not taken among the running ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Full {
@@ -175,12 +181,22 @@ impl Turns {
         liveness: self::liveness::Liveness,
         hidden: Vec<PathBuf>,
         pictures: Option<Arc<dyn ai_harness::ImageCopies>>,
-        designs: Option<Arc<dyn ai_harness::DesignViews>>,
+        designs: Option<Arc<engine::FsDesigns>>,
     ) -> Arc<Self> {
         // SAFETY: no arguments.
         let root = unsafe { libc::geteuid() } == 0;
         let confined = confines_children(root, crate::common::converter::can_start);
         Self::made(clients, config, liveness, hidden, pictures, designs, confined)
+    }
+
+    /// What draws the designs of a turn whose end user is `end_user`: the backend's
+    /// user, whose number the engine's own caller names it by (`Caller::of_user`).
+    /// The loop's `uid` is not that user (`users::Users`), so it is not asked.
+    pub fn designs_for(&self, end_user: Option<&str>) -> Arc<dyn ai_harness::DesignViews> {
+        match (&self.designs, design_user(end_user)) {
+            (Some(designs), Some(uid)) => Arc::new(designs.for_user(uid)),
+            _ => Arc::new(ai_harness::NoDesignViews),
+        }
     }
 
     /// [`Self::new`] for the tests, which do not run as root: whether the media
@@ -196,7 +212,7 @@ impl Turns {
         liveness: self::liveness::Liveness,
         hidden: Vec<PathBuf>,
         pictures: Option<Arc<dyn ai_harness::ImageCopies>>,
-        designs: Option<Arc<dyn ai_harness::DesignViews>>,
+        designs: Option<Arc<engine::FsDesigns>>,
         confines_children: bool,
     ) -> Arc<Self> {
         // What the machine says, from the settings; the harness reads no variable.
@@ -216,7 +232,7 @@ impl Turns {
             confines_children,
             sandbox_ready: AtomicBool::new(false),
             pictures: pictures.unwrap_or_else(|| Arc::new(own::NoPictures)),
-            designs: designs.unwrap_or_else(|| Arc::new(ai_harness::NoDesignViews)),
+            designs,
             router_places: Mutex::default(),
             media_runs: Arc::new(Semaphore::new(config.turns.media_runs.max(1))),
             media_runs_of: Mutex::default(),
@@ -359,6 +375,21 @@ impl Turns {
 /// What holds the turn engine to its place: the road the chat's turns took before
 /// does not come back, the chat's providers are the contract's, and the engine asks
 /// AI-Router for the chat's own services and nothing else.
+#[cfg(test)]
+mod design_user_tests {
+    use super::*;
+
+    /// A design is drawn in the browser of the backend's user the turn is for: the end user the
+    /// engine's own caller names (`Caller::of_user`), never the loop's number for the holder.
+    #[test]
+    fn a_design_is_drawn_for_the_backends_user() {
+        let caller = caller::Caller::of_user(1234, &crate::common::settings::Settings::default());
+        assert_eq!(design_user(caller.end_user_for(None).unwrap()), Some(1234));
+        assert_eq!(design_user(Some("app:someone")), None, "a holder that is no user of the backend draws nothing");
+        assert_eq!(design_user(None), None);
+    }
+}
+
 #[cfg(test)]
 mod guards {
     use crate::common::source_scan::{production_lines, rust_sources, rust_sources_all};

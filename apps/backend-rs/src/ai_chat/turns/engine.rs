@@ -158,12 +158,26 @@ impl ai_harness::ImageCopies for FsPictures {
 
 /// What draws a design for the model that made it: this backend's browser, as the
 /// design area draws it (`design::view`, design-capture-for-model-2026-12-01.md).
-pub struct FsDesigns(crate::services::context::AppContext);
+pub struct FsDesigns(pub crate::services::context::AppContext);
+
+impl FsDesigns {
+    /// The drawing for a turn of the user `uid` (the backend's user: the turn's end user,
+    /// `Caller::of_user`), in that user's browser.
+    pub fn for_user(&self, uid: u32) -> UserDesigns {
+        UserDesigns { app: self.0.clone(), uid }
+    }
+}
+
+/// [`FsDesigns`] for one user's turn.
+pub struct UserDesigns {
+    app: crate::services::context::AppContext,
+    uid: u32,
+}
 
 #[async_trait::async_trait]
-impl ai_harness::DesignViews for FsDesigns {
-    async fn draw(&self, uid: u32, html: &str) -> std::result::Result<ai_harness::DesignShots, String> {
-        super::super::design::view::draw_design(&self.0, uid, html).await
+impl ai_harness::DesignViews for UserDesigns {
+    async fn draw(&self, html: &str) -> std::result::Result<ai_harness::DesignShots, String> {
+        super::super::design::view::draw_design(&self.app, self.uid, html).await
     }
 }
 

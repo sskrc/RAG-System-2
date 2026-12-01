@@ -210,11 +210,13 @@ pub trait ImageCopies: Send + Sync {
 /// the screen draws (without its scripts), drawn by the app's browser in a
 /// page of its own (design-capture-for-model-2026-12-01.md). What
 /// `design_create` and `design_update` show the model of the page they made.
+/// Made for the turn's user by the app (the loop's `uid` is its own number for
+/// the holder, not the app's user).
 #[async_trait::async_trait]
 pub trait DesignViews: Send + Sync {
     /// `html`, its `chat:<id>` pictures already put in as `data:` URLs, drawn
-    /// for `uid`. The error is why it could not be (said to the model).
-    async fn draw(&self, uid: u32, html: &str) -> Result<DesignShots, String>;
+    /// in the turn's user's browser. The error is why it could not be (said to the model).
+    async fn draw(&self, html: &str) -> Result<DesignShots, String>;
 }
 
 /// A design drawn: its pictures (PNG, the first sheets or the top of the
@@ -230,7 +232,7 @@ pub struct NoDesignViews;
 
 #[async_trait::async_trait]
 impl DesignViews for NoDesignViews {
-    async fn draw(&self, _: u32, _: &str) -> Result<DesignShots, String> {
+    async fn draw(&self, _: &str) -> Result<DesignShots, String> {
         Err("この環境にはデザインを描くブラウザがありません".to_string())
     }
 }

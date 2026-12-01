@@ -386,14 +386,14 @@ mod tests {
 
     /// What the app's browser is asked to draw, and the picture it gives back.
     struct DrawnDesigns {
-        asked: std::sync::Mutex<Vec<(u32, String)>>,
+        asked: std::sync::Mutex<Vec<String>>,
         fails: bool,
     }
 
     #[async_trait::async_trait]
     impl DesignViews for DrawnDesigns {
-        async fn draw(&self, uid: u32, html: &str) -> Result<DesignShots, String> {
-            self.asked.lock().unwrap().push((uid, html.to_string()));
+        async fn draw(&self, html: &str) -> Result<DesignShots, String> {
+            self.asked.lock().unwrap().push(html.to_string());
             if self.fails {
                 return Err("ブラウザが無効です".to_string());
             }
@@ -420,8 +420,7 @@ mod tests {
         assert_eq!(made.llm_images.len(), 1, "{}", made.content);
         assert!(made.content.contains("デザイン領域に出しました") && made.content.contains("1 枚") && made.content.contains("ページ全体"), "{}", made.content);
         assert!(made.content.contains("1 件は見つからない"), "the picture not found is said: {}", made.content);
-        let (uid, drawn) = designs.asked.lock().unwrap()[0].clone();
-        assert_eq!(uid, 0);
+        let drawn = designs.asked.lock().unwrap()[0].clone();
         assert!(drawn.contains("src=\"data:image/png;base64,iVBORw0KGgo=\"") && drawn.contains("chat:file_none"), "{drawn}");
         let id = made.into_event()["simulation"]["id"].as_str().unwrap().to_string();
         assert_eq!(chat.files.bytes_of("s1", &id).as_deref(), Some(html.as_bytes()), "the page is filed as written, its pictures by id");
@@ -429,7 +428,7 @@ mod tests {
         let update = ToolCall { id: "d2".to_string(), name: UPDATE_DESIGN_TOOL.to_string(), arguments: json!({"source_id": format!("chat:{id}"), "edits": [{"search": "LP", "replace": "料金"}]}) };
         let updated = update_design_impl(&chat.context, 0, &update, 2, Some(&turn)).await.unwrap();
         assert_eq!(updated.llm_images.len(), 1);
-        assert!(designs.asked.lock().unwrap()[1].1.contains("<h1>料金</h1>"));
+        assert!(designs.asked.lock().unwrap()[1].contains("<h1>料金</h1>"));
 
         let simulation = create_simulation_impl(&chat.context, &call(json!({"title": "振り子", "html": "<canvas></canvas>"})), 3, Some(&turn)).await.unwrap();
         assert!(simulation.llm_images.is_empty() && simulation.content.contains("動かす"));

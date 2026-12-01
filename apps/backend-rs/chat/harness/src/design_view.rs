@@ -98,7 +98,7 @@ async fn with_pictures(state: &ChatContext, uid: u32, session: &str, html: &str)
 /// say what they are, or why there are none.
 pub async fn design_view(state: &ChatContext, uid: u32, turn: &TurnRecord, html: &str) -> (Vec<String>, String) {
     let (html, missed) = with_pictures(state, uid, &turn.session_id, html).await;
-    let shots = match state.designs.draw(uid, &html).await {
+    let shots = match state.designs.draw(&html).await {
         Ok(shots) if !shots.pictures.is_empty() => shots,
         Ok(_) => return (Vec::new(), "デザイン領域の絵は撮れませんでした (描くものがありませんでした)。".to_string()),
         Err(why) => return (Vec::new(), format!("デザイン領域の絵は撮れませんでした ({why})。見た目は確かめられていません。")),

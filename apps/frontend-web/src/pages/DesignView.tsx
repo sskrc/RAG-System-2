@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { staticDesignDocument } from '../components/Design/designSanitize';
+import { pageSizeOf, type PaperSize } from '../components/Design/designPaper';
 import { apiFetch } from '../lib/api';
 
 /**
@@ -12,11 +13,13 @@ import { apiFetch } from '../lib/api';
  *
  * What it is given, in the address: `page`, where the design is read (the
  * conversation's pictures it names are in it already, as the design area
- * puts them in). It holds the copy in `window.designViewCopy` and says on
- * the body (`data-design-copy`) when it is `ready`, or `failed` with the
- * reason in `data-design-copy-error`.
+ * puts them in). It holds the copy in `window.designViewCopy`, and in
+ * `window.designViewPaper` the paper the design area lays it out at (its
+ * `@page { size }`, `pageSizeOf`; null for a screen's width), and says on the
+ * body (`data-design-copy`) when it is `ready`, or `failed` with the reason in
+ * `data-design-copy-error`.
  */
-type DesignViewWindow = Window & { designViewCopy?: string };
+type DesignViewWindow = Window & { designViewCopy?: string; designViewPaper?: PaperSize | null };
 
 const say = (state: 'ready' | 'failed', error = '') => {
     document.body.setAttribute('data-design-copy', state);
@@ -34,9 +37,11 @@ const DesignView = () => {
         void (async () => {
             try {
                 const response = await apiFetch(page, { cache: 'no-store' });
-                const copy = staticDesignDocument(await response.text());
+                const html = await response.text();
+                const copy = staticDesignDocument(html);
                 if (cancelled) return;
                 (window as DesignViewWindow).designViewCopy = copy;
+                (window as DesignViewWindow).designViewPaper = pageSizeOf(html);
                 say('ready');
             } catch (error) {
                 if (!cancelled) say('failed', error instanceof Error ? error.message : String(error));
