@@ -183,7 +183,7 @@ fn egress_limits() -> EgressLimits {
 
 impl Browsers {
     #[cfg(test)]
-    fn for_tests(program: PathBuf, homes: PathBuf, allow_loopback: bool) -> Browsers {
+    pub(crate) fn for_tests(program: PathBuf, homes: PathBuf, allow_loopback: bool) -> Browsers {
         Browsers { launcher: Launcher::Unconfined { program, homes, allow_loopback }, ..Browsers::default() }
     }
 

@@ -45,6 +45,9 @@ const SETTLE_LIMIT: Duration = Duration::from_secs(40);
 /// How long nothing must be asked before the drawing counts as settled.
 const QUIET: Duration = Duration::from_millis(800);
 const POLL: Duration = Duration::from_millis(350);
+/// How long a drawing that is ready (asked nothing, no spinner) may go on changing before it
+/// is taken as it is: a viewer that moves by itself (a model turning, an animation) never stops.
+const MOVING_LIMIT: Duration = Duration::from_secs(4);
 /// The bodies of the preview that are no drawing: the model reads these files with the file tools.
 const NOT_DRAWINGS: &[&str] = &["text", "binary", "archive", "audio-unplayable", "read-failed"];
 /// The bodies that are still coming.
@@ -104,7 +107,7 @@ pub(super) async fn draw(state: &ServerChat, uid: u32, name: &str, source: Sourc
         )));
     }
     let api = state.chat.api.get().and_then(std::sync::Weak::upgrade).ok_or_else(|| ToolError::final_error("ファイルを描くページを用意できません (API がありません)".to_string()))?;
-    let (address, answerer) = page_for(state, api, uid, name, source, ask);
+    let (address, answerer) = page_for(state, api, crate::common::deployment::app_internal_url(), uid, name, source, ask);
     let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: density_for(ask.region), mobile: false };
     let limits = crate::services::browser::Limits::from_settings(&settings);
     let turn = state.app.browsers.page_turn(uid, PAGE);
@@ -123,6 +126,7 @@ async fn draw_in(tab: &Arc<Tab>, address: &str, viewport: Viewport, answerer: An
     }
     let started = Instant::now();
     let mut last_glance: Option<Vec<u8>> = None;
+    let mut ready_since: Option<Instant> = None;
     let mut state = BodyState::default();
     let mut settled = false;
     while started.elapsed() < SETTLE_LIMIT {
@@ -137,11 +141,16 @@ async fn draw_in(tab: &Arc<Tab>, address: &str, viewport: Viewport, answerer: An
         let Some(area) = state.area.filter(|area| area[2] >= 1.0 && area[3] >= 1.0) else { continue };
         if COMING.contains(&state.body.as_str()) || state.busy || !tab.quiet_for(QUIET) {
             last_glance = None;
+            ready_since = None;
             continue;
         }
+        let ready = *ready_since.get_or_insert_with(Instant::now);
         let glance = tab.glance_of_area(area, 0.25).await.map_err(|error| ToolError::final_error(error.to_string()))?;
         if last_glance.as_ref() == Some(&glance) {
             settled = true;
+            break;
+        }
+        if ready.elapsed() >= MOVING_LIMIT {
             break;
         }
         last_glance = Some(glance);
@@ -186,7 +195,7 @@ fn part_of(area: [f64; 4], region: Region) -> [f64; 4] {
 }
 
 /// The page's address for `source`, and what answers its requests.
-fn page_for(state: &ServerChat, api: Arc<crate::api::ApiState>, uid: u32, name: &str, source: Source, ask: &ViewAsk) -> (String, Answerer) {
+fn page_for(state: &ServerChat, api: Arc<crate::api::ApiState>, site: String, uid: u32, name: &str, source: Source, ask: &ViewAsk) -> (String, Answerer) {
     let mut query: Vec<(&str, String)> = vec![("name", name.to_string())];
     if let Some(page) = ask.page {
         query.push(("page", page.to_string()));
@@ -216,7 +225,7 @@ fn page_for(state: &ServerChat, api: Arc<crate::api::ApiState>, uid: u32, name: 
         router: crate::api::build_router(api),
         grant,
         bytes,
-        site: crate::common::deployment::app_internal_url().trim_end_matches('/').to_string(),
+        site: site.trim_end_matches('/').to_string(),
         client: state.app.clients.support.clone(),
     });
     let answerer: Answerer = Arc::new(move |asked: Asked| {
@@ -402,5 +411,89 @@ mod tests {
         let token = crate::api::view_grant::ViewGrant::new(1000, 1);
         let stolen = page.answer(ask("GET", &format!("{ORIGIN}/api/v1/public/shares/{}/info", token.token()), vec![])).await;
         assert_eq!(status(&stolen), 404);
+    }
+
+    /// The whole drawing with a real Chromium and the screen of a running site
+    /// (`RAG_TEST_CHROMIUM`; `RAG_TEST_APP_SITE`, the app's site, as dev's Caddy):
+    /// a model of the explorer read through the grant, and a conversation's file
+    /// by its bytes, each drawn by the screen's own viewer and taken. The
+    /// pictures are written to `RAG_TEST_VIEW_OUT` when it names a folder.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_model_is_drawn_by_the_screens_own_viewer() {
+        let (Some(program), Some(site)) = (std::env::var_os("RAG_TEST_CHROMIUM"), std::env::var("RAG_TEST_APP_SITE").ok()) else {
+            rag_core::converter::skipped("RAG_TEST_CHROMIUM and RAG_TEST_APP_SITE name no Chromium and site");
+            return;
+        };
+        const OWNER: u32 = 1000;
+        let (api, pool) = crate::api::test_support::test_state_with_pool();
+        let state = api.chat_context();
+        let folder = crate::api::test_support::make_inode(3, crate::common::metadata::ROOT_INODE, "mine", FileKind::Directory, OWNER);
+        state.app.metadata.save_inode(Arc::new(folder)).unwrap();
+        state.app.metadata.link_child(crate::common::metadata::ROOT_INODE, "mine", 3).unwrap();
+        let staging = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-view-page-model").unwrap();
+        let source = staging.path().join("cube.stl");
+        std::fs::write(&source, cube_stl()).unwrap();
+        let ctx = crate::fsops::OpCtx::user(OWNER, crate::fsops::Source::Web);
+        let plan = state.app.files.plan_create(&ctx, 3, "cube.stl", false).unwrap();
+        state.app.files.commit_create(&ctx, &plan, crate::fsops::Origin::Kept(&source)).await.unwrap();
+        let inode = state.app.metadata.get_inode(state.app.metadata.lookup(3, "cube.stl").unwrap().unwrap()).unwrap().unwrap();
+
+        let homes = std::env::temp_dir().join(format!("rag-view-page-browsers-{}", uuid::Uuid::new_v4()));
+        let browsers = crate::services::browser::Browsers::for_tests(std::path::PathBuf::from(program), homes.clone(), false);
+        let limits = crate::services::browser::Limits { idle: Duration::from_secs(600), max_running: 1, memory_mb: 2048 };
+        let tab = browsers.tab(OWNER, PAGE, limits).await.unwrap();
+        let out = std::env::var_os("RAG_TEST_VIEW_OUT").map(std::path::PathBuf::from);
+        let whole = ViewAsk { page: None, seconds: None, region: Region::WHOLE, view: None };
+        for (label, source) in [
+            ("stored", Source::Stored { uuid: inode.file_uuid.clone(), root: 3 }),
+            ("chat", Source::Chat { path: source.clone(), mime: "model/stl".to_string(), size: std::fs::metadata(&source).unwrap().len() }),
+        ] {
+            let (address, answerer) = page_for(&state, api.clone(), site.clone(), OWNER, "cube.stl", source, &whole);
+            let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: 1.0, mobile: false };
+            let drawing = draw_in(&tab, &address, viewport, answerer, "cube.stl", &whole).await.unwrap_or_else(|error| panic!("{label}: {}", error.message));
+            assert_eq!((drawing.body.as_str(), drawing.viewer.as_str()), ("viewer", "3d"), "{label}");
+            assert!(drawing.settled, "{label}: the drawing settled");
+            let picture = image::load_from_memory(&drawing.jpeg).unwrap();
+            assert_eq!(picture.width().max(picture.height()), VIEW_EDGE.min(WIDTH), "{label}");
+            if let Some(out) = &out {
+                std::fs::write(out.join(format!("view-{label}.jpg")), &drawing.jpeg).unwrap();
+            }
+            let _ = tab.preview("").await;
+        }
+        // A part, drawn at a higher density.
+        let part = ViewAsk { region: Region { x: 0.25, y: 0.25, width: 0.5, height: 0.5 }, ..whole.clone() };
+        let (address, answerer) = page_for(&state, api.clone(), site.clone(), OWNER, "cube.stl", Source::Stored { uuid: inode.file_uuid.clone(), root: 3 }, &part);
+        let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: density_for(part.region), mobile: false };
+        let drawing = draw_in(&tab, &address, viewport, answerer, "cube.stl", &part).await.unwrap();
+        if let Some(out) = &out {
+            std::fs::write(out.join("view-part.jpg"), &drawing.jpeg).unwrap();
+        }
+        browsers.stop_all().await;
+        let _ = std::fs::remove_dir_all(homes);
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A cube, as an ASCII STL.
+    fn cube_stl() -> String {
+        let corners = |x: f32, y: f32, z: f32| format!("vertex {x} {y} {z}");
+        let mut stl = String::from("solid cube\n");
+        let faces: [[(f32, f32, f32); 3]; 12] = [
+            [(0., 0., 0.), (1., 0., 0.), (1., 1., 0.)], [(0., 0., 0.), (1., 1., 0.), (0., 1., 0.)],
+            [(0., 0., 1.), (1., 1., 1.), (1., 0., 1.)], [(0., 0., 1.), (0., 1., 1.), (1., 1., 1.)],
+            [(0., 0., 0.), (1., 0., 1.), (1., 0., 0.)], [(0., 0., 0.), (0., 0., 1.), (1., 0., 1.)],
+            [(0., 1., 0.), (1., 1., 0.), (1., 1., 1.)], [(0., 1., 0.), (1., 1., 1.), (0., 1., 1.)],
+            [(0., 0., 0.), (0., 1., 0.), (0., 1., 1.)], [(0., 0., 0.), (0., 1., 1.), (0., 0., 1.)],
+            [(1., 0., 0.), (1., 1., 1.), (1., 1., 0.)], [(1., 0., 0.), (1., 0., 1.), (1., 1., 1.)],
+        ];
+        for face in faces {
+            stl.push_str("facet normal 0 0 0\nouter loop\n");
+            for (x, y, z) in face {
+                stl.push_str(&corners(x, y, z));
+                stl.push('\n');
+            }
+            stl.push_str("endloop\nendfacet\n");
+        }
+        stl.push_str("endsolid cube\n");
+        stl
     }
 }
