@@ -30,6 +30,9 @@ pub struct Conversion {
     pub source: crate::storage::local_read::LocalRead,
     /// `audio`, `video` or `image` (`media_types`).
     pub media_type: &'static str,
+    /// The source's extension (its name's): a picture ffmpeg does not read is
+    /// decoded first (`media_types`' `full_png`).
+    pub source_extension: String,
     pub target: Target,
 }
 
@@ -95,7 +98,20 @@ impl Conversion {
             permit = media::acquire(job_class(self.media_type)) => permit,
             _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
         };
-        let source = self.source.path();
+        // A picture ffmpeg does not read (JPEG XR, HEIF, a float DDS, …) is made the
+        // whole PNG its high-quality view is made of, and ffmpeg converts that
+        // (browser-unreadable-images-hdr-2026-12-01.md).
+        let decoded = run.dir().join("decoded-source.png");
+        let full_png = self.media_type == "image" && crate::common::media_types::ext_info(&self.source_extension).is_some_and(|row| row.full_png);
+        if full_png {
+            run.running("decoding");
+            let (from, extension, to) = (self.source.path().to_path_buf(), self.source_extension.clone(), decoded.clone());
+            tokio::task::spawn_blocking(move || crate::services::photo_derivatives::write_full_png(&from, &extension, &to))
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| format!("the picture could not be decoded: {error}"))?;
+        }
+        let source = if full_png { decoded.as_path() } else { self.source.path() };
         let duration = get_duration(source).await.unwrap_or(0.0);
         if run.cancel().is_cancelled() {
             return Err("cancelled".to_string());

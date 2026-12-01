@@ -937,7 +937,7 @@ pub async fn start_job_on(
                 )),
             };
             let name = format!("{}.{}", stem_of(&source_name, "converted"), target.extension());
-            (Work::Conversion(conversion::Conversion { source: source_read, media_type, target }), name)
+            (Work::Conversion(conversion::Conversion { source: source_read, media_type, source_extension: extension.clone(), target }), name)
         }
         WorkRequest::Separation { .. } => unreachable!("started above"),
         WorkRequest::Dubbing => unreachable!("a dub returned above"),
@@ -1016,6 +1016,7 @@ mod tests {
         Work::Conversion(conversion::Conversion {
             source: crate::storage::local_read::LocalRead::at(source),
             media_type: "video",
+            source_extension: "mp4".to_string(),
             target: conversion::Target::Preset { format: "webm".to_string(), options: None },
         })
     }
@@ -1284,6 +1285,7 @@ mod tests {
         let work = Work::Conversion(conversion::Conversion {
             source: crate::storage::local_read::LocalRead::at(source),
             media_type: "audio",
+            source_extension: String::new(),
             target: conversion::Target::Preset { format: "mp3".to_string(), options: None },
         });
         let job = manager.start(2000, Some("not-media".to_string()), work, Output::one("out.mp3".to_string(), 1, false)).unwrap();

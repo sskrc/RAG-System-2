@@ -207,9 +207,13 @@ mod tests {
     /// a thumbnail and the full-resolution PNG the viewer opens as the
     /// original, each by its decoder: JPEG XR by JxrDecApp (`.wdp` too),
     /// HEIF by heif-thumbnailer (`.hif` too), JPEG XL by ffmpeg's libjxl,
-    /// OpenEXR and DDS by ImageMagick (browser-unreadable-images-2026-12-01.md).
-    /// A sample whose encoder is missing here is skipped and says so.
-    #[tokio::test]
+    /// OpenEXR by ImageMagick, DDS by the parser helper (browser-unreadable-images-2026-12-01.md).
+    /// So do an HDR JPEG XR (float, linear light) and a half-float DDS
+    /// (browser-unreadable-images-hdr-2026-12-01.md). Each is converted by the
+    /// conversion job (to JPEG) and given to the upscaler as a PNG of the same
+    /// picture (a router of the test's). A sample whose encoder is missing here
+    /// is skipped and says so.
+    #[tokio::test(flavor = "multi_thread")]
     async fn the_pictures_the_browser_cannot_draw_have_a_thumbnail_and_a_full_png() {
         let (dir, _) = closed_directory();
         // A 64x48 picture, red to blue left to right.
@@ -232,15 +236,31 @@ mod tests {
                     .is_ok_and(|status| status.success())
         };
         let magick = if installed("magick") { "magick" } else { "convert" };
-        for (extension, decoder) in [
-            ("jxr", "JxrDecApp"),
-            ("wdp", "JxrDecApp"),
-            ("hif", "heif-thumbnailer"),
-            ("jxl", "ffmpeg"),
-            ("exr", magick),
-            ("dds", magick),
+        // The source in linear light, for the float samples.
+        let linear = |byte: u8| {
+            let c = f32::from(byte) / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let float = image::Rgb32FImage::from_fn(64, 48, |x, y| {
+            let [r, g, b] = rgb.get_pixel(x, y).0;
+            image::Rgb([linear(r), linear(g), linear(b)])
+        });
+        let float_tif = dir.path().join("float.tif");
+        image::DynamicImage::ImageRgb32F(float.clone()).save_with_format(&float_tif, image::ImageFormat::Tiff).unwrap();
+        let router = crate::services::user_jobs::fake_router::FakeRouter::start().await;
+        let jobs = crate::api::test_support::test_state();
+        let manager = std::sync::Arc::new(crate::services::user_jobs::UserJobManager::new(jobs.files.clone(), jobs.settings.clone()));
+        for (extension, decoder, label) in [
+            ("jxr", "JxrDecApp", "jxr"),
+            ("wdp", "JxrDecApp", "wdp"),
+            ("jxr", "JxrDecApp", "hdr-jxr"),
+            ("hif", "heif-thumbnailer", "hif"),
+            ("jxl", "ffmpeg", "jxl"),
+            ("exr", magick, "exr"),
+            ("dds", magick, "dds"),
+            ("dds", "true", "float-dds"),
         ] {
-            let sample = dir.path().join(format!("sample.{extension}"));
+            let sample = dir.path().join(format!("sample-{label}.{extension}"));
             let ffmpeg = |options: &[&str]| -> bool {
                 let mut args: Vec<&std::ffi::OsStr> =
                     ["-hide_banner", "-loglevel", "error", "-y", "-i"].iter().map(std::ffi::OsStr::new).collect();
@@ -249,8 +269,18 @@ mod tests {
                 args.push(sample.as_os_str());
                 run("ffmpeg", &args)
             };
-            let made = installed(decoder)
-                && match extension {
+            let made = (decoder == "true" || installed(decoder))
+                && match label {
+                    "hdr-jxr" => {
+                        let jxr = dir.path().join("hdr.jxr");
+                        run("JxrEncApp", &["-i".as_ref(), float_tif.as_os_str(), "-o".as_ref(), jxr.as_os_str()])
+                            && std::fs::rename(&jxr, &sample).is_ok()
+                    }
+                    "float-dds" => {
+                        // D3DFMT_A32B32G32R32F, linear light.
+                        let pixels: Vec<u8> = float.pixels().flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 1.0]).flat_map(f32::to_le_bytes).collect();
+                        std::fs::write(&sample, crate::common::dds_float::tests::dds(64, 48, 116, None, &pixels)).is_ok()
+                    }
                     "jxr" | "wdp" => {
                         let jxr = dir.path().join(format!("{extension}.jxr"));
                         run("JxrEncApp", &["-i".as_ref(), tif.as_os_str(), "-o".as_ref(), jxr.as_os_str()])
@@ -279,13 +309,53 @@ mod tests {
             assert_eq!(full.dimensions(), (64, 48), ".{extension}");
             // As bright as the source (OpenEXR is linear light, the PNG sRGB),
             // within what the lossy encoders and DDS's blocks move.
-            for x in [0, 32, 63] {
-                let (got, want) = (full.get_pixel(x, 24), rgb.get_pixel(x, 24));
-                for channel in 0..3 {
-                    let diff = (i32::from(got[channel]) - i32::from(want[channel])).abs();
-                    assert!(diff <= 24, ".{extension} at x={x}: {got:?} for {want:?}");
+            let like_the_source = |picture: &image::RgbImage, what: &str| {
+                assert_eq!(picture.dimensions(), (64, 48), "{label}: {what}");
+                for x in [0, 32, 63] {
+                    let (got, want) = (picture.get_pixel(x, 24), rgb.get_pixel(x, 24));
+                    for channel in 0..3 {
+                        let diff = (i32::from(got[channel]) - i32::from(want[channel])).abs();
+                        assert!(diff <= 24, "{label} ({what}) at x={x}: {got:?} for {want:?}");
+                    }
                 }
+            };
+            like_the_source(&full, "the full PNG");
+
+            // The conversion job: decoded first, then ffmpeg makes a JPEG of it.
+            use crate::services::user_jobs::{conversion, upscale, JobState, Output, Work};
+            let work = Work::Conversion(conversion::Conversion {
+                source: crate::storage::local_read::LocalRead::at(sample.clone()),
+                media_type: "image",
+                source_extension: extension.to_string(),
+                target: conversion::Target::Preset { format: "jpg".to_string(), options: None },
+            });
+            let job = manager.start(7, Some(format!("sample.{extension}")), work, Output::one("out.jpg".to_string(), crate::common::metadata::ROOT_INODE, false)).unwrap();
+            let done = until_over(&manager, &job.id).await;
+            assert_eq!(done.state, JobState::Completed, "{label}: the conversion: {:?}", done.error);
+            let (served, _) = manager.download(&job.id, 0).unwrap();
+            like_the_source(&image::open(&served).unwrap().to_rgb8(), "converted to JPEG");
+
+            // The upscale: the router is given a PNG of the picture.
+            let before = router.uploads().len();
+            let work = upscale::Upscale::new(std::sync::Arc::new(crate::storage::local_read::LocalRead::at(sample.clone())), format!("sample.{extension}"), "x2".to_string(), router.client());
+            let job = manager.start(7, Some(format!("sample.{extension}")), Work::Upscale(work), Output::one("up.png".to_string(), crate::common::metadata::ROOT_INODE, false)).unwrap();
+            let done = until_over(&manager, &job.id).await;
+            assert_eq!(done.state, JobState::Completed, "{label}: the upscale: {:?}", done.error);
+            let sent = router.uploads();
+            assert_eq!(sent.len(), before + 1, "{label}: one input sent");
+            like_the_source(&image::load_from_memory(&sent[before]).unwrap().to_rgb8(), "the upscaler's input");
+        }
+    }
+
+    async fn until_over(manager: &std::sync::Arc<crate::services::user_jobs::UserJobManager>, id: &str) -> crate::services::user_jobs::UserJob {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            let job = manager.get(id, 7, false).unwrap();
+            if job.state.is_over() {
+                return job;
             }
+            assert!(std::time::Instant::now() < deadline, "the job never ended");
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 }

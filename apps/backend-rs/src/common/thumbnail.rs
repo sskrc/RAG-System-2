@@ -98,6 +98,10 @@ fn decode_limits() -> image::Limits {
 
 /// Decode `bytes` (the format from its content) under [`decode_limits`].
 pub fn decode_image(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    // The float and 16-bit DDS the image crate does not read (`dds_float`).
+    if let Some(decoded) = super::dds_float::decode(bytes) {
+        return decoded.map_err(|error| image::ImageError::IoError(std::io::Error::other(error)));
+    }
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     reader.limits(decode_limits());
     reader.decode()
@@ -113,19 +117,23 @@ fn run_jxr_decoder(
     input: &str,
     output: &str,
     alpha_decode: u8,
-    format_code: u8,
+    format_code: Option<u8>,
 ) -> Result<(), String> {
     let alpha_decode = alpha_decode.to_string();
-    let format_code = format_code.to_string();
     let mut command = Converter::in_workspace("JxrDecApp", workspace);
-    command.args(["-i", input, "-o", output, "-a", alpha_decode.as_str(), "-c", format_code.as_str()]);
+    command.args(["-i", input, "-o", output, "-a", alpha_decode.as_str()]);
+    if let Some(format_code) = format_code {
+        command.args(["-c", format_code.to_string().as_str()]);
+    }
     command.limit_address_space(4 * 1024 * 1024 * 1024);
     let output = command.run_blocking(DECODER_LIMIT).map_err(|error| format!("JxrDecApp {error}"))?;
     if output.status.success() {
         Ok(())
     } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(format!("JxrDecApp failed: {}", stderr.trim()))
+        // It says why on stdout ("*** ERROR: Unsupported format in JPEG XR ***").
+        let said = format!("{}\n{}", String::from_utf8_lossy(&output.stderr), String::from_utf8_lossy(&output.stdout));
+        let why = said.lines().map(str::trim).filter(|line| !line.is_empty()).rfind(|line| line.contains("ERROR") || line.contains("rror")).or_else(|| said.lines().map(str::trim).rfind(|line| !line.is_empty())).unwrap_or("");
+        Err(format!("JxrDecApp failed: {}", why.chars().take(300).collect::<String>()))
     }
 }
 
@@ -278,14 +286,29 @@ pub fn decode_jxr_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<
     workspace
         .copy_in(path, "input.jxr")
         .map_err(|error| format!("JXR source could not be copied: {error}"))?;
-    run_jxr_decoder(&workspace, "input.jxr", "rgb.tif", 2, 9)?;
+    // The picture in its own pixel format first, its alpha with it: a float one
+    // (an HDR screenshot) is light, which JxrDecApp's 8-bit output makes black or
+    // refuses, and is made a picture a screen shows here. What the image crate
+    // does not read in its own format (half floats, fixed point) is asked as
+    // 128bppRGBAFloat; what that is not, as 24bppRGB below
+    // (browser-unreadable-images-hdr-2026-12-01.md).
+    for (name, format) in [("own.tif", None), ("float.tif", Some(28))] {
+        if run_jxr_decoder(&workspace, "input.jxr", name, 2, format).is_err() {
+            continue;
+        }
+        let Ok(bytes) = workspace.read(name, DECODED_MAX_BYTES) else { continue };
+        if let Ok(image) = decode_image(&bytes) {
+            return png_within(super::linear_light::to_display(image), max_edge).map_err(|error| format!("JXR PNG output could not be written: {error}"));
+        }
+    }
+    run_jxr_decoder(&workspace, "input.jxr", "rgb.tif", 2, Some(9))?;
     let rgb = workspace
         .read("rgb.tif", DECODED_MAX_BYTES)
         .map_err(|error| format!("JXR temporary TIFF could not be read: {error}"))?;
     let mut image =
         decode_image(&rgb).map_err(|error| format!("JXR temporary TIFF could not be read: {error}"))?;
 
-    if run_jxr_decoder(&workspace, "input.jxr", "alpha.tif", 1, 2).is_ok() {
+    if run_jxr_decoder(&workspace, "input.jxr", "alpha.tif", 1, Some(2)).is_ok() {
         if let Ok(alpha_image) = workspace
             .read("alpha.tif", DECODED_MAX_BYTES)
             .map_err(|error| error.to_string())
@@ -303,16 +326,31 @@ pub fn decode_jxr_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<
         }
     }
 
-    let image = max_edge
-        .filter(|edge| *edge > 0)
-        .map(|edge| image.thumbnail(edge, edge))
-        .unwrap_or(image);
+    png_within(image, max_edge).map_err(|error| format!("JXR PNG output could not be written: {error}"))
+}
 
+/// `image` as PNG, within `max_edge` a side when given.
+fn png_within(image: DynamicImage, max_edge: Option<u32>) -> image::ImageResult<Vec<u8>> {
+    let image = max_edge.filter(|edge| *edge > 0).map(|edge| image.thumbnail(edge, edge)).unwrap_or(image);
     let mut png_buf = Cursor::new(Vec::new());
-    image
-        .write_to(&mut png_buf, ImageFormat::Png)
-        .map_err(|error| format!("JXR PNG output could not be written: {error}"))?;
+    image.write_to(&mut png_buf, ImageFormat::Png)?;
     Ok(png_buf.into_inner())
+}
+
+/// A DDS as PNG: decoded by the parser helper (a uid of its own), else by
+/// ImageMagick as a converter.
+fn decode_dds_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<u8>, String> {
+    let helper = crate::common::parse_helper::image(path, max_edge.unwrap_or(0)).map(|decoded| decoded.image);
+    let image = match helper {
+        Ok(image) => image,
+        Err(helper_error) => {
+            let source = imagemagick::Source::File { path, extension: "dds", first_frame: true };
+            let output = imagemagick::run(&source, &["-colorspace".to_string(), "sRGB".to_string()], &imagemagick::Sink::Stdout("png"), DECODER_LIMIT, None)
+                .map_err(|magick_error| format!("DDS could not be read ({helper_error}; {magick_error})"))?;
+            decode_image(&output.stdout).map_err(|error| format!("DDS PNG is invalid: {error}"))?
+        }
+    };
+    png_within(image, max_edge).map_err(|error| format!("DDS PNG output could not be written: {error}"))
 }
 
 /// The pictures read by a decoder of their own, not by the image crate or
@@ -326,6 +364,9 @@ pub enum OwnDecoder {
     JpegXr,
     /// JPEG XL (ffmpeg's libjxl): `.jxl`.
     JpegXl,
+    /// DDS: the parser helper (the image crate, and the float and 16-bit formats
+    /// of `dds_float`), else ImageMagick (the block-compressed ones the crate does not read).
+    Dds,
 }
 
 impl OwnDecoder {
@@ -338,6 +379,8 @@ impl OwnDecoder {
             Some(Self::JpegXr)
         } else if extension.trim_start_matches('.').eq_ignore_ascii_case("jxl") {
             Some(Self::JpegXl)
+        } else if extension.trim_start_matches('.').eq_ignore_ascii_case("dds") {
+            Some(Self::Dds)
         } else {
             None
         }
@@ -349,6 +392,7 @@ impl OwnDecoder {
             Self::Heif => "HEIC",
             Self::JpegXr => "JXR",
             Self::JpegXl => "JXL",
+            Self::Dds => "DDS",
         }
     }
 
@@ -358,6 +402,7 @@ impl OwnDecoder {
             Self::Heif => decode_heic_primary_png(path, max_edge),
             Self::JpegXr => decode_jxr_primary_png(path, max_edge),
             Self::JpegXl => crate::common::jpeg_xl::decode_png(path, max_edge),
+            Self::Dds => decode_dds_png(path, max_edge),
         }
     }
 }
@@ -470,6 +515,35 @@ mod tests {
         assert!(super::decode_image(&bmp(16)).is_ok());
     }
 
+    /// An HDR JPEG XR (half floats in linear light, as Windows writes its HDR
+    /// screenshots): JxrDecApp makes no 8-bit picture of it, so it is taken as
+    /// 128bppRGBAFloat and made sRGB (browser-unreadable-images-hdr-2026-12-01.md).
+    #[test]
+    fn an_hdr_jpeg_xr_is_made_a_picture_a_screen_shows() {
+        use crate::common::converter::{installed, skipped};
+        if !(installed("JxrDecApp") && installed("JxrEncApp")) {
+            skipped("no JxrDecApp / JxrEncApp");
+            return;
+        }
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-hdr-jxr").unwrap();
+        // A float TIFF: the left half SDR white, the right half linear 0.214 (sRGB mid grey).
+        let float = image::Rgb32FImage::from_fn(16, 8, |x, _| if x < 8 { image::Rgb([1.0, 1.0, 1.0]) } else { image::Rgb([0.214, 0.214, 0.214]) });
+        let tif = dir.path().join("hdr.tif");
+        image::DynamicImage::ImageRgb32F(float).save_with_format(&tif, image::ImageFormat::Tiff).unwrap();
+        let jxr = dir.path().join("hdr.jxr");
+        let made = std::process::Command::new("JxrEncApp").arg("-i").arg(&tif).arg("-o").arg(&jxr).args(["-q", "1"]).output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stdout));
+        let blob = dir.path().join("blob-hdr");
+        std::fs::rename(&jxr, &blob).unwrap();
+        let png = super::decode_jxr_primary_png(&blob, None).unwrap();
+        let picture = super::decode_image(&png).unwrap().to_rgb8();
+        assert_eq!(picture.dimensions(), (16, 8));
+        let white = picture.get_pixel(2, 4).0;
+        let grey = picture.get_pixel(13, 4).0;
+        assert!(white.iter().all(|c| *c >= 250), "{white:?}");
+        assert!(grey.iter().all(|c| (*c as i32 - 128).abs() <= 6), "sRGB of linear 0.214: {grey:?}");
+    }
+
     /// heif-thumbnailer and JxrDecApp take only paths: each works on a copy
     /// in its workspace, and what it writes there comes back, from a file
     /// in a directory only root may enter (security-review-2026-10-06.md
@@ -537,7 +611,8 @@ mod tests {
             (".wdp", Some(OwnDecoder::JpegXr)),
             ("JXL", Some(OwnDecoder::JpegXl)),
             ("exr", None),
-            ("dds", None),
+            ("dds", Some(OwnDecoder::Dds)),
+            ("DDS", Some(OwnDecoder::Dds)),
             ("avif", None),
             ("jpg", None),
         ] {

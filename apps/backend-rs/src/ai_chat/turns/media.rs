@@ -927,6 +927,22 @@ impl ChatMedia {
         };
         let kind = kind_made(target.made);
         let (record, path) = self.input_of(field_str(args, "target").unwrap_or_default(), &[Kind::Audio, Kind::Video, Kind::Image])?;
+        // A picture ffmpeg does not read (JPEG XR, HEIF, a float DDS, …) is made
+        // the whole PNG its high-quality view is made of first, as the explorer's
+        // conversion does (browser-unreadable-images-hdr-2026-12-01.md).
+        let decoded = match full_png_of(&record) {
+            Some(extension) => {
+                let decoded = self.scratch()?;
+                let (from, to) = (path.clone(), decoded.path().to_path_buf());
+                tokio::task::spawn_blocking(move || crate::services::photo_derivatives::write_full_png(&from, &extension, &to))
+                    .await
+                    .map_err(|_| Failure::fatal("画像を読めませんでした"))?
+                    .map_err(|error| Failure::fatal(format!("画像を読めませんでした: {error}")))?;
+                Some(decoded)
+            }
+            None => None,
+        };
+        let path = decoded.as_ref().map_or(path, |decoded| decoded.path().to_path_buf());
         let scratch = self.scratch()?;
         {
             let _run = self.turns.media_run(self.token()).await;
@@ -1042,11 +1058,31 @@ impl ChatMedia {
             Some(target) => Some(self.input_of(target, inputs)?),
             None => None,
         };
+        // The upscaler is given a PNG of the picture whatever its format (HEIF, JPEG
+        // XR, a float DDS, which AI-Router does not read), as the explorer's upscale
+        // gives it (`user_jobs::upscale`).
+        let png = match (&input, kind) {
+            (Some((record, path)), JobKind::Upscale) => {
+                let png = self.scratch()?;
+                let (from, name, to) = (path.clone(), record.name.clone(), png.path().to_path_buf());
+                tokio::task::spawn_blocking(move || crate::services::user_jobs::upscale::write_png_for_router(&from, &name, &to))
+                    .await
+                    .map_err(|_| Failure::fatal("画像を読めませんでした"))?
+                    .map_err(|error| Failure::fatal(format!("画像を読めませんでした: {error}")))?;
+                Some(png)
+            }
+            _ => None,
+        };
+        let sent = match (&png, &input) {
+            (Some(png), _) => Some(InputFile { path: png.path(), filename: "input.png", content_type: "image/png" }),
+            (None, Some((record, path))) => Some(input_file(record, path)),
+            (None, None) => None,
+        };
         let mut request = JobRequest::new(kind);
         request.engine = engine;
         request.params = params;
         let mut outputs = ChatOutputs::new(self, filter, self.progress_target(call_id));
-        let done = router.run_job(request, input.as_ref().map(|(record, path)| input_file(record, path)), &mut outputs).await.map_err(Failure::router)?;
+        let done = router.run_job(request, sent, &mut outputs).await.map_err(Failure::router)?;
         let (kept, lost) = self.take_outputs(outputs).await?;
         Ok(Made::of_files_and_lost(kept, &done.warnings, lost))
     }
@@ -1153,6 +1189,13 @@ impl ChatMedia {
 
 /// What a job reads, as the request's input: the conversation's file, streamed
 /// from the disk. A type AI-Router could not read as one is sent as bytes.
+/// The extension of a picture of the conversation that ffmpeg does not read
+/// (`media_types`' `full_png`: it is decoded first), or `None`.
+fn full_png_of(record: &FileRecord) -> Option<String> {
+    let extension = crate::common::media_types::extension_lower(&record.name)?;
+    (record.kind == Kind::Image && crate::common::media_types::ext_info(&extension).is_some_and(|row| row.full_png)).then_some(extension)
+}
+
 pub(super) fn input_file<'a>(record: &'a FileRecord, path: &'a Path) -> InputFile<'a> {
     let plain = record.mime.contains('/') && record.mime.chars().all(|c| c.is_ascii_graphic());
     InputFile { path, filename: &record.name, content_type: if plain { &record.mime } else { "application/octet-stream" } }

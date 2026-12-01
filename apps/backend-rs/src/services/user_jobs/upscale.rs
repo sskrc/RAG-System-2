@@ -88,6 +88,12 @@ const MODEL_OUTPUT_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// are, which need not say what they are.
 fn load_input_image(source_path: &Path, source_name: &str) -> Result<DynamicImage, String> {
     let extension = crate::common::media_types::extension_lower(source_name).unwrap_or_default();
+    // A picture the image crate and ImageMagick do not read (HEIF, JPEG XR and
+    // its HDR, JPEG XL, a float DDS) by the decoder its previews are made with.
+    if let Some(decoder) = crate::common::thumbnail::OwnDecoder::of(&extension) {
+        let png = decoder.decode_png(source_path, None)?;
+        return crate::common::thumbnail::decode_image(&png).map_err(|error| format!("The decoded {} picture is invalid: {error}", decoder.name()));
+    }
     decode_with_image_crate(source_path)
         .or_else(|| decode_with_imagemagick(source_path, &extension))
         .ok_or_else(|| "The source image could not be decoded".to_string())
@@ -133,7 +139,7 @@ impl Upscale {
 
 /// The source decoded and written to `to` as a PNG: with its alpha when it
 /// has one, otherwise as RGB. Blocking, like [`prepare_upscale_input`].
-fn write_png_for_router(source_path: &Path, source_name: &str, to: &Path) -> Result<(), String> {
+pub(crate) fn write_png_for_router(source_path: &Path, source_name: &str, to: &Path) -> Result<(), String> {
     let image = load_input_image(source_path, source_name)?;
     let image = if image.color().has_alpha() { DynamicImage::ImageRgba8(image.to_rgba8()) } else { DynamicImage::ImageRgb8(image.to_rgb8()) };
     image.save_with_format(to, ImageFormat::Png).map_err(|error| format!("Failed to write the input image: {error}"))
