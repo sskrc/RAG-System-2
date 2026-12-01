@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CircuitBoard, Maximize2, PanelRight } from 'lucide-react';
-import { createAssetResolver } from '../Common/siblings';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
@@ -11,7 +10,7 @@ import { looksLikeXschem } from './ic/ecadSniff';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import styles from './XschemPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
-import { useContentUrl } from '../Common/ShareContext';
+import { useContentUrl, useFileUrls } from '../Common/ShareContext';
 
 // xschem schematic (.sch) / symbol (.sym) viewer. Symbols referenced by the
 // schematic are resolved from sibling files in the same directory when the
@@ -33,6 +32,7 @@ interface Loaded {
 
 const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, bytes }) => {
     const contentUrl = useContentUrl(fileUuid, { shareToken });
+    const { assetResolver } = useFileUrls({ shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -111,7 +111,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                 // `cells/inv.sym` (PA-273). The basename next to the schematic
                 // is the fallback for a library symbol copied beside it.
                 if (!lib.missing.size) return;
-                const resolveAsset = createAssetResolver({ baseFileUuid: fileUuid, shareToken });
+                const resolveAsset = assetResolver(fileUuid);
                 let changed = false;
                 for (const want of [...lib.missing]) {
                     for (const candidate of new Set([want, baseName(want)])) {
@@ -141,7 +141,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, bytes, fit, contentUrl]);
+    }, [fileUuid, assetResolver, bytes, fit, contentUrl]);
 
     const nets = React.useMemo(() => {
         const m = new Map<string, number>();

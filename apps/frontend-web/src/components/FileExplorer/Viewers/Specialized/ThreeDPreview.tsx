@@ -5,7 +5,7 @@ import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/cont
 import { Box, RotateCcw } from 'lucide-react';
 import { buildThumbnailUrl } from '../Common/fileUrls';
 import { useFileUrls } from '../Common/ShareContext';
-import { ASSET_REFERENCE_BASE, createAssetResolver, referenceDirectoryBase } from '../Common/siblings';
+import { ASSET_REFERENCE_BASE, referenceDirectoryBase } from '../Common/siblings';
 import { cameraFor, viewDirection } from '../Common/viewDirection';
 import { fbxReferenceRemap, fbxRelativeTexturePaths } from './fbxTextureRefs';
 import { assertNoReservedFbxNames } from './fbxReservedNames';
@@ -96,7 +96,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
     const resolveAsset = useEffectEvent((
         requested: string,
         remapReference?: (relativePath: string) => string | null
-    ) => createAssetResolver({ baseFileUuid: fileUuid, shareToken, remapReference })(requested));
+    ) => fileUrls.assetResolver(fileUuid, remapReference)(requested));
 
     useEffect(() => {
         const container = containerRef.current;

@@ -16,7 +16,7 @@ import { Eye, Code, Play, Columns2 } from 'lucide-react';
 import yaml from 'js-yaml';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { MONACO_THEME } from '../Common/viewerPalette';
-import { createAssetResolver } from '../Common/siblings';
+import { useFileUrls } from '../Common/ShareContext';
 import { schemeOfTheme, useTheme } from '../../../../theme';
 import StatusPane from '../../../common/StatusPane';
 import { below } from '../../../../theme/breakpoints';
@@ -115,9 +115,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     // relative to the file being previewed, which the app's own route is not a
     // base for (viewer-relative-asset-resolution-2026-09-21.md).
     const assetBaseUuid = fileUuid ?? assetBaseFileUuid;
+    const { assetResolver } = useFileUrls({ shareToken });
     const resolveAssetUrl = useMemo(
-        () => createAssetResolver({ baseFileUuid: assetBaseUuid, shareToken }),
-        [assetBaseUuid, shareToken]
+        () => assetResolver(assetBaseUuid),
+        [assetResolver, assetBaseUuid]
     );
 
     // The preview beside the editor, from the table (editorPreviews.tsx):

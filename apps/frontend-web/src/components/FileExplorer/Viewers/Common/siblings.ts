@@ -123,6 +123,20 @@ export interface AssetResolverOptions {
      * (`fbxTextureRefs.ts`). Returning `null` keeps the reference as written.
      */
     remapReference?: (relativePath: string) => string | null;
+    /**
+     * The file's own bytes' URL (`useFileUrls().contentUrl`). A loader asks for
+     * the model itself through the same URL modifier as for its textures; a
+     * URL that is no file route of the explorer (a file of a conversation's)
+     * was taken for a relative reference and blocked, and the model came as
+     * nothing (`Invalid typed array length: 4`, glb-detached-asset-url-2026-12-01.md).
+     */
+    ownUrl?: string;
+    /**
+     * The file is not the explorer's (a conversation's, `DetachedFile`): it has
+     * no folder, so no reference inside it resolves; each is blocked rather
+     * than asked of a route for a uuid it is not.
+     */
+    detached?: boolean;
 }
 
 /**
@@ -153,14 +167,18 @@ export const createAssetResolver = ({
     baseFileUuid,
     shareToken,
     remapReference,
+    ownUrl,
+    detached = false,
 }: AssetResolverOptions) => (requested: string): string => {
+    // The file itself, as its viewer asked for it.
+    if (ownUrl && requested === ownUrl) return requested;
     const relative = normalizeAssetReference(requested);
     if (!relative) return isUsableAsIs(requested) ? requested : BLOCKED_ASSET_URL;
     // No file to resolve against: nothing is fetchable, so nothing is handed
     // back as written (SE-8 in security-review-2026-10-12.md). `requested` is
     // the raw spelling, and `/\host` or `\\host` normalizes to a path
     // here while the browser reads the same string as another host.
-    if (!baseFileUuid) return BLOCKED_ASSET_URL;
+    if (!baseFileUuid || detached) return BLOCKED_ASSET_URL;
     const remapped = remapReference?.(relative);
     const target = (remapped && normalizeAssetReference(remapped)) || relative;
     return buildRelativeAssetUrl(baseFileUuid, target, shareToken);

@@ -9,6 +9,7 @@ import {
     buildStoryboardUrl,
     buildThumbnailUrl,
 } from './fileUrls';
+import { createAssetResolver } from './siblings';
 
 /**
  * Share context for viewers.
@@ -75,6 +76,20 @@ export const useFileUrls = (overrides?: ShareOverrides) => {
         storyboardUrl: (fileUuid: string) => buildStoryboardUrl(fileUuid, shareToken),
         storyboardImageUrl: (fileUuid: string, contentVersion: number) =>
             buildStoryboardImageUrl(fileUuid, contentVersion, shareToken),
+        /**
+         * How a viewer turns the references inside `baseFileUuid` (its textures,
+         * libraries, includes) into URLs: against its directory, the file's own
+         * URL passed as it is, and nothing for a file of a conversation, which has
+         * no directory (`createAssetResolver`). The one way a viewer gets one.
+         */
+        assetResolver: (baseFileUuid: string | undefined, remapReference?: (relativePath: string) => string | null) =>
+            createAssetResolver({
+                baseFileUuid,
+                shareToken,
+                remapReference,
+                ownUrl: detached && baseFileUuid === detached.key ? detached.url : buildContentUrl(baseFileUuid, shareToken),
+                detached: Boolean(detached && baseFileUuid === detached.key),
+            }),
         /** A reference inside `baseFileUuid`, resolved against its directory. */
         relativeAssetUrl: (baseFileUuid: string | undefined, relativePath: string) =>
             buildRelativeAssetUrl(baseFileUuid, relativePath, shareToken),

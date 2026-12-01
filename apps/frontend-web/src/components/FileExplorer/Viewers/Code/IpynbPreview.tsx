@@ -4,7 +4,6 @@ import Editor from '@monaco-editor/react';
 import '../../../../lib/monacoLoader';
 import { useTranslation } from 'react-i18next';
 import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
-import { createAssetResolver } from '../Common/siblings';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
 import { PAPER } from '../Common/viewerPalette';
@@ -34,11 +33,11 @@ interface IpynbPreviewProps {
 
 const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
-    const { contentUrl, shareToken: activeShareToken } = useFileUrls({ shareToken });
+    const { contentUrl, assetResolver } = useFileUrls({ shareToken });
     // A markdown cell writes `![](img/plot.png)` relative to the notebook.
     const resolveAssetUrl = React.useMemo(
-        () => createAssetResolver({ baseFileUuid: fileUuid, shareToken: activeShareToken }),
-        [fileUuid, activeShareToken]
+        () => assetResolver(fileUuid),
+        [assetResolver, fileUuid]
     );
     const [data, setData] = React.useState<IpynbData | null>(null);
     const [loading, setLoading] = React.useState(true);

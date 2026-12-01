@@ -116,6 +116,20 @@ describe('createAssetResolver', () => {
         );
     });
 
+    // glb-detached-asset-url-2026-12-01.md: a file of a conversation is read at
+    // its owner's URL, which is no file route; the loader asks for it through
+    // the modifier too, and it came back blocked (the model was nothing).
+    it('passes the file own URL as it is, and blocks the references of a file with no folder', () => {
+        const own = '/api/fs/ai/chat/sessions/s1/attachments/a1';
+        const resolve = createAssetResolver({ baseFileUuid: 'detached:a1', ownUrl: own, detached: true });
+        expect(resolve(own)).toBe(own);
+        expect(resolve('https://rag-file-view.invalid/file-view/bytes')).toBe('data:,');
+        expect(resolve(`${ASSET_REFERENCE_BASE}tex/body.png`)).toBe('data:,');
+        expect(resolve('tex/body.png')).toBe('data:,');
+        const absolute = 'https://rag-file-view.invalid/file-view/bytes';
+        expect(createAssetResolver({ baseFileUuid: 'detached:view', ownUrl: absolute, detached: true })(absolute)).toBe(absolute);
+    });
+
     it('passes through the bytes and already-resolved URLs, but blocks off-origin fetches', () => {
         const resolve = createAssetResolver({ baseFileUuid: 'model-uuid' });
         // The model's own URL goes through the same modifier.

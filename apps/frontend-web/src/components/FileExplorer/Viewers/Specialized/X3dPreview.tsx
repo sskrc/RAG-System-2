@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../../../vendor/x3dom.css';
 import { useFileUrls } from '../Common/ShareContext';
-import { createAssetResolver, isResolvedAssetUrl } from '../Common/siblings';
+import { isResolvedAssetUrl } from '../Common/siblings';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE } from '../Common/viewerPalette';
@@ -17,7 +17,7 @@ interface X3dPreviewProps {
 
 const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
-    const { contentUrl, shareToken: activeShareToken } = useFileUrls({ shareToken });
+    const { contentUrl, assetResolver } = useFileUrls({ shareToken });
     const hostRef = useRef<HTMLDivElement>(null);
     const [renderError, setRenderError] = useState<string | null>(null);
 
@@ -37,10 +37,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, shareToken }) => {
             // (viewer-relative-asset-resolution-2026-09-21.md). The bytes are
             // still fetched out here and inlined below, because the renderer
             // runs in an opaque-origin frame with no session of its own.
-            const resolveRef = createAssetResolver({
-                baseFileUuid: fileUuid,
-                shareToken: activeShareToken,
-            });
+            const resolveRef = assetResolver(fileUuid);
 
             // The renderer runs in a sandboxed (opaque-origin) iframe, so it
             // cannot use the app's cookies. Everything it needs is therefore
@@ -136,7 +133,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, shareToken }) => {
             host.innerHTML = '';
             if (messageHandler) window.removeEventListener('message', messageHandler);
         };
-    }, [fileUuid, contentUrl, activeShareToken]);
+    }, [fileUuid, contentUrl, assetResolver]);
 
     return (
         // x3dom renders the scene in the model's own materials, so this

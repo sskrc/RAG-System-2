@@ -9,7 +9,7 @@ import { MMDAnimationHelper } from '../../../../libs/mmd/animation/MMDAnimationH
 import { Loader2, Play, Pause, Square, Volume2, VolumeX } from 'lucide-react';
 import { isVmdFile, isVpdFile, formatMediaTime } from '../../../../utils/fileUtils';
 import { useFileUrls } from '../Common/ShareContext';
-import { ASSET_REFERENCE_BASE, createAssetResolver } from '../Common/siblings';
+import { ASSET_REFERENCE_BASE } from '../Common/siblings';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { createThreeHost, type ThreeHost } from '../Common/threeHost';
 import styles from './MMDPreview.module.css';
@@ -54,7 +54,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
     const { t } = useTranslation();
     // The registry does not pass a token to this viewer: it comes from the
     // share context, so the resolver must read the resolved one.
-    const { contentUrl, shareToken: activeShareToken } = useFileUrls({ shareToken });
+    const { contentUrl, assetResolver } = useFileUrls({ shareToken });
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
     const sceneRef = useRef<THREE.Scene | null>(null);
@@ -171,8 +171,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
     // This used to be a recursive directory listing capped at depth 3, which a
     // share link could not recurse at all
     // (viewer-relative-asset-resolution-2026-09-21.md).
-    const resolveAsset = useEffectEvent((requested: string) =>
-        createAssetResolver({ baseFileUuid: fileUuid, shareToken: activeShareToken })(requested));
+    const resolveAsset = useEffectEvent((requested: string) => assetResolver(fileUuid)(requested));
 
     useEffect(() => {
         const container = containerRef.current;

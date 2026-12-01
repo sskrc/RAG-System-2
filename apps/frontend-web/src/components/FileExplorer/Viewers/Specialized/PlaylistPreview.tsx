@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, ListMusic, Music, Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { createAssetResolver } from '../Common/siblings';
+import { useFileUrls } from '../Common/ShareContext';
 import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
@@ -236,9 +236,10 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
     // Location → content URL, for HLS segments and nested playlists (no
     // audio-extension filter: segments are .ts/.m4s/.aac and friends)
+    const { assetResolver } = useFileUrls({ shareToken });
     const resolveAsset = useMemo(
-        () => createAssetResolver({ baseFileUuid: fileUuid, shareToken }),
-        [fileUuid, shareToken]
+        () => assetResolver(fileUuid),
+        [assetResolver, fileUuid]
     );
 
     const resolveLocation = useCallback((location: string): string | null => {

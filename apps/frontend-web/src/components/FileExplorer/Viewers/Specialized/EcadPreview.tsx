@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CircuitBoard, Layers, Maximize2, PanelRight } from 'lucide-react';
 import { buildChildrenUrl } from '../Common/fileUrls';
-import { createAssetResolver, normalizeChildrenListing } from '../Common/siblings';
+import { normalizeChildrenListing } from '../Common/siblings';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
@@ -360,7 +360,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         if (!want) return;
         setSheetBusy(want);
         try {
-            const resolveAsset = createAssetResolver({ baseFileUuid: fileUuid, shareToken });
+            const resolveAsset = fileUrls.assetResolver(fileUuid);
             const sheetUrl = resolveAsset(file);
             const res = sheetUrl === file ? null : await apiFetchOptional(sheetUrl);
             if (!res) { setError(t('preview.kicad.sheetNotFound', { name: baseName(file) })); return; }
@@ -374,7 +374,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         } finally {
             setSheetBusy('');
         }
-    }, [fileUuid, shareToken, t]);
+    }, [fileUuid, fileUrls, t]);
 
     /** Show one EAGLE package on its own, through the board renderer. */
     const showPackage = useCallback((pkg: EaglePackage) => {
