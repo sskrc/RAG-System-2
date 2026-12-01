@@ -9,6 +9,7 @@ import i18n, { applyUiLanguage } from './i18n';
 
 const PrivateAppShell = lazy(() => import('./PrivateAppShell'));
 const SharedView = lazy(() => import('./pages/SharedView'));
+const FileView = lazy(() => import('./pages/FileView'));
 
 // The pointer's half; the keyboard's (Ctrl/Cmd with + - 0) is the shortcut
 // dispatcher's, the one keydown listener (ShortcutProvider).
@@ -62,6 +63,8 @@ function App() {
   const isPublicRoute =
     window.location.pathname.startsWith('/share/') ||
     window.location.pathname.startsWith('/pages/');
+  // The page the chat's `view_file` draws a file in, in the browser on the server.
+  const isFileView = window.location.pathname === '/file-view';
 
   return (
     <>
@@ -78,7 +81,7 @@ function App() {
                 lazy chunk that 404s after a deploy) blanks the whole page. */}
             <ErrorBoundary label="app-root">
               <Suspense fallback={<div className="ui-loading-note">Loading...</div>}>
-                {isPublicRoute ? <SharedView /> : <PrivateAppShell />}
+                {isFileView ? <FileView /> : isPublicRoute ? <SharedView /> : <PrivateAppShell />}
               </Suspense>
             </ErrorBoundary>
             <ShortcutHelp />

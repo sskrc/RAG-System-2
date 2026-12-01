@@ -1,0 +1,406 @@
+//! The page `view_file` draws a file in with the app's own viewers: a page of
+//! the user's browser on the server (not a conversation's), opened on the
+//! screen's `/file-view` (`pages/FileView.tsx`), which is the explorer's
+//! preview (chat-view-file-as-image-2026-12-01.md C).
+//!
+//! Nothing of the page reaches the network. Its every request is answered by
+//! the server (`Tab::serve`), from a name that is nowhere ([`ORIGIN`]):
+//!
+//! - the screen's files: taken from the app's own site (`FS_APP_INTERNAL_URL`,
+//!   Caddy: the built screen, or Vite's server in dev), so the page is the
+//!   screen of the moment, its viewers the explorer's;
+//! - the public routes (`/api/v1/public/…`): the server's own router, called
+//!   in this process with no one signed in. A file of the explorer is read
+//!   through a share's routes under a grant of the folder it is in, read only,
+//!   that stands only inside that call (`api::view_grant`);
+//! - a file of a conversation: its bytes, at [`BYTES_PATH`];
+//! - anything else (the signed-in routes, a write): refused.
+//!
+//! The server keeps no list of the viewers. It waits until the page says what
+//! its body is (`data-preview-body`), nothing is being asked, no spinner turns
+//! and two glances of the body are the same; a body that is no drawing (text,
+//! hex, a listing) is the model's error to take elsewhere.
+
+use super::*;
+use super::view_file::{ViewAsk, VIEW_EDGE};
+use crate::common::view_region::Region;
+use crate::services::browser::tab::{Answered, Answerer, Asked, Tab, Viewport, MAX_ANSWER_BYTES};
+use bytes::Bytes;
+use tower::ServiceExt;
+
+/// Where the page is, for the browser: a name no network has.
+pub(super) const ORIGIN: &str = "https://rag-file-view.invalid";
+/// The user's browser page the files are drawn in.
+const PAGE: &str = "file-view";
+/// The screen's page that draws a file (`pages/FileView.tsx`).
+const ROUTE: &str = "/file-view";
+/// Where a file of a conversation's bytes are answered.
+const BYTES_PATH: &str = "/file-view/bytes";
+/// The page's size: a desktop's, as the explorer's preview is seen.
+const WIDTH: u32 = 1280;
+const HEIGHT: u32 = 900;
+/// How long the page may take to load, and the drawing to settle.
+const LOAD_WAIT: Duration = Duration::from_secs(30);
+const SETTLE_LIMIT: Duration = Duration::from_secs(40);
+/// How long nothing must be asked before the drawing counts as settled.
+const QUIET: Duration = Duration::from_millis(800);
+const POLL: Duration = Duration::from_millis(350);
+/// The bodies of the preview that are no drawing: the model reads these files with the file tools.
+const NOT_DRAWINGS: &[&str] = &["text", "binary", "archive", "audio-unplayable", "read-failed"];
+/// The bodies that are still coming.
+const COMING: &[&str] = &["", "loading", "needs-head", "archive-loading"];
+
+/// A file as the page reads it.
+pub(super) enum Source {
+    /// A file of the explorer, by its uuid, under a grant of the tree at `root`.
+    Stored { uuid: String, root: u64 },
+    /// A file of a conversation: its bytes.
+    Chat { path: PathBuf, mime: String, size: u64 },
+}
+
+/// A file drawn.
+pub(super) struct Drawing {
+    pub jpeg: Vec<u8>,
+    /// What the preview's body is (`viewer`, `gerber-archive`, …), and the viewer's id.
+    pub body: String,
+    pub viewer: String,
+    /// The drawing stopped changing before the limit.
+    pub settled: bool,
+}
+
+/// What the page says of its body.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+struct BodyState {
+    body: String,
+    viewer: String,
+    area: Option<[f64; 4]>,
+    busy: bool,
+    alert: String,
+}
+
+/// The page's body: what it is, where it is, whether a spinner turns in it,
+/// and the words of an error it shows.
+const READ_BODY: &str = r#"() => {
+  const body = document.querySelector('[data-preview-body]');
+  if (!body) return { body: '' };
+  const rect = body.getBoundingClientRect();
+  const alert = body.querySelector('[role="alert"], .status-pane--error');
+  return {
+    body: body.getAttribute('data-preview-body') || '',
+    viewer: body.getAttribute('data-preview-viewer') || '',
+    area: [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height],
+    busy: Boolean(body.querySelector('.animate-spin, [aria-busy="true"], [data-view-busy]')),
+    alert: alert ? (alert.textContent || '').trim().slice(0, 300) : '',
+  };
+}"#;
+
+/// `name` (read from `source`) drawn by the app's viewers in `uid`'s browser on the server.
+pub(super) async fn draw(state: &ServerChat, uid: u32, name: &str, source: Source, ask: &ViewAsk) -> Result<Drawing, ToolError> {
+    let settings = state.app.settings.current();
+    if !settings.ai_chat_browser {
+        return Err(ToolError::final_error(format!(
+            "このサーバーではチャットのブラウザが無効なので、{name} をビューアで描けません (文書と画像は描けます)"
+        )));
+    }
+    let api = state.chat.api.get().and_then(std::sync::Weak::upgrade).ok_or_else(|| ToolError::final_error("ファイルを描くページを用意できません (API がありません)".to_string()))?;
+    let (address, answerer) = page_for(state, api, uid, name, source, ask);
+    let viewport = Viewport { width: WIDTH, height: HEIGHT, dpr: density_for(ask.region), mobile: false };
+    let limits = crate::services::browser::Limits::from_settings(&settings);
+    let turn = state.app.browsers.page_turn(uid, PAGE);
+    let _held = turn.lock().await;
+    let tab = state.app.browsers.tab(uid, PAGE, limits).await.map_err(|error| ToolError::final_error(error.to_string()))?;
+    let drawn = draw_in(&tab, &address, viewport, answerer, name, ask).await;
+    // The page lets go of the file and of what its viewer holds (a WebGL scene).
+    let _ = tab.preview("").await;
+    drawn
+}
+
+async fn draw_in(tab: &Arc<Tab>, address: &str, viewport: Viewport, answerer: Answerer, name: &str, ask: &ViewAsk) -> Result<Drawing, ToolError> {
+    let opened = tab.serve(address, viewport, answerer, LOAD_WAIT).await.map_err(|error| ToolError::final_error(error.to_string()))?;
+    if let Some(error) = opened.get("error").and_then(Value::as_str) {
+        return Err(ToolError::final_error(format!("ファイルを描くページを開けませんでした: {error}")));
+    }
+    let started = Instant::now();
+    let mut last_glance: Option<Vec<u8>> = None;
+    let mut state = BodyState::default();
+    let mut settled = false;
+    while started.elapsed() < SETTLE_LIMIT {
+        tokio::time::sleep(POLL).await;
+        state = serde_json::from_value(tab.ask_page(READ_BODY, &Value::Null).await.map_err(|error| ToolError::final_error(error.to_string()))?).unwrap_or_default();
+        if !state.alert.is_empty() && !state.busy {
+            return Err(ToolError::final_error(format!("{name} をビューアで描けませんでした: {}", state.alert)));
+        }
+        if NOT_DRAWINGS.contains(&state.body.as_str()) {
+            return Err(not_a_drawing(name, &state.body));
+        }
+        let Some(area) = state.area.filter(|area| area[2] >= 1.0 && area[3] >= 1.0) else { continue };
+        if COMING.contains(&state.body.as_str()) || state.busy || !tab.quiet_for(QUIET) {
+            last_glance = None;
+            continue;
+        }
+        let glance = tab.glance_of_area(area, 0.25).await.map_err(|error| ToolError::final_error(error.to_string()))?;
+        if last_glance.as_ref() == Some(&glance) {
+            settled = true;
+            break;
+        }
+        last_glance = Some(glance);
+    }
+    if COMING.contains(&state.body.as_str()) {
+        return Err(ToolError::final_error(format!("{name} のプレビューが {} 秒のうちに開きませんでした", SETTLE_LIMIT.as_secs())));
+    }
+    let area = state.area.ok_or_else(|| ToolError::final_error(format!("{name} のプレビューが見つかりません")))?;
+    let part = part_of(area, ask.region);
+    let scale = (f64::from(VIEW_EDGE) / part[2].max(part[3]).max(1.0)).min(viewport.dpr.max(1.0));
+    let png = tab.shot_of_area(part, scale).await.map_err(|error| ToolError::final_error(error.to_string()))?;
+    let picture = image::load_from_memory(&png).map_err(|error| ToolError::final_error(format!("撮った画像を読めませんでした: {error}")))?;
+    let jpeg = super::image_copy::cut_part(&picture, Region::WHOLE, VIEW_EDGE).map_err(ToolError::final_error)?;
+    Ok(Drawing { jpeg, body: state.body, viewer: state.viewer, settled })
+}
+
+/// The model's error for a file the preview shows as no drawing.
+fn not_a_drawing(name: &str, body: &str) -> ToolError {
+    let shown = match body {
+        "text" => "文字",
+        "binary" => "16 進",
+        "archive" => "中身の一覧",
+        "audio-unplayable" => "再生できない音声の説明",
+        _ => "読めないファイルの知らせ",
+    };
+    ToolError::final_error(format!(
+        "{name} には見た目のビューアがありません (このアプリのプレビューでは{shown}で開きます)。中身は read_file か open_original_file で読んでください"
+    ))
+}
+
+/// The density the page is drawn at: higher for a part, so that its picture is drawn at the
+/// part's own size rather than enlarged (the body is about the page's size).
+fn density_for(region: Region) -> f64 {
+    let longest = (region.width * f64::from(WIDTH)).max(region.height * f64::from(HEIGHT - 60));
+    (f64::from(VIEW_EDGE) / longest.max(1.0)).clamp(1.0, 3.0)
+}
+
+/// `region` of the body's `area` (`[x, y, width, height]`, CSS pixels).
+fn part_of(area: [f64; 4], region: Region) -> [f64; 4] {
+    let [x, y, width, height] = area;
+    [x + region.x * width, y + region.y * height, (region.width * width).max(1.0), (region.height * height).max(1.0)]
+}
+
+/// The page's address for `source`, and what answers its requests.
+fn page_for(state: &ServerChat, api: Arc<crate::api::ApiState>, uid: u32, name: &str, source: Source, ask: &ViewAsk) -> (String, Answerer) {
+    let mut query: Vec<(&str, String)> = vec![("name", name.to_string())];
+    if let Some(page) = ask.page {
+        query.push(("page", page.to_string()));
+    }
+    if let Some(seconds) = ask.seconds {
+        query.push(("seconds", seconds.to_string()));
+    }
+    if let Some(view) = &ask.view {
+        query.push(("view", view.clone()));
+    }
+    let (grant, bytes) = match source {
+        Source::Stored { uuid, root } => {
+            let grant = crate::api::view_grant::ViewGrant::new(uid, root);
+            query.push(("token", grant.token().to_string()));
+            query.push(("uuid", uuid));
+            (Some(grant), None)
+        }
+        Source::Chat { path, mime, size } => {
+            query.push(("bytes", format!("{ORIGIN}{BYTES_PATH}")));
+            query.push(("size", size.to_string()));
+            query.push(("mime", mime.clone()));
+            (None, Some((path, mime)))
+        }
+    };
+    let address = format!("{ORIGIN}{ROUTE}?{}", url::form_urlencoded::Serializer::new(String::new()).extend_pairs(query).finish());
+    let page = Arc::new(Page {
+        router: crate::api::build_router(api),
+        grant,
+        bytes,
+        site: crate::common::deployment::app_internal_url().trim_end_matches('/').to_string(),
+        client: state.app.clients.support.clone(),
+    });
+    let answerer: Answerer = Arc::new(move |asked: Asked| {
+        let page = page.clone();
+        Box::pin(async move { page.answer(asked).await })
+    });
+    (address, answerer)
+}
+
+/// What answers one drawing's page.
+struct Page {
+    router: axum::Router,
+    grant: Option<crate::api::view_grant::ViewGrant>,
+    bytes: Option<(PathBuf, String)>,
+    site: String,
+    client: reqwest::Client,
+}
+
+impl Page {
+    async fn answer(&self, asked: Asked) -> Answered {
+        if !matches!(asked.method.as_str(), "GET" | "HEAD") {
+            return Answered::Refused;
+        }
+        let Some(rest) = asked.url.strip_prefix(ORIGIN).filter(|rest| rest.starts_with('/')) else {
+            // Another site, a `data:` or `blob:` the browser keeps to itself: never the network.
+            return Answered::Refused;
+        };
+        let rest = rest.split('#').next().unwrap_or_default();
+        let path = rest.split('?').next().unwrap_or_default();
+        let range = header(&asked, "range");
+        if path == BYTES_PATH {
+            return match &self.bytes {
+                Some((file, mime)) => bytes_of(file, mime, range.as_deref(), asked.method == "HEAD").await,
+                None => not_found(),
+            };
+        }
+        if path.starts_with("/api/v1/public/") {
+            return self.by_router(&asked.method, rest, range.as_deref()).await;
+        }
+        if path == "/api" || path.starts_with("/api/") {
+            return not_found();
+        }
+        self.by_site(&asked.method, rest).await
+    }
+
+    /// A public route of the server's own router, with no one signed in, under the grant.
+    async fn by_router(&self, method: &str, path_and_query: &str, range: Option<&str>) -> Answered {
+        let mut request = axum::http::Request::builder().method(method).uri(path_and_query);
+        if let Some(range) = range {
+            request = request.header(axum::http::header::RANGE, range);
+        }
+        let Ok(request) = request.body(axum::body::Body::empty()) else { return Answered::Refused };
+        let call = self.router.clone().oneshot(request);
+        let requester = crate::common::heavy_read::Requester::from_address("chat-view-file");
+        let response = match &self.grant {
+            Some(grant) => crate::common::heavy_read::with_requester(requester, grant.scope(call)).await,
+            None => crate::common::heavy_read::with_requester(requester, call).await,
+        };
+        let Ok(response) = response;
+        answered(response).await
+    }
+
+    /// A file of the screen, from the app's own site.
+    async fn by_site(&self, method: &str, path_and_query: &str) -> Answered {
+        let request = match method {
+            "HEAD" => self.client.head(format!("{}{path_and_query}", self.site)),
+            _ => self.client.get(format!("{}{path_and_query}", self.site)),
+        };
+        let Ok(response) = request.timeout(Duration::from_secs(60)).send().await else { return Answered::Refused };
+        let status = response.status().as_u16();
+        let headers = kept_headers(response.headers().iter().map(|(name, value)| (name.as_str().to_string(), value.to_str().unwrap_or_default().to_string())));
+        if response.content_length().is_some_and(|length| length > MAX_ANSWER_BYTES as u64) {
+            return too_large();
+        }
+        match crate::common::http::read_capped(response, MAX_ANSWER_BYTES).await {
+            Ok(body) if !body.truncated => Answered::Response { status, headers, body: Bytes::from(body.bytes) },
+            Ok(_) => too_large(),
+            Err(_) => Answered::Refused,
+        }
+    }
+}
+
+/// A request's header, by its name in any case.
+fn header(asked: &Asked, name: &str) -> Option<String> {
+    asked.headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.clone())
+}
+
+/// The headers an answer keeps: not the ones of the connection, the body's
+/// transfer (it goes whole and decoded) or the client's state.
+fn kept_headers(headers: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
+    const DROPPED: &[&str] = &["connection", "keep-alive", "transfer-encoding", "content-encoding", "content-length", "set-cookie", "strict-transport-security", "alt-svc"];
+    headers.filter(|(name, _)| !DROPPED.contains(&name.to_ascii_lowercase().as_str())).collect()
+}
+
+fn not_found() -> Answered {
+    Answered::Response { status: 404, headers: vec![("content-type".to_string(), "text/plain".to_string())], body: Bytes::from_static(b"not found") }
+}
+
+fn too_large() -> Answered {
+    Answered::Response { status: 413, headers: vec![("content-type".to_string(), "text/plain".to_string())], body: Bytes::from_static(b"too large to draw") }
+}
+
+/// A conversation's file's bytes, the part `range` asks or all of them: answered as every
+/// file's bytes are (`api::serve::serve_ranged`).
+async fn bytes_of(path: &FsPath, mime: &str, range: Option<&str>, head_only: bool) -> Answered {
+    let Ok(file) = tokio::fs::File::open(path).await else { return not_found() };
+    let mut request = axum::http::HeaderMap::new();
+    if let Some(range) = range.and_then(|range| axum::http::HeaderValue::from_str(range).ok()) {
+        request.insert(axum::http::header::RANGE, range);
+    }
+    let kind = if mime.is_empty() { "application/octet-stream" } else { mime };
+    let base = axum::http::Response::builder().header(axum::http::header::CONTENT_TYPE, kind);
+    answered(crate::api::serve::serve_ranged(file, &request, head_only, base).await).await
+}
+
+/// An answer of the server's, as the page is given it.
+async fn answered(response: axum::response::Response) -> Answered {
+    let status = response.status().as_u16();
+    let headers = kept_headers(response.headers().iter().map(|(name, value)| (name.as_str().to_string(), value.to_str().unwrap_or_default().to_string())));
+    match axum::body::to_bytes(response.into_body(), MAX_ANSWER_BYTES).await {
+        Ok(body) => Answered::Response { status, headers, body },
+        Err(_) => too_large(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_is_taken_from_the_body() {
+        let part = part_of([0.0, 60.0, 1000.0, 800.0], Region { x: 0.5, y: 0.25, width: 0.5, height: 0.5 });
+        assert_eq!(part, [500.0, 260.0, 500.0, 400.0]);
+        assert_eq!(density_for(Region::WHOLE), 1.0);
+        assert!(density_for(Region { x: 0.0, y: 0.0, width: 0.25, height: 0.25 }) > 3.0 - 1e-9);
+    }
+
+    #[test]
+    fn the_answers_drop_the_transfer_and_the_cookies() {
+        let kept = kept_headers(
+            [("Content-Type", "text/javascript"), ("Content-Length", "10"), ("Set-Cookie", "a=b"), ("Content-Encoding", "gzip"), ("Cache-Control", "no-cache")]
+                .into_iter()
+                .map(|(name, value)| (name.to_string(), value.to_string())),
+        );
+        let names: Vec<&str> = kept.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["Content-Type", "Cache-Control"]);
+    }
+
+    /// The page's requests: the screen's files from the site, the public routes from the
+    /// router, a conversation's bytes; the signed-in routes, a write and another site never.
+    #[tokio::test]
+    async fn the_page_is_answered_by_the_server_alone() {
+        let state = crate::api::test_support::test_state();
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-view-page").unwrap();
+        let file = dir.path().join("model.stl");
+        std::fs::write(&file, b"solid x\nendsolid x\n").unwrap();
+        let page = Page {
+            router: crate::api::build_router(state.clone()),
+            grant: None,
+            bytes: Some((file, "model/stl".to_string())),
+            // Nothing listens there: the site's answer is a refusal.
+            site: "http://127.0.0.1:9".to_string(),
+            client: reqwest::Client::new(),
+        };
+        let ask = |method: &str, url: &str, headers: Vec<(&str, &str)>| Asked {
+            method: method.to_string(),
+            url: url.to_string(),
+            headers: headers.into_iter().map(|(name, value)| (name.to_string(), value.to_string())).collect(),
+        };
+        let status = |answered: &Answered| match answered {
+            Answered::Response { status, .. } => *status,
+            Answered::Refused => 0,
+        };
+        let all = page.answer(ask("GET", &format!("{ORIGIN}{BYTES_PATH}"), vec![])).await;
+        assert!(matches!(&all, Answered::Response { status: 200, body, .. } if body.starts_with(b"solid")));
+        let part = page.answer(ask("GET", &format!("{ORIGIN}{BYTES_PATH}"), vec![("Range", "bytes=0-4")])).await;
+        assert!(matches!(&part, Answered::Response { status: 206, body, .. } if body.as_ref() == b"solid"));
+        assert_eq!(status(&page.answer(ask("GET", &format!("{ORIGIN}/api/fs/user/info"), vec![])).await), 404, "a signed-in route");
+        assert_eq!(status(&page.answer(ask("POST", &format!("{ORIGIN}/api/v1/public/config/shell"), vec![])).await), 0, "a write");
+        assert_eq!(status(&page.answer(ask("GET", "https://example.com/x.js", vec![])).await), 0, "another site");
+        assert_eq!(status(&page.answer(ask("GET", &format!("{ORIGIN}/assets/app.js"), vec![])).await), 0, "the site is down: refused");
+        // A share's route with a grant's token, outside the grant: nothing.
+        let token = crate::api::view_grant::ViewGrant::new(1000, 1);
+        let stolen = page.answer(ask("GET", &format!("{ORIGIN}/api/v1/public/shares/{}/info", token.token()), vec![])).await;
+        assert_eq!(status(&stolen), 404);
+    }
+}

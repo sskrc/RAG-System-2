@@ -620,3 +620,68 @@ async fn a_designs_words_are_lifted_and_its_picture_is_without_them() {
     browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
 }
+
+/// A served page (`Tab::serve`, chat-view-file-as-image-2026-12-01.md): its document, its
+/// scripts and its worker's requests are all answered by the server, from a name no network
+/// has; another site's request fails and never reaches it; WebGL draws (SwiftShader).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_served_page_is_answered_by_the_server_alone() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, pixels) = site().await;
+    let tab = browsers.tab(1000, "served", LIMITS).await.unwrap();
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    let outside = format!("{base}/pixel");
+    let answerer: tab::Answerer = Arc::new(move |request: tab::Asked| {
+        seen.lock().push(request.url.clone());
+        let outside = outside.clone();
+        Box::pin(async move {
+            let path = request.url.strip_prefix("https://served.invalid").unwrap_or("");
+            let (kind, body) = match path {
+                "/page" => ("text/html", format!(
+                    r#"<title>served</title><canvas id="c" width="64" height="64"></canvas><script src="/app.js"></script><img src="{outside}">"#
+                )),
+                "/app.js" => ("text/javascript", r#"
+                    const gl = document.getElementById('c').getContext('webgl');
+                    gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+                    const worker = new Worker('/worker.js');
+                    worker.onmessage = (e) => { document.title = 'served:' + e.data + ':' + (gl ? 'gl' : 'nogl'); };
+                "#.to_string()),
+                "/worker.js" => ("text/javascript", "fetch('/data.txt').then((r) => r.text()).then((t) => postMessage(t));".to_string()),
+                "/data.txt" => ("text/plain", "from-the-server".to_string()),
+                _ => return tab::Answered::Refused,
+            };
+            tab::Answered::Response { status: 200, headers: vec![("content-type".to_string(), kind.to_string())], body: bytes::Bytes::from(body) }
+        })
+    });
+    let page = tab.serve("https://served.invalid/page", tab::DEFAULT_VIEWPORT, answerer, Duration::from_secs(20)).await.unwrap();
+    assert_eq!(page["timedOut"], false, "{page}");
+    let mut title = String::new();
+    for _ in 0..40 {
+        title = tab.ask_page("() => document.title", &Value::Null).await.unwrap().as_str().unwrap_or_default().to_string();
+        if title.starts_with("served:") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    assert_eq!(title, "served:from-the-server:gl", "the worker's request was answered, WebGL drew");
+    assert!(asked.lock().iter().any(|url| url.ends_with("/data.txt")), "{:?}", asked.lock());
+    assert_eq!(pixels.load(Ordering::SeqCst), 0, "another site's request never left");
+    let red = tab.glance_of_area([8.0, 8.0, 64.0, 64.0], 1.0).await.unwrap();
+    let picture = image::load_from_memory(&red).unwrap().to_rgb8();
+    let [r, g, b] = picture.get_pixel(32, 32).0;
+    assert!(r > 200 && g < 60 && b < 60, "the canvas is drawn: {r},{g},{b}");
+    assert!(tab.quiet_for(Duration::from_millis(1)));
+    // Left: its requests fail again (a preview), and nothing is asked of the answerer.
+    tab.preview("<title>after</title>").await.unwrap();
+    let before = asked.lock().len();
+    let _ = tab.ask_page("() => fetch('https://served.invalid/data.txt').then(() => 'got', () => 'failed')", &Value::Null).await;
+    assert_eq!(asked.lock().len(), before, "no longer served");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}

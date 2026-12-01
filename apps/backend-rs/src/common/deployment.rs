@@ -39,6 +39,14 @@ pub fn wopi_callback_url() -> Option<String> {
         .filter(|url| !url.is_empty())
 }
 
+/// `FS_APP_INTERNAL_URL`: where the backend reaches the app's own site (Caddy:
+/// the screen's files, built or from Vite's server in dev; the setup makes it
+/// from `APP_SERVICE_PORT`). `view_file` takes the screen from it for the page
+/// it draws a file in.
+pub fn app_internal_url() -> String {
+    env_url("FS_APP_INTERNAL_URL", "http://127.0.0.1:28080")
+}
+
 /// `FS_COLLABORA_INTERNAL_URL`: where the backend reaches Collabora's
 /// discovery (the app's site on Caddy; the setup makes it from
 /// `APP_SERVICE_PORT`).

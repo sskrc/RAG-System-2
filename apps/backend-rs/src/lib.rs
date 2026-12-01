@@ -140,6 +140,8 @@ mod mutable_statics {
         // Per thread or per task, never shared: who a read is for, the stop
         // of the turn being run.
         ("src/common/heavy_read.rs", "REQUESTER"),
+        // The grant of one drawing of a file, in the server's own call of its router.
+        ("src/api/view_grant.rs", "GRANT"),
         // Bounds on the machine's resources: CPU (Argon2, the editor's
         // merges), memory (the JSON saves), the disks' reads, the arbiter
         // (the GPU groups, the media tools' slots and their leases), the

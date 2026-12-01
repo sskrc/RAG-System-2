@@ -124,6 +124,7 @@ FS_OIDC_ADMIN_ROLES|cb|$OIDC_ADMIN_GROUP|管理者とみなす OIDC ロール (�
 FS_CORS_ALLOWED_ORIGINS|cb||CORS で許可するオリジン (カンマ区切り。空=クロスオリジンを許可しない)
 FS_WEBDAV_AUTH_CACHE_SECONDS|cb|60|WebDAV の認証結果をキャッシュする秒数
 FS_UPLOAD_TEMP_DIR|cb|$RAG_CONTAINER_DATA_DIR/tmp/uploads|チャンクアップロードの一時ディレクトリ (プールと同じディスクに置くと取り込みが rename で済む。/tmp は tmpfs = メモリ)
+FS_APP_INTERNAL_URL|cb|http://127.0.0.1:${APP_SERVICE_PORT}|バックエンドから見たアプリの入口URL (チャットの view_file が、ファイルを描くページの画面をここから取る)
 FS_COLLABORA_INTERNAL_URL|cb|http://127.0.0.1:${APP_SERVICE_PORT}|バックエンドから見た Collabora の入口URL
 FS_COLLABORA_UPSTREAM_URL|cb|http://127.0.0.1:$COLLABORA_PORT|Collabora の直結URL (バックエンドが cool.html を取り、Caddy が許した要求を中継する先)
 FS_COLLABORA_ACCEPT_INVALID_CERTS|cb|false|Collabora へ接続するときサーバ証明書の検証を無効にする (自己署名証明書を張った構成用)

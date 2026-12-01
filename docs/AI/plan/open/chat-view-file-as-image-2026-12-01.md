@@ -52,10 +52,12 @@
      どちらの環境も同じ道で、そのときの画面と同じ版になる。
   2. ファイルを読む GET: 描く前に、利用者の権限でファイルを開けることを確かめる。ページは**公開リンクの形 (share モード)** で
      開き、ファイルの道 (`file_routes`、`/api/fs` と `/api/v1/public/shares/:token` の両方に付いている) を共有の道で読む。
-     共有のトークンは描く 1 回だけの乱数で、DB に書かず、**答える側がサーバーの中で道を呼ぶときの要求の拡張 (extension)
-     にだけ載せる** (`ViewGrant`)。`Reader` (`api/file_access.rs`) は、トークンがこの形のとき拡張の許しを探し、無ければ
-     見つからないと答える。外から来た HTTP は拡張を載せられないので、トークンが漏れても使えない。許しの中身は「作った人 =
-     利用者・根 = ファイルのあるフォルダ・読み取りだけ」で、公開リンクと同じ道で、根の外 (`..`) と書く道は断られる。
+     共有のトークンは描く 1 回だけの乱数で、DB に書かず、**答える側がサーバーの中で router を呼ぶ間だけ、その task の値
+     (`tokio::task_local!`、`heavy_read` の `REQUESTER` と同じ形) として効く** (`api/view_grant.rs`)。共有を引く
+     `load_public_share_record` は、`view-` で始まるトークンだけをこの許しに問い、無ければ見つからないと答える。外から来た
+     HTTP はその task の中に無いので、トークンが漏れても使えない。許しの中身は「作った人 = 利用者・根 = ファイルのあるフォルダ・
+     読み取りだけ」で、公開リンクと同じ道で、根の外 (`..`) と書く道は断られる。要求の拡張 (extension) でなく task の値にしたのは、
+     共有を引く 22 か所 (`load_public_share` の呼び手) の形を変えずに済み、どの共有の道 (隣のファイルの一覧も) にも同じく効くため。
      答える側は GET と HEAD だけを通す。
      - 根を**ファイルのあるフォルダ**にするのは、ビューアが隣のファイルを読むため (3D のテクスチャ・`.mtl`、KiCad などの
        `.lib`)。12-01 に利用者が決めた (1 つのファイルだけでなく、フォルダの公開リンクと同じ範囲)。
@@ -95,10 +97,10 @@
 | --- | --- | --- |
 | P0 | dev の閉じ込めたブラウザで試す: WebGL (3D・STEP)・DICOM・ガーバーの zip・KiCad を描けるか、メモリ (cgroup) はどれだけか、E の判定で描き終わりが取れるか。ここで駄目なら C・E を直してから進む | |
 | V1 | `document_pages` に範囲と解像度: 比率の範囲を pdftoppm の切り抜きにし、長辺 1024 px になる解像度で描き直す | 実装済み・dev の変換器で通すのを待つ (ホストは変換器を起こせず、実物の試験が飛ぶ): `common::document_pages::draw_page_part` (頁の大きさは 72 dpi の灰色の PGM の頭から。`pdfinfo` は変換器の道具に無い)。画像の範囲は `image_copy::part_from_file` (長辺 4096 の写しから切る)。比率は `common::view_region::Region` |
-| V2 | `Tab` に「サーバーが答える」網の扱い: 起点 `rag-file-view.invalid` の要求を答える関数に渡し、ほかは失敗。中の iframe・worker のセッションにも同じ扱い (`follow_browser` が今 `Fetch.enable` を子に付けている所) | |
-| V3 | 画面に描くための道 `/file-view` (同じバンドルの中、アプリの殻・ログイン・ルーターの外): 本体の選び方は `planPreviewBody` と `chooseViewer` をそのまま使う。状態 (段階・本体の種類・ビューアの id・誤り・描いた範囲) をページの変数で返す | |
-| V4 | 描く 1 回の許し `ViewGrant`: 要求の拡張にだけ載る共有の形の許し (根 = ファイルのあるフォルダ、読み取りだけ)。`Reader` が拡張を見る。答える側は GET・HEAD だけ | |
-| V5 | 道具 `view_file`: 定義・`FileTool`・案内・名前の正規表現・`chat:<id>` の一覧・1 行の試験。描き分け (B)・範囲の描き直し (ブラウザは画面の倍率を上げて撮る)・画像を受けない行の言葉・利用者ごとに 1 つずつ | 途中: 道具の登録・欄・文書と画像の描き分け・画像を受けない行の言葉は入れた (`ai_chat/view_file.rs`)。ビューアの道は「まだ描けません」を返す |
+| V2 | `Tab` に「サーバーが答える」網の扱い: 起点 `rag-file-view.invalid` の要求を答える関数に渡し、ほかは失敗。中の iframe・worker のセッションにも同じ扱い (`follow_browser` が今 `Fetch.enable` を子に付けている所) | ✅ `Tab::serve` (答える関数 `Answerer`、子 (worker・frame) は `Target.setAutoAttach` で止めて同じ答え手に)。ホストの実物の Chromium の試験 `a_served_page_is_answered_by_the_server_alone` (文書・スクリプト・worker の要求に答え、外のサイトへの要求は 0、WebGL が描く) |
+| V3 | 画面に描くための道 `/file-view` (同じバンドルの中、アプリの殻・ログイン・ルーターの外): 本体の選び方は `planPreviewBody` と `chooseViewer` をそのまま使う。状態 (段階・本体の種類・ビューアの id・誤り・描いた範囲) をページの変数で返す | 実装済み・dev で通すのを待つ: `pages/FileView.tsx` (`FullPreviewOverlay` をそのまま、share の形)・本体に `data-preview-body` / `data-preview-viewer`・`App.tsx` の `/file-view` |
+| V4 | 描く 1 回の許し `ViewGrant`: サーバー自身の呼び出しの中でだけ効く共有の形の許し (根 = ファイルのあるフォルダ、読み取りだけ)。答える側は GET・HEAD だけ | 実装済み・dev で通すのを待つ: `api/view_grant.rs` (task-local の許し。`load_public_share_record` が `view-` のトークンだけ許しに問う)・`ai_chat/view_page.rs` (画面の資産は `FS_APP_INTERNAL_URL`、`/api/v1/public/` は自分の router をこのプロセスで呼ぶ、会話のファイルは `serve_ranged`、ほかは断る) |
+| V5 | 道具 `view_file`: 定義・`FileTool`・案内・名前の正規表現・`chat:<id>` の一覧・1 行の試験。描き分け (B)・範囲の描き直し (ブラウザは画面の倍率を上げて撮る)・画像を受けない行の言葉・利用者ごとに 1 つずつ | 途中: 道具の登録・欄・描き分け・言葉は入れた。ビューアの道も `view_page::draw` につないだ (描き終わりは E の判定)。dev で通すのを待つ |
 | V6 | `openAt` に `view` を足し、行に受ける欄を宣言: まず 3D (`ThreeDPreview`・STEP・X3D の向き)・ガーバー (表・裏)・DICOM (枚)。宣言と `props` のずれの試験 | |
 | V7 | dev で Qwen (`qwen3.8-27b`) と通す: 3D の向き・ガーバーの zip・DICOM・PDF の頁の一部・会話のファイル | |
 | V8 | 文書: `docs/AI_Chat.md` に道具・描き分け・自動で増える範囲・例外 (文書と画像)。prs | |

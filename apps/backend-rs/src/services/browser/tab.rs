@@ -104,6 +104,29 @@ const NAVIGATION_START_WAIT: Duration = Duration::from_millis(700);
 const ACTION_LOAD_WAIT: Duration = Duration::from_secs(15);
 const SETTLE: Duration = Duration::from_millis(300);
 
+/// A request of a served page (`Tab::serve`), as the server is asked it in place of the network.
+#[derive(Debug, Clone)]
+pub struct Asked {
+    pub url: String,
+    pub method: String,
+    pub headers: Vec<(String, String)>,
+}
+
+/// What the server answers a served page's request with.
+#[derive(Debug, Clone)]
+pub enum Answered {
+    Response { status: u16, headers: Vec<(String, String)>, body: Bytes },
+    /// Failed, as a request the network refused.
+    Refused,
+}
+
+/// What answers a served page's requests: every one of them, the page's own, its frames' and
+/// its workers'. Nothing of the page reaches the network.
+pub type Answerer = Arc<dyn Fn(Asked) -> futures::future::BoxFuture<'static, Answered> + Send + Sync>;
+
+/// The most one answer to a served page may carry: it goes to the browser as one message.
+pub const MAX_ANSWER_BYTES: usize = 96 * 1024 * 1024;
+
 /// The size and the kind of screen the page is laid out for.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct Viewport {
@@ -303,6 +326,11 @@ pub struct Tab {
     /// One call of the model's at a time.
     turns: tokio::sync::Mutex<()>,
     used: Mutex<Instant>,
+    /// While the page is served (`Tab::serve`): what answers its requests.
+    answerer: Mutex<Option<Answerer>>,
+    /// The served page's requests being answered now, and when the last was answered.
+    answering: AtomicUsize,
+    answered_at: Mutex<Instant>,
 }
 
 impl Tab {
@@ -337,6 +365,9 @@ impl Tab {
             requests: Mutex::new(std::collections::VecDeque::new()),
             turns: tokio::sync::Mutex::new(()),
             used: Mutex::new(Instant::now()),
+            answerer: Mutex::new(None),
+            answering: AtomicUsize::new(0),
+            answered_at: Mutex::new(Instant::now()),
         });
         tokio::spawn(Tab::follow(Arc::downgrade(&tab), events));
         let session = Some(tab.session.as_str());
@@ -498,6 +529,17 @@ impl Tab {
                 self.state.lock().crashed = true;
                 self.loads.send_modify(|count| *count += 1);
                 let _ = self.live.send(Live::State);
+            }
+            "Fetch.requestPaused" if self.answerer.lock().is_some() => {
+                self.answer_paused(self.session.clone(), params.clone());
+            }
+            // A frame or a worker of a served page, held before it starts: its requests are
+            // answered too, then it goes on. A page that is not served sets no auto-attach.
+            "Target.attachedToTarget" => {
+                let child = params.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
+                if !child.is_empty() {
+                    self.follow_child(child);
+                }
             }
             "Fetch.requestPaused" => {
                 // Only while a preview is shown is Fetch on: every request of it fails. A
@@ -811,6 +853,7 @@ impl Tab {
 
     /// Leaves a preview: the page may reach the web again.
     async fn go_online(&self) -> Result<(), TabError> {
+        self.stop_serving().await?;
         if std::mem::take(&mut self.state.lock().offline) {
             self.call("Fetch.disable", json!({})).await?;
         }
@@ -1193,6 +1236,130 @@ impl Tab {
         Ok(json!({"ok": true, "tag": "", "text": format!("({x}, {y})"), "page": self.fresh_page().await}))
     }
 
+    /// Opens `url` with the page served by `answerer` (chat-view-file-as-image-2026-12-01.md):
+    /// every request of the page, its frames and its workers is paused (`Fetch`) and answered
+    /// by the server, or failed; none reaches the network. A window it opens is closed as a
+    /// preview's is (it is offline). Laid out for `viewport`, it waits up to `wait` for the load.
+    pub async fn serve(&self, url: &str, viewport: Viewport, answerer: Answerer, wait: Duration) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        *self.answerer.lock() = Some(answerer);
+        if !self.state.lock().offline {
+            self.call("Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]})).await?;
+            self.state.lock().offline = true;
+        }
+        self.call("Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true})).await?;
+        self.lay_out(viewport).await?;
+        *self.answered_at.lock() = Instant::now();
+        self.open_address(url, wait).await
+    }
+
+    /// The page is no longer served: its requests fail (while it is offline) or reach the network.
+    async fn stop_serving(&self) -> Result<(), TabError> {
+        if self.answerer.lock().take().is_some() {
+            self.call("Target.setAutoAttach", json!({"autoAttach": false, "waitForDebuggerOnStart": false, "flatten": true})).await?;
+        }
+        Ok(())
+    }
+
+    /// Answers a paused request of `session` (the page's, or a child's) with the answerer's
+    /// answer, on a task of its own: the page's events go on meanwhile.
+    fn answer_paused(self: &Arc<Self>, session: String, params: Value) {
+        let Some(answerer) = self.answerer.lock().clone() else { return };
+        let Some(id) = params.get("requestId").and_then(Value::as_str).map(str::to_string) else { return };
+        let request = params.get("request").cloned().unwrap_or(Value::Null);
+        let text = |key: &str| request.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let headers = request
+            .get("headers")
+            .and_then(Value::as_object)
+            .map(|headers| headers.iter().filter_map(|(name, value)| value.as_str().map(|value| (name.clone(), value.to_string()))).collect())
+            .unwrap_or_default();
+        let asked = Asked { url: text("url"), method: text("method"), headers };
+        let tab = self.clone();
+        self.answering.fetch_add(1, Ordering::SeqCst);
+        tokio::spawn(async move {
+            let answered = answerer(asked).await;
+            let cdp = &tab.cdp;
+            let _ = match answered {
+                Answered::Response { status, headers, body } if body.len() <= MAX_ANSWER_BYTES => {
+                    let headers: Vec<Value> = headers.into_iter().map(|(name, value)| json!({"name": name, "value": value})).collect();
+                    cdp.call_within(
+                        Some(&session),
+                        "Fetch.fulfillRequest",
+                        json!({"requestId": id, "responseCode": status, "responseHeaders": headers, "body": BASE64.encode(&body)}),
+                        Duration::from_secs(60),
+                    )
+                    .await
+                }
+                _ => cdp.call(Some(&session), "Fetch.failRequest", json!({"requestId": id, "errorReason": "BlockedByClient"})).await,
+            };
+            *tab.answered_at.lock() = Instant::now();
+            tab.answering.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+
+    /// A frame or a worker the served page started, held before it runs: its requests are
+    /// answered as the page's (while the page is served), then it is let run.
+    fn follow_child(self: &Arc<Self>, child: String) {
+        let tab = Arc::downgrade(self);
+        let cdp = self.cdp.clone();
+        let mut events = cdp.listen(&child);
+        tokio::spawn(async move {
+            let served = tab.upgrade().is_some_and(|tab| tab.answerer.lock().is_some());
+            if served {
+                let _ = cdp.call(Some(&child), "Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]})).await;
+            }
+            let _ = cdp.call(Some(&child), "Runtime.runIfWaitingForDebugger", json!({})).await;
+            if !served {
+                let _ = cdp.call(None, "Target.detachFromTarget", json!({"sessionId": child})).await;
+                return;
+            }
+            while let Some(event) = events.recv().await {
+                let Some(tab) = tab.upgrade() else { return };
+                if event.method == "Fetch.requestPaused" {
+                    if tab.answerer.lock().is_some() {
+                        tab.answer_paused(child.clone(), event.params);
+                    } else if let Some(id) = event.params.get("requestId").and_then(Value::as_str) {
+                        let _ = cdp.call(Some(&child), "Fetch.failRequest", json!({"requestId": id, "errorReason": "BlockedByClient"})).await;
+                    }
+                }
+            }
+        });
+    }
+
+    /// Whether the served page has asked nothing for `quiet`: none of its requests is being
+    /// answered, and the last was answered at least that long ago.
+    pub fn quiet_for(&self, quiet: Duration) -> bool {
+        self.answering.load(Ordering::SeqCst) == 0 && self.answered_at.lock().elapsed() >= quiet
+    }
+
+    /// The value of `function(argument)` in the page (a served page's state, as it says it).
+    pub async fn ask_page(&self, function: &str, argument: &Value) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.check()?;
+        self.evaluate(function, argument).await
+    }
+
+    /// A JPEG of the document's area `[x, y, width, height]` (CSS pixels) at `scale` device
+    /// pixels to a CSS pixel: small and quick, for telling whether the page still changes.
+    pub async fn glance_of_area(&self, area: [f64; 4], scale: f64) -> Result<Vec<u8>, TabError> {
+        let _turn = self.turns.lock().await;
+        self.check()?;
+        let viewport = self.viewport();
+        let [x, y, width, height] = area;
+        let shot = self
+            .cdp
+            .call_within(
+                Some(&self.session),
+                "Page.captureScreenshot",
+                json!({"format": "jpeg", "quality": 60, "clip": {"x": x, "y": y, "width": width, "height": height, "scale": scale / viewport.dpr}}),
+                Duration::from_secs(30),
+            )
+            .await?;
+        shot.get("data").and_then(Value::as_str).and_then(|data| BASE64.decode(data).ok()).ok_or_else(|| TabError::Refused("no picture".to_string()))
+    }
+
     /// Shows `html` (the conversation's) in the page with its network shut (K9): every
     /// request it makes fails (`Fetch`, which takes the page's navigations and forms too),
     /// the page's own policy refuses what `Fetch` does not see (a WebSocket), and a new
@@ -1201,6 +1368,7 @@ impl Tab {
         let _turn = self.turns.lock().await;
         self.touch();
         self.check()?;
+        self.stop_serving().await?;
         if !self.state.lock().offline {
             self.call("Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]})).await?;
             self.state.lock().offline = true;

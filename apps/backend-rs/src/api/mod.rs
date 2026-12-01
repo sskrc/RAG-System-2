@@ -67,6 +67,7 @@ mod response_types;
 pub mod tasks;
 pub mod upload;
 pub mod util;
+pub mod view_grant;
 pub mod webdav;
 pub mod webdav_login;
 pub mod office_ai;
@@ -857,6 +858,8 @@ fn dav_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
 
 /// Every route of the API server, with its layers.
 pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
+    // The chat's `view_file` page reads through this router (`ai_chat::view_page`).
+    let _ = state.chat.api.set(Arc::downgrade(&state));
     let auth_state = auth::AuthState {
         api_state: state.clone(),
     };

@@ -661,7 +661,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             download={canDownloadContent ? { url: resolveUrl('content'), prominent: isShareMode } : null}
                             onClose={hideCloseButton ? null : handleClose}
                         />
-                        <div className={styles.previewBody}>
+                        {/* What the body is, for the page the chat draws a file in
+                            (`pages/FileView.tsx`): the server waits for it to be drawn. */}
+                        <div
+                            className={styles.previewBody}
+                            data-preview-body={bodyLoading ? 'loading' : body.kind}
+                            data-preview-viewer={!bodyLoading && body.kind === 'viewer' ? body.viewer.id : undefined}
+                        >
                             {bodyLoading ? (
                                 <div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>
                             ) : body.kind === 'inline-media' ? (

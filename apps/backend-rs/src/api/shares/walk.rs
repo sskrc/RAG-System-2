@@ -28,6 +28,11 @@ pub(crate) fn load_public_share_record(
     token: &str,
     headers: Option<&axum::http::HeaderMap>,
 ) -> Result<Share, AppError> {
+    // A drawing's grant, only inside the server's own call for it: no share of the
+    // store's, whether sharing is on or not (chat-view-file-as-image-2026-12-01.md).
+    if token.starts_with(crate::api::view_grant::TOKEN_PREFIX) {
+        return crate::api::view_grant::share_of(token).ok_or(AppError::not_found("Share not found".to_string()));
+    }
     if !sharing_enabled(state) {
         return Err(AppError::not_found("Share not found".to_string()));
     }

@@ -153,15 +153,18 @@ impl Drop for UserBrowser {
     }
 }
 
+/// A user's turn at one of the server's own pages (`Browsers::page_turn`), by the user and the page.
+type PageTurns = HashMap<(u32, &'static str), Arc<tokio::sync::Mutex<()>>>;
+
 /// A user's place for a browser: held while one is started or stopped, so there is one at a time.
 type Slot = Arc<tokio::sync::Mutex<Option<Arc<UserBrowser>>>>;
 
 /// The users' browsers.
 pub struct Browsers {
     users: Mutex<HashMap<u32, Slot>>,
-    /// Each user's turn at the page a design is drawn in for its export: one at a time,
-    /// as they share it (`ai_chat::design::export`).
-    exports: Mutex<HashMap<u32, Arc<tokio::sync::Mutex<()>>>>,
+    /// Each user's turn at a page of the server's own (a design drawn for its export,
+    /// `ai_chat::design::export`; a file drawn for `view_file`): one at a time, as they share it.
+    exports: Mutex<PageTurns>,
     egress: tokio::sync::OnceCell<Arc<EgressProxy>>,
     launcher: Launcher,
 }
@@ -184,9 +187,10 @@ impl Browsers {
         Browsers { launcher: Launcher::Unconfined { program, homes, allow_loopback }, ..Browsers::default() }
     }
 
-    /// `uid`'s turn at the export page, to hold while a design is drawn and taken.
-    pub fn export_turn(&self, uid: u32) -> Arc<tokio::sync::Mutex<()>> {
-        self.exports.lock().entry(uid).or_default().clone()
+    /// `uid`'s turn at its page `page` (one of the server's own: not a conversation's), to
+    /// hold while something is drawn in it and taken.
+    pub fn page_turn(&self, uid: u32, page: &'static str) -> Arc<tokio::sync::Mutex<()>> {
+        self.exports.lock().entry((uid, page)).or_default().clone()
     }
 
     fn slot(&self, uid: u32) -> Slot {

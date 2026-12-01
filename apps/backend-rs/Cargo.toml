@@ -116,6 +116,10 @@ cab = "0.5"
 openidconnect = { version = "4.1.0", features = ["reqwest"] }
 jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
 url = "2.5.8"
+# `ServiceExt::oneshot`: the chat's `view_file` page is answered by the server's own
+# router, in this process (`ai_chat::view_page`); the tests drive a Router through its
+# middleware with it.
+tower = { version = "0.5", features = ["util"] }
 # rustls like reqwest, instead of the default native-tls → openssl (the only
 # reason build hosts needed libssl-dev + pkg-config).
 ldap3 = { version = "0.12.1", default-features = false, features = ["sync", "tls-rustls-ring"] }
@@ -160,8 +164,6 @@ rag-core = { path = "core", features = ["test-support"] }
 # The TypeScript types of the settings, written into the web app by a test
 # of `common::settings` (architecture-review-settings-2026-10-17.md).
 ts-rs = "12.0.1"
-# `ServiceExt::oneshot` for driving a Router through its middleware in tests.
-tower = { version = "0.5", features = ["util"] }
 # A paused clock (`start_paused`) for the tests whose assertions are about
 # gaps of tens of milliseconds, which a loaded machine stretches.
 tokio = { version = "1.42.0", features = ["test-util"] }

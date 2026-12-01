@@ -92,8 +92,6 @@ pub(super) fn drawer_for(extension: &str) -> Drawer {
 }
 
 /// The file a call names, as the drawers need it.
-// The viewers' drawer reads it (段 V5 of chat-view-file-as-image-2026-12-01.md).
-#[allow(dead_code)]
 pub(super) enum ViewTarget<'a> {
     Stored(&'a Inode),
     Chat(&'a ChatFile),
@@ -118,12 +116,7 @@ pub(super) async fn view(
     let drawn = match drawer_for(extension) {
         Drawer::Document => document(name, path, extension, ask).await?,
         Drawer::Picture => picture(name, path, extension, ask).await?,
-        Drawer::Viewer => {
-            let _ = (state, uid, target);
-            return Err(ToolError::final_error(format!(
-                "{name} の見た目は、まだ描けません (ビューアで描く道は準備中です)。中身は open_original_file か read_file で読んでください"
-            )));
-        }
+        Drawer::Viewer => viewer(state, uid, target, name, ask).await?,
     };
     shown(state, uid, drawn, query, row, language).await
 }
@@ -179,6 +172,35 @@ async fn picture(name: &str, path: &FsPath, extension: &str, ask: &ViewAsk) -> R
     text.push_str(" 座標や大きさは、元の画像に対する比率で言ってください。");
     note_unused(&mut text, ask, &[]);
     Ok(Drawn { jpeg: copy.bytes, text })
+}
+
+/// The app's own viewer's drawing, the preview the explorer shows.
+async fn viewer(state: &ServerChat, uid: u32, target: ViewTarget<'_>, name: &str, ask: &ViewAsk) -> Result<Drawn, ToolError> {
+    let source = match target {
+        ViewTarget::Stored(inode) => {
+            // The grant is of the folder the file is in, for the files beside it a viewer
+            // reads (a model's textures, a schematic's libraries); of the file alone when
+            // the user does not see the folder.
+            let folder = state.app.metadata.get_inode(inode.parent_id).ok().flatten().filter(|folder| inode.parent_id != 0 && check_visible(&state.app, folder, uid));
+            super::view_page::Source::Stored { uuid: inode.file_uuid.clone(), root: folder.map_or(inode.id, |folder| folder.id) }
+        }
+        ViewTarget::Chat(file) => super::view_page::Source::Chat { path: file.path.clone(), mime: file.mime.clone(), size: file.size },
+    };
+    let drawing = super::view_page::draw(state, uid, name, source, ask).await?;
+    let by = if drawing.viewer.is_empty() { drawing.body.clone() } else { drawing.viewer.clone() };
+    let mut text = if ask.region.is_whole() {
+        format!("{name} を、このアプリのビューア ({by}) で描いて、この tool 結果に添付しました。")
+    } else {
+        format!("{name} の、このアプリのビューア ({by}) で描いた画面の {} を、この tool 結果に添付しました。", ask.region.describe())
+    };
+    text.push_str(" ビューアの画面をそのまま撮ったものなので、ビューアのボタンや欄も写っています。細かいところは region (この画像に対する比率) で選ぶと、高い解像度で描き直します。");
+    if ask.page.is_some() || ask.seconds.is_some() || ask.view.is_some() {
+        text.push_str(" (page・seconds・view は、それを受けるビューアだけが使います。)");
+    }
+    if !drawing.settled {
+        text.push_str(" 描き終わる前に撮ったかもしれません (動き続けるビューアか、描くのに時間のかかるファイル)。");
+    }
+    Ok(Drawn { jpeg: drawing.jpeg, text })
 }
 
 /// Says which of the fields asked the drawer did not use.

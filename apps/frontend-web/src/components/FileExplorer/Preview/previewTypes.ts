@@ -26,6 +26,13 @@ export interface PreviewOpenAt {
   line?: number;
   page?: number;
   seconds?: number;
+  /**
+   * Which way to look, for a viewer that turns its subject (`front`, `top`,
+   * `bottom`, …): what the chat's `view_file` asks
+   * (chat-view-file-as-image-2026-12-01.md). A viewer that does not turn
+   * leaves it.
+   */
+  view?: string;
 }
 
 export interface PreviewViewerContext {

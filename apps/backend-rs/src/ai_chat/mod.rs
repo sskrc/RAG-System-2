@@ -188,6 +188,7 @@ mod turn_context;
 pub(crate) mod turns;
 mod uploads;
 mod view_file;
+mod view_page;
 mod util;
 mod voice;
 mod dialogue;

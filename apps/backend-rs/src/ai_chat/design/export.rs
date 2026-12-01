@@ -85,7 +85,7 @@ pub(crate) async fn export_design(app: &crate::services::context::AppContext, ui
     let limits = Limits::from_settings(&settings);
     // One export at a time for a user: they share the one page, and a second
     // drawn into it would be captured by the first.
-    let turn = app.browsers.export_turn(uid);
+    let turn = app.browsers.page_turn(uid, EXPORT_PAGE);
     let _held = turn.lock().await;
     let tab = app.browsers.tab(uid, EXPORT_PAGE, limits).await.map_err(|error| error.to_string())?;
     tab.draw_static(html, DRAW_WIDTH).await.map_err(|error| error.to_string())?;
