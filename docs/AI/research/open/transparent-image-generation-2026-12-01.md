@@ -19,6 +19,15 @@
 (どこも不透明な alpha だけを落とす)、チャットのファイルは PNG をそのまま保存する。
 足りないのは alpha を作る段だけ。
 
+## TRELLIS.2 の中の背景除去
+
+- 公式の TRELLIS.2 (`microsoft/TRELLIS.2`) は、`pipeline.json` の `rembg_model` で `{"name": "BiRefNet", "args": {"model_name": "briaai/RMBG-2.0"}}` を読む。
+  `BiRefNet` は包むクラスの名前で、重みは **briaai/RMBG-2.0**。ZhengPeng7/BiRefNet ではない (2026-12-01 に Hugging Face の `microsoft/TRELLIS.2-4B` の `pipeline.json` で確かめた)。
+- RMBG-2.0 の重みは **CC BY-NC 4.0 (非商用)**。商用は BRIA との別の契約が要る。取得にはゲート (申し込み) がある。TRELLIS.2 の MIT はこの重みに及ばない。
+- `preprocess_image` は、すでに不透明でない alpha がある画像では背景除去を飛ばす。
+- AI-Router の TRELLIS.2 のエンジン (#22 の作者の自作のサーバー) のソースは手元に無い。仕様の表は「透明が無ければ BiRefNet」とだけ言い、重みは書いていない (`trellis2.md`)。背景除去だけを呼ぶ口は無い。
+- ZhengPeng7/BiRefNet (元の BiRefNet) の重みは MIT。
+
 ## 未確認
 
 - QwenImage2.1-V100 の ComfyUI に、背景を除くノード (BiRefNet など) が入るか・V100 で動くか。
