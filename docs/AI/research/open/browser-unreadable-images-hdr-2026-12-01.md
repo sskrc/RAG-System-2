@@ -13,12 +13,15 @@
   - `JxrDecApp -c 9` (24bppRGB) は `*** ERROR: Unsupported format in JPEG XR ***` で断る。8 bit への変換を持たない。
   - この言葉は **stdout** に出る。今のコードは stderr だけを見ていたので、ログは `JxrDecApp failed:` で理由が空だった。
   - `-c` を付けない (元の形式のまま) の TIFF は、image crate が読めない (`Unhandled TIFF sample format 3 for 16 bits`)。
-  - `-c 28` (128bppRGBAFloat) の TIFF は image crate が `Rgba32F` として読める。
+  - `-c 28` (128bppRGBAFloat) の TIFF は image crate が `Rgba32F` として読めるが、**中身が壊れている**: 1 画素おきに
+    (0, 0, 0, 1) で、残りの画素も値がずれ、アルファは 0。元の形式のままの TIFF (半精度) は値もアルファ (1.0) も正しい。
+    `-c 28` で作った絵は縦の縞になった (12-01 の 1 回目の直しで dev に入れて気づいた)。
 - `white-gradation-64bpp-linear.dds` (80 KB): DDS の FourCC が 113 = **`D3DFMT_A16B16G16R16F`** (半精度の浮動小数点の RGBA)。
   - ImageMagick の DDS: `image type not supported` (`dds.c/ReadDDSImage`)。
   - image crate の DDS: 読めない (DXT の圧縮だけ)。
   - ffmpeg の DDS: `Unsupported q[0][0][0] fourcc`。
   - 入っている道具には、この形式を読むものが無い。
+  - 中身は 100x100、R は横に 1.0 から 9.95 (SDR の白の 1〜10 倍)、縦には変わらない、アルファ 1.0。1.0 で切ると全部が白になる。
 
 ## 2. 手で作った HDR の JPEG XR (浮動小数点の RGB)
 

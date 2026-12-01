@@ -288,17 +288,16 @@ pub fn decode_jxr_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<
         .map_err(|error| format!("JXR source could not be copied: {error}"))?;
     // The picture in its own pixel format first, its alpha with it: a float one
     // (an HDR screenshot) is light, which JxrDecApp's 8-bit output makes black or
-    // refuses, and is made a picture a screen shows here. What the image crate
-    // does not read in its own format (half floats, fixed point) is asked as
-    // 128bppRGBAFloat; what that is not, as 24bppRGB below
-    // (browser-unreadable-images-hdr-2026-12-01.md).
-    for (name, format) in [("own.tif", None), ("float.tif", Some(28))] {
-        if run_jxr_decoder(&workspace, "input.jxr", name, 2, format).is_err() {
-            continue;
-        }
-        let Ok(bytes) = workspace.read(name, DECODED_MAX_BYTES) else { continue };
-        if let Ok(image) = decode_image(&bytes) {
-            return png_within(super::linear_light::to_display(image), max_edge).map_err(|error| format!("JXR PNG output could not be written: {error}"));
+    // refuses, and is made a picture a screen shows here (`linear_light`). Its
+    // half floats are read by `float_tiff` (not the image crate); its conversion
+    // to 128bppRGBAFloat (`-c 28`) writes every other pixel black. What neither
+    // reads in its own format (fixed point, RGBE, CMYK, 565) is taken as 24bppRGB
+    // below (browser-unreadable-images-hdr-2026-12-01.md).
+    if run_jxr_decoder(&workspace, "input.jxr", "own.tif", 2, None).is_ok() {
+        if let Ok(bytes) = workspace.read("own.tif", DECODED_MAX_BYTES) {
+            if let Some(image) = decode_image(&bytes).ok().or_else(|| super::float_tiff::read(&bytes)) {
+                return png_within(super::linear_light::to_display(image), max_edge).map_err(|error| format!("JXR PNG output could not be written: {error}"));
+            }
         }
     }
     run_jxr_decoder(&workspace, "input.jxr", "rgb.tif", 2, Some(9))?;

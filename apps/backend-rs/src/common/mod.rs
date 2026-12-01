@@ -12,6 +12,7 @@ pub mod directory_accounts;
 pub mod document_text;
 pub mod document_pages;
 pub mod dds_float;
+pub mod float_tiff;
 pub mod disk_floor;
 pub mod embedding_profile;
 pub mod encoding;

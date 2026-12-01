@@ -71,18 +71,6 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     bytes.get(at..at + 4).map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
 }
 
-/// A half-precision float (IEEE 754 binary16) as an `f32`.
-fn half(bits: u16) -> f32 {
-    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exponent = (bits >> 10) & 0x1f;
-    let fraction = f32::from(bits & 0x3ff);
-    match exponent {
-        0 => sign * fraction * 2f32.powi(-24),
-        31 => if fraction == 0.0 { sign * f32::INFINITY } else { f32::NAN },
-        _ => sign * (1.0 + fraction / 1024.0) * 2f32.powi(i32::from(exponent) - 15),
-    }
-}
-
 /// The layout, the width and height and where the pixels start.
 fn header(bytes: &[u8]) -> Option<(Layout, u32, u32, usize)> {
     if bytes.get(..4)? != b"DDS " || u32_at(bytes, 4)? != 124 {
@@ -114,7 +102,7 @@ fn decode_surface(bytes: &[u8], layout: Layout, width: u32, height: u32, start: 
     let pixels = bytes.get(start..start + length).ok_or("the DDS is cut short")?;
     let sample = |at: usize| -> f32 {
         match layout.sample {
-            Sample::Half => half(u16::from_le_bytes([pixels[at], pixels[at + 1]])),
+            Sample::Half => super::linear_light::half(u16::from_le_bytes([pixels[at], pixels[at + 1]])),
             Sample::Unorm16 => f32::from(u16::from_le_bytes([pixels[at], pixels[at + 1]])) / 65535.0,
             Sample::Float => f32::from_le_bytes([pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]]),
         }
@@ -186,15 +174,6 @@ pub(crate) mod tests {
                 bits.to_le_bytes()
             })
             .collect()
-    }
-
-    #[test]
-    fn a_half_float_is_read() {
-        assert_eq!(half(0x3c00), 1.0);
-        assert_eq!(half(0xc000), -2.0);
-        assert_eq!(half(0x3555), 0.333_251_95);
-        assert_eq!(half(0x0001), 2f32.powi(-24));
-        assert!(half(0x7c00).is_infinite() && half(0x7e00).is_nan());
     }
 
     /// `D3DFMT_A16B16G16R16F` (113), as the engines write HDR: linear light made sRGB;
