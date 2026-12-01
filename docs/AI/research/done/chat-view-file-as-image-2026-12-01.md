@@ -7,7 +7,7 @@
    モデルに入力する道具がほしい。
 3. ビューアが増えても、参照先が同じなので、道具の側も自動で増えたのと同じになるとうれしい。
 
-ここには事実だけを書く。直し方は `chat-view-file-as-image-2026-12-01.md` (plan)。
+ここには事実だけを書く。直し方は `chat-view-file-as-image-2026-12-01.md` (plan、done)。残りは `chat-view-file-as-image-remaining-2026-12-01.md` (plan)。
 
 ## 1. 文書の頁は、もう画像にしている
 

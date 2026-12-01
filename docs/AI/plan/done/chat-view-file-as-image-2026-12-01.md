@@ -2,6 +2,10 @@
 
 調査は `chat-view-file-as-image-2026-12-01.md` (research)。
 
+状態: 道具 `view_file` は実装済み (記録は `prs/chat-view-file-2026-12-01.md`)。2026-12-01 に、済んだ部分をこの名前で done に移し、
+残り (DICOM の枚・会話のファイルのアーカイブ・dev で通す確認) を `chat-view-file-as-image-remaining-2026-12-01.md` (plan) に分けた。
+下の表の「一部」「dev で通すのを待つ」の行は、残りの文書が引き継いでいる。
+
 ## 目標
 
 - モデルが、ストレージのファイルと会話のファイル (`chat:<id>`) を、**RAG-System のビューアが描くとおりの画像**として見られる。

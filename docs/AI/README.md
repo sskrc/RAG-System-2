@@ -20,8 +20,10 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 `done/` と `prs/` は数が多いので、ここには一覧を置かない。ファイル名の日付で並ぶ。
 
 2026-11-24 に open の調査と方針をすべて片付けた ([open-docs-cleanup-2026-11-24.md](plan/done/open-docs-cleanup-2026-11-24.md))。
-`research/open/` は空で、`plan/open/` には利用者の操作が要るものだけを集めた
-[user-actions-2026-11-24.md](plan/open/user-actions-2026-11-24.md) がある。
+利用者の操作が要るものは [user-actions-2026-11-24.md](plan/open/user-actions-2026-11-24.md) に集める。
+2026-12-01 からは、実装が入った plan と research はすぐ `done/` に移し、利用者の確認だけが残る行はこの文書へ写す
+(CLAUDE.md の「移動のタイミング」、経緯は [open-docs-done-after-implementing-2026-12-01.md](prs/open-docs-done-after-implementing-2026-12-01.md))。
+`open/` にあるのは、まだ直していないもの・利用者の判断を待つものだけ。
 
 ## remaining.md の廃止 (2026-10-13)
 

@@ -16,6 +16,10 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U6 | チャットの実機: 録音や画像の添付・Web 検索・MCP のカード・設定画面・画像と音楽の生成。iOS・タッチ・Firefox・Safari での表示 | `ai-router-remaining-2026-11-02.md`・`ai-chat-leftovers-2026-11-20.md` (LC-1・LC-9) | |
 | U7 | 解体前との見た目の比べ (`ConfirmDialog` の幅・`ErrorBoundary`) を人の目で | `cleanup-and-dev-redeploy-leftovers-2026-11-15.md` (C1) | |
 | U14 | チャットの会話のファイルのうち、楽譜 (`.abc`) とジョブの出力 (画像・音声) が RAG のビューアで開くか (生成が要る。添付・`run_code` の出力・共有リンクは 11-24 に dev で確かめた) | `chat-attachment-viewer-2026-11-24.md` | |
+| U18 | 定期実行の作成・編集のダイアログを iPhone の Chrome で開き、時刻・日時の欄がはみ出さないか (WebKit の描き方は e2e で再現できない) | `schedule-edit-model-phone-2026-11-29.md` (6) | |
+| U19 | 定期実行の予定を 1 つ流す: 読む・検索はカードなしで進み、許可したフォルダの外への書き込みはカードで止まり、一覧の前回の行に「確認待ちの操作が N 件」と出るか | `schedule-unattended-access-2026-11-28.md` (6) | |
+| U20 | 答えが終わったあと、入力欄に次の入力の候補が薄く出て、Tab (指の画面はチップ) で入るか | `chat-input-suggestion-2026-11-28.md` (7) | |
+| U21 | `yt_dlp_download` で 256 MiB を超える動画を頼み、会話に出て再生できるか (前は 291 MB の動画が会話に入らなかった) | `chat-large-tool-files-2026-11-25.md` (7) | |
 
 ## 声・音楽 (マイク・耳・ほかの機械)
 

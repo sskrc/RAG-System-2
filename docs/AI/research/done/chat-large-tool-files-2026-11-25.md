@@ -1,6 +1,6 @@
 # チャットのツールが作った大きいファイルが会話に出ない (2026-11-25)
 
-直し: `chat-large-tool-files-2026-11-25.md` (plan・prs)。dev の実画面の確認は残り。
+直し: `chat-large-tool-files-2026-11-25.md` (plan・prs)。dev の実画面の確認は、利用者の操作として `user-actions-2026-11-24.md` (U21) にある。
 
 ## 起きたこと
 
