@@ -22,6 +22,8 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U21 | `yt_dlp_download` で 256 MiB を超える動画を頼み、会話に出て再生できるか (前は 291 MB の動画が会話に入らなかった) | `chat-large-tool-files-2026-11-25.md` (7) | |
 | U22 | .glb を dev の画面で開く: チャットで 3D を作った `generated-1.glb` を会話の中で開く、エクスプローラの `AK-47.glb`・`p230.glb` を開く。どちらも 3D で見えるか (会話のファイルの形は 12-01 に実物の Chromium で確かめた) | `glb-detached-asset-url-2026-12-01.md` (G4) | |
 | U23 | dev のチャットで Qwen にデザインを作らせ・直させる (dev の backend を 12-01 の版にしてから): `design_create`・`design_update` の結果に絵が付き、モデルが `browser_preview_html` を呼ばずに直すか。会話のブラウザの欄が置き換わらないか。`chat:<id>` の画像を使うデザインで、絵に画像が入っているか (実物の Chromium と dev の画面での描画は 12-01 に試験で確かめた) | `design-capture-for-model-2026-12-01.md` (D7) | |
+| U24 | dev か demo のチャットで画像を 1 枚添付し「背景を消して」と頼む: モデルが `image_remove_background` を呼び、背景が透明な PNG (`<名前>-nobg.png`) が会話に出て、透明な所が抜けて見えるか。`output: mask` も 1 度 | `chat-background-removal-2026-12-01.md` (C7) | |
+| U25 | 新しいコンテナ `rag-system-lan` (`http://192.168.1.62:28100`) にログインできるようにする: ルーター (192.168.1.62) で 28100・29100 を 192.168.5.3 の同じポートへ転送し、**このホストの内側からも** `http://192.168.1.62:29100` に届くようにする (ヘアピン NAT)。バックエンドは OIDC の発見を公開の URL で行うので、内側から届かないと `/api/auth/login` が 500 (12-02 00:50 の時点で、このホストからの 192.168.1.62:29100 は connection refused)。届いたら、ブラウザで開いて Authentik の `akadmin` (パスワードは `rag-lan.secrets.env` の `AUTHENTIK_BOOTSTRAP_PASSWORD`) で入れるか | `chat-background-removal-2026-12-01.md` (C6) | |
 
 ## 声・音楽 (マイク・耳・ほかの機械)
 
