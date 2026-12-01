@@ -30,5 +30,5 @@ AI-Router の側: `birefnet-background-removal-2026-12-01.md` (BiRefNet・`POST 
 | C3 | 画面 (`chatTools.generated.ts`・`ja.json`・`en.json`)、文書 (`AI_Chat.md`) | ✅ 2026-12-01 |
 | C4 | dev を最新に (`./async-setup.sh --dev rag-dev.toml`) | ✅ 2026-12-02 00:21〜 (`05e835d4`、インストーラ全体 2 回、どちらも終了コード 0) |
 | C5 | demo を最新に (`./async-setup.sh rag-demo.toml`) | ✅ 2026-12-02 (`0096f1a9`。2 回目は lockfile の `version` の取り残しで `pnpm install` が落ち、直して 3 回目で通った) |
-| C6 | 新しいコンテナ `rag-system-lan` を立てる | ✅ 2026-12-02 00:48 (15 分 55 秒、終了コード 0)。dev の設定 DB の値も写した。**ログインはルーターの転送待ち: user-actions の U25 へ移した** |
+| C6 | 新しいコンテナ `rag-system-lan` を立てる | 立てた (12-02 00:48、15 分 55 秒、終了コード 0。dev の設定 DB の値も写した) が、192.168.1.62 からのログインはまだできない。残りは user-actions の U25 へ移した |
 | C7 | 3 つで `background-removal` が up で、道具が出ることを確かめる | ✅ 3 つとも AI-Router が同じトークンで `background-removal` を `up` と答え、dev からルーター経由の本物の切り抜きが通った。道具が出ることはログインの要らない demo の `/api/fs/ai/chat/capabilities` で見た。チャットでモデルに呼ばせる確認は user-actions の U24 へ移した |
