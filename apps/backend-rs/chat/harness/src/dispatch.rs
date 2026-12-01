@@ -57,9 +57,10 @@ pub async fn dispatch_tool(
         Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step, turn, Some(models)).await?),
         Tool::CreateSimulation => create_simulation_impl(state, call, step, turn).await,
         Tool::UpdateSimulation => update_simulation_impl(state, uid, call, step, turn).await,
-        // A design is filed as a simulation's page is; the screen tells them apart by the tool.
-        Tool::CreateDesign => create_simulation_impl(state, call, step, turn).await,
-        Tool::UpdateDesign => update_simulation_impl(state, uid, call, step, turn).await,
+        // A design is filed as a simulation's page is (the screen tells them apart by the tool),
+        // and shown to the model as the design area draws it.
+        Tool::CreateDesign => create_design_impl(state, uid, call, step, turn).await,
+        Tool::UpdateDesign => update_design_impl(state, uid, call, step, turn).await,
         // The turn's own tools run in its loop (`AgentLoop`).
         Tool::TodoWrite | Tool::AskUser | Tool::Task | Tool::SearchTools => Err(ToolError::final_error(format!("{} is the conversation's own tool", tool.name()))),
     }

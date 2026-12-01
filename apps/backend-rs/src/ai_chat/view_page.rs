@@ -314,21 +314,28 @@ impl Page {
 
     /// A file of the screen, from the app's own site.
     async fn by_site(&self, method: &str, path_and_query: &str) -> Answered {
-        let request = match method {
-            "HEAD" => self.client.head(format!("{}{path_and_query}", self.site)),
-            _ => self.client.get(format!("{}{path_and_query}", self.site)),
-        };
-        let Ok(response) = request.timeout(Duration::from_secs(60)).send().await else { return Answered::Refused };
-        let status = response.status().as_u16();
-        let headers = kept_headers(response.headers().iter().map(|(name, value)| (name.as_str().to_string(), value.to_str().unwrap_or_default().to_string())));
-        if response.content_length().is_some_and(|length| length > MAX_ANSWER_BYTES as u64) {
-            return too_large();
-        }
-        match crate::common::http::read_capped(response, MAX_ANSWER_BYTES).await {
-            Ok(body) if !body.truncated => Answered::Response { status, headers, body: Bytes::from(body.bytes) },
-            Ok(_) => too_large(),
-            Err(_) => Answered::Refused,
-        }
+        screen_file(&self.client, &self.site, method, path_and_query).await
+    }
+}
+
+/// A file of the screen (`path_and_query`, one [`is_screen_file`] passed), from the app's own
+/// site `site`: what a page the server draws the screen in is given of it (this page, and a
+/// design's: `design::view`).
+pub(super) async fn screen_file(client: &reqwest::Client, site: &str, method: &str, path_and_query: &str) -> Answered {
+    let request = match method {
+        "HEAD" => client.head(format!("{site}{path_and_query}")),
+        _ => client.get(format!("{site}{path_and_query}")),
+    };
+    let Ok(response) = request.timeout(Duration::from_secs(60)).send().await else { return Answered::Refused };
+    let status = response.status().as_u16();
+    let headers = kept_headers(response.headers().iter().map(|(name, value)| (name.as_str().to_string(), value.to_str().unwrap_or_default().to_string())));
+    if response.content_length().is_some_and(|length| length > MAX_ANSWER_BYTES as u64) {
+        return too_large();
+    }
+    match crate::common::http::read_capped(response, MAX_ANSWER_BYTES).await {
+        Ok(body) if !body.truncated => Answered::Response { status, headers, body: Bytes::from(body.bytes) },
+        Ok(_) => too_large(),
+        Err(_) => Answered::Refused,
     }
 }
 
@@ -340,7 +347,7 @@ const PROXIED: &str = include_str!("../../../../deploy/proxy-routes.json");
 /// the page's requests to the site carry no one's credentials, and a server that runs
 /// without sign-in takes such a request as its operator. A path spelled so that it could
 /// be read as another (`%`, `\`, `//`, a `.` or `..` part) is refused whole.
-fn is_screen_file(path: &str) -> bool {
+pub(super) fn is_screen_file(path: &str) -> bool {
     let table: Value = serde_json::from_str(PROXIED).unwrap_or(Value::Null);
     let mut prefixes: Vec<String> = table
         .get("routes")
@@ -367,7 +374,7 @@ fn kept_headers(headers: impl Iterator<Item = (String, String)>) -> Vec<(String,
     headers.filter(|(name, _)| !DROPPED.contains(&name.to_ascii_lowercase().as_str())).collect()
 }
 
-fn not_found() -> Answered {
+pub(super) fn not_found() -> Answered {
     Answered::Response { status: 404, headers: vec![("content-type".to_string(), "text/plain".to_string())], body: Bytes::from_static(b"not found") }
 }
 

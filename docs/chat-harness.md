@@ -283,6 +283,7 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 - 会話の列では、ページの行は「右に開く」だけになり、会話の中では動かしません。
 - 利用者はデザイン領域で、文字だけの要素を直接書き換え、ページが宣言したつまみ (`<script type="application/json" id="design-tweaks">`) を動かせます。残すと、写しではなくモデルの書いたページに同じ変更を当て、`POST /api/fs/ai/chat/sessions/:id/designs` で新しい版にします (モデルを通さない)。
 - ページの `chat:<id>` の画像は、デザイン領域が会話から読んで `data:` にして描きます。PDF はデザイン領域の枠の印刷 (`allow-modals`) です。
+- `design_create`・`design_update` は、出したページをデザイン領域が描くとおりに撮った絵を `llm_images` で返します (`design_view.rs`、design-capture-for-model-2026-12-01.md)。ハーネスは `chat:<id>` の画像を `data:` に入れてから、アプリの口 `DesignViews` に描かせます。fs はサーバーのブラウザで画面の `/design-view` に写し (`staticDesignDocument`) を作らせ、書き出しと同じ `draw_static` で描きます。撮れなくても道具は成功し、理由を言葉で返します。シミュレーションは撮りません (スクリプトを抜くと何も動かない)。
 
 ### ブラウザ操作 (`browser_*`) と視覚的自己検証 (`browser_preview_html`)
 

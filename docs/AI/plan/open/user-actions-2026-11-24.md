@@ -21,6 +21,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U20 | 答えが終わったあと、入力欄に次の入力の候補が薄く出て、Tab (指の画面はチップ) で入るか | `chat-input-suggestion-2026-11-28.md` (7) | |
 | U21 | `yt_dlp_download` で 256 MiB を超える動画を頼み、会話に出て再生できるか (前は 291 MB の動画が会話に入らなかった) | `chat-large-tool-files-2026-11-25.md` (7) | |
 | U22 | .glb を dev の画面で開く: チャットで 3D を作った `generated-1.glb` を会話の中で開く、エクスプローラの `AK-47.glb`・`p230.glb` を開く。どちらも 3D で見えるか (会話のファイルの形は 12-01 に実物の Chromium で確かめた) | `glb-detached-asset-url-2026-12-01.md` (G4) | |
+| U23 | dev のチャットで Qwen にデザインを作らせ・直させる (dev の backend を 12-01 の版にしてから): `design_create`・`design_update` の結果に絵が付き、モデルが `browser_preview_html` を呼ばずに直すか。会話のブラウザの欄が置き換わらないか。`chat:<id>` の画像を使うデザインで、絵に画像が入っているか (実物の Chromium と dev の画面での描画は 12-01 に試験で確かめた) | `design-capture-for-model-2026-12-01.md` (D7) | |
 
 ## 声・音楽 (マイク・耳・ほかの機械)
 

@@ -64,6 +64,8 @@ pub struct ChatContext {
     pub code_files: Arc<dyn CodeFiles>,
     /// The copy of a picture a model is shown (`ImageCopies`).
     pub images: Arc<dyn ImageCopies>,
+    /// The pictures of a design as the design area draws it (`DesignViews`).
+    pub designs: Arc<dyn DesignViews>,
     /// AI-Router's web search for the turn's AI-Router token (`RouterSearch`):
     /// none where the app calls no AI-Router for it. Asked only when AI-Router
     /// said the token may use it (`search_way`).
@@ -202,4 +204,33 @@ pub trait ImageCopies: Send + Sync {
     /// A small copy of a picture fetched from the web as WebP; `coder` is what
     /// its bytes are (`sniffed_coder`).
     async fn copy_thumbnail(&self, bytes: Vec<u8>, coder: &'static str) -> Result<ImageCopy, String>;
+}
+
+/// The pictures of a design as the user sees it on the design area: the copy
+/// the screen draws (without its scripts), drawn by the app's browser in a
+/// page of its own (design-capture-for-model-2026-12-01.md). What
+/// `design_create` and `design_update` show the model of the page they made.
+#[async_trait::async_trait]
+pub trait DesignViews: Send + Sync {
+    /// `html`, its `chat:<id>` pictures already put in as `data:` URLs, drawn
+    /// for `uid`. The error is why it could not be (said to the model).
+    async fn draw(&self, uid: u32, html: &str) -> Result<DesignShots, String>;
+}
+
+/// A design drawn: its pictures (PNG, the first sheets or the top of the
+/// page), and what of the design they show, in words for the model.
+#[derive(Debug, Clone, Default)]
+pub struct DesignShots {
+    pub pictures: Vec<Vec<u8>>,
+    pub shown: String,
+}
+
+/// Where the app lends no browser: a design is made, and not drawn.
+pub struct NoDesignViews;
+
+#[async_trait::async_trait]
+impl DesignViews for NoDesignViews {
+    async fn draw(&self, _: u32, _: &str) -> Result<DesignShots, String> {
+        Err("この環境にはデザインを描くブラウザがありません".to_string())
+    }
 }

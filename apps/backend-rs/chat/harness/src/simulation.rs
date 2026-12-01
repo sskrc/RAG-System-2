@@ -58,7 +58,8 @@ pub fn create_design_tool_definition() -> ToolDef {
     tool_def(
         DESIGN_TOOL,
         "デザイン (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚ものの資料) を 1 つの HTML として作り、チャットの右のデザイン領域に出します。\
-         利用者はそこで要素を指してコメントし、文字を直し、つまみで試し、PDF に書き出します。HTML は 200 KB までです。",
+         利用者はそこで要素を指してコメントし、文字を直し、つまみで試し、PDF に書き出します。HTML は 200 KB までです。\
+         結果には、デザイン領域が描くとおり (スクリプトなし) に撮った絵が付きます。",
         object_schema(
             json!({
                 "title": {"type": "string", "description": "デザインの題 (80 字まで)"},
@@ -72,7 +73,7 @@ pub fn create_design_tool_definition() -> ToolDef {
 pub fn update_design_tool_definition() -> ToolDef {
     tool_def(
         UPDATE_DESIGN_TOOL,
-        "design_create / design_update で出したデザインを差分編集し、新しい版として出し直します (200 KB まで)。",
+        "design_create / design_update で出したデザインを差分編集し、新しい版として出し直します (200 KB まで)。結果には、新しい版をデザイン領域が描くとおりに撮った絵が付きます。",
         object_schema(
             json!({
                 "source_id": {"type": "string", "description": "直す版の id (例: file_... または chat:file_...)"},
@@ -150,8 +151,19 @@ fn title_of_file(name: &str) -> String {
     }
 }
 
+/// What a page is: a simulation, which runs when the user presses the button,
+/// or a design, which the design area draws without its scripts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageKind {
+    Simulation,
+    Design,
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn save_simulation_page(
     state: &ChatContext,
+    uid: u32,
+    kind: PageKind,
     call: &ToolCall,
     step: usize,
     turn: Option<&TurnRecord>,
@@ -179,15 +191,24 @@ pub async fn save_simulation_page(
     if !state.chat_files.write_bytes(&turn.session_id, &attachment_id, html.as_bytes()).await {
         return Err(ToolError::final_error("シミュレーションを保存できませんでした"));
     }
-    let mut content = format!(
-        "シミュレーション「{title}」を会話に出しました (id: {attachment_id}, {} バイト)。利用者が「動かす」を押すと動きます。何が動くかを、答えの中で短く説明してください。",
-        html.len()
-    );
+    // A design is shown to the model as the design area draws it (design-capture-for-model-2026-12-01.md);
+    // a simulation without its scripts would draw nothing of what it is.
+    let (mut content, images) = match kind {
+        PageKind::Simulation => (
+            format!("シミュレーション「{title}」を会話に出しました (id: {attachment_id}, {} バイト)。利用者が「動かす」を押すと動きます。何が動くかを、答えの中で短く説明してください。", html.len()),
+            Vec::new(),
+        ),
+        PageKind::Design => {
+            let (images, seen) = crate::design_view::design_view(state, uid, turn, html).await;
+            (format!("デザイン「{title}」をデザイン領域に出しました (id: {attachment_id}, {} バイト)。{seen}", html.len()), images)
+        }
+    };
     if let Some(note) = external_use_note(html) {
         content.push('\n');
         content.push_str(note);
     }
     let mut result = ToolResult::ok(&call.name, &call.id, step, content);
+    result.llm_images = images;
     // The version it was made from, so the screen can line the versions of one
     // design up (design-workspace-2026-11-23.md D1). A new page has none.
     let mut simulation = json!({"id": attachment_id, "title": title, "size": html.len()});
@@ -204,6 +225,49 @@ pub async fn create_simulation_impl(
     step: usize,
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, ToolError> {
+    create_page_impl(state, 0, PageKind::Simulation, call, step, turn).await
+}
+
+pub async fn update_simulation_impl(
+    state: &ChatContext,
+    uid: u32,
+    call: &ToolCall,
+    step: usize,
+    turn: Option<&TurnRecord>,
+) -> Result<ToolResult, ToolError> {
+    update_page_impl(state, uid, PageKind::Simulation, call, step, turn).await
+}
+
+/// `design_create`: a page filed as a simulation's is, shown to the model as drawn.
+pub async fn create_design_impl(
+    state: &ChatContext,
+    uid: u32,
+    call: &ToolCall,
+    step: usize,
+    turn: Option<&TurnRecord>,
+) -> Result<ToolResult, ToolError> {
+    create_page_impl(state, uid, PageKind::Design, call, step, turn).await
+}
+
+/// `design_update`: a new version of a design, shown to the model as drawn.
+pub async fn update_design_impl(
+    state: &ChatContext,
+    uid: u32,
+    call: &ToolCall,
+    step: usize,
+    turn: Option<&TurnRecord>,
+) -> Result<ToolResult, ToolError> {
+    update_page_impl(state, uid, PageKind::Design, call, step, turn).await
+}
+
+async fn create_page_impl(
+    state: &ChatContext,
+    uid: u32,
+    kind: PageKind,
+    call: &ToolCall,
+    step: usize,
+    turn: Option<&TurnRecord>,
+) -> Result<ToolResult, ToolError> {
     let title = field_str(&call.arguments, "title").map(|text| text.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     if title.is_empty() {
         return Err("title is required".into());
@@ -213,12 +277,13 @@ pub async fn create_simulation_impl(
     if html.trim().is_empty() {
         return Err("html is required".into());
     }
-    save_simulation_page(state, call, step, turn, &title, html, None).await
+    save_simulation_page(state, uid, kind, call, step, turn, &title, html, None).await
 }
 
-pub async fn update_simulation_impl(
+async fn update_page_impl(
     state: &ChatContext,
     uid: u32,
+    kind: PageKind,
     call: &ToolCall,
     step: usize,
     turn: Option<&TurnRecord>,
@@ -273,7 +338,7 @@ pub async fn update_simulation_impl(
     let title = trim_text(&title, TITLE_MAX_CHARS);
     // The source as the conversation's store files it (`file_…` before the turn
     // ends, the attachment's own id after), so it matches the id its own event holds.
-    save_simulation_page(state, call, step, turn, &title, &html, Some(&row.id)).await
+    save_simulation_page(state, uid, kind, call, step, turn, &title, &html, Some(&row.id)).await
 }
 
 #[cfg(test)]
@@ -317,6 +382,70 @@ mod tests {
         let id = event["simulation"]["id"].as_str().unwrap();
         assert_eq!(chat.files.made(), 1);
         assert_eq!(chat.files.bytes_of("s1", id).as_deref(), Some(html.as_bytes()), "the page is filed under its id");
+    }
+
+    /// What the app's browser is asked to draw, and the picture it gives back.
+    struct DrawnDesigns {
+        asked: std::sync::Mutex<Vec<(u32, String)>>,
+        fails: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl DesignViews for DrawnDesigns {
+        async fn draw(&self, uid: u32, html: &str) -> Result<DesignShots, String> {
+            self.asked.lock().unwrap().push((uid, html.to_string()));
+            if self.fails {
+                return Err("ブラウザが無効です".to_string());
+            }
+            Ok(DesignShots { pictures: vec![b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec()], shown: "ページ全体".to_string() })
+        }
+    }
+
+    /// design-capture-for-model-2026-12-01.md: a design comes back with its picture as
+    /// the design area draws it (the conversation's pictures it names put in), a new
+    /// version too, and a simulation with none.
+    #[tokio::test]
+    async fn a_design_is_shown_to_the_model_as_the_design_area_draws_it() {
+        let mut chat = test_chat();
+        let designs = Arc::new(DrawnDesigns { asked: Default::default(), fails: false });
+        chat.context.designs = designs.clone();
+        chat.context.images = Arc::new(crate::testing::FakeImages);
+        // The memory store finds a file by its message: the turn's message is named as its conversation.
+        let turn = TurnRecord { session_id: "s1".to_string(), assistant_message_id: "s1".to_string() };
+        let picture = "file_cat";
+        chat.files.attach(0, "s1", picture, "cat.png", "image/png", b"\x89PNG\r\n\x1a\n");
+        let html = format!("<!doctype html><h1>LP</h1><img src=\"chat:{picture}\"><img src=\"chat:file_none\">");
+        let design = ToolCall { id: "d1".to_string(), name: DESIGN_TOOL.to_string(), arguments: json!({"title": "LP", "html": html}) };
+        let made = create_design_impl(&chat.context, 0, &design, 1, Some(&turn)).await.unwrap();
+        assert_eq!(made.llm_images.len(), 1, "{}", made.content);
+        assert!(made.content.contains("デザイン領域に出しました") && made.content.contains("1 枚") && made.content.contains("ページ全体"), "{}", made.content);
+        assert!(made.content.contains("1 件は見つからない"), "the picture not found is said: {}", made.content);
+        let (uid, drawn) = designs.asked.lock().unwrap()[0].clone();
+        assert_eq!(uid, 0);
+        assert!(drawn.contains("src=\"data:image/png;base64,iVBORw0KGgo=\"") && drawn.contains("chat:file_none"), "{drawn}");
+        let id = made.into_event()["simulation"]["id"].as_str().unwrap().to_string();
+        assert_eq!(chat.files.bytes_of("s1", &id).as_deref(), Some(html.as_bytes()), "the page is filed as written, its pictures by id");
+
+        let update = ToolCall { id: "d2".to_string(), name: UPDATE_DESIGN_TOOL.to_string(), arguments: json!({"source_id": format!("chat:{id}"), "edits": [{"search": "LP", "replace": "料金"}]}) };
+        let updated = update_design_impl(&chat.context, 0, &update, 2, Some(&turn)).await.unwrap();
+        assert_eq!(updated.llm_images.len(), 1);
+        assert!(designs.asked.lock().unwrap()[1].1.contains("<h1>料金</h1>"));
+
+        let simulation = create_simulation_impl(&chat.context, &call(json!({"title": "振り子", "html": "<canvas></canvas>"})), 3, Some(&turn)).await.unwrap();
+        assert!(simulation.llm_images.is_empty() && simulation.content.contains("動かす"));
+        assert_eq!(designs.asked.lock().unwrap().len(), 2, "a simulation is not drawn");
+    }
+
+    #[tokio::test]
+    async fn a_design_that_could_not_be_drawn_is_made_all_the_same() {
+        let mut chat = test_chat();
+        chat.context.designs = Arc::new(DrawnDesigns { asked: Default::default(), fails: true });
+        let turn = TurnRecord { session_id: "s1".to_string(), assistant_message_id: "m1".to_string() };
+        let design = ToolCall { id: "d1".to_string(), name: DESIGN_TOOL.to_string(), arguments: json!({"title": "LP", "html": "<h1>LP</h1>"}) };
+        let made = create_design_impl(&chat.context, 1000, &design, 1, Some(&turn)).await.unwrap();
+        assert!(made.error.is_none() && made.llm_images.is_empty());
+        assert!(made.content.contains("撮れませんでした (ブラウザが無効です)"), "{}", made.content);
+        assert_eq!(chat.files.made(), 1, "the page is in the conversation");
     }
 
     #[test]

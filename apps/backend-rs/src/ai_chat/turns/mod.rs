@@ -107,6 +107,10 @@ pub struct Turns {
     pub pictures: Arc<dyn ai_harness::ImageCopies>,
     /// Whether there is such a child (`view_image` is offered only then).
     pub sees_pictures: bool,
+    /// What draws a design for the model that made it (`engine::FsDesigns`, the
+    /// app's browser: design-capture-for-model-2026-12-01.md). Elsewhere
+    /// `NoDesignViews`, and a design is made without a picture.
+    pub designs: Arc<dyn ai_harness::DesignViews>,
     /// Whether the media programs (ffmpeg, yt-dlp) run confined: as a converter's
     /// user of its own, with no network of the server's, out of reach of the
     /// server's data. Only a server that runs as root, on a machine with the
@@ -163,22 +167,38 @@ pub enum Full {
 impl Turns {
     /// `hidden`: the places the stdio MCP servers do not see (what the backend
     /// hides from the converters). `pictures`: what makes the copy of a picture a
-    /// model is shown, when the machine has it.
-    pub fn new(clients: ChatClients, config: &Config, liveness: self::liveness::Liveness, hidden: Vec<PathBuf>, pictures: Option<Arc<dyn ai_harness::ImageCopies>>) -> Arc<Self> {
+    /// model is shown, when the machine has it. `designs`: what draws a design for
+    /// the model, when the app has a browser.
+    pub fn new(
+        clients: ChatClients,
+        config: &Config,
+        liveness: self::liveness::Liveness,
+        hidden: Vec<PathBuf>,
+        pictures: Option<Arc<dyn ai_harness::ImageCopies>>,
+        designs: Option<Arc<dyn ai_harness::DesignViews>>,
+    ) -> Arc<Self> {
         // SAFETY: no arguments.
         let root = unsafe { libc::geteuid() } == 0;
         let confined = confines_children(root, crate::common::converter::can_start);
-        Self::made(clients, config, liveness, hidden, pictures, confined)
+        Self::made(clients, config, liveness, hidden, pictures, designs, confined)
     }
 
     /// [`Self::new`] for the tests, which do not run as root: whether the media
     /// programs are taken to be confined is the test's to say.
     #[cfg(test)]
     pub fn for_tests(clients: ChatClients, config: &Config, liveness: self::liveness::Liveness, pictures: Option<Arc<dyn ai_harness::ImageCopies>>, confines_children: bool) -> Arc<Self> {
-        Self::made(clients, config, liveness, Vec::new(), pictures, confines_children)
+        Self::made(clients, config, liveness, Vec::new(), pictures, None, confines_children)
     }
 
-    fn made(clients: ChatClients, config: &Config, liveness: self::liveness::Liveness, hidden: Vec<PathBuf>, pictures: Option<Arc<dyn ai_harness::ImageCopies>>, confines_children: bool) -> Arc<Self> {
+    fn made(
+        clients: ChatClients,
+        config: &Config,
+        liveness: self::liveness::Liveness,
+        hidden: Vec<PathBuf>,
+        pictures: Option<Arc<dyn ai_harness::ImageCopies>>,
+        designs: Option<Arc<dyn ai_harness::DesignViews>>,
+        confines_children: bool,
+    ) -> Arc<Self> {
         // What the machine says, from the settings; the harness reads no variable.
         let deployment: Arc<ai_harness::FixedDeployment> = Arc::new(config.harness.deployment(config.turns.card_ttl(), hidden));
         let chat = ChatState::new(deployment.clone());
@@ -196,6 +216,7 @@ impl Turns {
             confines_children,
             sandbox_ready: AtomicBool::new(false),
             pictures: pictures.unwrap_or_else(|| Arc::new(own::NoPictures)),
+            designs: designs.unwrap_or_else(|| Arc::new(ai_harness::NoDesignViews)),
             router_places: Mutex::default(),
             media_runs: Arc::new(Semaphore::new(config.turns.media_runs.max(1))),
             media_runs_of: Mutex::default(),

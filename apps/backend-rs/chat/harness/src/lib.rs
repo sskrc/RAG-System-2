@@ -63,6 +63,7 @@ pub mod chat_lookup;
 pub mod code_sandbox;
 #[cfg(test)]
 mod code_sandbox_tests;
+pub mod design_view;
 pub mod dispatch;
 pub mod followup;
 pub mod host_tools;

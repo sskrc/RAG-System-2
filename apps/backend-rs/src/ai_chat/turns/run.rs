@@ -207,6 +207,7 @@ pub async fn start(state: Engine, token: Caller, conversation: &str, body: TurnB
         own: Arc::new(own),
         code_files: Arc::new(NoStorage),
         images: turns.pictures.clone(),
+        designs: turns.designs.clone(),
     };
     let mut models = TurnModels::resolve(&ctx, Some(&model)).map_err(|_| Refusal::new("model_not_found"))?.with_thinking(body.thinking).with_thinking_level(body.thinking_level);
     // The turn that tells the model of an answered card runs on the row the card

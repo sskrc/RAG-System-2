@@ -156,6 +156,17 @@ impl ai_harness::ImageCopies for FsPictures {
     }
 }
 
+/// What draws a design for the model that made it: this backend's browser, as the
+/// design area draws it (`design::view`, design-capture-for-model-2026-12-01.md).
+pub struct FsDesigns(crate::services::context::AppContext);
+
+#[async_trait::async_trait]
+impl ai_harness::DesignViews for FsDesigns {
+    async fn draw(&self, uid: u32, html: &str) -> std::result::Result<ai_harness::DesignShots, String> {
+        super::super::design::view::draw_design(&self.0, uid, html).await
+    }
+}
+
 /// What a turn can do as last worked out, and when (`Engine::heard`).
 type Heard = Arc<parking_lot::RwLock<Option<(std::time::Instant, Arc<ai_harness::capabilities::Capabilities>)>>>;
 
@@ -196,7 +207,7 @@ impl Engine {
         let files = Files::open(db.clone(), config.files.clone())?;
         let clients = rag_core::http::ChatClients::new().map_err(super::error::Error::Invalid)?;
         let liveness = Liveness::new(app.liveness.clone());
-        let turns = Turns::new(clients, &config, liveness, Vec::new(), Some(Arc::new(FsPictures)));
+        let turns = Turns::new(clients, &config, liveness, Vec::new(), Some(Arc::new(FsPictures)), Some(Arc::new(FsDesigns(app.clone()))));
         tracing::info!(media = turns.confines_children, "what the converters of this machine run for the chat's tools");
         Ok(Self { turns, db, files, settings, heard: Arc::default(), stop: tokio_util::sync::CancellationToken::new() })
     }

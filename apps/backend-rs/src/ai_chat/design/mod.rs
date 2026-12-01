@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 mod canvas;
 pub(crate) mod export;
+pub(crate) mod view;
 pub(crate) use canvas::{canvas_note, save_canvas_version, CanvasMade, CanvasRefusal};
 
 /// The lines the app puts under the design tools' own guides
@@ -53,7 +54,7 @@ const MAKING: [&str; 11] = [
     // The tweak controls.
     "つまみ: 利用者が動かして試せる見た目の変数 (差し色・余白・字の大きさ・角の丸みなど 2〜6 個) を、<head> の <script type=\"application/json\" id=\"design-tweaks\"> に JSON の配列で宣言します。1 つは {\"var\": \"--accent\", \"label\": \"差し色\", \"type\": \"color\", \"options\": [\"#2563eb\", \"#0f766e\", \"#b3412e\"]} (候補は 2〜8 個) か {\"var\": \"--space\", \"label\": \"余白\", \"type\": \"range\", \"min\": 8, \"max\": 48, \"step\": 4, \"unit\": \"px\"} です。宣言した変数は :root に置き、本文はその変数で書きます (変数を変えれば見た目が変わるように)。",
     // Checking one's own work.
-    "出したあと、browser_preview_html が使えるときは、それで開いてスクリーンショットを見て、重なり・はみ出し・切れ・読みにくい色を直してから答えます。この道具はプレビューの間ブラウザの外との通信を止めるので、外を読む書き方をしたページは崩れて写ります。先に約束 (a) に合わせてください。",
+    "design_create と design_update の結果には、デザイン領域が描くとおり (スクリプトなし) に撮った絵が付きます。その絵を見て、重なり・はみ出し・切れ・読みにくい色があれば design_update で直してから答えます。デザインを確かめるためにブラウザの道具 (browser_preview_html など) は使いません。外を読む書き方をした所は絵でも欠けるので、先に約束 (a) に合わせてください。",
     "講評を頼まれたら、目的との合い方・情報の階層・細部の仕上げ・使いやすさ・新しさの 5 つを 10 点で付け、それぞれの根拠と、残すもの・直すもの・すぐ効く直しを挙げます。",
     // Generated pictures.
     "generate_image の大きさは、道具の説明にある値から選びます (分からなければ 1024x1024)。",
