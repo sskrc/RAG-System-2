@@ -63,3 +63,5 @@
   入口で読めるが、並行の view_file の作業の場所なので触っていない。
 - 変換 (ffmpeg) は JPEG XR を読めない。`.jxr`・`.wdp` の変換は前と同じく失敗する。
 - JPEG XR の `.hdp`、HEIF の連続 (`.heics`) は足していない (依頼の外)。
+- 高品質 PNG だけが作れない写真 (原寸だけが上限を超える) は、巡回のたびに並べ直される (HEIC は前から。今は 5 形式も)。
+  `browser-unreadable-images-remaining-2026-12-01.md` (research、open) に分け、直し方は利用者に決めてもらう。
