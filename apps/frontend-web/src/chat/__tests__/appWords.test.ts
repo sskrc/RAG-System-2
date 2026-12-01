@@ -41,7 +41,7 @@ const SKIPPED = new Set(['node_modules', 'dist', 'out', '__tests__', 'types']);
  * (`ChatHost.tools`); the chat does not know one by its name.
  */
 const APP_TOOLS = [
-    'search_rag', 'search_files', 'list_files', 'list_chat_files', 'read_file', 'open_original_file', 'inspect_file', 'grep_files',
+    'search_rag', 'search_files', 'list_files', 'list_chat_files', 'read_file', 'open_original_file', 'view_file', 'inspect_file', 'grep_files',
     'edit_file_replace', 'edit_file_lines', 'write_file', 'move_file', 'delete_file', 'create_directory', 'photo_search',
     'save_chat_files', 'present_files',
 ];

@@ -241,7 +241,7 @@ fn the_harness_logs_through_tracing_and_does_not_print() {
 /// of them is left to it.
 fn app_word_findings(production: &str) -> Vec<(usize, String)> {
     let words = regex::Regex::new(
-        r"read_file|search_rag|search_files|write_file|edit_file|open_original_file|list_files|list_chat_files|inspect_file|grep_files|move_file|delete_file|create_directory|photo_search|save_chat_files|present_files|media_transcript|video_frames|yt_dlp|yt-dlp|ffmpeg|image_upscale|generate_image|generate_music|cover_music|transcribe_music|separate_audio|(?i:rag[-_ ]?system)|RAG/|ストレージ",
+        r"read_file|search_rag|search_files|write_file|edit_file|open_original_file|view_file|list_files|list_chat_files|inspect_file|grep_files|move_file|delete_file|create_directory|photo_search|save_chat_files|present_files|media_transcript|video_frames|yt_dlp|yt-dlp|ffmpeg|image_upscale|generate_image|generate_music|cover_music|transcribe_music|separate_audio|(?i:rag[-_ ]?system)|RAG/|ストレージ",
     )
     .unwrap();
     let mut found = Vec::new();

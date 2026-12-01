@@ -48,6 +48,7 @@ file_tools! {
     ListChatFiles,
     ReadFile,
     OpenOriginalFile,
+    ViewFile,
     InspectFile,
     GrepFiles,
     EditFileReplace,
@@ -95,9 +96,10 @@ impl FileTool {
             FileTool::SearchRag => FileToolFacts { sources: Sources::Kept, ..file_tool("search_rag", P::Files, Role::Reads) },
             FileTool::SearchFiles => file_tool("search_files", P::Files, Role::Reads),
             FileTool::ListFiles => file_tool("list_files", P::Files, Role::Reads),
-            FileTool::ListChatFiles => FileToolFacts { guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"], ..file_tool("list_chat_files", P::Files, Role::Reads) },
+            FileTool::ListChatFiles => FileToolFacts { guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・view_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"], ..file_tool("list_chat_files", P::Files, Role::Reads) },
             FileTool::ReadFile => FileToolFacts { guide: &["read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。"], ..file_tool("read_file", P::Files, Role::Reads) },
             FileTool::OpenOriginalFile => FileToolFacts { guide: &["検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。"], sources: Sources::Kept, ..file_tool("open_original_file", P::Files, Role::Reads) },
+            FileTool::ViewFile => FileToolFacts { guide: &["ファイルの見た目 (図・レイアウト・3D の形・基板・医用画像など) を確かめるときは view_file を使ってください。文書は page で頁を、どのファイルも region (画像に対する比率) で場所を選べ、選んだ場所は高い解像度で描き直されます。まず全体を見て、細かいところを region で見てください。画像は文脈を多く使うので、要るところだけを見てください。"], sources: Sources::Kept, ..file_tool("view_file", P::Files, Role::Reads) },
             FileTool::InspectFile => file_tool("inspect_file", P::Files, Role::Reads),
             FileTool::GrepFiles => FileToolFacts { guide: &["ファイル本文の字句 (識別子・設定キー・固有の文言) を探すときは grep_files を使ってください。結果の path:行番号 は read_file の start_line / edit_file_lines にそのまま使えます。意味で探すときは search_rag です。"], ..file_tool(GREP_TOOL_NAME, P::Files, Role::Reads) },
             FileTool::EditFileReplace => FileToolFacts {
@@ -142,6 +144,7 @@ impl FileTool {
             FileTool::ListChatFiles => host_defs::list_chat_files(),
             FileTool::ReadFile => host_defs::read_file(),
             FileTool::OpenOriginalFile => host_defs::open_original_file(),
+            FileTool::ViewFile => host_defs::view_file(),
             FileTool::InspectFile => host_defs::inspect_file(),
             FileTool::GrepFiles => host_defs::grep_files(),
             FileTool::EditFileReplace => host_defs::edit_file_replace(),
@@ -305,6 +308,7 @@ impl FsHost {
         FileTool::ListFiles => self.run_list_files(call, step).await,
         FileTool::ReadFile => self.run_read_file(call, step).await,
         FileTool::OpenOriginalFile => self.run_open_original_file(call, step).await,
+        FileTool::ViewFile => self.run_view_file(call, step).await,
         FileTool::GrepFiles => Ok(grep_files_impl(state, uid, &call.arguments, &call.id, step).await?),
         FileTool::InspectFile => self.run_inspect_file(call, step).await,
         FileTool::EditFileReplace => self.run_edit_file_replace(call, step).await,
@@ -534,6 +538,40 @@ impl FsHost {
             Some(inode.size),
             Some(inode.id),
         )];
+        result.source_count = Some(1);
+        Ok(result)
+    }
+
+    /// `view_file`: what a file looks like, a page and a part of it, as one picture
+    /// (chat-view-file-as-image-2026-12-01.md).
+    async fn run_view_file(&self, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+        let state = &self.state;
+        let uid = self.uid;
+        let session = self.turn.as_ref().map(|turn| turn.session_id.as_str());
+        let target = field_str_any(&call.arguments, &["target", "path", "file"])
+            .ok_or_else(|| "target is required".to_string())?;
+        let ask = super::view_file::ViewAsk::from_arguments(&call.arguments)?;
+        let query = field_str(&call.arguments, "query").unwrap_or("");
+        let row = self.row.as_deref();
+        if let Some(id) = reference_id(target) {
+            let file = super::chat_files::resolve(state, uid, session, id)?;
+            let content = super::view_file::view(state, uid, super::view_file::ViewTarget::Chat(&file), &file.name, &file.path, &file.extension(), &ask, query, row, self.language).await?;
+            let mut result = ToolResult::ok(&call.name, &call.id, step, format!("view_file: {target}\n\n{}", content.text));
+            result.llm_images = content.llm_images;
+            return Ok(result);
+        }
+        let inode = resolve_inode_by_path(state, target, uid).await?;
+        if inode.kind == FileKind::Directory {
+            return Err(directory_read_error(target).into());
+        }
+        // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
+        let readable = state.app.files.read(&inode).ok().ok_or_else(|| "file not found".to_string())?;
+        let path = readable.path().to_path_buf();
+        let content = super::view_file::view(state, uid, super::view_file::ViewTarget::Stored(&inode), &inode.name, &path, &file_ext_lower(&inode.name), &ask, query, row, self.language).await?;
+        let mut result = ToolResult::ok(&call.name, &call.id, step, format!("view_file: {target}\n\n{}", content.text));
+        result.llm_images = content.llm_images;
+        let shown = state.app.metadata.full_path(inode.id).unwrap_or_else(|_| target.to_string());
+        result.sources = vec![build_file_source(&shown, &inode.name, &inode.file_uuid, "file", Some(inode.size), Some(inode.id))];
         result.source_count = Some(1);
         Ok(result)
     }
@@ -1118,6 +1156,7 @@ pub(super) fn card_writes(tool: FileTool, pending: &Value) -> Option<Vec<String>
         | FileTool::ListChatFiles
         | FileTool::ReadFile
         | FileTool::OpenOriginalFile
+        | FileTool::ViewFile
         | FileTool::InspectFile
         | FileTool::GrepFiles
         | FileTool::PhotoSearch
@@ -1151,6 +1190,7 @@ pub(super) async fn execute_file_operation(state: &ServerChat, uid: u32, tool: F
         | FileTool::ListChatFiles
         | FileTool::ReadFile
         | FileTool::OpenOriginalFile
+        | FileTool::ViewFile
         | FileTool::InspectFile
         | FileTool::GrepFiles
         | FileTool::PhotoSearch
@@ -1501,7 +1541,7 @@ mod tests {
     #[test]
     fn the_searches_and_the_opened_file_are_the_answers_sources() {
         let kept: Vec<&str> = FileTool::ALL.iter().copied().filter(|tool| tool.host_spec().sources == Sources::Kept).map(FileTool::name).collect();
-        assert_eq!(kept, ["search_rag", "open_original_file"]);
+        assert_eq!(kept, ["search_rag", "open_original_file", "view_file"]);
         assert!(FileTool::ALL.iter().all(|tool| matches!(tool.host_spec().sources, Sources::Kept | Sources::Dropped)), "none is the answer's alone");
         let spec = serde_json::to_value(FileTool::SearchRag.host_spec()).unwrap();
         assert_eq!(spec["sources"], "kept", "the turn is told over the wire");

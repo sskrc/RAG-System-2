@@ -12,7 +12,7 @@ pub(super) fn read_tool_max_file_bytes() -> u64 {
 /// How much of an original image `open_original_file` will load to caption
 /// or attach it. Larger originals (RAW, huge TIFF scans) are refused rather
 /// than read whole into memory.
-const ORIGINAL_IMAGE_MAX_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const ORIGINAL_IMAGE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result<String, String> {
     use std::io::Read;

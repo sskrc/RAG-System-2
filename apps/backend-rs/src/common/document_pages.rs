@@ -10,6 +10,7 @@
 //! document's own bytes (security-review-2026-10-07.md SC-25).
 
 use crate::common::converter::{Converter, Workspace};
+use crate::common::view_region::Region;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -99,6 +100,169 @@ pub async fn draw_pages_async(path: std::path::PathBuf, extension: String, first
     tokio::task::spawn_blocking(move || draw_pages(&path, &extension, first, last, edge))
         .await
         .map_err(|error| format!("頁を描く処理が終わりませんでした: {error}"))?
+}
+
+/// The most a part of a page is magnified to: past it the picture of a small
+/// part is left smaller than the edge asked for, not drawn at a resolution no
+/// document holds.
+const MAX_DPI: f64 = 1200.0;
+
+/// A part of one page drawn.
+#[derive(Debug, Clone)]
+pub struct PagePart {
+    /// The page, from 1.
+    pub number: usize,
+    /// How many pages the document has.
+    pub total: usize,
+    /// A JPEG of the part, its longer side `edge` (less when the part is so
+    /// small that [`MAX_DPI`] holds it).
+    pub jpeg: Vec<u8>,
+    /// What the whole page says.
+    pub words: String,
+    /// The resolution it was drawn at, in dots per inch.
+    pub dpi: u32,
+}
+
+/// The part `region` (ratios of the page as it is shown, turned as the
+/// document says) of page `number` of the document at `path`, drawn anew at
+/// the resolution that makes its longer side `edge`: not cut from a picture of
+/// the whole page, so small words in it can be read
+/// (chat-view-file-as-image-2026-12-01.md V1). Blocking.
+pub fn draw_page_part(path: &Path, extension: &str, number: usize, region: Region, edge: u32) -> Result<PagePart, String> {
+    let extension = extension.trim_start_matches('.').to_ascii_lowercase();
+    if !can_draw(&extension) {
+        return Err(format!("{extension} の頁は描けません"));
+    }
+    let workspace = Workspace::new().map_err(|error| format!("作業場所を作れませんでした: {error}"))?;
+    let input = format!("input.{extension}");
+    workspace.copy_in(path, &input).map_err(|error| format!("文書を写せませんでした: {error}"))?;
+    if extension != "pdf" {
+        to_pdf(&workspace, &input)?;
+    }
+    let words = pdf_words(&workspace)?;
+    let total = words.len();
+    if total == 0 {
+        return Err("頁がありません".to_string());
+    }
+    let number = number.max(1);
+    if number > total {
+        return Err(format!("{number} 頁はありません (全 {total} 頁)"));
+    }
+    let (width, height) = page_points(&workspace, number)?;
+    let crop = Crop::of(region, width, height, edge);
+    let mut command = Converter::in_workspace("pdftoppm", &workspace);
+    command.args([
+        "-f",
+        &number.to_string(),
+        "-l",
+        &number.to_string(),
+        "-r",
+        &format!("{:.3}", crop.dpi),
+        "-x",
+        &crop.x.to_string(),
+        "-y",
+        &crop.y.to_string(),
+        "-W",
+        &crop.width.to_string(),
+        "-H",
+        &crop.height.to_string(),
+        "-singlefile",
+        "-jpeg",
+        "-jpegopt",
+        "quality=88",
+        "input.pdf",
+        "part",
+    ]);
+    let output = command.run_blocking(DRAW_LIMIT).map_err(|error| format!("pdftoppm {error}"))?;
+    if !output.status.success() {
+        return Err(format!("頁を描けませんでした: {}", last_line(&output.stderr)));
+    }
+    let jpeg = workspace.read("part.jpg", PAGE_MAX_BYTES).map_err(|error| format!("{number} 頁を読めませんでした: {error}"))?;
+    Ok(PagePart { number, total, jpeg, words: words[number - 1].clone(), dpi: crop.dpi.round() as u32 })
+}
+
+/// [`draw_page_part`] on a blocking thread.
+pub async fn draw_page_part_async(path: std::path::PathBuf, extension: String, number: usize, region: Region, edge: u32) -> Result<PagePart, String> {
+    tokio::task::spawn_blocking(move || draw_page_part(&path, &extension, number, region, edge))
+        .await
+        .map_err(|error| format!("頁を描く処理が終わりませんでした: {error}"))?
+}
+
+/// The size of page `number` of `input.pdf` in points, turned as it is shown:
+/// the page drawn at 72 dots per inch (a point a pixel), in grey, and its
+/// size read from the picture's head. poppler's own `pdfinfo` is not one of
+/// the converters' programs.
+fn page_points(workspace: &Arc<Workspace>, number: usize) -> Result<(f64, f64), String> {
+    let mut command = Converter::in_workspace("pdftoppm", workspace);
+    command.args(["-f", &number.to_string(), "-l", &number.to_string(), "-r", "72", "-gray", "-singlefile", "input.pdf", "size"]);
+    let output = command.run_blocking(DRAW_LIMIT).map_err(|error| format!("pdftoppm {error}"))?;
+    if !output.status.success() {
+        return Err(format!("頁の大きさを測れませんでした: {}", last_line(&output.stderr)));
+    }
+    let picture = workspace.read("size.pgm", PAGE_MAX_BYTES * 4).map_err(|error| format!("頁の大きさを測れませんでした: {error}"))?;
+    pnm_size(&picture).map(|(width, height)| (f64::from(width), f64::from(height))).ok_or_else(|| "頁の大きさを測れませんでした".to_string())
+}
+
+/// The width and height a binary PNM's head (`P5\n<w> <h>\n<max>\n`) gives,
+/// comments (`#` to the end of the line) left out.
+fn pnm_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let head = bytes.get(..bytes.len().min(512))?;
+    if !head.starts_with(b"P5") && !head.starts_with(b"P6") {
+        return None;
+    }
+    let mut fields = Vec::new();
+    let mut at = 2;
+    while fields.len() < 2 && at < head.len() {
+        match head[at] {
+            b'#' => {
+                while at < head.len() && head[at] != b'\n' {
+                    at += 1;
+                }
+            }
+            byte if byte.is_ascii_digit() => {
+                let start = at;
+                while at < head.len() && head[at].is_ascii_digit() {
+                    at += 1;
+                }
+                fields.push(std::str::from_utf8(&head[start..at]).ok()?.parse::<u32>().ok()?);
+                continue;
+            }
+            byte if byte.is_ascii_whitespace() => {}
+            _ => return None,
+        }
+        at += 1;
+    }
+    match fields[..] {
+        [width, height] if width > 0 && height > 0 => Some((width, height)),
+        _ => None,
+    }
+}
+
+/// Where pdftoppm cuts a part of a page `width` × `height` points: the
+/// resolution that makes the part's longer side `edge` pixels (no more than
+/// [`MAX_DPI`]), and the part in pixels at it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Crop {
+    dpi: f64,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+impl Crop {
+    fn of(region: Region, width: f64, height: f64, edge: u32) -> Crop {
+        let longest = (region.width * width).max(region.height * height).max(1e-6);
+        let dpi = (f64::from(edge) * 72.0 / longest).min(MAX_DPI);
+        let scale = dpi / 72.0;
+        // poppler rounds a page's pixels up; the float's own error is not a pixel more.
+        let (page_width, page_height) = ((width * scale - 1e-6).ceil().max(1.0), (height * scale - 1e-6).ceil().max(1.0));
+        let x = (region.x * width * scale).floor().clamp(0.0, page_width - 1.0);
+        let y = (region.y * height * scale).floor().clamp(0.0, page_height - 1.0);
+        let part_width = (region.width * width * scale).round().clamp(1.0, page_width - x);
+        let part_height = (region.height * height * scale).round().clamp(1.0, page_height - y);
+        Crop { dpi, x: x as u32, y: y as u32, width: part_width as u32, height: part_height as u32 }
+    }
 }
 
 /// `input` made `input.pdf` by soffice, in the workspace. Its profile is new,
@@ -219,6 +383,54 @@ mod tests {
         assert_eq!(pages.total, 1);
         assert!(pages.pages[0].jpeg.starts_with(&[0xFF, 0xD8]), "a JPEG");
         assert!(pages.pages[0].words.contains("Hello office pages"), "{}", pages.pages[0].words);
+    }
+
+    #[test]
+    fn a_pnm_head_gives_its_size() {
+        assert_eq!(pnm_size(b"P5\n595 842\n255\n\0\0"), Some((595, 842)));
+        assert_eq!(pnm_size(b"P5 # poppler\n12\n34 255\n"), Some((12, 34)));
+        assert_eq!(pnm_size(b"P6\n# c\n7 9\n255\n"), Some((7, 9)));
+        assert_eq!(pnm_size(b"\xFF\xD8 not one"), None);
+        assert_eq!(pnm_size(b"P5\n0 10\n255\n"), None);
+    }
+
+    /// The part's longer side is the edge: a quarter of an A4 page is drawn
+    /// at twice the resolution of the whole page.
+    #[test]
+    fn a_part_is_drawn_at_the_resolution_that_fills_the_edge() {
+        let whole = Crop::of(Region::WHOLE, 595.0, 842.0, 1024);
+        assert_eq!(whole.height, 1024);
+        assert_eq!((whole.x, whole.y), (0, 0));
+        let quarter = Crop::of(Region { x: 0.5, y: 0.5, width: 0.5, height: 0.5 }, 595.0, 842.0, 1024);
+        assert!((quarter.dpi - whole.dpi * 2.0).abs() < 1e-9, "{quarter:?} {whole:?}");
+        assert_eq!(quarter.height, 1024);
+        assert_eq!(quarter.x, (0.5 * 595.0 * quarter.dpi / 72.0).floor() as u32);
+        // A tiny part stops at the most resolution, smaller than the edge.
+        let tiny = Crop::of(Region { x: 0.0, y: 0.0, width: 0.01, height: 0.01 }, 595.0, 842.0, 1024);
+        assert_eq!(tiny.dpi, MAX_DPI);
+        assert!(tiny.width < 1024 && tiny.width >= 1);
+        // The part never passes the page's edge.
+        let edge = Crop::of(Region { x: 0.9, y: 0.9, width: 0.1, height: 0.1 }, 595.0, 842.0, 1024);
+        let page = (595.0 * edge.dpi / 72.0 - 1e-6).ceil() as u32;
+        assert!(edge.x + edge.width <= page, "{edge:?}");
+    }
+
+    /// A part of a real PDF's page: where the machine has poppler.
+    #[test]
+    fn a_part_of_a_pdfs_page_comes_out_as_a_picture() {
+        if !crate::common::converter::can_start() || which("pdftoppm").is_none() || which("pdftotext").is_none() {
+            return;
+        }
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pages").unwrap();
+        let path = dir.path().join("doc");
+        std::fs::write(&path, crate::common::document_text::pdf_saying("Hello part")).unwrap();
+        let part = draw_page_part(&path, "pdf", 1, Region { x: 0.0, y: 0.0, width: 0.5, height: 0.25 }, 600).unwrap();
+        assert_eq!((part.number, part.total), (1, 1));
+        assert!(part.jpeg.starts_with(&[0xFF, 0xD8]), "a JPEG");
+        let picture = image::load_from_memory(&part.jpeg).unwrap();
+        assert_eq!(picture.width().max(picture.height()), 600, "{}x{}", picture.width(), picture.height());
+        assert!(part.words.contains("Hello part"));
+        assert!(draw_page_part(&path, "pdf", 2, Region::WHOLE, 600).unwrap_err().contains("2 頁はありません"));
     }
 
     fn which(program: &str) -> Option<std::path::PathBuf> {

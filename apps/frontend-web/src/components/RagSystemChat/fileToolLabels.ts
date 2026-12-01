@@ -13,6 +13,7 @@ export const FILE_TOOL_LABELS: Readonly<Record<string, { ja: string; en: string 
     list_chat_files: { ja: "会話のファイルを見る", en: "List the conversation's files" },
     read_file: { ja: "ファイルを読む", en: "Read a file" },
     open_original_file: { ja: "元のファイルを開く", en: "Open the original file" },
+    view_file: { ja: "ファイルの見た目を見る", en: "Look at a file" },
     inspect_file: { ja: "ファイルを調べる", en: "Inspect a file" },
     grep_files: { ja: "ファイルの中を検索", en: "Search inside files" },
     edit_file_replace: { ja: "ファイルを編集", en: "Edit a file" },

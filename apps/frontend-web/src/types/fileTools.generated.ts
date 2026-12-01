@@ -12,6 +12,7 @@ export const FILE_TOOLS: Readonly<Record<string, Pick<ChatToolInfo, 'class'>>> =
     list_chat_files: { class: 'read' },
     read_file: { class: 'read' },
     open_original_file: { class: 'read' },
+    view_file: { class: 'read' },
     inspect_file: { class: 'read' },
     grep_files: { class: 'read' },
     edit_file_replace: { class: 'edit_text' },

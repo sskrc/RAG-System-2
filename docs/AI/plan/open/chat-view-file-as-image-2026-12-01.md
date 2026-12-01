@@ -86,11 +86,11 @@
 | # | すること | 状態 |
 | --- | --- | --- |
 | P0 | dev の閉じ込めたブラウザで試す: WebGL (3D・STEP)・DICOM・ガーバーの zip・KiCad を描けるか、メモリ (cgroup) はどれだけか、E の判定で描き終わりが取れるか。ここで駄目なら C・E を直してから進む | |
-| V1 | `document_pages` に範囲と解像度: 比率の範囲を pdftoppm の切り抜きにし、長辺 1024 px になる解像度で描き直す | |
+| V1 | `document_pages` に範囲と解像度: 比率の範囲を pdftoppm の切り抜きにし、長辺 1024 px になる解像度で描き直す | ✅ `common::document_pages::draw_page_part` (頁の大きさは 72 dpi の灰色の PGM の頭から。`pdfinfo` は変換器の道具に無い)。画像の範囲は `image_copy::part_from_file` (長辺 4096 の写しから切る)。比率は `common::view_region::Region` |
 | V2 | `Tab` に「サーバーが答える」網の扱い: 起点 `rag-file-view.invalid` の要求を答える関数に渡し、ほかは失敗。中の iframe・worker のセッションにも同じ扱い (`follow_browser` が今 `Fetch.enable` を子に付けている所) | |
 | V3 | 画面に描くための道 `/file-view` (同じバンドルの中、アプリの殻・ログイン・ルーターの外): 本体の選び方は `planPreviewBody` と `chooseViewer` をそのまま使う。状態 (段階・本体の種類・ビューアの id・誤り・描いた範囲) をページの変数で返す | |
 | V4 | 1 つのファイルの読み取りの道を、利用者として内部で呼ぶ: 許す道の表 (GET・その uuid だけ)、権限の確かめ、書く道は失敗 | |
-| V5 | 道具 `view_file`: 定義・`FileTool`・案内・名前の正規表現・`chat:<id>` の一覧・1 行の試験。描き分け (B)・範囲の描き直し (ブラウザは画面の倍率を上げて撮る)・画像を受けない行の言葉・利用者ごとに 1 つずつ | |
+| V5 | 道具 `view_file`: 定義・`FileTool`・案内・名前の正規表現・`chat:<id>` の一覧・1 行の試験。描き分け (B)・範囲の描き直し (ブラウザは画面の倍率を上げて撮る)・画像を受けない行の言葉・利用者ごとに 1 つずつ | 途中: 道具の登録・欄・文書と画像の描き分け・画像を受けない行の言葉は入れた (`ai_chat/view_file.rs`)。ビューアの道は「まだ描けません」を返す |
 | V6 | `openAt` に `view` を足し、行に受ける欄を宣言: まず 3D (`ThreeDPreview`・STEP・X3D の向き)・ガーバー (表・裏)・DICOM (枚)。宣言と `props` のずれの試験 | |
 | V7 | dev で Qwen (`qwen3.8-27b`) と通す: 3D の向き・ガーバーの zip・DICOM・PDF の頁の一部・会話のファイル | |
 | V8 | 文書: `docs/AI_Chat.md` に道具・描き分け・自動で増える範囲・例外 (文書と画像)。prs | |
