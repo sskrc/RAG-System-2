@@ -1305,7 +1305,7 @@ packages:
 
   '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.10.0.tgz':
     resolution: {integrity: sha512-zHZCtvecdjwVED9deJQ/e0OJrb8ARdGXxxmJryth5WMDOA6mcT7UPu3LsfZL04mRlRUtO6GblBjaddAOWL0WYA==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.10.0.tgz}
-    version: 0.9.0
+    version: 0.10.0
 
   '@thaunknown/simple-peer@10.1.0':
     resolution: {integrity: sha512-xNM49v0rBbjIKrS9XNwXW3FFuGvsPGadFRWbBdLAY87pEJeo7V0dxyX6GBHP8UVlefffRedCLsjYXb6i8W9Ofg==}

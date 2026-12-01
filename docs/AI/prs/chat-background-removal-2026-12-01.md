@@ -8,7 +8,8 @@
 
 - **AI-Router v0.10.0 の取り込み** (C1): `ai-router-assets.manifest.json` を `assets-dist.py pin` で v0.10.0 に (crate の束 `0371afd5…`・
   型の tgz `03b7e7ee…`。向こうで 2 回作って同じバイトだったもの)。`package.json` の override・`apps/frontend-web/package.json`・
-  `pnpm-lock.yaml` (tgz の名前と integrity)・`Cargo.lock`・`CLAUDE.md` と `docs/assets-distribution.md` の版。
+  `pnpm-lock.yaml` (tgz の名前と integrity と `version`。`version` を 0.9.0 のまま残して demo の `pnpm install --frozen-lockfile` が
+  `ERR_PNPM_UNEXPECTED_PKG_CONTENT_IN_STORE` で落ち、後のコミットで直した)・`Cargo.lock`・`CLAUDE.md` と `docs/assets-distribution.md` の版。
   `Family`・`ServiceKind` を `_` 無しで挙げる `match` はこのリポジトリに無く、そのままコンパイルが通った。
 - **道具 `image_remove_background`** (`turns/cutout.rs`、新): 会話の画像 1 枚を `POST /v1/images/background-removal` に送り、
   答えの PNG を会話のファイル (`<元の名前>-nobg.png`・`-mask.png`、`Kind::Image`) にする。ジョブではなく 1 回の要求
