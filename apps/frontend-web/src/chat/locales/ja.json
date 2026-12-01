@@ -129,7 +129,8 @@
                 "search": "ウェブ検索",
                 "tts": "読み上げ",
                 "mesh-gen": "3D モデルの生成",
-                "video-gen": "動画の生成"
+                "video-gen": "動画の生成",
+                "background-removal": "画像の背景の除去"
             },
             "groups": {
                 "browser": {

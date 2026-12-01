@@ -129,7 +129,8 @@
                 "search": "Web search",
                 "tts": "Speech",
                 "mesh-gen": "3D model generation",
-                "video-gen": "Video generation"
+                "video-gen": "Video generation",
+                "background-removal": "Background removal"
             },
             "groups": {
                 "browser": {

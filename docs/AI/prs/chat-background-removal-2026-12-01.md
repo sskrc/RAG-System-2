@@ -20,6 +20,10 @@
 - **AI-Router が言ったことの通り道**: `Reachability::background_removal` (ハーネス、既定 `None`、`Arc` も転送)・
   `ChatReach::background_removal`・`Liveness::background_removal`・`ChatMedia::background_removal`。`mesh_engines` と同じ形。
 - 画面: `chatTools.generated.ts` (手で直す表) に行、`ja.json`・`en.json` に名前と説明。文書: `docs/AI_Chat.md`。
+- **能力の答えの `services`** (`chat/contract` の `RouterService`): `background-removal` を足した (`ALL` は 10)。無いと、道具は出るのに
+  チャットの能力の画面に背景の除去の状態が出なかった (demo に入れて `/api/fs/ai/chat/capabilities` を見て気づいた)。
+  `capabilities.generated.ts` は `AI_CHAT_WRITE_GENERATED=1 cargo test -p ai-host-contract --features ts` で書き直し、`ja.json`・`en.json` に
+  サービスの名前を足した。
 - 透過の画像の調査 (`transparent-image-generation-2026-12-01.md`) に、この道具で道ができたことを書いて done へ移した。
 
 ## 確かめたこと
@@ -29,4 +33,6 @@
   `ai_chat::turns` の 63 件と、足した 3 件 (`cutout.rs`: 欄を言ったものに照らす・定義が言ったモデルと出力を並べる・コードごとの文) が通る。
   `cargo test -p ai-harness --lib`: 299 件。
 - 画面: `tsc -p tsconfig.app.json --noEmit` 0 件、`src/chat` の vitest 117 ファイル・907 件。
+- `RouterService` を足したあと: clippy 0 件、`cargo test -p fs --lib ai_chat` 382 件、`-p ai-host-contract --features ts` 29 件、
+  `-p ai-harness --lib` 299 件、`tsc` 0 件、`src/chat` の vitest 907 件。
 - 本物の AI-Router を通した確かめは、dev・demo・新しいコンテナに入れたあと (plan の C7)。

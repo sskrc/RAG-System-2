@@ -89,7 +89,7 @@ context_length?: number, images?: boolean, thinking?: ThinkingSupport,
  */
 thinking_levels?: Array<ThinkingLevel>, tools?: boolean, };
 
-export type RouterService = "whisper" | "upscale" | "separation" | "image-gen" | "music" | "search" | "tts" | "mesh-gen" | "video-gen";
+export type RouterService = "whisper" | "upscale" | "separation" | "image-gen" | "music" | "search" | "tts" | "mesh-gen" | "video-gen" | "background-removal";
 
 export type ServiceState = "up" | "down" | "unknown" | "unavailable";
 

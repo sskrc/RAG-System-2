@@ -218,7 +218,7 @@ pub struct ServiceInfo {
 /// The services of AI-Router's the chat's tools call, spelled as AI-Router
 /// spells its kinds (`ServiceKind`): the transcripts, the high resolution, the
 /// separation of a recording, the pictures, the songs, the 3D models and the videos
-/// made, the speech, and the web search.
+/// made, the speech, the web search, and the pictures with their background taken away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
@@ -232,10 +232,11 @@ pub enum RouterService {
     Tts,
     MeshGen,
     VideoGen,
+    BackgroundRemoval,
 }
 
 impl RouterService {
-    pub const ALL: [RouterService; 9] = [Self::Whisper, Self::Upscale, Self::Separation, Self::ImageGen, Self::Music, Self::Search, Self::Tts, Self::MeshGen, Self::VideoGen];
+    pub const ALL: [RouterService; 10] = [Self::Whisper, Self::Upscale, Self::Separation, Self::ImageGen, Self::Music, Self::Search, Self::Tts, Self::MeshGen, Self::VideoGen, Self::BackgroundRemoval];
 
     /// AI-Router's kind of it.
     pub fn kind(self) -> ServiceKind {
@@ -249,6 +250,7 @@ impl RouterService {
             Self::Tts => ServiceKind::Tts,
             Self::MeshGen => ServiceKind::MeshGen,
             Self::VideoGen => ServiceKind::VideoGen,
+            Self::BackgroundRemoval => ServiceKind::BackgroundRemoval,
         }
     }
 
