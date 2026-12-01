@@ -28,6 +28,14 @@
 - AI-Router の TRELLIS.2 のエンジン (#22 の作者の自作のサーバー) のソースは手元に無い。仕様の表は「透明が無ければ BiRefNet」とだけ言い、重みは書いていない (`trellis2.md`)。背景除去だけを呼ぶ口は無い。
 - ZhengPeng7/BiRefNet (元の BiRefNet) の重みは MIT。
 
+## BiRefNet の重さ (公開の数字、2026-12-01 に読んだもの。手元では測っていない)
+
+- 標準 (Swin-L): 0.2B パラメータ。README のニュース: 1024x1024・FP16・RTX 4090 で 17 FPS、GPU メモリ 3.45 GB。
+  README の表 (要約から読んだ、条件の一部が不明): 推論のメモリ 4.8 GB / 3.5 GB、V100 で 384 ms (FP32) / 152 ms (FP16)。
+- lite (Swin-T): 44.4M パラメータ。メモリと時間の数字は書いていない。
+- HR (2048x2048 で学習): 0.2B パラメータ。2048 での時間とメモリは書いていない。
+- matting 版 (BiRefNet-matting・BiRefNet_HR-matting) の数字は読んでいない。
+
 ## 未確認
 
 - QwenImage2.1-V100 の ComfyUI に、背景を除くノード (BiRefNet など) が入るか・V100 で動くか。
