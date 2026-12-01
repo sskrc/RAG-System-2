@@ -17,6 +17,8 @@ interface GerberArchiveViewProps {
   filename: string;
   richMetadata: RichMetadata | null;
   shareToken?: string;
+  /** The side the board is shown from first (`PreviewOpenAt.view`: `top`, `bottom`). */
+  side?: 'top' | 'bottom';
 }
 
 /** A zip of Gerber files: the boards rendered, or the plain listing, on two tabs. */
@@ -28,6 +30,7 @@ const GerberArchiveView: React.FC<GerberArchiveViewProps> = ({
   filename,
   richMetadata,
   shareToken,
+  side,
 }) => {
   const { t } = useTranslation();
   return (
@@ -49,6 +52,7 @@ const GerberArchiveView: React.FC<GerberArchiveViewProps> = ({
             filename={filename}
             richMetadata={richMetadata}
             shareToken={shareToken}
+            initialSide={side}
           />
         ) : (
           <React.Suspense fallback={<div className="status-pane status-pane--filled"><Clock size={28} className="animate-spin" /></div>}>

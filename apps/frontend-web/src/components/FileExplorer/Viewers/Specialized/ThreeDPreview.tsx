@@ -6,6 +6,7 @@ import { Box, RotateCcw } from 'lucide-react';
 import { buildThumbnailUrl } from '../Common/fileUrls';
 import { useFileUrls } from '../Common/ShareContext';
 import { ASSET_REFERENCE_BASE, createAssetResolver, referenceDirectoryBase } from '../Common/siblings';
+import { cameraFor, viewDirection } from '../Common/viewDirection';
 import { fbxReferenceRemap, fbxRelativeTexturePaths } from './fbxTextureRefs';
 import { assertNoReservedFbxNames } from './fbxReservedNames';
 import { importUsd } from './usdImport';
@@ -22,6 +23,10 @@ interface ThreeDPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** Which way to look at the model (`PreviewOpenAt.view`: `front`, `top`, `iso`, …). */
+    view?: string;
+    /** Hold still: no turning by itself (the page the chat draws a file in). */
+    still?: boolean;
 }
 
 const DEBUG_3D = false;
@@ -55,7 +60,7 @@ interface Obj3MF {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, shareToken, view, still = false }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -130,7 +135,8 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
             controls.dampingFactor = 0.08;
             controls.rotateSpeed = 0.8;
             controls.zoomSpeed = 1.2;
-            controls.autoRotate = true;
+            // A view asked for, or a still picture, is not turned away from.
+            controls.autoRotate = !still && !viewDirection(view);
             controls.autoRotateSpeed = 1.0;
         }
         controlsRef.current = controls;
@@ -375,9 +381,13 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
             const finalBox = new THREE.Box3().setFromObject(boundsTarget);
             const finalSize = finalBox.getSize(new THREE.Vector3());
             camera.position.set(3, 2, 3);
+            const looked = cameraFor(view, [0, finalSize.y * 0.4, 0], [3, 2, 3]);
+            if (looked) camera.position.set(...looked);
             if (controls) {
                 controls.target.set(0, finalSize.y * 0.4, 0);
                 controls.update();
+            } else {
+                camera.lookAt(0, finalSize.y * 0.4, 0);
             }
 
             if (animations && animations.length > 0) {
@@ -901,7 +911,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
             // textures went with clearLoadedContent (threeHost.ts).
             host.dispose();
         };
-    }, [fileUuid, filename]);
+    }, [fileUuid, filename, view, still]);
 
     const handleResetView = () => {
         if (cameraRef.current && controlsRef.current) {

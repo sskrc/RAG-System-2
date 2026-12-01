@@ -6,6 +6,7 @@ import {
     viewerExtensionCoverage,
 } from '../Registry';
 import type { RichMetadata } from '../../richMetadata';
+import type { PreviewOpenAt, PreviewViewerContext } from '../../Preview/previewTypes';
 import { FILE_KIND_EXTENSIONS } from '../../../../utils/fileExtensions';
 import { mdxSong, mdxTextCorpus } from '../Audio/FmMusic/__tests__/mdxSniffCorpus';
 import { pmdSong, textCorpus } from '../Audio/FmMusic/__tests__/pmdSniffCorpus';
@@ -332,5 +333,44 @@ describe('FM music extensions', () => {
         for (const filename of ['model.pmd', 'slides.pps', 'bank.ppc', 'bank.pzi', 'bank.pvi', 'tracks.imf']) {
             expect(viewerCandidates(filename).some((viewer) => viewer.id === 'fm-music'), filename).toBe(false);
         }
+    });
+});
+
+/**
+ * What a row says it takes of `PreviewOpenAt` (`takes`) is what its `props`
+ * reads of it: the chat's `view_file` tells the model which of `page`,
+ * `seconds` and `view` the viewer used by `takes`
+ * (chat-view-file-as-image-2026-12-01.md). A row whose props change with a key
+ * takes it; a row that declares a key its props never read does not.
+ */
+describe('what a viewer takes of where to open it', () => {
+    const context = (openAt: PreviewOpenAt): PreviewViewerContext => ({
+        actualFileUuid: 'u',
+        actualFilename: 'f',
+        fileSizeBytes: 0,
+        isShareMode: false,
+        readOnly: true,
+        setIsDirty: () => {},
+        registerSaveHandler: () => () => {},
+        openAt,
+    });
+    const values: Required<Pick<PreviewOpenAt, 'page' | 'seconds' | 'view'>> = { page: 3, seconds: 7, view: 'top' };
+
+    it('is declared exactly when the props read it', () => {
+        const wrong: string[] = [];
+        for (const viewer of VIEWER_REGISTRY) {
+            // A row that hands the whole context on (the gzip wrapper, to its payload's
+            // viewer) takes what that viewer takes.
+            const probe = context({});
+            if (Object.values(viewer.props(probe)).includes(probe)) continue;
+            for (const key of ['page', 'seconds', 'view'] as const) {
+                const without = JSON.stringify(viewer.props(context({})));
+                const withKey = JSON.stringify(viewer.props(context({ [key]: values[key] })));
+                const reads = without !== withKey;
+                const declared = (viewer.takes ?? []).includes(key);
+                if (reads !== declared) wrong.push(`${viewer.id}: ${key} ${reads ? 'read but not declared' : 'declared but not read'}`);
+            }
+        }
+        expect(wrong).toEqual([]);
     });
 });

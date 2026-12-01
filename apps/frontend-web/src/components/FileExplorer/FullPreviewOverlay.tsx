@@ -87,6 +87,8 @@ interface FullPreviewOverlayProps {
     openAt?: PreviewOpenAt;
     /** A file outside the explorer (a conversation's), in place of `file`/`fileUuid`: only its bytes (`DetachedFile`). */
     detachedFile?: DetachedFile;
+    /** A still picture is taken of it (`PreviewViewerContext.still`): the chat's `view_file` page. */
+    still?: boolean;
 }
 
 const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
@@ -105,6 +107,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         videoStartMs = null,
         openAt,
         detachedFile,
+        still = false,
     } = props;
 
     // A file outside the explorer is named by a key no file of the explorer's
@@ -469,6 +472,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         registerSaveHandler: text.registerSaveHandler,
         openAt,
         detachedOffice,
+        still,
     };
     // The text editor writes the file itself, whoever opened the preview (the
     // server refuses a user who may not write it); another body has no text
@@ -516,6 +520,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         filename={actualFilename}
                         richMetadata={richMetadata}
                         shareToken={shareToken}
+                        side={openAt?.view === 'bottom' ? 'bottom' : openAt?.view === 'top' ? 'top' : undefined}
                     />
                 );
             case 'emulator':
@@ -667,6 +672,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             className={styles.previewBody}
                             data-preview-body={bodyLoading ? 'loading' : body.kind}
                             data-preview-viewer={!bodyLoading && body.kind === 'viewer' ? body.viewer.id : undefined}
+                            data-preview-takes={bodyLoading ? undefined : body.kind === 'viewer' ? (body.viewer.takes ?? []).join(',') : body.kind === 'gerber-archive' ? 'view' : ''}
                         >
                             {bodyLoading ? (
                                 <div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>

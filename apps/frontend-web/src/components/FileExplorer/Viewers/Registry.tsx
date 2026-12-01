@@ -25,6 +25,9 @@ export interface ViewerFileProps {
     shareParentUuid?: string;
 }
 
+/** The parts of `PreviewOpenAt` a viewer may take (`ViewerMatch.takes`). */
+export type ViewerOpenAtKey = 'page' | 'seconds' | 'view';
+
 /** What decides that a viewer takes a file. */
 interface ViewerMatch {
     id: string;
@@ -55,6 +58,13 @@ interface ViewerMatch {
     };
     /** The viewer can draw the file from bytes in hand (`ViewerBytesProps`): the gzip wrapper's payload. */
     fromBytes?: boolean;
+    /**
+     * Where to open the file that the viewer takes (`PreviewOpenAt`'s `page`,
+     * `seconds`, `view`): what its `props` reads of `openAt`. The chat's
+     * `view_file` tells the model which it used (chat-view-file-as-image-2026-12-01.md);
+     * the registry's test fails when this and `props` disagree.
+     */
+    takes?: readonly ViewerOpenAtKey[];
     /**
      * The viewer reads more of the file than its bytes, from the server's
      * routes of an explorer's file (its SQLite tables, its archive, its
@@ -116,6 +126,7 @@ const defineViewer = <L extends { readonly _result: unknown }>(
     test: row.test,
     sniff: row.sniff,
     fromBytes: row.fromBytes,
+    takes: row.takes,
     needsServer: row.needsServer,
     component: row.component as unknown as React.ComponentType<Record<string, unknown>>,
     props: (row as { props?: (context: PreviewViewerContext) => object }).props ?? (() => ({})),
@@ -356,6 +367,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('vox'),
         test: (name) => utils.isVoxFile(name),
         component: VoxPreview,
+        takes: ['view'],
+        props: (c) => ({ view: c.openAt?.view, still: c.still }),
     }),
     defineViewer({
         id: 'dxf',
@@ -565,6 +578,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('threeD'),
         test: (name) => utils.is3DFile(name),
         component: ThreeDPreview,
+        takes: ['view'],
+        props: (c) => ({ view: c.openAt?.view, still: c.still }),
     }),
     defineViewer({
         id: 'gcode',
@@ -608,6 +623,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: [...fromKinds('browserPlayableAudio'), 'webm'],
         test: (name, meta) => utils.isBrowserPlayableAudio(name) || utils.isWebmAudioOnly(name, meta),
         component: AudioAnalysisPlayer,
+        takes: ['seconds'],
         props: (c) => ({ startSeconds: c.openAt?.seconds }),
     }),
     defineViewer({
@@ -675,6 +691,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('pdf'),
         test: (name) => utils.isPdfFile(name),
         component: PdfPreview,
+        takes: ['page'],
         props: (c) => ({ page: c.openAt?.page }),
     }),
     defineViewer({

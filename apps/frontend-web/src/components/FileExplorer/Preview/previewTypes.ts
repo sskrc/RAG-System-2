@@ -52,6 +52,12 @@ export interface PreviewViewerContext {
   openAt?: PreviewOpenAt;
   /** A file outside the explorer that Collabora reads: where its WOPI is asked (`DetachedFile.office`). */
   detachedOffice?: string;
+  /**
+   * A still picture is taken of the preview (the page the chat draws a file
+   * in, chat-view-file-as-image-2026-12-01.md): a viewer that moves by itself
+   * (a model that turns) holds still.
+   */
+  still?: boolean;
 }
 
 /**

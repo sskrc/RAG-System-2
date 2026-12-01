@@ -46,6 +46,8 @@ interface GerberViewerProps {
     filename: string;
     richMetadata?: RichMetadata | null;
     shareToken?: string;
+    /** The side shown first (`PreviewOpenAt.view`: `top`, `bottom`). */
+    initialSide?: Side;
 }
 
 /**
@@ -153,14 +155,14 @@ const SvgMarkupBoard: React.FC<SvgMarkupProps<SVGSVGElement>> = ({ markup, ...pr
     return <svg ref={ref} {...props} />;
 };
 
-const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, shareToken }) => {
+const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, shareToken, initialSide = 'top' }) => {
     const { t } = useTranslation();
     const [stack, setStack] = useState<Stack | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
     const [mode, setMode] = useState<Mode>('board');
-    const [side, setSide] = useState<Side>('top');
+    const [side, setSide] = useState<Side>(initialSide);
     const [mask, setMask] = useState<PcbMaskColor>('green');
     const [finish, setFinish] = useState<PcbFinish>('hasl');
     const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());

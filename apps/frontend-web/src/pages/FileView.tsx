@@ -17,7 +17,9 @@ import type { DetachedFile, PreviewOpenAt } from '../components/FileExplorer/Pre
  * - `name` (the file's name), `size`, `mime`;
  * - where to open it (`PreviewOpenAt`): `page`, `seconds`, `view`.
  *
- * The server reads the body's state from `[data-preview-body]`.
+ * The server reads the body's state from `[data-preview-body]` (and which of
+ * `page`, `seconds`, `view` its viewer took, `data-preview-takes`). The preview
+ * is `still`: a viewer that moves by itself holds still for the picture.
  */
 const fileViewFromAddress = (search: string) => {
     const query = new URLSearchParams(search);
@@ -49,9 +51,9 @@ const fileViewFromAddress = (search: string) => {
 const FileView = () => {
     const { name, token, uuid, detached, openAt } = fileViewFromAddress(window.location.search);
     if (detached) {
-        return <FullPreviewOverlay filename={name} detachedFile={detached} openAt={openAt} isPersistent hideCloseButton onClose={() => {}} />;
+        return <FullPreviewOverlay filename={name} detachedFile={detached} openAt={openAt} still isPersistent hideCloseButton onClose={() => {}} />;
     }
-    return <FullPreviewOverlay fileUuid={uuid} filename={name} shareToken={token} openAt={openAt} isPersistent hideCloseButton onClose={() => {}} />;
+    return <FullPreviewOverlay fileUuid={uuid} filename={name} shareToken={token} openAt={openAt} still isPersistent hideCloseButton onClose={() => {}} />;
 };
 
 export default FileView;

@@ -6,6 +6,7 @@ import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { parseVox, voxGridFor, voxPlacements } from './voxParser';
 import styles from './VoxPreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
+import { cameraFor, viewDirection } from '../Common/viewDirection';
 
 // MagicaVoxel (.vox) viewer: minimal parser for the RIFF-style VOX format
 // (SIZE / XYZI / RGBA chunks, multiple models), rendered as instanced cubes
@@ -15,9 +16,13 @@ interface VoxPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** Which way to look at the voxels (`PreviewOpenAt.view`: `front`, `top`, `iso`, …). */
+    view?: string;
+    /** Hold still: no turning by itself (the page the chat draws a file in). */
+    still?: boolean;
 }
 
-const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken, view, still = false }) => {
     const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const mountRef = useRef<HTMLDivElement>(null);
@@ -104,6 +109,8 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken 
                 camera.far = Math.max(camera.far, maxDim * 4);
                 camera.updateProjectionMatrix();
                 camera.position.set(center.x + maxDim * 1.2, center.y + maxDim * 0.9, center.z + maxDim * 1.2);
+                const looked = cameraFor(view, [center.x, center.y, center.z], [camera.position.x, camera.position.y, camera.position.z]);
+                if (looked) camera.position.set(...looked);
                 camera.lookAt(center);
 
                 // Scene furniture rather than part of the model, so it takes
@@ -115,7 +122,8 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken 
 
                 controls.target.copy(center);
                 controls.enableDamping = true;
-                controls.autoRotate = true;
+                // A view asked for, or a still picture, is not turned away from.
+                controls.autoRotate = !still && !viewDirection(view);
                 controls.autoRotateSpeed = 1.2;
                 controls.update();
 
@@ -136,7 +144,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken 
             disposed = true;
             cleanup?.();
         };
-    }, [contentUrl]);
+    }, [contentUrl, view, still]);
 
     return (
         // The voxels are drawn in the file's own palette, so this rectangle is a
