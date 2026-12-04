@@ -115,6 +115,10 @@ pub struct Policy {
     /// (`approval_mode: full`, `always_allow`): the settings' (the composer's
     /// full access).
     pub skip_confirmation: bool,
+    /// Whether the reads on AI-Router's own rows (not an external API's) run
+    /// without a click: the settings' `ai_chat_confirm_router_reads` off
+    /// (Issue #24, github-issues-19-30-2026-12-04.md).
+    pub router_reads_unconfirmed: bool,
     /// How much a user may keep in the engine's files, in bytes; 0 is none.
     pub files_bytes: u64,
     /// How long a file is kept, in seconds.
@@ -143,6 +147,7 @@ impl Policy {
             tools,
             mcp_servers,
             skip_confirmation: settings.ai_chat_full_access_enabled,
+            router_reads_unconfirmed: !settings.ai_chat_confirm_router_reads,
             files_bytes: if settings.ai_chat_files_max_bytes_per_user == 0 { u64::MAX / 2 } else { settings.ai_chat_files_max_bytes_per_user },
             files_ttl_seconds: settings.ai_chat_engine_files_ttl_seconds,
         }

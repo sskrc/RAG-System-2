@@ -1,7 +1,7 @@
 import React, { useEffect, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRightToLine, CornerDownRight, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowRightToLine, CornerDownRight, MapPin, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { isImeComposing } from './ui/ime';
 import type { ChatModelOption, ContextUsage, PermissionMode, ThinkingChoice } from './chatTypes';
 import type { ChatComposerState } from './useChatComposer';
@@ -32,6 +32,10 @@ interface ChatComposerProps {
     permissionMode: PermissionMode;
     fullAccessAllowed: boolean;
     onTogglePermission: () => void;
+    /** The places the conversation writes under without a click (Issue #28). */
+    places?: readonly string[];
+    /** Opens the places' dialog; absent where they cannot be chosen (full access, no conversation yet, the admin's switch off). */
+    onEditPlaces?: () => void;
     /** The thinking steps, chosen in the model menu. */
     thinking: ThinkingChoice;
     contextUsage: ContextUsage | null;
@@ -74,6 +78,8 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     permissionMode,
     fullAccessAllowed,
     onTogglePermission,
+    places = [],
+    onEditPlaces,
     thinking,
     contextUsage,
     models,
@@ -225,6 +231,18 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         {full ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
                         <span className={styles.permissionLabel}>{full ? t('chat.permission.full') : t('chat.permission.ask')}</span>
                     </button>
+                    {onEditPlaces && !full && (
+                        <button
+                            type="button"
+                            className={controls.modeChip}
+                            onClick={onEditPlaces}
+                            aria-label={places.length > 0 ? t('chat.places.chipCount', { count: places.length }) : t('chat.places.chip')}
+                            title={places.length > 0 ? t('chat.places.chipHintSome', { places: places.join('、') }) : t('chat.places.chipHint')}
+                        >
+                            <MapPin size={14} />
+                            <span className={styles.permissionLabel}>{places.length > 0 ? t('chat.places.chipCount', { count: places.length }) : t('chat.places.chip')}</span>
+                        </button>
+                    )}
                     {offered && (
                         // The suggestion's key, and its button where there is no Tab (a phone).
                         <button

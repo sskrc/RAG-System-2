@@ -117,7 +117,7 @@ pub(crate) const MAX_WRITABLE_PLACES: usize = super::turns::request::MAX_WRITABL
 
 /// The folders as kept: absolute, normalized, each once, none under another
 /// (`/` alone when it is one of them). A path with `.` or `..` in it is refused.
-fn writable_places_of(asked: &[String]) -> Result<Vec<String>, Refusal> {
+pub(crate) fn writable_places_of(asked: &[String]) -> Result<Vec<String>, Refusal> {
     let mut places: Vec<String> = Vec::new();
     for place in asked.iter().map(|place| place.trim()).filter(|place| !place.is_empty()) {
         let bad = || Refusal(format!("書き込みを許すフォルダ「{place}」は、/ から始まるフォルダのパスにしてください (. や .. は使えません)。"));
@@ -348,7 +348,7 @@ pub(crate) fn create_schedule(state: &ServerChat, uid: u32, input: &ChatSchedule
 
 /// The schedule's conversation is named by it, as a title the user set (no run retitles it).
 fn keep_title(state: &ServerChat, uid: u32, session: &str, title: &str) {
-    let patch = crate::stores::ai_chat_store::SessionPatch { title: Some(title.to_string()), model_id: None, pinned: None };
+    let patch = crate::stores::ai_chat_store::SessionPatch { title: Some(title.to_string()), ..Default::default() };
     if let Err(error) = state.app.ai_chat_store.update_session(session, uid, &patch) {
         tracing::warn!(%error, "AI chat: a schedule's conversation could not be named");
     }
@@ -994,7 +994,7 @@ mod tests {
         let card = fields(run_schedule_tool(&state, 1000, ScheduleTool::Create, &preview(writing)));
         assert!(ai_harness::approval::owner_only(&card), "{card}");
         assert_eq!(card["approval_key"], "schedule:schedule_create:writes", "an \"always allow\" of the plain card does not reach it");
-        let everything = ai_harness::ApprovalPolicy { full_access: true, auto_kinds: ["schedule:schedule_create:writes".to_string()].into(), unattended: Some(ai_harness::approval::Unattended { writable: vec!["/".into()] }) };
+        let everything = ai_harness::ApprovalPolicy { full_access: true, auto_kinds: ["schedule:schedule_create:writes".to_string()].into(), unattended: Some(ai_harness::approval::Unattended { writable: vec!["/".into()] }), places: None };
         assert!(everything.holds(&card), "no policy runs it");
         assert!(card["preview"]["arguments"].as_str().unwrap().contains("/メモ"), "the card says where: {card}");
     }

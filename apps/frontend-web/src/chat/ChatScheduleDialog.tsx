@@ -13,13 +13,12 @@
 
 import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MapPinPlus, MessageSquare, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
+import { MessageSquare, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
 import { chatErrorMessage, useChatTransport } from './chatTransport';
-import { useChatHost } from './chatHost';
-import { HostPart } from './partScope';
 import { useChatModalLayer } from './ui/modalLayer';
 import type { ChatModelRow, ChatSchedule, ChatScheduleInput, ChatSchedules } from './types/chatApi.generated';
 import SelectMenu from './ui/SelectMenu';
+import ChatPlacesEditor from './ChatPlacesEditor';
 import { ChatPortal } from './chatLayer';
 import { controls } from './chatControls';
 import styles from './ChatScheduleDialog.module.css';
@@ -123,15 +122,6 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
         };
     }, [transport]);
     const modelName = (id: string | null) => (id ? models.find((model) => model.id === id)?.label ?? id : t('chat.schedules.model.default'));
-    const { PlacePicker } = useChatHost();
-    const [pickingPlace, setPickingPlace] = useState(false);
-    const [typedPlace, setTypedPlace] = useState('');
-    const addPlace = (picked: string) => {
-        const place = picked.trim();
-        if (!draft || !place.startsWith('/')) return;
-        if (!draft.places.includes(place)) setDraft({ ...draft, places: [...draft.places, place] });
-        setTypedPlace('');
-    };
 
     useEffect(() => {
         if (!schedules) return undefined;
@@ -276,61 +266,8 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
                 ))}
             </div>
             {draft.access === 'places' && (
-                <div className={styles.places}>
-                    {draft.places.length > 0 && (
-                        <ul className={styles.placeList} aria-label={t('chat.schedules.access.places')}>
-                            {draft.places.map((place) => (
-                                <li key={place} className={styles.placeRow}>
-                                    <span className={styles.placePath}>{place}</span>
-                                    <button
-                                        type="button"
-                                        className={controls.iconButton}
-                                        aria-label={t('chat.schedules.access.removePlace', { place })}
-                                        title={t('chat.schedules.access.removePlace', { place })}
-                                        onClick={() => setDraft({ ...draft, places: draft.places.filter((other) => other !== place) })}
-                                    >
-                                        <X size={14} />
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    {PlacePicker ? (
-                        <button type="button" className={controls.secondaryAction} onClick={() => setPickingPlace(true)}>
-                            <MapPinPlus size={14} />
-                            {t('chat.schedules.access.pickPlace')}
-                        </button>
-                    ) : (
-                        <div className={styles.placeAdd}>
-                            <input
-                                className={controls.glassInput}
-                                aria-label={t('chat.schedules.access.typePlace')}
-                                placeholder="/メモ"
-                                value={typedPlace}
-                                onChange={(event) => setTypedPlace(event.target.value)}
-                            />
-                            <button type="button" className={controls.secondaryAction} disabled={!typedPlace.trim().startsWith('/')} onClick={() => addPlace(typedPlace)}>
-                                {t('chat.schedules.access.addPlace')}
-                            </button>
-                        </div>
-                    )}
-                    <p className={controls.fieldHint}>{t('chat.schedules.access.byPath')}</p>
-                    {pickingPlace && PlacePicker && (
-                        <HostPart>
-                            <PlacePicker
-                                isOpen
-                                onClose={() => setPickingPlace(false)}
-                                pick="folder"
-                                icon={<MapPinPlus size={20} />}
-                                title={t('chat.schedules.access.pickTitle')}
-                                submitLabel={t('chat.schedules.access.pickSubmit')}
-                                onPick={(picked) => {
-                                    addPlace(picked.place);
-                                    setPickingPlace(false);
-                                }}
-                            />
-                        </HostPart>
-                    )}
+                <div className={styles.placesIndent}>
+                    <ChatPlacesEditor places={draft.places} onChange={(places) => setDraft({ ...draft, places })} />
                 </div>
             )}
             {draft.access === 'full' && <p className={styles.problem}>{t('chat.schedules.access.fullWarning')}</p>}

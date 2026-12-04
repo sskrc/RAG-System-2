@@ -30,6 +30,20 @@ impl AiChatStore {
         Ok(sessions)
     }
 
+    /// The places a conversation's cards write under without a click (Issue
+    /// #28): none for a conversation that is not the owner's.
+    pub fn writable_places(&self, id: &str, owner_uid: u32) -> StoreResult<Vec<String>> {
+        let conn = self.reader();
+        let text: Option<String> = conn
+            .query_row(
+                "SELECT writable_places FROM ai_chat_sessions WHERE id = ?1 AND owner_uid = ?2",
+                params![id, owner_uid as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default())
+    }
+
     pub fn get_session(&self, id: &str, owner_uid: u32) -> StoreResult<Option<ChatSession>> {
         let conn = self.reader();
         let session = conn
@@ -117,6 +131,14 @@ impl AiChatStore {
                     "UPDATE ai_chat_sessions SET model_id = ?3, updated_at = ?4 \
                      WHERE id = ?1 AND owner_uid = ?2",
                     params![id, owner_uid as i64, model_id, now],
+                )?;
+            }
+            // The places do not move the conversation in the list: nothing was said in it.
+            if let Some(places) = patch.writable_places.as_ref() {
+                conn.execute(
+                    "UPDATE ai_chat_sessions SET writable_places = ?3 \
+                     WHERE id = ?1 AND owner_uid = ?2",
+                    params![id, owner_uid as i64, serde_json::to_string(places).unwrap_or_else(|_| "[]".to_string())],
                 )?;
             }
             if let Some(pinned) = patch.pinned {

@@ -610,6 +610,12 @@ settings! {
     /// Whether users may switch the chat composer to "full access"
     /// (chat-agent-upgrade-2026-09-20.md).
     ai_chat_full_access_enabled: bool = true, env("FS_AI_CHAT_FULL_ACCESS_ENABLED"), [Public];
+    /// Whether the chat's reads (list, read, search, view a file) on a model
+    /// AI-Router runs here wait for the user's click. On by default: the row
+    /// may sit on another of AI-Router's machines (SR-25). An external API's
+    /// rows, through AI-Router or not, keep their own `confirm_reads`
+    /// (github-issues-19-30-2026-12-04.md, Issue #24).
+    ai_chat_confirm_router_reads: bool = true, env("AI_CHAT_CONFIRM_ROUTER_READS"), [];
     /// Each user's own instructions to the chat, put into every turn's
     /// system prompt below the rules (chat-features-2026-10-22.md D).
     ai_chat_custom_instructions_enabled: bool = true, env("FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED"), [];

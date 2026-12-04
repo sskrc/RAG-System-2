@@ -23,6 +23,10 @@ pub struct ApprovalPolicy {
     /// click but those that write, delete or move outside the places let
     /// (schedule-unattended-access-2026-11-28.md).
     pub unattended: Option<Unattended>,
+    /// An asking turn's places: a card that writes, deletes or moves only
+    /// under them runs without a click; everything else still asks (a
+    /// conversation's places, Issue #28 of github-issues-19-30-2026-12-04.md).
+    pub places: Option<Unattended>,
 }
 
 /// What an unattended turn may change in the user's tree: the places under
@@ -38,6 +42,11 @@ pub const WRITES_FIELD: &str = "writes";
 /// The field of a card that runs only on its owner's click, under every policy
 /// (a schedule that would be let write: what a turn read must not make one).
 pub const OWNER_ONLY_FIELD: &str = "owner_only";
+
+/// The places a turn was given, trimmed, without the empty ones.
+fn places(writable: &[String]) -> Vec<String> {
+    writable.iter().map(|place| place.trim().to_string()).filter(|place| !place.is_empty()).collect()
+}
 
 /// The segments of an absolute path of the app, or `None` for one that is
 /// not (relative, or with `.` or `..` in it): such a path is under no place.
@@ -90,7 +99,8 @@ pub fn owner_only(pending: &Value) -> bool {
 impl ApprovalPolicy {
     /// The policy a turn asks for (`permission_mode`: `ask`, `full` or
     /// `unattended` with the places it may write, and the kinds the user
-    /// answered "always allow" for), held to what the admin allows.
+    /// answered "always allow" for), held to what the admin allows. An
+    /// asking turn's places let its writes under them run without a click.
     pub fn asked_for(state: &ChatContext, permission_mode: Option<&str>, auto_approve_kinds: &[String], writable: &[String]) -> Self {
         let mode = permission_mode.map(|mode| mode.trim().to_ascii_lowercase()).unwrap_or_default();
         let switch = state.settings.current().ai_chat_full_access_enabled;
@@ -101,7 +111,21 @@ impl ApprovalPolicy {
                 .map(|kind| kind.trim().to_string())
                 .filter(|kind| !kind.is_empty())
                 .collect(),
-            unattended: (mode == "unattended" && switch).then(|| Unattended { writable: writable.iter().map(|place| place.trim().to_string()).filter(|place| !place.is_empty()).collect() }),
+            unattended: (mode == "unattended" && switch).then(|| Unattended { writable: places(writable) }),
+            places: (mode != "unattended" && mode != "full" && switch && !places(writable).is_empty()).then(|| Unattended { writable: places(writable) }),
+        }
+    }
+
+    /// Why a card may run now, or `None` to ask the user: its kind is let
+    /// ([`Self::auto_reason`]), or in an asking turn every place it writes,
+    /// deletes or moves is under the turn's places.
+    pub fn card_reason(&self, pending: &Value) -> Option<&'static str> {
+        if let Some(reason) = self.auto_reason(&approval_key(pending)) {
+            return Some(reason);
+        }
+        match (&self.places, writes_of(pending)) {
+            (Some(places), Some(writes)) if places.lets(&writes) => Some("places"),
+            _ => None,
         }
     }
 
@@ -187,8 +211,7 @@ pub async fn settle_pending_result(
     if policy.holds(&pending) {
         return (result, Some(pending));
     }
-    let key = approval_key(&pending);
-    let Some(reason) = policy.auto_reason(&key) else {
+    let Some(reason) = policy.card_reason(&pending) else {
         return (result, Some(pending));
     };
     match execute_pending_operation_in(state, uid, &pending, turn).await {
@@ -597,6 +620,7 @@ mod tests {
             full_access: full,
             auto_kinds: kinds.iter().map(|kind| kind.to_string()).collect(),
             unattended: None,
+            places: None,
         }
     }
 
@@ -636,6 +660,24 @@ mod tests {
         }
         assert!(!policy(true, &[]).holds(&card(Some(&["/a"]))), "full access is not held to places");
         assert!(policy(false, &[]).auto_reason("host_tool").is_none(), "an asking turn asks");
+    }
+
+    /// An asking turn with a conversation's places (Issue #28): a card that
+    /// writes only under them runs; a card that writes elsewhere, or nowhere
+    /// named, and every other kind still asks. Only the admin's switch lets it.
+    #[test]
+    fn an_asking_turns_places_let_only_the_writes_under_them() {
+        let state = crate::testing::test_chat().context;
+        let notes = ["/notes".to_string()];
+        let asking = ApprovalPolicy::asked_for(&state, Some("ask"), &[], &notes);
+        let write = |writes: &[&str]| json!({"kind": "write_file", "operation_id": "o", WRITES_FIELD: writes});
+        assert_eq!(asking.card_reason(&write(&["/notes/a.md"])), Some("places"));
+        assert_eq!(asking.card_reason(&write(&["/notes/a.md", "/b.md"])), None, "a move out of the place asks");
+        assert_eq!(asking.card_reason(&write(&[])), None, "a write that names no place asks");
+        assert_eq!(asking.card_reason(&json!({"kind": "mcp_call", "approval_key": "mcp_call:mail/send"})), None, "another kind asks");
+        assert!(asking.offers_questions() && asking.mode_label() == "ask" && asking.unattended.is_none());
+        assert!(ApprovalPolicy::asked_for(&state, Some("full"), &[], &notes).places.is_none(), "full access needs none");
+        assert!(ApprovalPolicy::asked_for(&state, None, &[], &[]).places.is_none());
     }
 
     #[test]
@@ -804,9 +846,9 @@ mod read_confirmation_tests {
         // The row's setting off: nothing to confirm.
         assert!(read_confirmation_card(&row, false, &call("read_file", json!({"target": "/a"})), 1, "/", &ask, language::Language::Ja).is_none());
         // Full access, and "always allow" for that one tool.
-        let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new(), unattended: None };
+        let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new(), unattended: None, places: None };
         assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &full, language::Language::Ja).is_none());
-        let always = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:row:read_file".to_string()].into(), unattended: None };
+        let always = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:row:read_file".to_string()].into(), unattended: None, places: None };
         assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &always, language::Language::Ja).is_none());
         assert!(read_confirmation_card(&row, true, &call("grep_files", json!({"pattern": "a"})), 1, "/", &always, language::Language::Ja).is_some());
     }
@@ -875,7 +917,7 @@ mod read_confirmation_tests {
         assert_eq!(pending["arguments"]["chat_model_id"], "parent");
         assert_eq!(pending["approval_key"], "read_tool:child+parent:read_file");
 
-        let allowed = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:child+parent:read_file".to_string()].into(), unattended: None };
+        let allowed = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:child+parent:read_file".to_string()].into(), unattended: None, places: None };
         let card_for = |row: &CardRow, seen: &[&str], policy: &ApprovalPolicy| {
             read_confirmation_card_seen_by(&files_hosts().index(), row, seen, true, &read, 1, "/", policy, language::Language::Ja)
         };
@@ -886,7 +928,7 @@ mod read_confirmation_tests {
         assert!(card_for(other, &["other", "child"], &allowed).is_some());
         assert!(card_for(parent, &["parent", "other"], &allowed).is_some());
         assert!(card_for(parent, &["parent"], &allowed).is_some());
-        let old = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:read_file".to_string()].into(), unattended: None };
+        let old = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:read_file".to_string()].into(), unattended: None, places: None };
         assert!(card_for(parent, &["parent", "child"], &old).is_some());
     }
 
@@ -1058,7 +1100,7 @@ mod stopped_card_tests {
             "",
         );
         let result = ToolResult::pending("web_search", "call-1", 1, "waiting".to_string(), pending);
-        let everything = ApprovalPolicy { full_access: true, auto_kinds: Default::default(), unattended: None };
+        let everything = ApprovalPolicy { full_access: true, auto_kinds: Default::default(), unattended: None, places: None };
         let stop = tokio_util::sync::CancellationToken::new();
         stop.cancel();
         let (settled, still_pending) =
@@ -1086,6 +1128,7 @@ mod web_search_card_tests {
             full_access,
             auto_kinds: auto.iter().map(|kind| kind.to_string()).collect(),
             unattended: None,
+            places: None,
         }
     }
 

@@ -526,6 +526,7 @@ pub async fn execute_task_delegate_operation(
         full_access: false,
         auto_kinds: HashSet::from([TASK_DELEGATE_APPROVED.to_string()]),
         unattended: None,
+        places: None,
     };
     let models = TurnModels::resolve(state, field_str(args, "parent_model_id"))?
         .with_thinking(args.get("parent_thinking").and_then(Value::as_bool))
@@ -710,7 +711,7 @@ mod tests {
     #[test]
     fn a_childs_card_does_not_carry_a_secret_header_to_the_screen() {
         let call = ToolCall { id: "c1".into(), name: "http_request".into(), arguments: json!({"url": "https://example.com/", "method": "POST", "body": "x", "headers": {"Authorization": "Bearer sekrit-value", "Accept": "text/plain"}}) };
-        let policy = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new(), unattended: None };
+        let policy = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new(), unattended: None, places: None };
         let card = http_request_confirmation_card(&call, 1, false, &["row"], &policy, "").expect("a POST is a card");
         assert!(card.pending_operation.as_ref().unwrap().to_string().contains("sekrit-value"), "the server keeps the whole one");
         let shown = card_for_screen(card);
@@ -744,7 +745,7 @@ mod tests {
         let mut remote = row("remote");
         remote.confirm_reads = true;
         let call = ToolCall { id: "c1".into(), name: TASK_TOOL_NAME.into(), arguments: json!({}) };
-        let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new(), unattended: None };
+        let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new(), unattended: None, places: None };
         let assignments = vec![(spec("社外秘の本文: ..."), remote.clone()), (spec("other"), row("b"))];
         let card = delegation_card(&call, 2, &assignments, "/", Some("router/a"), language::Language::Ja, true, &ask).unwrap();
         let pending = card.pending_operation.unwrap();
@@ -755,7 +756,7 @@ mod tests {
 
         let local_only = vec![(spec("x"), row("b"))];
         assert!(delegation_card(&call, 2, &local_only, "/", Some("router/a"), language::Language::Ja, true, &ask).is_none());
-        let always = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from(["task_delegate:router/a+router/remote".to_string()]), unattended: None };
+        let always = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from(["task_delegate:router/a+router/remote".to_string()]), unattended: None, places: None };
         assert_eq!(pending["approval_key"], "task_delegate:router/a+router/remote");
         assert!(delegation_card(&call, 2, &assignments, "/", Some("router/a"), language::Language::Ja, true, &always).is_none());
         // SD-73: not for another parent row, another child row, or the bare kind.
@@ -764,12 +765,12 @@ mod tests {
         other.confirm_reads = true;
         let moved = vec![(spec("x"), other)];
         assert!(delegation_card(&call, 2, &moved, "/", Some("router/a"), language::Language::Ja, true, &always).is_some());
-        let bare = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_KIND.to_string()]), unattended: None };
+        let bare = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_KIND.to_string()]), unattended: None, places: None };
         assert!(delegation_card(&call, 2, &assignments, "/", Some("router/a"), language::Language::Ja, true, &bare).is_some());
         // The approved card's own run makes no card.
-        let approved = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_APPROVED.to_string()]), unattended: None };
+        let approved = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_APPROVED.to_string()]), unattended: None, places: None };
         assert!(delegation_card(&call, 2, &assignments, "/", Some("router/a"), language::Language::Ja, true, &approved).is_none());
-        let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new(), unattended: None };
+        let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new(), unattended: None, places: None };
         assert!(delegation_card(&call, 2, &assignments, "/", Some("router/a"), language::Language::Ja, true, &full).is_none());
     }
 

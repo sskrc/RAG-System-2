@@ -593,6 +593,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   description={t('settings.ai.chatFullAccessEnabledDesc')}
                 />
                 <ToggleRow
+                  name="ai_chat_confirm_router_reads"
+                  checked={config.ai_chat_confirm_router_reads}
+                  onChange={handleChange}
+                  label={t('settings.ai.chatConfirmRouterReads')}
+                  description={t('settings.ai.chatConfirmRouterReadsDesc')}
+                />
+                <ToggleRow
                   name="ai_chat_custom_instructions_enabled"
                   checked={config.ai_chat_custom_instructions_enabled}
                   onChange={handleChange}

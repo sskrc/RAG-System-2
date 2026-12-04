@@ -89,6 +89,7 @@ FS_MEDIA_CONVERSION_ENABLED|cb|true|メディア変換 (動画/音声トラン�
 FS_IMAGE_UPSCALE_ENABLED|cb|true|画像アップスケール機能を有効にするか
 FS_AUDIO_SEPARATION_ENABLED|cb|true|音の分離 (UVR のモデルでボーカルと伴奏などに分ける) を有効にするか。false なら分離の行があっても分離と、伴奏を分離で作る吹き替えを出さない
 FS_AI_CHAT_FULL_ACCESS_ENABLED|cb|true|AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
+AI_CHAT_CONFIRM_ROUTER_READS|cb|true|AI チャットで、AI-Router が動かすモデルのファイルの読み取り (一覧・読む・検索・表示) に、利用者の確認を待つか。モデルが AI-Router の別の機械で動いていることがあるため既定は確認する。false なら確認なしで進む。外部 API のモデルは、その接続の confirm_reads に従う
 FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED|cb|true|AI チャットで、利用者ごとの指示 (設定の「AI チャットへの指示」) を会話のシステムプロンプトに入れるか。指示は規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せない。false なら誰の指示も使わない
 FS_AI_CHAT_MEMORY_ENABLED|cb|true|AI チャットが、利用者について言われたこと・「覚えて」と頼まれたことを会話をまたいで覚え (モデルの道具 memory_save・memory_forget)、その人の会話のシステムプロンプトに入れるか。利用者は会話の一覧の下の「メモリー」で見て消せる。false なら誰の覚え書きも使わず、新しく覚えない (覚え書きは消えない)
 FS_AI_CHAT_SCHEDULES_ENABLED|cb|true|AI チャットの定期実行 (利用者が決めた時刻に、サーバーが予定の会話で依頼を送り、画面がなくても答えさせる。モデルの道具 schedule_create・schedule_list・schedule_delete と、会話の一覧の下の「定期実行」) を使えるようにするか。確認待ちの操作は実行されず、会話でカードが待つ。false なら予定は動かず、新しく作れない

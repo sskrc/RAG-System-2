@@ -78,10 +78,12 @@ fn check(body: &TurnBody) -> Result<(), Refusal> {
             return Err(invalid("invalid_approval_mode"));
         }
     }
-    // The places an unattended turn may write: only with that mode, absolute, and few.
-    let unattended = body.approval_mode.as_deref().is_some_and(|mode| mode.trim().eq_ignore_ascii_case("unattended"));
+    // The places a turn may write without a click: an unattended turn's, or an
+    // asking turn's (a conversation's, Issue #28); never with full access, which
+    // needs none. Absolute, and few.
+    let full = body.approval_mode.as_deref().is_some_and(|mode| mode.trim().eq_ignore_ascii_case("full"));
     if !body.writable_places.is_empty()
-        && (!unattended || body.writable_places.len() > MAX_WRITABLE_PLACES || body.writable_places.iter().any(|place| !place.trim().starts_with('/') || place.len() > MAX_PLACE_BYTES))
+        && (full || body.writable_places.len() > MAX_WRITABLE_PLACES || body.writable_places.iter().any(|place| !place.trim().starts_with('/') || place.len() > MAX_PLACE_BYTES))
     {
         return Err(invalid("invalid_writable_places"));
     }

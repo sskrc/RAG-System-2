@@ -712,10 +712,10 @@ async fn a_click_card_only_approves() {
 #[test]
 fn full_access_is_sent_as_the_approval_mode() {
     let full = ChatRequest { permission_mode: Some(" Full ".to_string()), auto_approve_kinds: vec![" a ".to_string()], ..Default::default() };
-    assert_eq!(Approval::of(&full, true, true), Approval { full_access: true, always_allow: vec!["a".to_string()], unattended: None });
-    assert!(!Approval::of(&full, false, true).full_access, "the setting off");
-    assert_eq!(Approval::of(&full, true, false), Approval { full_access: false, always_allow: Vec::new(), unattended: None });
-    assert!(!Approval::of(&ChatRequest::default(), true, true).full_access);
+    assert_eq!(Approval::of(&full, true, true, &[]), Approval { full_access: true, always_allow: vec!["a".to_string()], unattended: None, places: None });
+    assert!(!Approval::of(&full, false, true, &[]).full_access, "the setting off");
+    assert_eq!(Approval::of(&full, true, false, &[]), Approval { full_access: false, always_allow: Vec::new(), unattended: None, places: None });
+    assert!(!Approval::of(&ChatRequest::default(), true, true, &[]).full_access);
 }
 
 /// A schedule's run is unattended with its owner's places, under the same two
@@ -724,16 +724,16 @@ fn full_access_is_sent_as_the_approval_mode() {
 #[test]
 fn a_schedules_run_is_unattended_and_a_client_cannot_ask_for_it() {
     let run = ChatRequest { unattended: Some(vec!["/notes".to_string()]), permission_mode: Some("full".to_string()), ..Default::default() };
-    assert_eq!(Approval::of(&run, true, true), Approval { full_access: false, always_allow: Vec::new(), unattended: Some(vec!["/notes".to_string()]) });
-    assert_eq!(Approval::of(&run, false, true).unattended, None, "the admin's switch off: every card asks");
-    assert_eq!(Approval::of(&run, true, false).unattended, None, "a line that may not skip");
+    assert_eq!(Approval::of(&run, true, true, &[]), Approval { full_access: false, always_allow: Vec::new(), unattended: Some(vec!["/notes".to_string()]), places: None });
+    assert_eq!(Approval::of(&run, false, true, &[]).unattended, None, "the admin's switch off: every card asks");
+    assert_eq!(Approval::of(&run, true, false, &[]).unattended, None, "a line that may not skip");
     let asked: ChatRequest = serde_json::from_value(json!({"text": "x", "unattended": ["/"], "permission_mode": "unattended"})).unwrap();
     assert_eq!(asked.unattended, None, "the field is the server's");
-    assert_eq!(Approval::of(&asked, true, true), Approval { full_access: false, always_allow: Vec::new(), unattended: None });
+    assert_eq!(Approval::of(&asked, true, true, &[]), Approval { full_access: false, always_allow: Vec::new(), unattended: None, places: None });
     let rules = Default::default();
     let body_of = |unattended: Option<&[String]>| {
         super::chat_turn::turn_body(&super::chat_turn::TurnShape {
-            model: "m", end_user: "u", messages: Vec::new(), text: "t", files: &[], notes: &[], tools: &[], builtin: None, full_access: false, always_allow: &[], unattended,
+            model: "m", end_user: "u", messages: Vec::new(), text: "t", files: &[], notes: &[], tools: &[], builtin: None, full_access: false, always_allow: &[], unattended, places: None,
             instructions: "", app_prompt: &rules, memory: None, language: Default::default(), thinking: None, thinking_level: None,
         })
     };
@@ -743,4 +743,23 @@ fn a_schedules_run_is_unattended_and_a_client_cannot_ask_for_it() {
     let none = body_of(Some(&[]));
     assert_eq!((none["approval_mode"].as_str(), none.get("writable_places")), (Some("unattended"), None));
     assert_eq!(body_of(None)["approval_mode"], "ask");
+}
+
+/// A conversation's places ride an asking turn, under the same two switches as
+/// full access; full access has no need of them (Issue #28).
+#[test]
+fn a_conversations_places_ride_an_asking_turn() {
+    let places = ["/notes".to_string()];
+    let ask = ChatRequest::default();
+    assert_eq!(Approval::of(&ask, true, true, &places).places, Some(vec!["/notes".to_string()]));
+    assert_eq!(Approval::of(&ask, false, true, &places).places, None, "the admin's switch off");
+    assert_eq!(Approval::of(&ask, true, false, &places).places, None, "a line that may not skip");
+    let full = ChatRequest { permission_mode: Some("full".to_string()), ..Default::default() };
+    assert_eq!(Approval::of(&full, true, true, &places).places, None);
+    let rules = Default::default();
+    let body = super::chat_turn::turn_body(&super::chat_turn::TurnShape {
+        model: "m", end_user: "u", messages: Vec::new(), text: "t", files: &[], notes: &[], tools: &[], builtin: None, full_access: false, always_allow: &[], unattended: None, places: Some(&places),
+        instructions: "", app_prompt: &rules, memory: None, language: Default::default(), thinking: None, thinking_level: None,
+    });
+    assert_eq!((body["approval_mode"].as_str(), body["writable_places"].clone()), (Some("ask"), json!(["/notes"])));
 }

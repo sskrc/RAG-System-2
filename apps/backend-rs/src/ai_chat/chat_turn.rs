@@ -171,6 +171,9 @@ pub(super) struct TurnShape<'a> {
     pub always_allow: &'a [String],
     /// A schedule's run: the places it may write, delete or move without a click.
     pub unattended: Option<&'a [String]>,
+    /// An asking turn: the places the conversation lets its cards write, delete
+    /// or move under without a click (Issue #28).
+    pub places: Option<&'a [String]>,
     pub instructions: &'a str,
     pub app_prompt: &'a AppRules,
     /// What the chat remembers of the user, one note a line (chat-design-memory-schedule-2026-11-23.md M1).
@@ -202,7 +205,7 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
     if let Some(memory) = shape.memory {
         fields.insert("memory".to_string(), json!(memory));
     }
-    if let Some(places) = shape.unattended.filter(|places| !places.is_empty()) {
+    if let Some(places) = shape.unattended.or(shape.places).filter(|places| !places.is_empty()) {
         fields.insert("writable_places".to_string(), json!(places));
     }
     if let Some(thinking) = shape.thinking {
@@ -803,7 +806,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let mut head_notes = vec![super::sent_at::sent_at_note(chrono::Utc::now(), super::sent_at::time_zone(request.time_zone.as_deref()), language)];
     // A run of a schedule says so: nobody is at the screen (chat-design-memory-schedule-2026-11-23.md S1).
     if let Some(title) = request.scheduled.as_deref() {
-        let unattended = Approval::of(&request, settings.ai_chat_full_access_enabled, skips).unattended.is_some();
+        let unattended = Approval::of(&request, settings.ai_chat_full_access_enabled, skips, &[]).unattended.is_some();
         head_notes.push(super::schedules::scheduled_note(title, unattended));
     }
     // The chat server puts the user's words under its own label (`ユーザー依頼:`),
@@ -848,7 +851,9 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let instructions = user_instructions(&state, uid);
     let app_prompt = app_rules(&tools);
     let memory = super::memory::memory_lines(&state, uid);
-    let approval = Approval::of(&request, settings.ai_chat_full_access_enabled, skips);
+    // The places the conversation lets write without a click, as its row keeps them (Issue #28).
+    let places = session_id.as_deref().map(|session| state.app.ai_chat_store.writable_places(session, uid).unwrap_or_default()).unwrap_or_default();
+    let approval = Approval::of(&request, settings.ai_chat_full_access_enabled, skips, &places);
     let shape = TurnShape {
         model: &model,
         end_user: line.end_user(),
@@ -861,6 +866,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         full_access: approval.full_access,
         always_allow: &approval.always_allow,
         unattended: approval.unattended.as_deref(),
+        places: approval.places.as_deref(),
         instructions: &instructions,
         app_prompt: &app_prompt,
         memory: memory.as_deref(),
@@ -955,23 +961,35 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
 /// never a client's): every card runs without a click but those that write,
 /// delete or move outside the places its owner let, under the same two
 /// switches as full access (schedule-unattended-access-2026-11-28.md).
-#[derive(Debug, PartialEq, Eq)]
+///
+/// An asking turn of a conversation that lets places (`places`, the
+/// conversation row's, never the request's) still asks for everything but the
+/// cards that write, delete or move under them, under the same two switches
+/// (Issue #28, github-issues-19-30-2026-12-04.md).
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Approval {
     pub full_access: bool,
     pub always_allow: Vec<String>,
     pub unattended: Option<Vec<String>>,
+    pub places: Option<Vec<String>>,
 }
 
 impl Approval {
-    pub(super) fn of(request: &ChatRequest, switch: bool, skips: bool) -> Self {
+    pub(super) fn of(request: &ChatRequest, switch: bool, skips: bool, places: &[String]) -> Self {
         if !skips {
-            return Self { full_access: false, always_allow: Vec::new(), unattended: None };
+            return Self::default();
         }
         if let Some(places) = &request.unattended {
-            return Self { full_access: false, always_allow: Vec::new(), unattended: switch.then(|| places.clone()) };
+            return Self { unattended: switch.then(|| places.clone()), ..Self::default() };
         }
         let asked_full = request.permission_mode.as_deref().is_some_and(|mode| mode.trim().eq_ignore_ascii_case("full"));
-        Self { full_access: asked_full && switch, always_allow: request.auto_approve_kinds.iter().map(|key| key.trim().to_string()).filter(|key| !key.is_empty()).collect(), unattended: None }
+        let full_access = asked_full && switch;
+        Self {
+            full_access,
+            always_allow: request.auto_approve_kinds.iter().map(|key| key.trim().to_string()).filter(|key| !key.is_empty()).collect(),
+            unattended: None,
+            places: (switch && !full_access && !places.is_empty()).then(|| places.to_vec()),
+        }
     }
 }
 

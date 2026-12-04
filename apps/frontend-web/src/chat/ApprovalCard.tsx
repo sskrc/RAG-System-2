@@ -14,7 +14,7 @@ import { useChatHost, type ChatCardBodyProps } from './chatHost';
 import { useChatReadOnly } from './chatReadOnly';
 import { ArgumentsPreview, CardSummary, CardTitle, DiffPreview, MarkdownPreview, TextPreview } from './CardBlocks';
 import { cardKindOf, cardOf, diffLineCounts, maskedJson } from './cardPreview';
-import { alwaysAllowKey } from './operationFollowUp';
+import { alwaysAllowKey, isRowScopedKey } from './operationFollowUp';
 import type { OpenPanels } from './openPanels';
 import type { ToolTraceItem } from './chatTypes';
 import { HostPart } from './partScope';
@@ -79,12 +79,14 @@ const ApprovalCardView: React.FC<ApprovalCardViewProps> = ({
     onAllowKindAlways,
 }) => {
     const { t } = useTranslation();
-    const { cardKinds } = useChatHost();
+    const { cardKinds, fullAccessEnabled } = useChatHost();
     const operation = trace.pending_operation;
     const kind = cardKindOf(operation);
     const HostBody = kind !== undefined && Object.hasOwn(cardKinds, kind) ? cardKinds[kind] : undefined;
     const Body = HostBody ?? GenericCardBody;
-    const allowKey = alwaysAllowKey(operation);
+    // The admin's switch off, the server drops every "always allow" key: the
+    // button would do nothing (Issue #24).
+    const allowKey = fullAccessEnabled ? alwaysAllowKey(operation) : '';
     const readOnly = useChatReadOnly();
 
     return (
@@ -120,7 +122,9 @@ const ApprovalCardView: React.FC<ApprovalCardViewProps> = ({
                             }}
                             title={operation.kind === 'mcp_call'
                                 ? t('chat.operations.alwaysAllowToolHint', { tool: operation.target?.path || '' })
-                                : t('chat.operations.alwaysAllowHint')}
+                                : isRowScopedKey(allowKey)
+                                    ? t('chat.operations.alwaysAllowRowHint')
+                                    : t('chat.operations.alwaysAllowHint')}
                             className={styles.alwaysAllowButton}
                         >
                             <ShieldCheck size={13} />

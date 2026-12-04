@@ -29,6 +29,8 @@ export interface UseChatSessions {
     rename: (id: string, title: string) => Promise<void>;
     setPinned: (id: string, pinned: boolean) => Promise<void>;
     setModel: (id: string, modelId: string | null) => Promise<void>;
+    /** The places the conversation writes under without a click (Issue #28). */
+    setPlaces: (id: string, places: string[]) => Promise<void>;
     remove: (id: string) => Promise<void>;
     /**
      * Whether the caller may open the conversation `id` the app asks for (its
@@ -139,6 +141,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
                 preview: detail.preview,
                 // Opening it is reading it (the server cleared the mark).
                 unread: false,
+                writable_places: detail.writable_places,
             };
             setSessions((previous) => (previous.some((session) => session.id === id) ? previous : [...previous, summary]));
             return id;
@@ -243,6 +246,14 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
         [patch],
     );
 
+    /** The places the conversation writes under without a click (Issue #28). */
+    const setPlaces = useCallback(
+        async (id: string, places: string[]) => {
+            await patch(id, { writable_places: places });
+        },
+        [patch],
+    );
+
     const remove = useCallback(async (id: string) => {
         let nextId: string | null = null;
         setSessions((previous) => {
@@ -287,6 +298,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
         rename,
         setPinned,
         setModel,
+        setPlaces,
         remove,
         lookUp,
         refresh,

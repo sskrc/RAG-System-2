@@ -31,6 +31,8 @@ export interface ChatSessionSummary {
     preview: string | null;
     /** A schedule's run answered in it and the owner has not opened it since (chat-design-memory-schedule-2026-11-23.md S1). */
     unread: boolean;
+    /** The places the conversation writes under without a click while the composer asks (Issue #28). */
+    writable_places: string[];
 }
 
 /**
@@ -48,6 +50,8 @@ export interface ChatSessionPatch {
     /** `null` clears the row back to the default model. */
     model_id?: string | null;
     pinned?: boolean;
+    /** The places the conversation writes under without a click (Issue #28); the server normalizes them. */
+    writable_places?: string[];
 }
 
 /** One conversation that matched a search, with its best message. */

@@ -262,8 +262,9 @@
             "target": "Target",
             "resultPath": "Result",
             "alwaysAllow": "Always allow",
-            "alwaysAllowHint": "Run this kind of operation without confirmation while this page stays open",
-            "alwaysAllowToolHint": "Run this MCP tool ({{tool}}) without confirmation while this page stays open. Other tools still ask",
+            "alwaysAllowHint": "Runs this kind of operation without asking in this tab. Other kinds still ask",
+            "alwaysAllowRowHint": "Runs this tool without asking in this conversation on this model (while this tab is open). Other tools still ask",
+            "alwaysAllowToolHint": "Runs this MCP tool ({{tool}}) without asking in this tab. Other tools still ask",
             "arguments": "Arguments to send",
             "showArguments": "Show all ({{count}} lines)",
             "hideArguments": "Collapse the arguments",
@@ -651,14 +652,6 @@
                     "full": "Permissions: full access"
                 },
                 "listPlaces": "Permissions: writing, deleting and moving allowed only inside: {{places}}",
-                "places": "Places allowed to write",
-                "removePlace": "Remove {{place}}",
-                "pickPlace": "Choose a place",
-                "pickTitle": "Place allowed to write",
-                "pickSubmit": "Allow",
-                "typePlace": "Path of the place",
-                "addPlace": "Add",
-                "byPath": "Places are kept by their path, what is under them included. Renaming or moving one drops the permission: choose it again.",
                 "fullWarning": "With full access, files can be changed or deleted without asking, even on instructions written in a document or page that was read. Use it only when needed."
             },
             "fields": {
@@ -745,6 +738,24 @@
         "shared": {
             "readOnly": "A shared conversation. You can read it, but not send to it.",
             "loading": "Loading the conversation…"
+        },
+        "places": {
+            "list": "Places written without asking",
+            "remove": "Remove {{place}}",
+            "pick": "Choose a place",
+            "pickTitle": "Place allowed to write",
+            "pickSubmit": "Allow",
+            "type": "Path of the place",
+            "add": "Add",
+            "byPath": "Places are kept by their path, what is under them included. Renaming or moving one drops the permission: choose it again.",
+            "chip": "Places",
+            "chipCount": "Places {{count}}",
+            "chipHint": "Choose places written without asking. Now every write, delete and move asks",
+            "chipHintSome": "Places written without asking: {{places}}. Click to change",
+            "title": "Places this conversation writes without asking",
+            "explain": "Inside the places chosen, this conversation writes, deletes and moves files (making a place and saving a file of the conversation included) without asking. Anything elsewhere, and any other kind of operation, still asks. It holds for this conversation only.",
+            "fullWarning": "Files in the places chosen can be changed or deleted without asking, even on instructions written in a document or page that was read. Choose only the places needed.",
+            "saveFailed": "Could not save: {{error}}"
         }
     },
     "media": {

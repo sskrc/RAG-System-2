@@ -189,6 +189,9 @@
 ## AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 #FS_AI_CHAT_FULL_ACCESS_ENABLED = "true"
 
+## AI チャットで、AI-Router が動かすモデルのファイルの読み取り (一覧・読む・検索・表示) に、利用者の確認を待つか。モデルが AI-Router の別の機械で動いていることがあるため既定は確認する。false なら確認なしで進む。外部 API のモデルは、その接続の confirm_reads に従う
+#AI_CHAT_CONFIRM_ROUTER_READS = "true"
+
 ## AI チャットで、利用者ごとの指示 (設定の「AI チャットへの指示」) を会話のシステムプロンプトに入れるか。指示は規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せない。false なら誰の指示も使わない
 #FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED = "true"
 

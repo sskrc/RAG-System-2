@@ -461,11 +461,23 @@ UUID、inode、`file_uuid`、`source_uuid`、`job_id`、確認待ちの `operati
 
 カードに答えた後の次のターンで、フロントが送るのは `operation_followup` (`operation_id` と `approved` / `rejected` / `error`) だけです (security-review-2026-10-07.md SC-56)。モデルへ伝える文はサーバーが組みます (`chat/harness` の `followup.rs`)。`/api/fs/ai/operations/execute` が実行の結果を `operation_id` で 1 時間覚えておき、却下ならまだ登録されているカードを取り出します。`system` の役で保存するのは、承認・却下・失敗ごとの固定の文だけです。カードの種別・概要・対象と結果 (読み取り・検索・委任は 16,000 文字、ほかは 4,000 文字、失敗は 700 文字まで) は、ツールの結果として渡します。カードの道具を呼んだ assistant のメッセージと、その結果の tool のメッセージの組を、そのターンの user のメッセージの前に合成します (security-review-2026-10-10.md SD-70。前は user のメッセージの先頭に文字でつないでいて、結果が `ユーザー依頼:` と書けば利用者の依頼と見分けが付きませんでした)。user のメッセージには利用者が送った文だけが残り、結果は以後のターンの履歴には戻りません。前はフロントが組んだ文を `system_followup` で送り、読んだファイルや外部の返した文が、以後の毎ターン `system` の権威で入っていました。
 
-管理者は設定「AI チャット › チャットの『フルアクセス』を許可」(`FS_AI_CHAT_FULL_ACCESS_ENABLED`、既定 true) で `full` を無効化できます。無効のときはリクエストの `full` を `ask` として扱い、UI のチップは無効表示になります。
+管理者は設定「AI チャット › チャットの『フルアクセス』を許可」(`FS_AI_CHAT_FULL_ACCESS_ENABLED`、既定 true) で `full` を無効化できます。無効のときはリクエストの `full` を `ask` として扱い、UI のチップは無効表示になります。「常に許可」の鍵もサーバーが捨てるので、カードには「常に許可」のボタンを出しません (Issue #24、12-04。前はボタンが出て、押しても何も効きませんでした)。
+
+「常に許可」の範囲は、ボタンの説明に出ます。行の入った鍵 (読み取り・検索・委任) は「この道具を、この会話とこのモデルで」、ほかは「この種類の操作を、このタブで」、MCP は「この MCP ツールを、このタブで」です。どれも、ほかの道具やほかの種類の操作は確かめます。
+
+#### 会話ごとの「確認なしで書き込める場所」
+
+`ask` のままでも、会話ごとに「この場所の下は、書き込み・削除・移動を確認なしで行ってよい」を選べます (Issue #28、12-04。定期実行の `writable_places` と同じ選び方)。
+
+- 入力欄の「場所」のチップ (`ChatComposer`) から、`ChatPlacesDialog` を開いて選びます。選び方の部品 (`ChatPlacesEditor`) は定期実行のフォームと同じです。チップは、管理者がフルアクセスを許していて、会話があり、`full` でないときだけ出ます。
+- 場所は会話の行 (`ai_chat_sessions.writable_places`、JSON の配列) に置きます。`PATCH /api/fs/ai/chat/sessions/:id` の `writable_places` で書き、サーバーが定期実行と同じ決まり (`schedules::writable_places_of`: `/` から始まる・`.` と `..` は不可・正規化・重なりは外側だけ・16 個まで) で整えます。
+- ターンは、リクエストの値でなく、会話の行の値を読みます (`chat_turn::Approval::of`)。管理者の `ai_chat_full_access_enabled` が切れていれば送りません。エンジンには `approval_mode: ask` と `writable_places` で渡します (`full` とは一緒に送れません)。
+- エンジン (`ApprovalPolicy::places`・`card_reason`) は、カードの `writes` の全部が場所の下にあるときだけ、クリックなしで実行します (`auto_approved="places"`)。場所の外への書き込み、場所を言わない書き込み、ほかの種類の操作 (MCP・Web 検索・読み取りのカードなど) は、これまでどおり確かめます。質問の道具も渡します。モデルには、確認の文に場所を書き添えます。
+- dev・demo に入れるときは、`ai_chat_sessions` に列が増えたので、DB の表を組み直します (形の違う DB は開かないため)。
 
 #### 読み取りの確認 (モデルの行ごと)
 
-モデルの接続は `confirm_reads` を持てます (security-review-2026-10-06.md SR-25。接続ごと。既定は AI-Router の接続が有効、外部 API の接続 `ai_chat_connections` が無効)。有効な行でチャットすると、ファイルを読む・探すツール (`search_rag`・`search_files`・`list_files`・`read_file`・`open_original_file`・`inspect_file`・`grep_files`・`photo_search`・`media_search`・`photo_people`・`media_transcript`・`video_frames`、`input_files` 付きの `run_code`) も、`kind` が `read_tool` の確認待ちの操作になります。ツールの結果は、そのままモデルの行へ送られます。別のノードのモデルは、そのノードが乗っ取られると、何を聞かれても読み取りを返して、利用者が見られるファイルを読み出せてしまうためです。
+モデルの接続は `confirm_reads` を持てます (security-review-2026-10-06.md SR-25。接続ごと。既定は AI-Router の接続が有効、外部 API の接続 `ai_chat_connections` が無効)。AI-Router の接続は、管理者の設定「AI-Router のモデルの読み取りを確認する」(`AI_CHAT_CONFIRM_ROUTER_READS`、既定 true) で切れます (Issue #24、12-04)。切ると、AI-Router が自分で動かす行 (`external` でない行) の読み取りはカードになりません。AI-Router を通る外部の API の行は、切っても確かめます。設定はターンごとに読むので、再起動は要りません。有効な行でチャットすると、ファイルを読む・探すツール (`search_rag`・`search_files`・`list_files`・`read_file`・`open_original_file`・`inspect_file`・`grep_files`・`photo_search`・`media_search`・`photo_people`・`media_transcript`・`video_frames`、`input_files` 付きの `run_code`) も、`kind` が `read_tool` の確認待ちの操作になります。ツールの結果は、そのままモデルの行へ送られます。別のノードのモデルは、そのノードが乗っ取られると、何を聞かれても読み取りを返して、利用者が見られるファイルを読み出せてしまうためです。
 
 - 既定 (未設定) は、行の URL がほかのノード (私設のアドレス、ドットの無い名前、`.local`・`.lan`・`.ts.net` など) を指すときだけ有効です。この機械の行と外部の API の行は既定で無効です。行ごとに「確認する」「確認しない」を選べます
 - カードには、読むツールの引数が「送る引数」として出ます。「実行」の後に読み、結果 (16,000 文字まで) を次のメッセージでモデルに渡します。画像はこの経路では渡せないので、そう書き添えます

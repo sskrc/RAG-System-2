@@ -19,6 +19,7 @@ import VoiceCallView from './VoiceCallView';
 import { useDialogueCall } from './useDialogueCall';
 import { DIALOGUE_ROW } from './dialogueSession';
 import ChatScoreDialog from './ChatScoreDialog';
+import ChatPlacesDialog from './ChatPlacesDialog';
 import { useChatSessions } from './useChatSessions';
 import { useJobRows } from './useJobRows';
 import { useChatJobs } from './useChatJobs';
@@ -130,6 +131,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     });
     const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
     const [shareOpen, setShareOpen] = useState(false);
+    const [placesOpen, setPlacesOpen] = useState(false);
     // Whether the next change of the conversation on show is the user's choice (the app's address takes a new entry).
     const chosenRef = useRef(false);
     const jobs = useChatJobs();
@@ -619,6 +621,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                         permissionMode={agent.permissionMode}
                                         fullAccessAllowed={agent.fullAccessAllowed}
                                         onTogglePermission={togglePermissionMode}
+                                        places={activeSession?.writable_places}
+                                        onEditPlaces={agent.fullAccessAllowed && sessions.activeId ? () => setPlacesOpen(true) : undefined}
                                         thinking={agent.thinking}
                                         contextUsage={thread.contextUsage}
                                         models={agent.models}
@@ -656,6 +660,13 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                         )}
                         </div>
                         {ThumbnailSync && thumbnailIds.size > 0 && <HostPart><ThumbnailSync ids={thumbnailIds} /></HostPart>}
+                        {placesOpen && sessions.activeId && (
+                            <ChatPlacesDialog
+                                places={activeSession?.writable_places ?? []}
+                                onSave={(places) => sessions.setPlaces(sessions.activeId as string, places)}
+                                onClose={() => setPlacesOpen(false)}
+                            />
+                        )}
                         {shareOpen && ShareDialog && sessions.activeId && (
                             <HostPart>
                                 <ShareDialog sessionId={sessions.activeId} title={activeSessionTitle} onClose={() => setShareOpen(false)} />

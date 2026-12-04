@@ -159,6 +159,14 @@ audio_separation_enabled: boolean,
  */
 ai_chat_full_access_enabled: boolean, 
 /**
+ * Whether the chat's reads (list, read, search, view a file) on a model
+ * AI-Router runs here wait for the user's click. On by default: the row
+ * may sit on another of AI-Router's machines (SR-25). An external API's
+ * rows, through AI-Router or not, keep their own `confirm_reads`
+ * (github-issues-19-30-2026-12-04.md, Issue #24).
+ */
+ai_chat_confirm_router_reads: boolean, 
+/**
  * Each user's own instructions to the chat, put into every turn's
  * system prompt below the rules (chat-features-2026-10-22.md D).
  */
@@ -474,6 +482,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "image_upscale_enabled": true,
   "audio_separation_enabled": true,
   "ai_chat_full_access_enabled": true,
+  "ai_chat_confirm_router_reads": true,
   "ai_chat_custom_instructions_enabled": true,
   "ai_chat_memory_enabled": true,
   "ai_chat_schedules_enabled": true,

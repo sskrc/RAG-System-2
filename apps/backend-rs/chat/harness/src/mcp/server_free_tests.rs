@@ -320,6 +320,7 @@ mod card_tests {
             full_access: false,
             auto_kinds: [approval_key(&read)].into_iter().collect(),
             unattended: None,
+            places: None,
         };
         assert_eq!(approval_key(&read), "mcp_call:fs/read");
         assert_eq!(policy.auto_reason(&approval_key(&read)), Some("always"));
@@ -330,6 +331,7 @@ mod card_tests {
             full_access: false,
             auto_kinds: ["mcp_call".to_string()].into_iter().collect(),
             unattended: None,
+            places: None,
         };
         assert_eq!(old_page.auto_reason(&approval_key(&send)), None);
         let mut keyless = send.clone();

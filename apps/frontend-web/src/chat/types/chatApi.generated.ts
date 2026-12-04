@@ -219,7 +219,12 @@ preview: string | null,
  * A schedule's run answered in it and the owner has not opened it since
  * (chat-design-memory-schedule-2026-11-23.md S1).
  */
-unread: boolean, };
+unread: boolean, 
+/**
+ * The places under which the conversation's cards write, delete or move
+ * without a click while the composer asks (absolute paths; `/` is all).
+ */
+writable_places: Array<string>, };
 
 export type MessageRole = "user" | "assistant" | "system";
 
@@ -281,7 +286,12 @@ preview: string | null,
  * A schedule's run answered in it and the owner has not opened it since
  * (chat-design-memory-schedule-2026-11-23.md S1).
  */
-unread: boolean, };
+unread: boolean, 
+/**
+ * The places under which the conversation's cards write, delete or move
+ * without a click while the composer asks (absolute paths; `/` is all).
+ */
+writable_places: Array<string>, };
 
 export type MessageDetails = { 
 /**

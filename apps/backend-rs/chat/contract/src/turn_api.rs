@@ -184,8 +184,9 @@ pub struct TurnBody {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
     pub always_allow: Vec<String>,
-    /// `unattended`: the folders (absolute paths of the app) under which a
-    /// card may write, delete or move without a click; `/` is all of them.
+    /// `unattended`, or `ask`: the folders (absolute paths of the app) under
+    /// which a card may write, delete or move without a click; `/` is all of
+    /// them. An asking turn still asks for everything else. Not with `full`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
     pub writable_places: Vec<String>,

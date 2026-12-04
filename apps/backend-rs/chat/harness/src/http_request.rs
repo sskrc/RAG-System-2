@@ -872,7 +872,7 @@ mod tests {
         // "Always allow" is for this method and this site.
         let key = pending["approval_key"].as_str().unwrap();
         assert!(key.contains("POST:api.example.com"), "{key}");
-        let auto = ApprovalPolicy { full_access: false, auto_kinds: [key.to_string()].into_iter().collect(), unattended: None };
+        let auto = ApprovalPolicy { full_access: false, auto_kinds: [key.to_string()].into_iter().collect(), unattended: None, places: None };
         assert!(http_request_confirmation_card(&call(arguments), 1, false, &["row"], &auto, "").is_none());
         // A call that does not parse is no card; the tool says why.
         assert!(http_request_confirmation_card(&call(json!({"url": "http://127.0.0.1/", "method": "POST"})), 1, false, &["row"], &policy, "").is_none());

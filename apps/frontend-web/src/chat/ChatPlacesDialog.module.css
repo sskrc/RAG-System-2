@@ -1,0 +1,55 @@
+.overlay {
+  z-index: var(--chat-x-z-overlay);
+}
+
+.dialog {
+  width: min(560px, 100%);
+  max-height: 90vh;
+  /* The screen that shows, not the one behind a phone browser's bars. */
+  max-height: 90dvh;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  padding: var(--chat-x-space-6) var(--chat-x-space-7);
+  border-bottom: 1px solid var(--chat-x-border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.title {
+  margin: 0;
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-4);
+}
+
+.body {
+  padding: var(--chat-x-space-6) var(--chat-x-space-7);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--chat-x-space-5);
+}
+
+.description {
+  margin: 0;
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-3);
+  line-height: var(--chat-x-leading-normal);
+}
+
+.problem {
+  margin: 0;
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-warning);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--chat-x-space-4);
+}

@@ -26,7 +26,7 @@ const server = () => {
     const transport: ChatTransport = fakeChatTransport({
         fetchSession: async (id) => ({
             id, title: null, title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
-            created_at: 1, updated_at: 1, message_count: 0, preview: null, unread: false, messages: [], has_more: false,
+            created_at: 1, updated_at: 1, message_count: 0, preview: null, unread: false, writable_places: [], messages: [], has_more: false,
         }) as unknown as Awaited<ReturnType<ChatTransport['fetchSession']>>,
         startTurn: async (request) => {
             let controller!: ReadableStreamDefaultController<Uint8Array>;

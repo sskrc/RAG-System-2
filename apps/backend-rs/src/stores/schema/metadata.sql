@@ -891,6 +891,11 @@ CREATE TABLE ai_chat_sessions (
     -- 1 when a schedule's run answered in it and its owner has not opened it
     -- since (chat-design-memory-schedule-2026-11-23.md S1); opening clears it.
     unread              INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)),
+    -- The places under which a card of this conversation writes, deletes or
+    -- moves without a click, inside "ask" (Issue #28,
+    -- github-issues-19-30-2026-12-04.md): a JSON array of absolute paths, as
+    -- a schedule's `writable_places`. Only while the admin allows full access.
+    writable_places     TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(writable_places) AND json_type(writable_places) = 'array'),
     CHECK (length(title) <= 200)
 );
 CREATE INDEX idx_ai_chat_sessions_owner

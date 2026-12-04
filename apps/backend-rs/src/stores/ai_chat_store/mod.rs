@@ -167,6 +167,10 @@ pub struct SessionPatch {
     pub title: Option<String>,
     pub model_id: Option<Option<String>>,
     pub pinned: Option<bool>,
+    /// The places the conversation's cards write under without a click
+    /// (normalized by the caller: `chat_places::normalized`).
+    #[serde(default)]
+    pub writable_places: Option<Vec<String>>,
 }
 
 pub struct AiChatStore {
@@ -390,7 +394,7 @@ const SESSION_COLUMNS: &str = concat!(
     "), (SELECT m.content FROM ai_chat_messages m \
         WHERE m.session_id = s.id AND m.hidden = 0 AND m.content <> '' AND ",
     m_on_line!(),
-    " ORDER BY m.seq DESC LIMIT 1), s.unread"
+    " ORDER BY m.seq DESC LIMIT 1), s.unread, s.writable_places"
 );
 
 fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
@@ -408,6 +412,7 @@ fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
         message_count: row.get(9)?,
         preview: preview.as_deref().and_then(preview_of),
         unread: row.get::<_, i64>(11)? != 0,
+        writable_places: serde_json::from_str(&row.get::<_, String>(12)?).unwrap_or_default(),
     })
 }
 

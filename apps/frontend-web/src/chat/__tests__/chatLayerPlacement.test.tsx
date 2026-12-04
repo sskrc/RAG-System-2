@@ -73,7 +73,7 @@ describe.each([
     // The chat's own confirm (ui/ConfirmDialog.tsx) asks nobody where: it is drawn by `ChatPortal`, on the chat's layer, and
     // on a layer of its own while it draws when there is none. It is never on `<body>` outside a scope.
     it('puts the confirm of a deletion on the chat\'s layer, a layer of its own when there is none', () => {
-        const session: ChatSessionSummary = { id: 's1', title: 'Old chat', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null, created_at: 1, updated_at: 2, message_count: 2, preview: null, unread: false };
+        const session: ChatSessionSummary = { id: 's1', title: 'Old chat', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null, created_at: 1, updated_at: 2, message_count: 2, preview: null, unread: false, writable_places: [] };
         show(<ChatSessionList sessions={[session]} activeId={null} open={false} onClose={() => undefined} onSelect={() => undefined} onNew={() => undefined} onRename={() => undefined} onTogglePin={() => undefined} onDelete={() => undefined} />, withLayer);
         expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
         act(() => button('chat.sessions.delete').click());

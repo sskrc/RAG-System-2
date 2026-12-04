@@ -333,8 +333,16 @@ pub async fn update_session(
     AuthUid(uid): AuthUid,
     Path(session_id): Path<String>,
     State(state): State<Arc<ApiState>>,
-    Json(patch): Json<SessionPatch>,
+    Json(mut patch): Json<SessionPatch>,
 ) -> impl IntoResponse {
+    // The places are held to a schedule's rule: absolute, normalized, each
+    // once (Issue #28, github-issues-19-30-2026-12-04.md).
+    if let Some(asked) = patch.writable_places.take() {
+        match crate::ai_chat::schedules::writable_places_of(&asked) {
+            Ok(places) => patch.writable_places = Some(places),
+            Err(refusal) => return AppError::new(StatusCode::BAD_REQUEST, refusal.0).into_response(),
+        }
+    }
     match state.ai_chat_store.update_session(&session_id, uid, &patch) {
         Ok(Some(session)) => (StatusCode::OK, Json(session)).into_response(),
         Ok(None) => not_found(),

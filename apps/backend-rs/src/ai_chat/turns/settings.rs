@@ -68,6 +68,17 @@ pub fn steps_policy(access: &ToolAccess, servers: &[String]) -> ToolPolicy {
 /// (`runs_code`: the operator's switch and the sandbox broker's answer,
 /// `Turns::runs_code`), and the tool policy the token and the request left.
 pub fn turn_settings(config: &TurnsConfig, runs_code: bool, policy: &Policy, rows: Vec<ModelRow>, tool_policy: ToolPolicy) -> ai_harness::TurnSettings {
+    // AI-Router's own rows read without a click when the admin says so; an
+    // external API's row (through AI-Router or not) keeps its own word.
+    let rows = rows
+        .into_iter()
+        .map(|mut row| {
+            if policy.router_reads_unconfirmed && row.on_router() && !row.external {
+                row.confirm_reads = false;
+            }
+            row
+        })
+        .collect();
     ai_harness::TurnSettings {
         llm_rows: rows,
         ai_tool_policy: tool_policy,

@@ -2665,6 +2665,8 @@
             "chatSchedulesEnabledDesc": "At the times a user set, the server sends their request to the AI in the schedule's conversation, with or without the screen open. Operations that need approval are not run; their card waits in the conversation. Off, no schedule runs and none can be made (they are kept).",
             "chatFullAccessEnabled": "Allow \"full access\" in the chat",
             "chatFullAccessEnabledDesc": "Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation.",
+            "chatConfirmRouterReads": "Confirm reads by AI-Router's models",
+            "chatConfirmRouterReadsDesc": "On: each time a model AI-Router runs lists, reads, searches or views a file, the chat waits for the user's click, since the model may run on another machine. Off: reads by AI-Router's own models run without a click. An external API's models follow their connection's setting.",
             "ocrDevice": "OCR device",
             "ocrDeviceHint": "Where YomiToku OCR runs. Auto picks the GPU with the most free memory and uses the CPU when CUDA is unavailable. A change applies from the next OCR. Captions, embeddings and transcription run on the rows under \"AI backends\".",
             "ocrDeviceOptions": {
