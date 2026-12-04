@@ -38,6 +38,14 @@ export type TimelineEntry =
 const RUN_MIN_LINES = 3;
 const RUN_MIN_CALLS = 2;
 
+/**
+ * The harness's loading of a tool by its name (`tool_search`): every tool but a few starts as its name and is
+ * loaded when the model first wants it. It is the harness's own step, not something done for the reader, and it
+ * takes no time, so a call of it that succeeded is not drawn (Issue #24, github-issues-19-30-2026-12-04.md). One
+ * that failed or still runs is.
+ */
+const TOOL_SEARCH = 'tool_search';
+
 const settles = (trace: ToolTraceItem) => trace.type === 'tool_result' || trace.type === 'tool_error';
 const isCall = (trace: ToolTraceItem) => trace.type === 'tool_start' || settles(trace);
 
@@ -48,6 +56,7 @@ const isCall = (trace: ToolTraceItem) => trace.type === 'tool_start' || settles(
  */
 export const callEntries = (traces: ToolTraceItem[]): TimelineEntry[] => {
     const settled = new Set(traces.filter((trace) => trace.call_id && settles(trace)).map((trace) => trace.call_id));
+    const quietSearches = new Set(traces.filter((trace) => trace.tool === TOOL_SEARCH && trace.call_id && trace.type === 'tool_result').map((trace) => trace.call_id));
     const delegated = new Set(traces.filter((trace) => trace.type === 'subagent' && trace.call_id).map((trace) => trace.call_id));
     // A call that has settled keeps the place its start had, so the calls of
     // one reply that ran together stay in the order they were made in while
@@ -61,6 +70,7 @@ export const callEntries = (traces: ToolTraceItem[]): TimelineEntry[] => {
         }
         const callId = trace.call_id;
         if (callId && delegated.has(callId)) return;
+        if (trace.tool === TOOL_SEARCH && callId && quietSearches.has(callId)) return;
         if (trace.type === 'tool_start' && callId && settled.has(callId)) {
             starts.set(callId, { trace, slot: entries.length });
             entries.push(undefined);
@@ -179,6 +189,9 @@ export const toolLabel = (tool: string, tools: ChatTools, language: string, t: (
     if (own) return own.labels?.[wordsLanguage(language)] ?? null;
     return Object.hasOwn(CHAT_TOOLS, tool) ? t(`chat.tools.${tool}`) : null;
 };
+
+/** A time shorter than this is not drawn: it is work done in the server's own process, and "0 ms" reads as a fault (Issue #24). */
+export const SHOWN_DURATION_MIN_MS = 50;
 
 /** A call's time: milliseconds under a second, then seconds to one place. */
 export const durationText = (ms: number): { key: 'chat.toolTrace.durationMs' | 'chat.toolTrace.durationSeconds'; value: string } => (

@@ -28,6 +28,11 @@ describe('one line per call', () => {
         expect(line.kind === 'call' && line.trace).toMatchObject({ type: 'tool_result', label: 'read_file', detail: '/docs/a.md', summary: '42 行' });
     });
 
+    it('does not draw the harness loading a tool (`tool_search`) that succeeded, and draws one that failed', () => {
+        expect(kinds(callEntries([start('tool_search', 'c1'), result('tool_search', 'c1', { duration_ms: 0 }), start('list_files', 'c2'), result('list_files', 'c2')]))).toEqual(['call:3']);
+        expect(kinds(callEntries([start('tool_search', 'c1'), failure('tool_search', 'c1', 'no such tool')]))).toEqual(['call:1']);
+    });
+
     it('keeps a call that is still running as its start', () => {
         expect(kinds(callEntries([start('web_search', 'c1'), thinking('待つ')]))).toEqual(['call:0', 'item:1']);
     });

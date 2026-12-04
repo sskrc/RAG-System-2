@@ -40,7 +40,7 @@ import { CardTarget, DiffPreview } from './CardBlocks';
 import { useOpenPanels } from './openPanels';
 import type { ToolClass, ToolJob } from './types/chatTools.generated';
 import { StreamedThinking } from './ThinkingPanel';
-import { awaitsUser, callEntries, durationText, foldRuns, operationStatus, runSummary, toolInfo, toolLabel, type TimelineEntry } from './traceTimeline';
+import { awaitsUser, callEntries, durationText, foldRuns, operationStatus, runSummary, SHOWN_DURATION_MIN_MS, toolInfo, toolLabel, type TimelineEntry } from './traceTimeline';
 import { useChatHost, type ChatTools } from './chatHost';
 import { useChatReadOnly } from './chatReadOnly';
 import { PartScope } from './partScope';
@@ -193,6 +193,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
         return toolLabel(trace.tool, tools, i18n.language, t) ?? (trace.label || trace.tool);
     };
     const duration = (ms: number) => {
+        if (ms < SHOWN_DURATION_MIN_MS) return '';
         const { key, value } = durationText(ms);
         return t(key, { value });
     };

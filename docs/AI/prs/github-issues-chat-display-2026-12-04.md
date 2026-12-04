@@ -20,3 +20,12 @@
   - 名前で何にも当たらない問いでは、当たりの点が近いので、全部残る。
 - 複数の問いを `all`/`any` で組む検索 (`boolean.rs`) は、問いごとの一致で選ぶので変えていない。
 - 試験: `relevance_floor_tests` を 1 つ足した。
+
+## #24-2 Thinking の「ツールを探す query: list_files 0 ms」
+
+- 思考をそのまま出すのは設計のまま (`chat-answer-unboxed-thinking-ticker-2026-10-29.md`)。直したのは道具の行の見た目だけ。
+- `apps/frontend-web/src/chat/traceTimeline.ts`
+  - `callEntries` は、成功した `tool_search` (ハーネスが道具を名前から読み込む段) の行を描かない。失敗したもの・走っているものは描く。
+  - `SHOWN_DURATION_MIN_MS` (50 ms) を足した。
+- `ToolTraceView.tsx`: 50 ms 未満の時間は出さない (行・畳んだ行・サブエージェントの見出し)。サーバーの中の仕事の「0 ms」は不具合に見えていた。
+- 試験: `traceTimeline.test.ts` に `tool_search` の試験を 1 つ足した。
