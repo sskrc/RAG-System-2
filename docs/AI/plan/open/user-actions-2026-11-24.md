@@ -27,6 +27,9 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U26 | 写真の背景を消すジョブ (#30): dev の backend を 12-04 の版にしてから、エクスプローラーで写真を選び、詳細の ⋮ の「背景を削除」と、写真のビューアの消しゴムのボタンを 1 度ずつ押す。ジョブの欄に進み具合が出て、元の隣に `<名前>-nobg.png` ができ、透明な所が抜けて見えるか | `github-issues-ai-router-2026-12-04.md` (prs) | |
 | U27 | 画像生成の入力画像 (#25): (a) ai-router-dev を v0.11.0 以降にする (b) 別の機械の画像のエンジン (`image-gen` の行) を、約束の `image_input: true` と multipart の `generate` (`options`・`image`・`strength`) に対応させる (エンジンは運用する人のもの。AI-Router の `img2img-2026-12-04.md`) (c) チャットに画像を添付し「この画像を水彩画風に」と頼んで、`generate_image` に `image` が渡り、元の画像に沿った絵ができるか。対応する前は、道具が「画像を元に作れない」と答え、モデルがそれを利用者に伝えるか | `github-issues-ai-router-2026-12-04.md` (prs)・Issue #25 | |
 | U28 | 会話ごとの場所 (#28): dev・demo の DB の `ai_chat_sessions` を組み直し (列 `writable_places` が増えた。Claude ができる)、backend を 12-04 の版にしてから、dev の実画面で会話を 1 つ開き、入力欄の「場所」のチップから場所を 1 つ選ぶ。許可を求めるモードのまま、その場所の中へのファイルの作成がカードなしで進み (`auto_approved=places`)、場所の外への書き込みと MCP・Web 検索などはカードで止まるか。管理者の設定「AI-Router のモデルの読み取りを確認する」(#24-1) を切ると、読み取りのカードが出なくなるか | `github-issues-chat-access-2026-12-04.md` (prs)・Issue #28 | |
+| U29 | エクスプローラーのサイズの食い違い (#19): 12-04 の版の画面で `/Samples/Media` を開き、サイズの列が Image.jpg 7.0 MB・Video.mp4 7.49 MB・Music.mp3 2.58 MB か。違う値が出たら、URL とサイズの列が写った画面の写しを Issue #19 に貼る (demo の DB の値は正しく、コードからは再現できなかった)。正しければ #19 を閉じる | `github-issues-19-30-2026-12-04.md` (1)・Issue #19 | |
+| U30 | Collabora のようこそ画面 (#24-5) をどうするか決める。この CODE の版には `welcome` の設定が無い。消せるのは `home_mode.enable=true` だけで、同時の接続が 20・開ける文書が 10 までになる。(a) 今のまま (1 つの版につきブラウザで 1 度出る) (b) `home_mode` を付ける。ツールバーの見出しの名前の重なりは Collabora の表示 | `github-issues-19-30-2026-12-04.md` (10)・`github-issues-chat-display-2026-12-04.md` (prs) | |
+| U31 | チャットの共有の窓 (#26): dev の実画面で会話のヘッダーの「共有」を押し、窓が崩れていないか (「リンクを作成」のボタンが縮まない・期限の選択が並ぶ)。狭い幅でボタンの文字が隠れるか | `github-issues-19-30-2026-12-04.md` (16)・`github-issues-chat-tools-2026-12-04.md` (prs) | |
 
 ## 声・音楽 (マイク・耳・ほかの機械)
 
