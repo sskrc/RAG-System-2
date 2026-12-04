@@ -148,6 +148,8 @@
     },
     "explorer": {
         "title": "File Explorer",
+        "folderNotFound": "The folder in the link was not found. Showing the top level instead.",
+        "fileNotFound": "The file in the link was not found. Showing the top level instead.",
         "fileList": "Files",
         "sort": {
             "label": "Sort",

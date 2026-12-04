@@ -103,6 +103,12 @@ export function useSidebarFileDetails(
     // publish API results; quick selection changes can leave older requests alive.
     const activeUuidRef = useRef<string | null>(null);
     const loadedKeyRef = useRef<string | null>(null);
+    // A first read whose reply was dropped because the panel had let go of
+    // the file (the click of a double-click). Activating the same file again
+    // asks again: the effect below does not, the key being unchanged, and the
+    // panel stayed on "読み込み中" for good (Issue #24-7,
+    // github-issues-19-30-2026-12-04.md).
+    const droppedUuidRef = useRef<string | null>(null);
 
     const aiSummaryEnabled = aiProcessingEnabled && !aiSummaryFetchStopped;
 
@@ -151,9 +157,18 @@ export function useSidebarFileDetails(
             setAiIndexReport(null);
             setSummaryStatus('none');
         }
+        if (!background && droppedUuidRef.current === uuid) droppedUuidRef.current = null;
+        /** The reply is not for the panel any more: the next activation of this file asks again. */
+        const drop = () => {
+            if (!background) droppedUuidRef.current = uuid;
+        };
 
         try {
-            const resp = await apiClient.get(apiUrl(routes.aiSummary, { uuid }), { params: { mode: 'preview' } });
+            const resp = await apiClient.get(apiUrl(routes.aiSummary, { uuid }), {
+                params: { mode: 'preview' },
+                // A hung answer would hold the panel on "読み込み中" as well.
+                timeout: 30_000,
+            });
             const data = normalizeAiIndexReport(resp.data);
             const summaryText = typeof data.summary === 'string' ? data.summary : '';
             const units = Array.isArray(data.units) ? data.units : [];
@@ -165,7 +180,7 @@ export function useSidebarFileDetails(
             if (data.summary_status === 'stale') {
                 // Indexed before the file changed: nothing of it is shown, and
                 // the reindex the change asked for is on its way.
-                if (activeUuidRef.current !== uuid) return;
+                if (activeUuidRef.current !== uuid) return drop();
                 aiIndexCacheRef.current.delete(uuid);
                 setAiIndexReport(null);
                 setSummaryStatus('stale');
@@ -176,11 +191,17 @@ export function useSidebarFileDetails(
                     units,
                 };
                 aiIndexCacheRef.current.set(uuid, report);
-                if (activeUuidRef.current !== uuid) return;
+                if (activeUuidRef.current !== uuid) return drop();
                 setAiIndexReport(report);
                 setSummaryStatus('completed');
+            } else if (data.summary_status === 'failed' || data.summary_status === 'not_indexed') {
+                // Indexed (or failed) with nothing to show: there is nothing
+                // to wait for, so no 'queued' and no progress stream.
+                if (activeUuidRef.current !== uuid) return drop();
+                setAiIndexReport(null);
+                setSummaryStatus(data.summary_status === 'failed' ? 'error' : 'none');
             } else {
-                if (activeUuidRef.current !== uuid) return;
+                if (activeUuidRef.current !== uuid) return drop();
                 if (!background) {
                     // Queued or already being indexed: 'queued' opens the SSE
                     // that reports 'generating' and the tokens. This used to
@@ -193,6 +214,7 @@ export function useSidebarFileDetails(
             }
         } catch (err) {
             console.error('Failed to fetch AI summary:', err);
+            if (activeUuidRef.current !== uuid) drop();
             if (!background && activeUuidRef.current === uuid) {
                 setAiIndexReport(null);
                 setSummaryStatus('none');
@@ -209,6 +231,8 @@ export function useSidebarFileDetails(
 
         if (!background && activeUuidRef.current === uuid) {
             setSummaryLoading(false);
+        } else {
+            drop();
         }
     }, [aiSummaryEnabled]);
 
@@ -253,8 +277,12 @@ export function useSidebarFileDetails(
         }
 
         activeUuidRef.current = nextUuid;
+        if (!isNewFile && droppedUuidRef.current === nextUuid) {
+            droppedUuidRef.current = null;
+            void fetchAiSummary(nextUuid);
+        }
         return isNewFile;
-    }, [clearSidebarDetails, resetSidebarDetailsState]);
+    }, [clearSidebarDetails, fetchAiSummary, resetSidebarDetailsState]);
 
     const sidebarSelectedFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
     const sidebarDetailsKey = sidebarSelectedFile

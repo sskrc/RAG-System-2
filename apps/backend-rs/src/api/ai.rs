@@ -26,6 +26,12 @@ const SUMMARY_NONE: &str = "none";
 /// The file's index is of bytes it no longer has: it is not shown until the
 /// file is indexed again (security-review-fixes-2026-10-06.md SR-76).
 const SUMMARY_STALE: &str = "stale";
+/// The file's current bytes were indexed and left nothing to show (nothing to
+/// extract from them): there is nothing to wait for (Issue #24-7,
+/// github-issues-19-30-2026-12-04.md).
+const SUMMARY_NOT_INDEXED: &str = "not_indexed";
+/// The last indexing of the file failed: said, not waited on.
+const SUMMARY_FAILED: &str = "failed";
 const SUMMARY_PREVIEW_UNIT_TYPES: [&str; 6] = [
     "video_frame_caption",
     "image_caption",
@@ -373,6 +379,22 @@ async fn scroll_index_points(
     points
 }
 
+/// Where a file with no points stands: still to be indexed ("none", the
+/// panel waits for it), indexed with nothing to show, or failed. The last two
+/// used to read as "none" too, and the panel waited for an index that was
+/// never coming.
+fn empty_summary_status(state: &Arc<ApiState>, file_uuid: &str) -> &'static str {
+    let Some(inode) = state.metadata.get_inode_by_uuid(file_uuid).ok().flatten() else {
+        return SUMMARY_NONE;
+    };
+    match state.system.get_rag_index_state(file_uuid).ok().flatten() {
+        Some(row) if row.indexed_version != inode.content_version => SUMMARY_NONE,
+        Some(row) if row.status == "failed" => SUMMARY_FAILED,
+        Some(row) if matches!(row.status.as_str(), "ok" | "partial") => SUMMARY_NOT_INDEXED,
+        _ => SUMMARY_NONE,
+    }
+}
+
 fn build_empty_summary_report(
     collection: &str,
     file_uuid: &str,
@@ -513,7 +535,9 @@ fn index_report_from_points(
     audience: ReportAudience<'_>,
 ) -> Value {
     if points.is_empty() {
-        return build_empty_summary_report(state.qdrant.rag_collection(), file_uuid, filename, path);
+        let mut report = build_empty_summary_report(state.qdrant.rag_collection(), file_uuid, filename, path);
+        report["summary_status"] = Value::String(empty_summary_status(state, file_uuid).to_string());
+        return report;
     }
     // Points made from bytes the file no longer has stay in the index until a
     // new run succeeds, which with AI processing off or a run that keeps

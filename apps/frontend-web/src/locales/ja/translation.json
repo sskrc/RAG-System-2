@@ -148,6 +148,8 @@
     },
     "explorer": {
         "title": "ファイルエクスプローラー",
+        "folderNotFound": "URL のフォルダが見つかりません。最上位を表示しています。",
+        "fileNotFound": "URL のファイルが見つかりません。最上位を表示しています。",
         "fileList": "ファイルの一覧",
         "sort": {
             "label": "並べ替え",

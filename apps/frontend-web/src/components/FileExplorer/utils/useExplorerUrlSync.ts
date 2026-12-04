@@ -38,6 +38,8 @@ interface ExplorerUrlSyncOptions {
     /** Back or Forward over the preview's entry, or touch selection mode's. */
     popPreview: () => PreviewPop;
     popSelection: () => SelectionPop;
+    /** The folder or file the URL named could not be found (the root is shown instead). */
+    onRestoreFailed?: (kind: 'dir' | 'file') => void;
 }
 
 /**
@@ -91,22 +93,27 @@ export const useExplorerUrlSync = (options: ExplorerUrlSyncOptions) => {
         const seedHistory = source === 'initial';
         const fallbackCrumbs = (ino: number): Crumb[] => [{ id: 1, name: rootName }, { id: ino, name: `#${ino}` }];
 
+        // The folder is shown at once, with the breadcrumbs it is known by;
+        // the full path to it follows when the server has walked it. Listing
+        // the folder does not wait for the walk, and nothing else is listed
+        // under its URL meanwhile (Issue #22, github-issues-19-30-2026-12-04.md).
         const showDirectory = async (directory: Inode) => {
             if (directory.kind !== 'Directory') return false;
             setFileUuidInUrl(null);
             setDirTokenInUrl(getDirectoryTokenForUrl(directory));
             setPreviewOpenInUrl(false);
-            let crumbs: Crumb[];
+            const known: Crumb[] = directory.id <= 1
+                ? [{ id: 1, name: rootName }]
+                : [{ id: 1, name: rootName }, { id: directory.id, name: directory.name || `#${directory.id}` }];
+            navigation.show(directory.id, known);
+            options.clearView();
             try {
-                crumbs = await navigation.crumbsTo(directory.id);
+                const crumbs = await navigation.crumbsTo(directory.id);
                 if (seedHistory) seedInitialFolderHistory(crumbs, getDirectoryUrl(getDirectoryTokenForUrl(directory)));
+                if (!isStale()) navigation.show(directory.id, crumbs);
             } catch (pathError) {
                 console.warn('Failed to restore directory path from URL:', pathError);
-                crumbs = fallbackCrumbs(directory.parent_id || 1);
             }
-            if (isStale()) return true;
-            navigation.show(directory.id, crumbs);
-            options.clearView();
             return true;
         };
 
@@ -114,9 +121,16 @@ export const useExplorerUrlSync = (options: ExplorerUrlSyncOptions) => {
             if (file.kind === 'Directory') return showDirectory(file);
             const parentIno = file.parent_id || 1;
             setFileUuidInUrl(file.file_uuid || null);
-            let crumbs: Crumb[];
+            navigation.show(parentIno, fallbackCrumbs(parentIno));
+            options.clearView();
+            if (openPreview && file.file_uuid) {
+                options.previewFileFromUrl(file);
+            } else {
+                options.selectFile(file);
+                setPreviewOpenInUrl(false);
+            }
             try {
-                crumbs = await navigation.crumbsTo(parentIno);
+                const crumbs = await navigation.crumbsTo(parentIno);
                 if (seedHistory) {
                     const fileUrl = currentUrl();
                     fileUrl.searchParams.delete(PREVIEW_QUERY_PARAM);
@@ -125,20 +139,21 @@ export const useExplorerUrlSync = (options: ExplorerUrlSyncOptions) => {
                     else fileUrl.searchParams.delete(DIR_QUERY_PARAM);
                     seedInitialFolderHistory(crumbs, fileUrl);
                 }
+                if (!isStale()) navigation.show(parentIno, crumbs);
             } catch (pathError) {
                 console.warn('Failed to restore file path from URL:', pathError);
-                crumbs = fallbackCrumbs(parentIno);
-            }
-            if (isStale()) return true;
-            navigation.show(parentIno, crumbs);
-            options.clearView();
-            if (openPreview && file.file_uuid) {
-                options.previewFileFromUrl(file);
-            } else {
-                options.selectFile(file);
-                setPreviewOpenInUrl(false);
             }
             return true;
+        };
+
+        /** What the URL named is not there: the root, and the explorer says so (Issue #24-6). */
+        const notFound = (kind: 'dir' | 'file') => {
+            if (isStale()) return;
+            if (kind === 'file') setFileUuidInUrl(null);
+            else setDirTokenInUrl(null);
+            navigation.show(1, [{ id: 1, name: rootName }]);
+            options.clearView();
+            options.onRestoreFailed?.(kind);
         };
 
         const fileToken = getFileUuidFromUrl();
@@ -154,33 +169,33 @@ export const useExplorerUrlSync = (options: ExplorerUrlSyncOptions) => {
         }
 
         restoringRef.current = true;
+        if (source === 'pop') navigation.hold();
         try {
             if (fileToken) {
-                const file = await resolveInodeFromToken(fileToken);
+                let file: Inode | null = null;
+                try {
+                    file = await resolveInodeFromToken(fileToken);
+                } catch (err) {
+                    console.warn('Failed to restore file from URL:', err);
+                }
                 if (isStale()) return;
-                if (await showFile(file, previewRequested)) return;
+                if (file && (await showFile(file, previewRequested))) return;
+                if (!dirToken) {
+                    notFound('file');
+                    return;
+                }
+                setFileUuidInUrl(null);
             }
             if (dirToken) {
-                const directory = await resolveInodeFromToken(dirToken);
-                if (isStale()) return;
-                if (await showDirectory(directory)) return;
-                if (!isStale()) setDirTokenInUrl(null);
-            }
-        } catch (err) {
-            console.warn('Failed to restore explorer state from URL:', err);
-            if (fileToken) {
-                if (!isStale()) setFileUuidInUrl(null);
-                if (dirToken) {
-                    try {
-                        const directory = await resolveInodeFromToken(dirToken);
-                        if (!isStale() && !(await showDirectory(directory))) setDirTokenInUrl(null);
-                    } catch (dirErr) {
-                        console.warn('Failed to restore directory from URL:', dirErr);
-                        if (!isStale()) setDirTokenInUrl(null);
-                    }
+                let directory: Inode | null = null;
+                try {
+                    directory = await resolveInodeFromToken(dirToken);
+                } catch (err) {
+                    console.warn('Failed to restore directory from URL:', err);
                 }
-            } else if (dirToken && !isStale()) {
-                setDirTokenInUrl(null);
+                if (isStale()) return;
+                if (directory && (await showDirectory(directory))) return;
+                notFound('dir');
             }
         } finally {
             if (!isStale()) restoringRef.current = false;

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
+import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileOperations } from '../../hooks/useFileOperations';
 import { useUserJobs } from '../../contexts/UserJobsContext';
@@ -80,7 +81,11 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const navigation = useFolderNavigation(t('explorer.root'));
     const { currentIno, pathStack } = navigation;
-    const listing = useDirectoryListing(currentIno);
+    const listing = useDirectoryListing(navigation.pending ? null : currentIno);
+    // The folder or file a link named was not there (Issue #24-6): said above
+    // the list until the user moves on.
+    const [restoreFailure, setRestoreFailure] = useState<'dir' | 'file' | null>(null);
+    if (restoreFailure !== null && currentIno !== 1) setRestoreFailure(null);
     const { files, loading } = listing;
     const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles } = useExplorerView(files, showHidden);
     const scrollContainerRef = React.useRef<HTMLDivElement>(null);
@@ -256,6 +261,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         },
         popPreview: preview.popState,
         popSelection: selection.popState,
+        onRestoreFailed: setRestoreFailure,
     });
 
     const touchDrag = useTouchDragMove({
@@ -512,6 +518,20 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     ref={scrollContainerRef}
                     className={`flex-1 overflow-auto flex flex-col ${styles.scrollContainer}`}
                 >
+                    {restoreFailure !== null && (
+                        <div role="alert" className={styles.restoreNotice}>
+                            <span>{t(restoreFailure === 'dir' ? 'explorer.folderNotFound' : 'explorer.fileNotFound')}</span>
+                            <button
+                                type="button"
+                                className={styles.restoreNoticeClose}
+                                onClick={() => setRestoreFailure(null)}
+                                aria-label={t('common.close')}
+                                title={t('common.close')}
+                            >
+                                <X size={14} aria-hidden="true" />
+                            </button>
+                        </div>
+                    )}
                     {isMobile && (
                         <ExplorerSearchRow
                             search={search}

@@ -35,7 +35,7 @@ export interface AiIndexReport {
      * `stale` (the file changed after it was indexed; nothing is shown until
      * it is indexed again).
      */
-    summary_status?: 'ready' | 'none' | 'stale';
+    summary_status?: 'ready' | 'none' | 'stale' | 'not_indexed' | 'failed';
     file_uuid?: string | null;
     filename?: string | null;
     path?: string | null;

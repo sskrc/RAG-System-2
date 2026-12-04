@@ -23,8 +23,11 @@ export interface ReloadOptions {
  * before its `end` asks for the whole folder as JSON: the rows that did
  * arrive are not the folder, and a large one stayed on screen with rows
  * missing.
+ *
+ * `null`: no folder yet (a URL restore is resolving the one to show). The
+ * list stays empty and loading; nothing is read.
  */
-export const useDirectoryListing = (currentIno: number) => {
+export const useDirectoryListing = (currentIno: number | null) => {
     const [files, setFiles] = useState<Inode[]>([]);
     const [loading, setLoading] = useState(true);
     // Another folder: the rows go at once, in this render, and the effect
@@ -39,7 +42,7 @@ export const useDirectoryListing = (currentIno: number) => {
     const frameRef = useRef<number | null>(null);
     // Each read's number: what an older read finds later is not applied.
     const readRef = useRef(0);
-    const currentInoRef = useRef(currentIno);
+    const currentInoRef = useRef<number | null>(currentIno);
 
     const stop = useCallback(() => {
         streamRef.current?.close();
@@ -65,6 +68,7 @@ export const useDirectoryListing = (currentIno: number) => {
         // arrived once per animation frame.
         const show = () => {
             frameRef.current = null;
+            if (!current()) return;
             setFiles([...received]);
         };
 
@@ -112,6 +116,7 @@ export const useDirectoryListing = (currentIno: number) => {
 
     useEffect(() => {
         currentInoRef.current = currentIno;
+        if (currentIno === null) return undefined;
         stream(currentIno, false);
         return stop;
     }, [currentIno, stream, stop]);
@@ -119,11 +124,13 @@ export const useDirectoryListing = (currentIno: number) => {
     /** Read the open folder again. */
     const reload = useEventCallback((options: ReloadOptions = {}) => {
         const silent = options.silent ?? false;
+        const ino = currentInoRef.current;
+        if (ino === null) return;
         if (!silent) {
             setFiles([]);
             setLoading(true);
         }
-        stream(currentInoRef.current, silent);
+        stream(ino, silent);
     });
 
     /**

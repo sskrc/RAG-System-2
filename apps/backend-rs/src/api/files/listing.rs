@@ -115,5 +115,8 @@ pub async fn get_children_stream(
         .chain(stream::once(async {
             Ok::<Event, Infallible>(Event::default().event("end").data("done"))
         }));
-    Sse::new(stream).into_response()
+    // A proxy in front (nginx) is told not to hold the rows back until the
+    // folder is complete: they arrived all at once (Issue #22,
+    // github-issues-19-30-2026-12-04.md).
+    ([("X-Accel-Buffering", "no")], Sse::new(stream)).into_response()
 }
