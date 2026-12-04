@@ -1077,7 +1077,10 @@ impl HostTools for FsHost {
         let memory = super::memory::memory_tools(&self.state, self.uid);
         // The schedules (chat-design-memory-schedule-2026-11-23.md S1).
         let schedules = super::schedules::schedule_tools(&self.state);
-        files.chain(browser).chain(memory).chain(schedules).collect()
+        // Share links, pages and albums (github-issues-19-30-2026-12-04.md #26, #29).
+        let shares = super::share_tools::share_tools(&self.state);
+        let albums = super::album_tools::album_tools(&self.state);
+        files.chain(browser).chain(memory).chain(schedules).chain(shares).chain(albums).collect()
     }
 
     async fn call(&self, call: HostToolCall) -> HostToolOutcome {
@@ -1086,6 +1089,13 @@ impl HostTools for FsHost {
         }
         if let Some(tool) = super::schedules::ScheduleTool::named(&call.name) {
             return super::schedules::run_schedule_tool(&self.state, self.uid, tool, &call);
+        }
+        if let Some(tool) = super::share_tools::ShareTool::named(&call.name) {
+            let session = self.turn.as_ref().map(|turn| turn.session_id.as_str());
+            return super::share_tools::run_share_tool(&self.state, self.uid, session, tool, &call).await;
+        }
+        if let Some(tool) = super::album_tools::AlbumTool::named(&call.name) {
+            return super::album_tools::run_album_tool(&self.state, self.uid, tool, &call).await;
         }
         // The browser's tools run on the screen (`OurHost::on_screen`): here is only their card, and
         // the click on it.
@@ -1318,6 +1328,8 @@ mod tests {
             .chain(BrowserTool::ALL.iter().map(|tool| tool.name()))
             .chain(super::super::memory::MemoryTool::ALL.iter().map(|tool| tool.name()))
             .chain(super::super::schedules::ScheduleTool::ALL.iter().map(|tool| tool.name()))
+            .chain(super::super::share_tools::ShareTool::ALL.iter().map(|tool| tool.name()))
+            .chain(super::super::album_tools::AlbumTool::ALL.iter().map(|tool| tool.name()))
             .collect::<Vec<_>>();
         assert_eq!(names, expected);
         let fact = |name: &str| {

@@ -97,6 +97,12 @@ fn guide_of(name: &str) -> &'static [&'static str] {
     if let Some(tool) = super::schedules::ScheduleTool::named(name) {
         return tool.guide();
     }
+    if let Some(tool) = super::share_tools::ShareTool::named(name) {
+        return tool.guide();
+    }
+    if let Some(tool) = super::album_tools::AlbumTool::named(name) {
+        return tool.guide();
+    }
     &[]
 }
 

@@ -123,6 +123,7 @@ fn state_over_with_storage(
         subtitle_translations: Default::default(),
         browsers: Default::default(),
         liveness: Default::default(),
+        sharing: Default::default(),
         // Nothing listens there: a test never reads the dev's vector store.
         qdrant: crate::common::qdrant::Qdrant::new(
             clients.support.clone(),

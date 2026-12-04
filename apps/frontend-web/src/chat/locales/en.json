@@ -487,6 +487,7 @@
             "searchPlaceholder": "Search conversations…",
             "noMatches": "No matches",
             "share": "Share this conversation",
+            "shareLabel": "Share",
             "notFound": "That conversation was not found, or you may not open it.",
             "unread": "New results"
         },

@@ -84,6 +84,9 @@ pub struct AppContext {
     /// Whether each service answers, as the last background round found it
     /// (`services::liveness`). The requests read it and never probe.
     pub liveness: Arc<crate::services::liveness::Liveness>,
+    /// The albums' locks while one is shared or filled, and the news that a
+    /// share changed (`services::sharing`).
+    pub sharing: Arc<crate::services::sharing::Sharing>,
 }
 
 impl AppContext {

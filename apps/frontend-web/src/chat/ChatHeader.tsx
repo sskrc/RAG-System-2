@@ -89,6 +89,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                             className={`${styles.guideButton} ${styles.guideButtonClosed}`}
                         >
                             <Share2 size={14} />
+                            <span className={on(styles.guideLabel, styles.guideLabelEmbedded)}>{t('chat.sessions.shareLabel')}</span>
                         </button>
                     )}
                     <button

@@ -137,6 +137,7 @@ struct ChatAttachmentContext {
     camera: Option<String>,
 }
 
+mod album_tools;
 mod attachments;
 mod versions;
 mod browser_host;
@@ -180,6 +181,7 @@ pub use schedules::run_schedules;
 mod sent_at;
 mod safety;
 mod server_ports;
+mod share_tools;
 #[path = "status_payload.rs"]
 mod status_info;
 mod text_diff;

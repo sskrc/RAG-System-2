@@ -154,19 +154,6 @@ pub(crate) fn require_face_writable(
     }
 }
 
-/// The refusal for an album share that would hold a photo its creator may
-/// only read: a share of a file or a folder needs Write on it, and an album
-/// share asked nothing past seeing each photo (security-review-2026-10-06.md
-/// SR-57). The code lets the screen say why.
-pub(crate) fn album_photo_not_writable() -> Response {
-    AppError::coded(
-        StatusCode::FORBIDDEN,
-        crate::api::error::ErrorCode::AlbumPhotoNotWritable,
-        "A shared album can hold only photos its owner may write",
-    )
-    .into_response()
-}
-
 /// For a request that throws away or rebuilds what was derived from a photo
 /// (the preview, the index): `uid` sees it (else 404) and may change it:
 /// Write on the file, its owner or an admin (else 403). Seeing it was

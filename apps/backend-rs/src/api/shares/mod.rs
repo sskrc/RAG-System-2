@@ -18,7 +18,6 @@ use std::{
     sync::Arc,
 };
 use tokio_stream::{wrappers::BroadcastStream, StreamExt};
-use uuid::Uuid;
 
 use crate::api::files::inode_for_response;
 use crate::api::ApiState;
@@ -42,8 +41,8 @@ use walk::*;
 use write::*;
 
 // What the rest of the crate names through `shares::`.
-pub(crate) use album::delete_photo_album_shares;
-pub(crate) use links::{ensure_share_quota, find_reusable_share, hash_requested_password};
+#[cfg(test)]
+pub(crate) use crate::services::sharing::{ensure_share_quota, find_reusable_share, MAX_OWN_SHARES_PER_TARGET, MAX_SHARES_PER_USER};
 pub(crate) use page::keep_password_share_out_of_caches;
 pub(crate) use photo::{
     ensure_photo_share_asset_context, people_named_in_share, person_for_share_response,
@@ -80,6 +79,37 @@ pub struct CreateShareRequest {
     pub expires_in_seconds: Option<u64>,
     pub allow_write: Option<bool>,
     pub allow_photo_mode: Option<bool>,
+}
+
+impl CreateShareRequest {
+    /// The request as the sharing service takes it.
+    pub(crate) fn ask(self) -> crate::services::sharing::ShareAsk {
+        crate::services::sharing::ShareAsk {
+            password: self.password,
+            expires_in_seconds: self.expires_in_seconds,
+            allow_write: self.allow_write.unwrap_or(false),
+            allow_photo_mode: self.allow_photo_mode.unwrap_or(false),
+        }
+    }
+}
+
+impl From<crate::services::sharing::SharingError> for AppError {
+    fn from(error: crate::services::sharing::SharingError) -> Self {
+        use crate::services::sharing::SharingError as E;
+        match error {
+            E::Disabled(words) | E::Denied(words) => AppError::forbidden(words.to_string()),
+            E::NotFound(words) => AppError::not_found(words.to_string()),
+            E::Invalid(words) => AppError::bad_request(words),
+            E::Conflict(words) => AppError::conflict(words),
+            E::TooMany(words) => AppError::new(StatusCode::TOO_MANY_REQUESTS, words),
+            E::AlbumPhotoNotWritable => AppError::coded(
+                StatusCode::FORBIDDEN,
+                crate::api::error::ErrorCode::AlbumPhotoNotWritable,
+                "A shared album can hold only photos its owner may write",
+            ),
+            E::Failed(words) => AppError::internal(words),
+        }
+    }
 }
 
 /// One share link as the three lists show it: a file's (`files/:ino/shares`),
@@ -645,29 +675,15 @@ const PUBLIC_STREAMS_PER_SHARE: usize = 64;
 const PUBLIC_STREAMS_PER_SOURCE: usize = 8;
 
 /// The public photo streams of the shares: how many each share and each
-/// address hold open, and the news that a share changed, on which each
-/// stream looks at its share again. The API's (`ApiState::share_streams`).
+/// address hold open. The news that a share changed, on which each stream
+/// looks at its share again, is the shared handles' (`services::sharing`).
+/// The API's (`ApiState::share_streams`).
+#[derive(Default)]
 pub struct ShareStreams {
-    changed: tokio::sync::broadcast::Sender<()>,
     open: crate::api::open_counts::OpenCounts<String>,
 }
 
-impl Default for ShareStreams {
-    fn default() -> Self {
-        Self { changed: tokio::sync::broadcast::channel(16).0, open: Default::default() }
-    }
-}
-
 impl ShareStreams {
-    /// Tell every public stream to look at its share now: one was deleted.
-    pub(crate) fn announce_changed(&self) {
-        let _ = self.changed.send(());
-    }
-
-    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<()> {
-        self.changed.subscribe()
-    }
-
     /// A place for one more stream of `token` from this address, or the
     /// refusal (SD-74: nothing bounded how many an anonymous visitor kept
     /// open, each one a subscriber to every event of the process).

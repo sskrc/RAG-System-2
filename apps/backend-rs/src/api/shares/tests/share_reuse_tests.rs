@@ -119,6 +119,6 @@ async fn a_users_shares_in_all_are_capped() {
     }
     assert_eq!(state.system.count_shares_created_by(1000).unwrap(), MAX_SHARES_PER_USER);
     assert_eq!(state.system.count_shares_created_by(2000).unwrap(), 0);
-    assert_eq!(ensure_share_quota(&state, 1000, 0).unwrap_err().status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(AppError::from(ensure_share_quota(&state, 1000, 0).unwrap_err()).status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(ensure_share_quota(&state, 2000, 0).is_ok());
 }

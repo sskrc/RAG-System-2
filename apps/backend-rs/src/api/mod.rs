@@ -106,17 +106,6 @@ pub struct ApiState {
     pub google_sign_ins: google_oauth::PendingSignIns,
     /// The gallery's place names resolved from coordinates.
     pub place_names: photos::PlaceNames,
-    /// Held while sharing an album and while adding photos to one, from the
-    /// check to the write. Each asked "is it shared?" or "may every photo be
-    /// shared?" and then wrote separately, so the two sent together let a
-    /// photo its owner may only read into a public link
-    /// (security-review-fixes-2026-10-07.md SC-38). One process writes both,
-    /// and these are the only two paths, so one lock per album is all the two
-    /// need. It is held only across the cheap part: what takes time (the
-    /// check of a whole album, Argon2) is done before taking it, and inside
-    /// only what changed since is checked again (SD-77; it was one lock for
-    /// the whole process, held across all of it).
-    pub album_sharing: crate::common::keyed_locks::KeyedLocks<i64>,
     /// The dashboard's caches: the disk usage per user, the folder sizes and
     /// the queue snapshot.
     pub disk_usage: system::DiskUsageCache,
@@ -264,7 +253,6 @@ impl ApiState {
             oidc_discovery: Default::default(),
             google_sign_ins,
             place_names: Default::default(),
-            album_sharing: Default::default(),
             disk_usage: Default::default(),
             dir_sizes: Default::default(),
             queue_status: Default::default(),

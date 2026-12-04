@@ -177,6 +177,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         browsers: Default::default(),
         qdrant,
         liveness: Default::default(),
+        sharing: Default::default(),
     });
     let api = Arc::new(ApiState::new(app.clone()));
     Ok(Built {

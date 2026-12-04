@@ -71,6 +71,13 @@
   gap: var(--space-4);
 }
 
+/* A long hint (a conversation's says what a visitor reads) squeezed the
+   button until its words broke a letter a line (github-issues-19-30-2026-12-04.md #26). */
+.createToggle {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .linksTitle {
   font-size: var(--text-3);
 }

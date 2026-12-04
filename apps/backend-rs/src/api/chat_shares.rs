@@ -21,12 +21,11 @@ use crate::api::ai_chat::AttachmentQuery;
 use crate::api::ai_chat_view::{DetailQuery, SessionPageQuery};
 use crate::api::error::AppError;
 use crate::api::shares::{
-    ensure_share_quota, find_reusable_share, hash_requested_password, load_public_share, sharing_enabled,
+    load_public_share, sharing_enabled,
     CreateShareRequest, ShareListing, ShareListingTarget, ShareNode, SharedChat,
 };
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
-use crate::common::metadata::{Share, ShareTarget};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -52,52 +51,10 @@ pub async fn create_chat_share(
     AuthUid(uid): AuthUid,
     Json(payload): Json<CreateShareRequest>,
 ) -> Result<Response, AppError> {
-    if !sharing_enabled(&state) {
-        return Err(AppError::forbidden("Sharing is disabled by administrator".to_string()));
-    }
-    let session = own_session(&state, uid, &session_id)?;
-    if payload.allow_write.unwrap_or(false) || payload.allow_photo_mode.unwrap_or(false) {
-        return Err(AppError::bad_request("A conversation is shared read only".to_string()));
-    }
-
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let expires_at = payload.expires_in_seconds.map(|seconds| now.saturating_add(seconds));
-    let requested_password = payload.password.filter(|password| !password.is_empty());
-
-    let mine: Vec<Share> = state
-        .system
-        .list_shares_for_chat_session(&session.id)
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .into_iter()
-        .filter(|share| share.created_by == uid)
-        .collect();
-    if let Some(share) =
-        find_reusable_share(&mine, |share| share.expires_at == expires_at, requested_password.as_deref()).await
-    {
-        return Ok(Json(serde_json::json!({ "token": share.token, "expires_at": share.expires_at, "is_chat": true })).into_response());
-    }
-    ensure_share_quota(&state, uid, mine.len())?;
-    let password_hash = hash_requested_password(requested_password).await?;
-
-    let token = uuid::Uuid::new_v4().to_string().replace('-', "");
-    state
-        .system
-        .create_share(Share {
-            token: token.clone(),
-            target: ShareTarget::Chat(session.id),
-            password_hash,
-            expires_at,
-            created_at: now,
-            created_by: uid,
-            allow_write: false,
-            allow_photo_mode: false,
-        })
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    state.share_streams.announce_changed();
-    Ok((StatusCode::CREATED, Json(serde_json::json!({ "token": token, "expires_at": expires_at, "is_chat": true }))).into_response())
+    // The service's checks, which the chat's tools take too (github-issues-19-30-2026-12-04.md #26).
+    let made = crate::services::sharing::create_chat_share(&state, uid, &session_id, payload.ask()).await?;
+    let body = Json(serde_json::json!({ "token": made.share.token, "expires_at": made.share.expires_at, "is_chat": true }));
+    Ok(if made.reused { body.into_response() } else { (StatusCode::CREATED, body).into_response() })
 }
 
 /// `GET /api/fs/ai/chat/sessions/:session_id/shares`: the caller's links to
@@ -216,6 +173,7 @@ pub(crate) fn public_routes() -> Router<Arc<ApiState>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::metadata::{Share, ShareTarget};
     use crate::api::shares::resolve_shared_inode_by_uuid;
     use crate::api::test_support::{make_inode, test_state};
     use crate::common::inode::FileKind;

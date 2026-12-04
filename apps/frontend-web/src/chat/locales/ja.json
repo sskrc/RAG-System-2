@@ -487,6 +487,7 @@
             "searchPlaceholder": "会話を検索…",
             "noMatches": "見つかりませんでした",
             "share": "この会話を共有",
+            "shareLabel": "共有",
             "notFound": "この会話は見つからないか、開く権限がありません。",
             "unread": "新しい結果があります"
         },

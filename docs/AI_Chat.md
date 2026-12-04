@@ -1,6 +1,6 @@
 # AI チャットのツールリファレンス
 
-AI チャットのモデルは、ツールを呼んで結果を読み、また次のツールを呼ぶ往復を、回答を書き終えるまで続けます。この往復 (ループ) は、RAG-System のバックエンドのプロセスの中で動きます (ターンのエンジン)。モデルだけは AI-Router か外部 API の接続に頼みます。エンジンは、ターンを動かし、流れを画面へ流し、会話を保存し、**ファイルのツール 18 個**を `FsHost` として走らせます。この文書は、ファイルのツールと、その確認待ち・安全層・エンジンとの決まりを書きます。
+AI チャットのモデルは、ツールを呼んで結果を読み、また次のツールを呼ぶ往復を、回答を書き終えるまで続けます。この往復 (ループ) は、RAG-System のバックエンドのプロセスの中で動きます (ターンのエンジン)。モデルだけは AI-Router か外部 API の接続に頼みます。エンジンは、ターンを動かし、流れを画面へ流し、会話を保存し、**ファイルのツール 19 個**を `FsHost` として走らせます。この文書は、ファイルのツールと、その確認待ち・安全層・エンジンとの決まりを書きます。
 
 AI 機能全体 (RAG インデックス・AI-Router への接続・写真 AI) の概要は [ai-features.md](ai-features.md) を参照してください。
 
@@ -125,7 +125,7 @@ RAG-System が AI-Router を使う場所は、ターンの中のモデルの呼�
 
 ## ツール一覧
 
-RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) が持つツールは次の 18 個です。モデルには、ターンの要求のたびに、`ai_tool_policy` と各ツールのスイッチを通ったものだけが渡ります。
+RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) が持つファイルのツールは次の 19 個です。モデルには、ターンの要求のたびに、`ai_tool_policy` と各ツールのスイッチを通ったものだけが渡ります。
 
 | ツール | 分類 | 提供元 | 主な用途 |
 | --- | --- | --- | --- |
@@ -148,6 +148,24 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 | `save_chat_files` | 会話のファイル | `app:files` | `output=chat` で作って会話に置いたファイルを、フォルダに保存する (定義を後から読むツール) |
 | `copy_to_chat` | 会話のファイル | `app:files` | フォルダのファイルを、利用者の読む権利を確かめて会話のファイル (`chat:<id>`) にする。`run_code` やメディアの道具に渡すため |
 | `photo_search` | 統合写真検索 | `app:photos` (`photo_explorer_enabled` のときだけ) | 画像の内容、カメラ、登録人物/顔、場所、撮影日を組み合わせて写真を探す |
+
+ファイルのツールのほかに、`FsHost` は共有と公開・アルバムの道具を持ちます (github-issues-19-30-2026-12-04.md #26・#29。`share_tools.rs`・`album_tools.rs`)。
+
+| ツール | 提供元 | 主な用途 |
+| --- | --- | --- |
+| `share_create` | `app:files` (`allow_sharing`) | ファイル・フォルダ (`/…`)・アルバム (`album:<id>`)・この会話 (`chat`) の共有リンクを作る。同じ設定の自分のリンクがあればそれを返す |
+| `share_list` | `app:files` | 自分の共有リンクと公開ページを一覧する |
+| `share_delete` | `app:files` (`allow_sharing`) | 共有リンクを token・handle・URL で消す |
+| `page_publish` | `app:files` (`allow_publishing`) | ファイルかフォルダを `/pages/<slug>/` に公開する |
+| `page_unpublish` | `app:files` (`allow_publishing`) | 公開ページを取り下げる |
+| `album_list` | `app:photos` (`photo_explorer_enabled`) | 自分のアルバムを一覧する |
+| `album_create`・`album_update`・`album_delete` | `app:photos` | アルバムを作る・名前と説明を直す・消す (消すと共有リンクも消える) |
+| `album_add_photos`・`album_remove_photos` | `app:photos` | 写真を path でアルバムに出し入れする |
+
+- 確かめることは画面と同じです。API のハンドラと同じ `services::sharing` を通ります (共有・公開のスイッチ、共有するものへの書き込みの権限、数の上限、パスワードのハッシュ、共有中のアルバムには書ける写真だけ (SR-57)・アルバムの鍵 (SC-38))。
+- 変えるものはカードです。普通の書き込みと同じに扱います (12-04 の利用者の決め)。フルアクセスと「常に許可」ならクリックなしで動きます。
+- カードの `writes` には、共有・公開するファイルやフォルダのパスが入ります。定期実行は、許した場所の下ならクリックなしで動かします。アルバムと会話には場所が無いので `writes` は空です。定期実行では持ち主を待ちます。
+- クリックで動くのは、カードを作ったときに解決した対象 (カードの `target`) です。引数を読み直しません。
 
 `list_chat_files` の使い方の行・`photo_search` の使い方の行など、モデルへの案内の文は `fs_host.rs` の `FileToolFacts::guide` にあり、そのツールを渡しているときだけプロンプトに入ります。
 
@@ -176,7 +194,7 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 
 ### 呼び手のツール
 
-チャットを呼ぶアプリは、組み込みのツールのほかに、自分のツールをターンに渡せます (ai-router-2026-11-01.md B3a。取り決めの型は `chat/contract` の `ai-host-contract` の `HostToolSpec` ほか)。ファイルのツール (`search_rag`・`read_file`・`edit_file_*`・`write_file`・`move_file`・`delete_file`・`create_directory`・`photo_search`・`save_chat_files`・`present_files` など 18 個) も、この形で渡しています (B3b、サーバー自身の呼び手 `FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`。下の「ファイルのツールは `FsHost`」)。ターンの要求の `tools` に載せる道です (`FsHost` もこの道です)。画面や RAG-System の API からは、アプリのツールは渡せません。
+チャットを呼ぶアプリは、組み込みのツールのほかに、自分のツールをターンに渡せます (ai-router-2026-11-01.md B3a。取り決めの型は `chat/contract` の `ai-host-contract` の `HostToolSpec` ほか)。ファイルのツール (`search_rag`・`read_file`・`edit_file_*`・`write_file`・`move_file`・`delete_file`・`create_directory`・`photo_search`・`save_chat_files`・`present_files` など 19 個) も、この形で渡しています (B3b、サーバー自身の呼び手 `FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`。下の「ファイルのツールは `FsHost`」)。ターンの要求の `tools` に載せる道です (`FsHost` もこの道です)。画面や RAG-System の API からは、アプリのツールは渡せません。
 
 - ツール 1 つは `HostToolSpec`: `name`・`description`・`input_schema` に、`approval` (`none`・`always`・`after_read`)・`reads` (呼ぶと「読んだ」ことになるか)・`preview` (確認待ちのカードの中身を呼び手が作るか)・`up_front` (このターンだけ定義を最初から渡すか。既定 false で、`tool_search` か名前で呼んだときに読み込む)・`display` (画面での名前) を持ちます。
 - 名前が組み込みのツール・MCP のツール (`mcp__…`)・`tool_search` とぶつかる、呼び手の間で重なる、モデルが呼べない綴り (`[A-Za-z0-9_-]` で 64 文字まで) の場合、`HostToolSet::new` が断り、ターンは始まりません (`host_tool_name_taken`・`host_tool_duplicate`・`host_tool_invalid_name`・`host_tool_invalid_schema`・`host_duplicate`)。

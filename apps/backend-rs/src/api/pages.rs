@@ -96,9 +96,7 @@ fn fetched_as_app_script(headers: &HeaderMap) -> bool {
 }
 
 fn publishing_enabled(state: &Arc<ApiState>) -> bool {
-    state
-        .settings
-        .current().allow_publishing
+    crate::services::sharing::publishing_enabled(state)
 }
 
 pub fn public_router() -> Router<Arc<ApiState>> {
@@ -146,112 +144,22 @@ pub async fn publish_page(
     State(state): State<Arc<ApiState>>,
     Json(payload): Json<PublishRequest>,
 ) -> impl IntoResponse {
-    if !publishing_enabled(&state) {
-        return AppError::forbidden("Publishing is disabled by administrator")
-            .into_response();
+    // The slug's rule, Write on the target and the owner of a slug are the
+    // service's, which the chat's tools take too (github-issues-19-30-2026-12-04.md #26).
+    match crate::services::sharing::publish_page(&state, uid, &payload.slug, payload.inode_id, payload.password.as_deref(), payload.expires_in_seconds) {
+        Ok(page) => (
+            StatusCode::OK,
+            Json(PublishResponse {
+                slug: page.slug,
+                inode_id: page.inode_id,
+                is_dir: page.is_dir,
+                has_password: page.password_hash.is_some(),
+                expires_at: page.expires_at,
+            }),
+        )
+            .into_response(),
+        Err(error) => AppError::from(error).into_response(),
     }
-
-
-    // The slug is a URL path segment (`/pages/<slug>/`), part of a cookie name
-    // and the DELETE route's parameter, so only characters that need no
-    // escaping in any of them. `a#b` reached DELETE as `a` (another page),
-    // and `?` or `%` made the page unreachable (PA-259).
-    let slug_is_valid = !payload.slug.is_empty()
-        && payload.slug.len() <= 128
-        && payload.slug != "."
-        && payload.slug != ".."
-        && payload
-            .slug
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
-    if !slug_is_valid {
-        return AppError::bad_request("Invalid slug: use letters, digits, '.', '_' and '-'")
-            .into_response();
-    }
-
-    let inode = match state.metadata.get_inode(payload.inode_id) {
-        Ok(Some(i)) => i,
-        Ok(None) => return AppError::not_found("Target inode not found").into_response(),
-        Err(e) => {
-            return AppError::internal(format!("Failed to load target inode: {}", e))
-                .into_response()
-        }
-    };
-
-    // Publishing hands the tree to anonymous readers, so it takes the same
-    // right as creating a share link: write access to the target itself.
-    // Being able to *see* it is not enough -- a directory is visible to anyone
-    // with something visible below it (ROOT, other users' homes).
-    match crate::api::util::write_denial(&state, &inode, uid) {
-        None => {}
-        Some(StatusCode::FORBIDDEN) => {
-            return AppError::forbidden("Write permission required").into_response()
-        }
-        Some(status) => return (status, "Target inode not found").into_response(),
-    }
-
-    let normalized_slug = payload.slug.trim().to_string();
-    match state.system.get_page(&normalized_slug) {
-        // Re-publishing replaces owner, password and expiry, so only the
-        // current owner (or an admin) may do it.
-        Ok(Some(existing)) if existing.owner_uid != uid && !state.is_admin_uid(uid) => {
-            return AppError::conflict(format!("Slug '{}' is already used", normalized_slug))
-                .into_response()
-        }
-        Ok(Some(existing)) if existing.inode_id != payload.inode_id => {
-            return AppError::conflict(format!(
-                    "Slug '{}' is already used by another file or directory",
-                    normalized_slug
-                ))
-                .into_response()
-        }
-        Ok(_) => {}
-        Err(e) => {
-            return AppError::internal(format!("Failed to check existing publish mapping: {}", e))
-                .into_response()
-        }
-    }
-
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    let expires_at = payload.expires_in_seconds.map(|secs| now + secs);
-    let password_hash = payload.password.as_ref().and_then(|p| {
-        let trimmed = p.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(crate::common::util::hash_password(trimmed))
-        }
-    });
-
-    let is_dir = inode.kind == crate::common::inode::FileKind::Directory;
-    let page = PublishedPage {
-        slug: normalized_slug.clone(),
-        inode_id: payload.inode_id,
-        is_dir,
-        owner_uid: uid,
-        password_hash: password_hash.clone(),
-        expires_at,
-    };
-
-    if let Err(e) = state.system.upsert_page(page) {
-        return AppError::internal(format!("Failed to save publish mapping: {}", e))
-            .into_response();
-    }
-
-    (
-        StatusCode::OK,
-        Json(PublishResponse {
-            slug: normalized_slug,
-            inode_id: payload.inode_id,
-            is_dir,
-            has_password: password_hash.is_some(),
-            expires_at,
-        }),
-    )
-        .into_response()
 }
 
 pub async fn unpublish_page(
@@ -259,34 +167,10 @@ pub async fn unpublish_page(
     State(state): State<Arc<ApiState>>,
     Path(slug): Path<String>,
 ) -> impl IntoResponse {
-    if !publishing_enabled(&state) {
-        return AppError::forbidden("Publishing is disabled by administrator")
-            .into_response();
+    match crate::services::sharing::unpublish_page(&state, uid, &slug) {
+        Ok(()) => (StatusCode::OK, "Unpublished").into_response(),
+        Err(error) => AppError::from(error).into_response(),
     }
-
-    let is_admin = state.is_admin_uid(uid);
-
-    if !is_admin {
-        let page = match state.system.get_page(&slug) {
-            Ok(Some(p)) => p,
-            Ok(None) => return AppError::not_found("Not found").into_response(),
-            Err(e) => {
-                return AppError::internal(format!("Failed to load publish mapping: {}", e))
-                    .into_response()
-            }
-        };
-        if page.owner_uid != uid {
-            return AppError::forbidden("Not allowed to unpublish this mapping")
-                .into_response();
-        }
-    }
-
-    if let Err(e) = state.system.delete_page(&slug) {
-        return AppError::internal(format!("Failed to delete publish mapping: {}", e))
-            .into_response();
-    }
-
-    (StatusCode::OK, "Unpublished").into_response()
 }
 
 #[derive(Deserialize)]

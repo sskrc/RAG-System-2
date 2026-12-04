@@ -64,7 +64,7 @@ async fn a_folder_stream_ends_when_its_share_is_deleted() {
     let response = open(&state, token, None).await;
     assert_eq!(response.status(), StatusCode::OK);
     state.system.delete_share(token).unwrap();
-    state.share_streams.announce_changed();
+    state.sharing.announce_changed();
     assert!(ends_within(response, 5).await, "the stream stayed open after its share was deleted");
 }
 
@@ -129,7 +129,7 @@ async fn an_album_stream_ends_when_its_album_goes() {
     let response = open(&state, token, None).await;
     assert_eq!(response.status(), StatusCode::OK);
     state.photo_store.delete_album(album.id, 20_001).unwrap();
-    state.share_streams.announce_changed();
+    state.sharing.announce_changed();
     assert!(ends_within(response, 5).await);
 }
 
@@ -140,7 +140,7 @@ async fn a_stream_of_a_share_that_stands_stays_open() {
     let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab15";
     seed_folder_share(&state, token, None);
     let response = open(&state, token, None).await;
-    state.share_streams.announce_changed();
+    state.sharing.announce_changed();
     assert!(!ends_within(response, 1).await);
 }
 

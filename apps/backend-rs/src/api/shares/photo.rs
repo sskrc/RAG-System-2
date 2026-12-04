@@ -298,7 +298,7 @@ pub(super) fn photo_share_still_open(
 /// visitor in: at the next look after a deletion (at once) or the periodic
 /// one.
 pub(super) async fn public_share_closed(state: Arc<ApiState>, token: String, headers: axum::http::HeaderMap) {
-    let mut changed = state.share_streams.subscribe();
+    let mut changed = state.sharing.subscribe();
     let mut recheck = tokio::time::interval_at(
         tokio::time::Instant::now() + SHARE_STREAM_RECHECK,
         SHARE_STREAM_RECHECK,

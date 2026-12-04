@@ -89,7 +89,7 @@ async fn sharing_and_adding_wait_for_each_other() {
     // An add waits while a share is being made; once the share is in,
     // the photo it may only read is refused.
     let album = state.photo_store.create_album(20_001, "a".into(), None).unwrap();
-    let held = state.album_sharing.lock(album.id).await;
+    let held = state.sharing.album_locks.lock(album.id).await;
     let adding = tokio::spawn({
         let state = state.clone();
         async move { add(&state, album.id, 20_001, 11).await }
@@ -114,7 +114,7 @@ async fn sharing_and_adding_wait_for_each_other() {
     // the share is refused.
     let album = state.photo_store.create_album(20_001, "b".into(), None).unwrap();
     state.photo_store.add_album_items(album.id, 20_001, &[10]).unwrap();
-    let held = state.album_sharing.lock(album.id).await;
+    let held = state.sharing.album_locks.lock(album.id).await;
     let sharing = tokio::spawn({
         let state = state.clone();
         async move { share(&state, album.id, 20_001).await }
@@ -207,7 +207,7 @@ async fn the_sharing_lock_is_per_album() {
     let busy = state.photo_store.create_album(1000, "busy".into(), None).unwrap();
     let other = state.photo_store.create_album(1000, "other".into(), None).unwrap();
     state.photo_store.add_album_items(other.id, 1000, &[10]).unwrap();
-    let held = state.album_sharing.lock(busy.id).await;
+    let held = state.sharing.album_locks.lock(busy.id).await;
     let (status, body) = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         share(&state, other.id, 1000),
@@ -217,7 +217,7 @@ async fn the_sharing_lock_is_per_album() {
     assert_eq!(status, StatusCode::OK, "{body}");
     drop(held);
     // The table of locks forgets albums nobody holds.
-    let _ = state.album_sharing.lock(busy.id).await;
+    let _ = state.sharing.album_locks.lock(busy.id).await;
 }
 
 /// SD-77: the check of a whole album is done before the lock; inside it
@@ -235,10 +235,10 @@ async fn only_photos_not_yet_checked_are_checked_again() {
     let album = state.photo_store.create_album(20_001, "a".into(), None).unwrap();
     state.photo_store.add_album_items(album.id, 20_001, &[10, 11]).unwrap();
     // 11 is only readable: refused when it is looked at ...
-    assert!(album_assets_not_writable(&state, album.id, 20_001, HashSet::new())
+    assert!(crate::services::sharing::album_assets_writable(&state, album.id, 20_001, HashSet::new())
         .await
         .unwrap()
-        .is_err());
+        .is_none());
     // ... and passed over when it was already checked, which is the
     // lock's second look (the first one saw it).
     let seen: HashSet<i64> = state
@@ -247,7 +247,7 @@ async fn only_photos_not_yet_checked_are_checked_again() {
         .unwrap()
         .into_iter()
         .collect();
-    let again = album_assets_not_writable(&state, album.id, 20_001, seen.clone())
+    let again = crate::services::sharing::album_assets_writable(&state, album.id, 20_001, seen.clone())
         .await
         .unwrap()
         .unwrap();

@@ -85,9 +85,28 @@ const SCHEDULE_GUIDE_GROUP: GuideGroup = {
     },
 };
 
+const SHARE_GUIDE_GROUP: GuideGroup = {
+    id: 'shares',
+    labels: { ja: '共有と公開', en: 'Sharing and publishing' },
+    descriptions: {
+        ja: 'ファイル・フォルダ・アルバム・この会話の共有リンクを作って消し、フォルダを Web ページとして公開します (作る前に確認します)。',
+        en: 'Makes and removes share links to files, folders, albums and this conversation, and publishes a folder as a web page (it asks first).',
+    },
+};
+
+const ALBUM_GUIDE_GROUP: GuideGroup = {
+    id: 'albums',
+    labels: { ja: 'アルバム', en: 'Albums' },
+    descriptions: {
+        ja: '写真のアルバムを作り、名前を直し、消し、写真を出し入れします (変える前に確認します)。',
+        en: 'Makes, renames and removes photo albums, and puts photos in and out of them (it asks first).',
+    },
+};
+
 /**
  * The app's tools that are not the files' (chat-design-memory-schedule-2026-11-23.md):
- * what the chat remembers of the user, and the schedules.
+ * what the chat remembers of the user, the schedules, the share links and
+ * pages, and the albums (github-issues-19-30-2026-12-04.md).
  */
 const OTHER_TOOLS: ChatTools = {
     memory_save: { class: 'bookkeeping', labels: { ja: 'メモリーに覚える', en: 'Remember' }, guideGroup: MEMORY_GUIDE_GROUP } as ChatHostTool,
@@ -95,6 +114,17 @@ const OTHER_TOOLS: ChatTools = {
     schedule_create: { class: 'bookkeeping', labels: { ja: '予定を作る', en: 'Make a schedule' }, guideGroup: SCHEDULE_GUIDE_GROUP } as ChatHostTool,
     schedule_list: { class: 'bookkeeping', labels: { ja: '予定を見る', en: 'List schedules' }, guideGroup: SCHEDULE_GUIDE_GROUP } as ChatHostTool,
     schedule_delete: { class: 'bookkeeping', labels: { ja: '予定を消す', en: 'Remove a schedule' }, guideGroup: SCHEDULE_GUIDE_GROUP } as ChatHostTool,
+    share_create: { class: 'change_files', labels: { ja: '共有リンクを作る', en: 'Make a share link' }, guideGroup: SHARE_GUIDE_GROUP } as ChatHostTool,
+    share_list: { class: 'read', labels: { ja: '共有リンクを見る', en: 'List share links' }, guideGroup: SHARE_GUIDE_GROUP } as ChatHostTool,
+    share_delete: { class: 'change_files', labels: { ja: '共有リンクを消す', en: 'Remove a share link' }, guideGroup: SHARE_GUIDE_GROUP } as ChatHostTool,
+    page_publish: { class: 'change_files', labels: { ja: 'Web ページとして公開', en: 'Publish as a web page' }, guideGroup: SHARE_GUIDE_GROUP } as ChatHostTool,
+    page_unpublish: { class: 'change_files', labels: { ja: '公開を取り下げる', en: 'Unpublish a page' }, guideGroup: SHARE_GUIDE_GROUP } as ChatHostTool,
+    album_list: { class: 'read', labels: { ja: 'アルバムを見る', en: 'List albums' }, guideGroup: ALBUM_GUIDE_GROUP } as ChatHostTool,
+    album_create: { class: 'change_files', labels: { ja: 'アルバムを作る', en: 'Make an album' }, guideGroup: ALBUM_GUIDE_GROUP } as ChatHostTool,
+    album_update: { class: 'change_files', labels: { ja: 'アルバムを直す', en: 'Change an album' }, guideGroup: ALBUM_GUIDE_GROUP } as ChatHostTool,
+    album_delete: { class: 'change_files', labels: { ja: 'アルバムを消す', en: 'Remove an album' }, guideGroup: ALBUM_GUIDE_GROUP } as ChatHostTool,
+    album_add_photos: { class: 'change_files', labels: { ja: 'アルバムに写真を入れる', en: 'Add photos to an album' }, guideGroup: ALBUM_GUIDE_GROUP } as ChatHostTool,
+    album_remove_photos: { class: 'change_files', labels: { ja: 'アルバムから写真を外す', en: 'Remove photos from an album' }, guideGroup: ALBUM_GUIDE_GROUP } as ChatHostTool,
 };
 
 /** The files' tools with what each does (the server's table) and the app's names for them, and the app's other tools. */

@@ -183,7 +183,7 @@ const LinkShareModal: React.FC<LinkShareModalProps> = ({
                 {hint}
               </div>
             </div>
-            <button type="button" className="ui-primary-action" onClick={() => setCreateOpen((current) => !current)}>
+            <button type="button" className={`ui-primary-action ${styles.createToggle}`} onClick={() => setCreateOpen((current) => !current)}>
               {createOpen ? <X size={16} /> : <Plus size={16} />}
               {createOpen
                 ? t('common.cancel')

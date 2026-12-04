@@ -21,6 +21,7 @@ pub mod photo_search_jobs;
 pub mod photo_visibility;
 pub mod router_jobs;
 pub mod sessions;
+pub mod sharing;
 pub mod speech;
 pub mod storyboards;
 pub mod task_queue;
