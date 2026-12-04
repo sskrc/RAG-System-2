@@ -40,3 +40,19 @@
 - `useSidebarFileDetails.ts`・`aiIndexTypes.ts`
   - `failed` は「索引の失敗」、`not_indexed` は「要約なし」と出し、待たない。
   - 前は `queued` として、来ない知らせを待ち続けた。
+
+## #20 写真ページの検索
+
+- `search/photos.rs`
+  - AI-Router に頼む 2 つの検索 (CLIP・本文の埋め込み) を 8 秒で打ち切る (`within_router_limit`)。打ち切ったものは、失敗と同じく `degraded` にする。
+  - 前はクライアントの上限 (600 秒) しか無かった。AI-Router が遅い・502 だと、手元の語の一致 (ファイル名を含む) の答えまで待たされた。
+- `PhotoFilterBar.tsx`・`PhotoFilterBar.module.css`
+  - 入力欄の右に検索ボタンを置いた。
+  - ボタンと Enter は、打ちかけの語をすぐ渡す。同じ語なら読み直す (`onSearchAgain` → `gallery.reload()`)。
+  - 前は、確定したあとの Enter が何もせず、失敗・停止した検索をやり直す手が無かった。
+- `PhotoGalleryView.tsx`・`PhotoGalleryView.module.css`
+  - 絞り込みがあるとき、一覧の上に「検索中…」(古いタイルが残っている間も) か「N 件」「N 件以上」を出す。
+  - 0 件なら「条件に合う写真はありません」を出す。
+  - 本文の意味検索が落ちた回 (`degraded` の `text`) も言う。
+- `locales/{ja,en}/translation.json`: `photos.search.{submit,searching,resultCount,resultCountMore,noMatches,degradedText}`。
+- demo のキャプションの失敗 (11-16〜17 の 502) は、AI-Router の側の当時の状態。今回はやり直しの操作を足していない。

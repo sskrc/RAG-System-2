@@ -2092,6 +2092,12 @@
             "matchAny": "いずれか (OR)",
             "matchAll": "全員が同時 (AND)",
             "degradedClip": "意味検索 (画像) が一時的に使えません。文字の一致だけで検索しています。",
+            "submit": "検索",
+            "searching": "検索中…",
+            "resultCount": "{{count}} 件",
+            "resultCountMore": "{{count}} 件以上",
+            "noMatches": "条件に合う写真はありません",
+            "degradedText": "文章の意味検索が一時的に使えません。ファイル名などの文字の一致で検索しています。",
             "matchedAt": "{{time}} が一致"
         },
         "buttons": {

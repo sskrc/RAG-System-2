@@ -2092,6 +2092,12 @@
             "matchAny": "Any (OR)",
             "matchAll": "All together (AND)",
             "degradedClip": "Semantic (image) search is temporarily unavailable; only text matching is in use.",
+            "submit": "Search",
+            "searching": "Searching…",
+            "resultCount": "{{count}} results",
+            "resultCountMore": "{{count}}+ results",
+            "noMatches": "No photos match",
+            "degradedText": "Text meaning search is unavailable right now. Searching by matching words such as file names.",
             "matchedAt": "Matched at {{time}}"
         },
         "buttons": {

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CalendarDays, Loader2 } from 'lucide-react';
+import { CalendarDays, Loader2, SearchX } from 'lucide-react';
 import EmptyState from './EmptyState';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import InfiniteScrollSentinel from './InfiniteScrollSentinel';
@@ -103,6 +103,12 @@ const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
   const candidates = gallery.meta?.resolvedPeople ?? [];
   // 直近の検索で落ちた retriever 名 ("clip" / "text" / "lexical")。
   const degraded = gallery.meta?.degraded ?? [];
+  // 検索中・何件か・該当なしを言う。前は古いタイルが残ったまま何も言わず、
+  // 検索が働いていないように見えた (Issue #20、github-issues-19-30-2026-12-04.md)。
+  const filtersActive = filters.query.trim() !== '' || filters.camera.trim() !== '' || filters.dateFrom !== ''
+    || filters.dateTo !== '' || filters.gpsBounds !== null || filters.selectedPersonIds.length > 0
+    || filters.selectedClusterId !== '' || filters.mediaType !== '';
+  const noMatches = !gallery.loading && assets.length === 0 && !gallery.hasMore;
 
   return (
     <>
@@ -113,12 +119,28 @@ const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
         getAvatarFaceId={faceIdOf}
         shareToken={shareToken}
         onOpenMapPicker={() => setMapPickerOpen(true)}
+        onSearchAgain={() => gallery.reload()}
       />
       {/* CLIP 側だけが落ちた回は、語彙・テキストの結果は出ている。
           「何も出ない」ではなく「意味検索が今は効いていない」と言う。 */}
       {degraded.includes('clip') && (
         <div role="status" className={styles.degradedNotice}>
           {t('photos.search.degradedClip')}
+        </div>
+      )}
+      {degraded.includes('text') && (
+        <div role="status" className={styles.degradedNotice}>
+          {t('photos.search.degradedText')}
+        </div>
+      )}
+      {filtersActive && (gallery.loading || assets.length > 0) && (
+        <div role="status" className={styles.searchStatus}>
+          {gallery.loading ? (
+            <>
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              {t('photos.search.searching')}
+            </>
+          ) : t(gallery.hasMore ? 'photos.search.resultCountMore' : 'photos.search.resultCount', { count: assets.length })}
         </div>
       )}
 
@@ -159,7 +181,12 @@ const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
             </div>
           </section>
         )}
-        {gallery.loading && assets.length === 0 ? loadingState : (
+        {gallery.loading && assets.length === 0 ? loadingState : noMatches ? (
+          <EmptyState
+            icon={<SearchX size={42} />}
+            label={t(filtersActive ? 'photos.search.noMatches' : 'photos.empty.noPhotos')}
+          />
+        ) : (
           <>
             <div className={styles.photoGrid} style={{ gridTemplateColumns: gridColumns, gap: gridGap }}>
               {assets.map((asset) => <PhotoAssetTile key={asset.id} asset={asset} items={assets} showMatch />)}

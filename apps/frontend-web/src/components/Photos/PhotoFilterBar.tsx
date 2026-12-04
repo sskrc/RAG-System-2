@@ -49,6 +49,8 @@ interface PhotoFilterBarProps {
   shareToken?: string;
   /** 地図モーダル自体は親が `<main>` の外に描くので、開く合図だけ受け取る。 */
   onOpenMapPicker: () => void;
+  /** 同じ語でもう一度検索する (検索ボタン・Enter)。語が変わったときは onChange が検索する。 */
+  onSearchAgain?: () => void;
 }
 
 const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
@@ -58,6 +60,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   getAvatarFaceId,
   shareToken,
   onOpenMapPicker,
+  onSearchAgain,
 }) => {
   const { t } = useTranslation();
   const cameraOptions = usePhotoCameras(shareToken);
@@ -80,6 +83,14 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   const queryField = useImeAwareDebouncedInput(query, (next) => onChange({ query: next }));
   const cameraField = useImeAwareDebouncedInput(camera, (next) => onChange({ camera: next }));
   const cameraDraft = cameraField.input.value;
+  // 検索ボタンと Enter: 打ちかけの語はすぐ渡し、同じ語なら読み直す。前は確定後の
+  // Enter が何もせず、失敗・停止した検索をやり直す手が無かった (Issue #20、
+  // github-issues-19-30-2026-12-04.md)。
+  const submitQuery = () => {
+    const draft = queryField.input.value;
+    if (draft === query) onSearchAgain?.();
+    else queryField.commitNow(draft);
+  };
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
   const personPickerRef = useRef<HTMLDivElement | null>(null);
 
@@ -149,9 +160,23 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               引く (トグルは 2026-09-20 に撤去)。 */}
           <input
             {...queryField.input}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || isImeComposing(event)) return;
+              event.preventDefault();
+              submitQuery();
+            }}
             className={`glass-input ${styles.queryInput}`}
             placeholder={t('photos.searchPlaceholder')}
           />
+          <button
+            type="button"
+            className={styles.querySubmit}
+            onClick={submitQuery}
+            aria-label={t('photos.search.submit')}
+            title={t('photos.search.submit')}
+          >
+            <Search size={14} aria-hidden="true" />
+          </button>
         </div>
         <div ref={personPickerRef} className={styles.personPicker}>
           <button

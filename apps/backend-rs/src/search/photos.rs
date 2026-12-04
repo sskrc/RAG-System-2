@@ -487,9 +487,15 @@ async fn ranked_assets_with_debug(
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
     let media_type = normalized_media_type(payload.filter.media_type.as_deref());
     let depth = CANDIDATES_PER_RETRIEVER;
+    // The two retrievers that ask AI-Router are held to a few seconds: the
+    // client's own limit is the one for long work (minutes), and a router
+    // that was slow or answering 502 held the local lexical answer behind it,
+    // so the search seemed to do nothing (Issue #20,
+    // github-issues-19-30-2026-12-04.md). One that runs out is degraded, as
+    // a failed one is.
     let (clip, text, lexical) = tokio::join!(
-        clip_candidates(state, scope, &query_text, depth, media_type),
-        text_candidates(state, scope, &query_text, depth, media_type),
+        within_router_limit(clip_candidates(state, scope, &query_text, depth, media_type)),
+        within_router_limit(text_candidates(state, scope, &query_text, depth, media_type)),
         lexical_candidates(state, scope.gate.clone(), scope.path_match.clone(), &query_text, depth),
     );
 
@@ -661,6 +667,16 @@ fn take_page<T>(ranked: Vec<T>, offset: i64, page_size: i64) -> (Vec<T>, bool) {
     let page: Vec<T> = ranked.into_iter().skip(start).take(size).collect();
     let has_more = start.saturating_add(page.len()) < total;
     (page, has_more)
+}
+
+/// How long a search waits for a retriever that asks AI-Router.
+const ROUTER_RETRIEVER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// `retriever`, or an error once [`ROUTER_RETRIEVER_TIMEOUT`] has passed.
+async fn within_router_limit<T>(retriever: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
+    tokio::time::timeout(ROUTER_RETRIEVER_TIMEOUT, retriever)
+        .await
+        .unwrap_or_else(|_| Err(format!("no answer within {} s", ROUTER_RETRIEVER_TIMEOUT.as_secs())))
 }
 
 fn unwrap_retriever(
