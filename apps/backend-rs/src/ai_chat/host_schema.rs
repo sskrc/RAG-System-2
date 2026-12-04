@@ -95,7 +95,7 @@ pub mod host_defs {
     pub fn view_file() -> ToolDef {
         tool_def(
             "view_file",
-            "ファイルの見た目を、このアプリのビューアで描いた画像にして見ます (文書の頁・図面・3D モデル・基板・医用画像など)。頁 (page) と場所 (region、全体の画像の幅・高さに対する比率) を選べ、選んだ場所はその大きさに合わせて高い解像度で描き直します。まず全体を見て、細かい字や部分は region で見てください。1 回に返す画像は 1 枚です。中身の文字が要るときは read_file / open_original_file を使います。",
+            "ファイルの見た目を、このアプリのビューアで描いた画像にして見ます (文書の頁・図面・3D モデル・基板・医用画像など。音声は全体の波形とスペクトログラム)。頁 (page) と場所 (region、全体の画像の幅・高さに対する比率) を選べ、選んだ場所はその大きさに合わせて高い解像度で描き直します。まず全体を見て、細かい字や部分は region で見てください。1 回に返す画像は 1 枚です。中身の文字が要るときは read_file / open_original_file を使います。",
             object_schema(
                 json!({
                     "target": {"type": "string", "description": TARGET_OR_CHAT_FILE},

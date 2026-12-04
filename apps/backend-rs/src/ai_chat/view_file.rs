@@ -9,6 +9,9 @@
 //!   draws its pages (`common::document_pages`). The chat's browser draws no
 //!   PDF (it has no viewer of its own for one) and does not reach Collabora;
 //! - a picture: the converter's copy (`image_copy`), the part cut from a large one;
+//! - a recording of sound: ffmpeg's still waveform over its spectrogram. The
+//!   explorer's player draws only while it plays, and a drawing of it was a
+//!   near-black panel (Issue #24, github-issues-19-30-2026-12-04.md);
 //! - anything else: the app's own viewers, the preview the explorer shows,
 //!   drawn in the user's browser on the server. The server keeps no list of
 //!   them: a viewer added to the screen is one this tool draws.
@@ -78,6 +81,7 @@ impl ViewAsk {
 pub(super) enum Drawer {
     Document,
     Picture,
+    Sound,
     Viewer,
 }
 
@@ -86,6 +90,8 @@ pub(super) fn drawer_for(extension: &str) -> Drawer {
         Drawer::Document
     } else if super::image_copy::can_copy(extension) {
         Drawer::Picture
+    } else if crate::common::media_types::ext_rows(extension).find_map(crate::common::media_types::ExtInfo::av_kind) == Some(crate::common::media_types::Kind::Audio) {
+        Drawer::Sound
     } else {
         Drawer::Viewer
     }
@@ -116,6 +122,7 @@ pub(super) async fn view(
     let drawn = match drawer_for(extension) {
         Drawer::Document => document(name, path, extension, ask).await?,
         Drawer::Picture => picture(name, path, extension, ask).await?,
+        Drawer::Sound => sound(name, path, ask).await?,
         Drawer::Viewer => viewer(state, uid, target, name, ask).await?,
     };
     shown(state, uid, drawn, query, row, language).await
@@ -149,6 +156,7 @@ async fn document(name: &str, path: &FsPath, extension: &str, ask: &ViewAsk) -> 
             part.dpi
         )
     };
+    text.push_str(crate::common::document_pages::page_count_note(extension));
     text.push_str(" 細かいところは region (頁全体に対する比率) で選ぶと、高い解像度で描き直します。");
     note_unused(&mut text, ask, &["page"]);
     text.push_str(&format!("\n\n{} 頁の文字:\n{}", part.number, trim_text(&part.words, 4000)));
@@ -172,6 +180,52 @@ async fn picture(name: &str, path: &FsPath, extension: &str, ask: &ViewAsk) -> R
     text.push_str(" 座標や大きさは、元の画像に対する比率で言ってください。");
     note_unused(&mut text, ask, &[]);
     Ok(Drawn { jpeg: copy.bytes, text })
+}
+
+/// How long ffmpeg may take over a recording's picture: it reads the whole
+/// recording once (an hour of MP3 is a few seconds).
+const SOUND_PICTURE_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+/// The waveform's and the spectrogram's heights; both are [`VIEW_EDGE`] wide.
+const WAVEFORM_HEIGHT: u32 = 256;
+const SPECTROGRAM_HEIGHT: u32 = 512;
+
+/// A recording of sound as one still picture: its waveform (amplitude over
+/// time, on white) over its spectrogram (frequency over time, low at the
+/// bottom), both across the whole recording.
+async fn sound(name: &str, path: &FsPath, ask: &ViewAsk) -> Result<Drawn, ToolError> {
+    let (width, wave, spectrum) = (VIEW_EDGE, WAVEFORM_HEIGHT, SPECTROGRAM_HEIGHT);
+    let filter = format!(
+        "[0:a]aformat=channel_layouts=mono,asplit[a][b];\
+         [a]showwavespic=s={width}x{wave}:colors=0x1f5fbf:scale=sqrt[wave];\
+         color=c=white:s={width}x{wave}[ground];[ground][wave]overlay=shortest=1:format=auto[top];\
+         [b]showspectrumpic=s={width}x{spectrum}:legend=0:scale=log[bottom];\
+         [top][bottom]vstack=inputs=2,format=yuvj420p[out]"
+    );
+    let mut command = crate::common::ffmpeg::ffmpeg();
+    command
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+        .ffmpeg_input(path)
+        .args(["-filter_complex", filter.as_str(), "-map", "[out]", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"]);
+    let output = command
+        .run_media(SOUND_PICTURE_LIMIT, crate::common::arbiter::media::MediaJobClass::ConvertMedia)
+        .await
+        .map_err(|error| ToolError::final_error(format!("音声を絵にできませんでした: ffmpeg {error}")))?;
+    if !output.status.success() || output.stdout.is_empty() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let why = stderr.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("").trim().to_string();
+        return Err(ToolError::final_error(format!("音声を絵にできませんでした: {why}")));
+    }
+    let length = crate::common::media_probe::probe_media(path)
+        .await
+        .and_then(|probe| probe.duration)
+        .map(|seconds| format!(" (長さ {})", super::media_kind::format_clock(seconds)))
+        .unwrap_or_default();
+    let mut text = format!(
+        "音声 {name}{length} の全体を、上に波形 (横は時間、縦は振幅)、下にスペクトログラム (横は時間、縦は周波数で下が低い、明るいほど強い) の 1 枚の絵にして、この tool 結果に添付しました。\
+         左端が始まり、右端が終わりです。何を話している・歌っているかは media_transcript で読んでください。"
+    );
+    note_unused(&mut text, ask, &[]);
+    Ok(Drawn { jpeg: output.stdout, text })
 }
 
 /// The app's own viewer's drawing, the preview the explorer shows.
@@ -261,6 +315,9 @@ mod tests {
         assert_eq!(drawer_for("pdf"), Drawer::Document);
         assert_eq!(drawer_for("pptx"), Drawer::Document);
         assert_eq!(drawer_for("png"), Drawer::Picture);
+        for extension in ["mp3", "wav", "flac"] {
+            assert_eq!(drawer_for(extension), Drawer::Sound, "{extension}");
+        }
         for extension in ["stl", "zip", "dcm", "kicad_pcb", "gbr", "step", "never-heard-of"] {
             assert_eq!(drawer_for(extension), Drawer::Viewer, "{extension}");
         }

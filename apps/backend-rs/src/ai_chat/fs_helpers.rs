@@ -1124,6 +1124,7 @@ pub(super) async fn analyze_document_at(
         "{name} の {shown_first}〜{shown_last} 頁 (全 {total} 頁) を画像にして、この tool 結果に頁の順で添付しました。図・表・配置は画像で確かめてください。",
         total = drawn.total,
     );
+    text.push_str(crate::common::document_pages::page_count_note(ext));
     if shown_last < drawn.total {
         text.push_str(&format!(" 続きは pages に \"{}-{}\" のように渡すと見られます (1 回に {MAX_PAGES_SHOWN} 頁まで。要る頁だけを見てください)。", shown_last + 1, (shown_last + PAGES_SHOWN_FIRST).min(drawn.total)));
     }

@@ -29,3 +29,29 @@
   - `SHOWN_DURATION_MIN_MS` (50 ms) を足した。
 - `ToolTraceView.tsx`: 50 ms 未満の時間は出さない (行・畳んだ行・サブエージェントの見出し)。サーバーの中の仕事の「0 ms」は不具合に見えていた。
 - 試験: `traceTimeline.test.ts` に `tool_search` の試験を 1 つ足した。
+
+## #24-3 Word.docx の頁数が画面で食い違う
+
+- 頁数は、このサーバーの LibreOffice で PDF にして数える (`common/document_pages.rs`)。Collabora とはフォントも版も違うので、1 頁ずれることはある。直すのは伝え方。
+- `apps/backend-rs/src/common/document_pages.rs`: `page_count_note` を足した。Office・OpenDocument なら「全頁数は PDF に変換したときの数で、表示する道具によって 1〜2 頁ずれることがある。頁数を答えるときはその旨を添える」とモデルに伝える文を返す。PDF なら空。
+- `view_file.rs` (`document`) と `fs_helpers.rs` (`open_original_file` の頁の画像) が、全頁数のすぐ後にその文を付ける。
+- 「[ページ 0]」は Collabora の状態バーの表示で、こちらのものではない。
+
+## #24-4 音声の波形が黒い
+
+- `apps/backend-rs/src/ai_chat/view_file.rs`: 描き手 `Drawer::Sound` を足した。音声の拡張子 (`media_types` の種類が audio) は、ビューアの画面を撮らず、ffmpeg で 1 枚の絵を作る。
+  - 上は波形 (白地に青、`showwavespic`)。下はスペクトログラム (`showspectrumpic`)。どちらも録音の全体で、幅 1024。
+  - 変換器 (`common::ffmpeg::ffmpeg()`) で、変換の枠 `ConvertMedia` の中で動かす。上限は 120 秒。
+  - モデルには長さ (ffprobe) と、絵の読み方を伝える。中身の言葉は `media_transcript` で読むよう添える。
+  - これまでは、エクスプローラーの再生器 `audio-analysis` を写していた。再生中しか描かないので、ほぼ黒かった。
+- `host_schema.rs`: `view_file` の説明に「音声は全体の波形とスペクトログラム」を足した。
+- フィルタはホストの ffmpeg で 3 秒の正弦波から 1024×768 の JPEG ができることを確かめた。試験: `drawer_for` の試験に mp3・wav・flac を足した。
+- 確かめ: 同じ時刻にほかの作業の途中の変更で `fs` が組み上がらなかった。出た誤りはどれも、この変更のファイルではない。借用の検査の段まで進んでいるので、型は通っている。
+
+## #24-5 Collabora のようこそ画面・ツールバーの重なり
+
+- 行わなかった。利用者の判断を待つ。
+- dev の Collabora (`ragstack-collabora-1`) の `coolwsd.xml` を読んだ (12-04)。この CODE の版には `welcome` の設定が無い。
+- ようこそ画面と意見を求める窓を消せるのは `home_mode.enable=true` だけ。説明によると、そうすると同時の接続が 20、同時に開く文書が 10 までになる。
+- 上限が付くかどうかは製品の判断なので、こちらでは当てていない。
+- ツールバーのスタイル名の重なりは、Collabora の画面の描き方による。こちらは UI の設定を何も渡していない。

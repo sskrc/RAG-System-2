@@ -49,6 +49,20 @@ pub fn can_draw(extension: &str) -> bool {
     extension == "pdf" || crate::common::media_types::is_document_extension(&extension)
 }
 
+/// What a model is told of the number of pages of a document of `extension`
+/// that is made a PDF first (an Office or OpenDocument file): the count is our
+/// converter's layout, and the app that shows it lays it out with other fonts
+/// and another version. A Word file was "10 頁" in the chat and 11 in the
+/// preview (Issue #24, github-issues-19-30-2026-12-04.md). Empty for a PDF,
+/// whose pages are its own.
+pub fn page_count_note(extension: &str) -> &'static str {
+    if extension.trim_start_matches('.').eq_ignore_ascii_case("pdf") {
+        ""
+    } else {
+        " 全頁数は、このサーバーで PDF に変換したときの数です。表示する道具 (Office・プレビュー) のフォントや版によって 1〜2 頁ずれることがあるので、頁数を答えるときはその旨を添えてください。"
+    }
+}
+
 /// Pages `first..=last` (from 1; cut to the pages there are) of the document
 /// at `path`, of type `extension`, each no larger than `edge` on its longer
 /// side. Blocking: soffice and pdftoppm run up to their limits.
