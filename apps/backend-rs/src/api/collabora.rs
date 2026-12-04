@@ -193,7 +193,7 @@ fn cool_html_csp(upstream: &[&str]) -> Vec<String> {
         .collect()
 }
 
-fn collabora_upstream_candidates() -> Vec<String> {
+pub(crate) fn collabora_upstream_candidates() -> Vec<String> {
     // The setup's default: Collabora's port on the loopback (setup/constants.json).
     let configured = crate::common::env::env_url(
         "FS_COLLABORA_UPSTREAM_URL",

@@ -1303,7 +1303,7 @@ mod tests {
         for (tool, ask, read_only) in seeded {
             let name = format!("mcp__srv__{tool}");
             state.chat.mcp.seed_for_test(&name, mapping(tool, ask, read_only)).await;
-            offered.push(ToolDef { name, description: String::new(), parameters: json!({"type": "object", "properties": {}}), up_front: false });
+            offered.push(ToolDef { name, description: String::new(), parameters: json!({"type": "object", "properties": {}}), up_front: false, loads_with: Vec::new() });
         }
         let mut tools = ToolSet::from_offered(offered, files_hosts().index());
         for (tool, _, _) in seeded {

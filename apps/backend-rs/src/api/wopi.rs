@@ -108,6 +108,10 @@ struct WopiClaims {
     /// share link it was opened through. `sub` is the conversation's owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     chat: Option<ChatFileClaim>,
+    /// A view the chat's spreadsheet tools opened for `sub` (`OfficeViews`):
+    /// the office server names it as the AI's beside the user's own pages.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ai: bool,
 }
 
 /// The conversation a `chat_<id>` token reads a file of.
@@ -200,15 +204,70 @@ fn issue_token(
         exp: expires_at,
         sid: session.map(|binding| binding.id_hash.clone()),
         chat,
+        ai: false,
     };
+    Ok(WopiTokenResponse {
+        access_token: sign_claims(state, &claims)?,
+        expires_at,
+    })
+}
+
+fn sign_claims(state: &ApiState, claims: &WopiClaims) -> Result<String, String> {
     // jsonwebtoken 12 refuses an empty secret: the server's own
     // secret, so a refusal is the server's to report, never a token.
     let key = EncodingKey::from_secret(state.wopi_token_secret.as_bytes()).map_err(|e| e.to_string())?;
-    let access_token = encode(&Header::new(Algorithm::HS256), &claims, &key).map_err(|e| e.to_string())?;
-    Ok(WopiTokenResponse {
-        access_token,
-        expires_at,
-    })
+    encode(&Header::new(Algorithm::HS256), claims, &key).map_err(|e| e.to_string())
+}
+
+/// The views of Office documents the chat's spreadsheet tools open
+/// (`ai_chat::OfficeDocuments`, claude-sheet-collabora-2026-12-04.md A-2): a
+/// token of the user's that never leaves the server (no login session: a
+/// schedule's run has none), the document's WOPISrc as the office server
+/// reaches it, and the office server's socket on its own address.
+pub(crate) struct OfficeViews(std::sync::Weak<ApiState>);
+
+impl OfficeViews {
+    pub(crate) fn new(state: &Arc<ApiState>) -> Self {
+        OfficeViews(Arc::downgrade(state))
+    }
+}
+
+impl crate::ai_chat::OfficeDocuments for OfficeViews {
+    fn open_view(&self, uid: u32, file_uuid: &str, lang: &str) -> futures::future::BoxFuture<'static, Result<crate::services::office_socket::OfficeView, crate::services::office_socket::OfficeError>> {
+        use crate::services::office_socket::{OfficeError, OfficeView};
+        let state = self.0.upgrade();
+        let file_uuid = file_uuid.to_string();
+        let lang = lang.to_string();
+        Box::pin(async move {
+            let state = state.ok_or_else(|| OfficeError::Unreachable("the server is stopping".to_string()))?;
+            let base = wopi_callback_base().ok_or_else(|| OfficeError::Unreachable("no WOPI callback URL is set (FS_WOPI_CALLBACK_URL)".to_string()))?;
+            let wopi_src = format!("{base}/api/wopi/files/{file_uuid}");
+            let claims = WopiClaims {
+                sub: uid.to_string(),
+                uuid: file_uuid,
+                exp: unix_timestamp_secs() + wopi_token_ttl_secs(),
+                sid: None,
+                chat: None,
+                ai: true,
+            };
+            let token = sign_claims(&state, &claims).map_err(OfficeError::Unreachable)?;
+            let encode = |text: &str| url::form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>();
+            let mut failure = OfficeError::Unreachable("no office server address".to_string());
+            // The office server's own address, its scheme as configured first (`collabora::upstream_candidates`).
+            for base in crate::api::collabora::collabora_upstream_candidates() {
+                let Some(socket_base) = base.strip_prefix("http://").map(|rest| format!("ws://{rest}")).or_else(|| base.strip_prefix("https://").map(|rest| format!("wss://{rest}"))) else {
+                    continue;
+                };
+                let url = format!("{socket_base}/cool/ws?WOPISrc={}&access_token={}&access_token_ttl=0&no_auth_header=&compat=", encode(&wopi_src), encode(&token));
+                match OfficeView::open(&url, &wopi_src, &lang).await {
+                    Ok(view) => return Ok(view),
+                    Err(OfficeError::Unreachable(why)) => failure = OfficeError::Unreachable(why),
+                    Err(other) => return Err(other),
+                }
+            }
+            Err(failure)
+        })
+    }
 }
 
 /// Decode and verify a token, requiring it to have been issued for
@@ -578,6 +637,9 @@ pub async fn check_file_info(
         ),
         None => (identifier.clone(), "Guest User".to_string()),
     };
+    // The chat's spreadsheet tools' view, beside the user's own pages.
+    let by_ai = decode_wopi_claims(&state, query.access_token.as_deref(), &identifier).is_ok_and(|claims| claims.ai);
+    let user_friendly_name = if by_ai { format!("AI ({user_friendly_name})") } else { user_friendly_name };
 
     let response = CheckFileInfoResponse {
         base_file_name: target.inode.name.clone(),

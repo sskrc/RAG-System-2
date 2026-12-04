@@ -108,9 +108,6 @@ fn require_publishing(app: &AppContext) -> Result<(), SharingError> {
     }
 }
 
-fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
-}
 
 fn new_token() -> String {
     uuid::Uuid::new_v4().to_string().replace('-', "")
@@ -187,7 +184,7 @@ pub async fn create_tree_share(app: &AppContext, uid: u32, ino: u64, ask: ShareA
     if (ask.allow_write || ask.allow_photo_mode) && !is_dir {
         return Err(SharingError::Invalid("Writable shares and photo mode are only available for directories".to_string()));
     }
-    let now = now_secs();
+    let now = crate::common::util::unix_now_secs();
     let expires_at = ask.expires_in_seconds.map(|seconds| now.saturating_add(seconds));
     let requested = requested_password(&ask);
     // Reuse the caller's own share with the same settings. Only their own: a
@@ -228,7 +225,7 @@ pub async fn create_album_share(app: &AppContext, uid: u32, album_id: i64, ask: 
     require_sharing(app)?;
     app.photo_store.get_album(album_id, uid).map_err(failed)?.ok_or(SharingError::NotFound("Photo album not found"))?;
     let checked = album_assets_writable(app, album_id, uid, HashSet::new()).await?.ok_or(SharingError::AlbumPhotoNotWritable)?;
-    let now = now_secs();
+    let now = crate::common::util::unix_now_secs();
     let expires_at = ask.expires_in_seconds.map(|seconds| now.saturating_add(seconds));
     let requested = requested_password(&ask);
     let mine: Vec<Share> = app.system.list_shares_for_photo_album(album_id).map_err(failed)?.into_iter().filter(|share| share.created_by == uid).collect();
@@ -288,7 +285,7 @@ pub async fn create_chat_share(app: &AppContext, uid: u32, session_id: &str, ask
     if ask.allow_write || ask.allow_photo_mode {
         return Err(SharingError::Invalid("A conversation is shared read only".to_string()));
     }
-    let now = now_secs();
+    let now = crate::common::util::unix_now_secs();
     let expires_at = ask.expires_in_seconds.map(|seconds| now.saturating_add(seconds));
     let requested = requested_password(&ask);
     let mine: Vec<Share> = app.system.list_shares_for_chat_session(&session.id).map_err(failed)?.into_iter().filter(|share| share.created_by == uid).collect();
@@ -390,7 +387,7 @@ pub fn publish_page(app: &AppContext, uid: u32, slug: &str, inode_id: u64, passw
         Ok(_) => {}
         Err(error) => return Err(SharingError::Failed(format!("Failed to check existing publish mapping: {error}"))),
     }
-    let expires_at = expires_in_seconds.map(|seconds| now_secs().saturating_add(seconds));
+    let expires_at = expires_in_seconds.map(|seconds| crate::common::util::unix_now_secs().saturating_add(seconds));
     let password_hash = password.map(str::trim).filter(|password| !password.is_empty()).map(crate::common::util::hash_password);
     let page = PublishedPage {
         slug,
@@ -453,4 +450,46 @@ pub async fn add_album_items(app: &AppContext, uid: u32, album_id: i64, asset_id
         return Err(SharingError::AlbumPhotoNotWritable);
     }
     app.photo_store.add_album_items(album_id, uid, asset_ids).map_err(|error| SharingError::Invalid(error.to_string()))
+}
+
+/// An album's title as it is kept: trimmed, 1 to 100 characters. The screen's
+/// routes and the chat's album tools ask the same.
+pub(crate) fn normalize_album_title(value: &str) -> Result<String, &'static str> {
+    let title = value.trim().to_string();
+    let length = title.chars().count();
+    if length == 0 {
+        return Err("Album title is required");
+    }
+    if length > 100 {
+        return Err("Album title must be 100 characters or fewer");
+    }
+    Ok(title)
+}
+
+pub(crate) fn normalize_album_description(value: Option<String>) -> Result<Option<String>, &'static str> {
+    let description = value
+        .map(|description| description.trim().to_string())
+        .filter(|description| !description.is_empty());
+    if description
+        .as_ref()
+        .is_some_and(|description| description.chars().count() > 1000)
+    {
+        return Err("Album description must be 1000 characters or fewer");
+    }
+    Ok(description)
+}
+
+pub(crate) fn normalize_album_asset_ids(values: Vec<i64>) -> Result<Vec<i64>, &'static str> {
+    let mut seen = std::collections::HashSet::new();
+    let values = values
+        .into_iter()
+        .filter(|asset_id| *asset_id > 0 && seen.insert(*asset_id))
+        .collect::<Vec<_>>();
+    if values.is_empty() {
+        return Err("At least one photo asset is required");
+    }
+    if values.len() > 500 {
+        return Err("At most 500 photo assets can be changed at once");
+    }
+    Ok(values)
 }

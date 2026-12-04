@@ -10,6 +10,7 @@ pub fn tool_def(name: &str, description: &str, parameters: Value) -> ToolDef {
         description: description.to_string(),
         parameters,
         up_front: false,
+        loads_with: Vec::new(),
     }
 }
 

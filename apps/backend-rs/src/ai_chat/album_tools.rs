@@ -12,7 +12,7 @@
 
 use super::share_tools::{app_card, sharing_words};
 use super::*;
-use crate::api::photos::{normalize_album_asset_ids, normalize_album_description, normalize_album_title};
+use crate::services::sharing::{normalize_album_asset_ids, normalize_album_description, normalize_album_title};
 use crate::common::tool_policy::AppToolClass as P;
 use ai_host_contract::contract::{HostApproval, HostPhase, HostToolCall, HostToolOutcome, HostToolSpec};
 use ai_host_contract::schema::object_schema;

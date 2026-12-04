@@ -103,6 +103,9 @@ fn guide_of(name: &str) -> &'static [&'static str] {
     if let Some(tool) = super::album_tools::AlbumTool::named(name) {
         return tool.guide();
     }
+    if let Some(tool) = super::sheet_tools::SheetTool::named(name) {
+        return tool.guide();
+    }
     &[]
 }
 

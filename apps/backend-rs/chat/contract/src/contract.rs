@@ -90,6 +90,14 @@ pub struct HostToolSpec {
     /// failed write). Left out, a tool is its own family.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family: Option<String>,
+    /// The tools loaded with this one (`tool_search`, or a call by name): a
+    /// tool that is used after another (an edit after its read) comes with
+    /// it, so the model has its definition when it wants it. A model given
+    /// only the read called the read again where it meant the edit
+    /// (claude-sheet-collabora-2026-12-04.md).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
+    pub loads_with: Vec<String>,
     /// The model writes a file's text into a call's arguments, at length:
     /// while they stream in, the screen is shown the call as it is written
     /// (`tool_draft`: the file, as the argument `target`, `path` or `file`
@@ -124,6 +132,7 @@ impl HostToolSpec {
             display: None,
             target_args: Vec::new(),
             family: None,
+            loads_with: Vec::new(),
             drafts: false,
             sources: Sources::Dropped,
         }

@@ -130,6 +130,7 @@ pub async fn build_tool_definitions(
                 .cloned()
                 .unwrap_or_else(|| json!({"type":"object","properties":{}})),
             up_front: false,
+            loads_with: Vec::new(),
         });
     }
     tools

@@ -103,10 +103,20 @@ const ALBUM_GUIDE_GROUP: GuideGroup = {
     },
 };
 
+const SHEET_GUIDE_GROUP: GuideGroup = {
+    id: 'sheets',
+    labels: { ja: '表計算', en: 'Spreadsheets' },
+    descriptions: {
+        ja: '表計算のファイル (xlsx・ods など) を Office で開いたまま読み、セルを直します (直す前に確認します)。直した所は、開いている Office の画面にすぐ出ます。',
+        en: 'Reads spreadsheets (xlsx, ods and others) as they are open in Office, and changes their cells (it asks first). The changes show at once in an Office page that has the file open.',
+    },
+};
+
 /**
  * The app's tools that are not the files' (chat-design-memory-schedule-2026-11-23.md):
  * what the chat remembers of the user, the schedules, the share links and
- * pages, and the albums (github-issues-19-30-2026-12-04.md).
+ * pages, and the albums (github-issues-19-30-2026-12-04.md), and the
+ * spreadsheets in Office (claude-sheet-collabora-2026-12-04.md).
  */
 const OTHER_TOOLS: ChatTools = {
     memory_save: { class: 'bookkeeping', labels: { ja: 'メモリーに覚える', en: 'Remember' }, guideGroup: MEMORY_GUIDE_GROUP } as ChatHostTool,
@@ -125,6 +135,8 @@ const OTHER_TOOLS: ChatTools = {
     album_delete: { class: 'change_files', labels: { ja: 'アルバムを消す', en: 'Remove an album' }, guideGroup: ALBUM_GUIDE_GROUP } as ChatHostTool,
     album_add_photos: { class: 'change_files', labels: { ja: 'アルバムに写真を入れる', en: 'Add photos to an album' }, guideGroup: ALBUM_GUIDE_GROUP } as ChatHostTool,
     album_remove_photos: { class: 'change_files', labels: { ja: 'アルバムから写真を外す', en: 'Remove photos from an album' }, guideGroup: ALBUM_GUIDE_GROUP } as ChatHostTool,
+    sheet_read: { class: 'read', labels: { ja: '表計算を読む', en: 'Read a spreadsheet' }, guideGroup: SHEET_GUIDE_GROUP } as ChatHostTool,
+    sheet_edit: { class: 'change_files', labels: { ja: '表計算を直す', en: 'Change a spreadsheet' }, guideGroup: SHEET_GUIDE_GROUP } as ChatHostTool,
 };
 
 /** The files' tools with what each does (the server's table) and the app's names for them, and the app's other tools. */

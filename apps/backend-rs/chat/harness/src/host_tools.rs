@@ -227,6 +227,7 @@ impl HostToolSet {
                 description: entry.spec.description.clone(),
                 parameters: entry.spec.input_schema.clone(),
                 up_front: entry.spec.up_front,
+                loads_with: entry.spec.loads_with.clone(),
             })
             .collect()
     }

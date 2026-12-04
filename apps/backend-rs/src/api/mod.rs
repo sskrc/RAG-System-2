@@ -873,6 +873,8 @@ impl crate::ai_chat::PageServer for ViewPageServer {
 pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
     // The chat's `view_file` page reads through this router (`ai_chat::view_page`).
     let _ = state.chat.page_server.set(Arc::new(ViewPageServer::new(&state)));
+    // The chat's spreadsheet tools open their views of Office documents through this (`wopi::OfficeViews`).
+    let _ = state.chat.office.set(Arc::new(wopi::OfficeViews::new(&state)));
     let auth_state = auth::AuthState {
         api_state: state.clone(),
     };

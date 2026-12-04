@@ -83,6 +83,9 @@ tokio = { version = "1.42.0", features = ["full"] }
 tokio-util = { version = "0.7.13", features = ["io"] }
 tower-http = { version = "0.6.2", features = ["fs", "cors"] }
 futures = "0.3"
+# The office server's socket, for the chat's spreadsheet tools (services::office_socket). The
+# version axum and ai-router-client already lock; plain ws:// on the loopback, no TLS.
+tokio-tungstenite = "0.24"
 tokio-stream = { version = "0.1", features = ["sync"] }
 # Only the decoders the thumbnail / preview paths actually reach. The default
 # feature set also compiled the AV1 encoder (rav1e — one of the slowest crates

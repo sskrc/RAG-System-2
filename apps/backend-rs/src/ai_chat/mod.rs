@@ -182,6 +182,8 @@ mod sent_at;
 mod safety;
 mod server_ports;
 mod share_tools;
+mod sheet_tools;
+pub(crate) use sheet_tools::OfficeDocuments;
 #[path = "status_payload.rs"]
 mod status_info;
 mod text_diff;

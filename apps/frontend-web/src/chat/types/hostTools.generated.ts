@@ -72,6 +72,14 @@ target_args?: Array<string>,
  */
 family?: string, 
 /**
+ * The tools loaded with this one (`tool_search`, or a call by name): a
+ * tool that is used after another (an edit after its read) comes with
+ * it, so the model has its definition when it wants it. A model given
+ * only the read called the read again where it meant the edit
+ * (claude-sheet-collabora-2026-12-04.md).
+ */
+loads_with?: Array<string>, 
+/**
  * The model writes a file's text into a call's arguments, at length:
  * while they stream in, the screen is shown the call as it is written
  * (`tool_draft`: the file, as the argument `target`, `path` or `file`

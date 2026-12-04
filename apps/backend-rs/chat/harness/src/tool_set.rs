@@ -121,6 +121,17 @@ impl ToolSet {
         self.loaded.last()
     }
 
+    /// Load `name` and the tools that come with it (`ToolDef::loads_with`),
+    /// those still waiting: the names loaded, `name` first. Empty if `name`
+    /// was not waiting.
+    pub fn load_with(&mut self, name: &str) -> Vec<String> {
+        let Some(def) = self.load(name) else { return Vec::new() };
+        let with = def.loads_with.clone();
+        let mut names = vec![name.to_string()];
+        names.extend(with.iter().filter(|other| self.load(other).is_some()).cloned());
+        names
+    }
+
     /// Load the tools an assistant message already calls (the card answered
     /// before this turn): the request carries the call, so it carries the
     /// tool.
@@ -145,8 +156,9 @@ impl ToolSet {
         if self.loaded.iter().any(|def| def.name == name) {
             return Ok(None);
         }
-        if self.load(name).is_some() {
-            return Ok(Some(self.guide_lines(name)));
+        let names = self.load_with(name);
+        if !names.is_empty() {
+            return Ok(Some(names.iter().flat_map(|loaded| self.guide_lines(loaded)).collect()));
         }
         let mut message = format!("{name} は使えません。使える tools: {}", self.names().join(", "));
         if !self.deferred.is_empty() {
@@ -168,8 +180,8 @@ impl ToolSet {
             .collect::<Vec<_>>();
         let mut lines = Vec::new();
         let mut names = Vec::new();
-        for name in found {
-            let Some(def) = self.load(&name) else { continue };
+        for name in found.iter().flat_map(|name| self.load_with(name)).collect::<Vec<_>>() {
+            let Some(def) = self.loaded.iter().find(|def| def.name == name) else { continue };
             lines.push(format!("- {}: {}", def.name, def.description));
             lines.extend(self.guide_lines(&name).into_iter().map(|line| format!("  - {line}")));
             names.push(name);
@@ -288,7 +300,7 @@ mod tests {
     /// The app gives `read_file` up front for the turn (`HostToolSpec::up_front`);
     /// every other tool is named in one line.
     fn def(name: &str, description: &str) -> ToolDef {
-        ToolDef { name: name.to_string(), description: description.to_string(), parameters: json!({"type": "object", "properties": {}}), up_front: name == "read_file" }
+        ToolDef { name: name.to_string(), description: description.to_string(), parameters: json!({"type": "object", "properties": {}}), up_front: name == "read_file", loads_with: Vec::new() }
     }
 
     fn call(name: &str, arguments: Value) -> ToolCall {
@@ -355,6 +367,24 @@ mod tests {
         assert!(none.content.contains("ありません") && none.content.contains("yt_dlp_download"), "{}", none.content);
         let again = tools.search(&call(TOOL_SEARCH_TOOL, json!({"query": "read_file"})), 3);
         assert!(again.content.contains("read_file は既に使えます"), "{}", again.content);
+    }
+
+    /// A tool that comes with another is loaded with it, by a search or by a
+    /// call (claude-sheet-collabora-2026-12-04.md).
+    #[test]
+    fn a_tool_loads_the_tools_that_come_with_it() {
+        let paired = || {
+            let mut read = def("sheet_read", "表を読みます。");
+            read.loads_with = vec!["sheet_edit".to_string()];
+            ToolSet::from_offered(vec![read, def("sheet_edit", "表を直します。"), def(TOOL_SEARCH_TOOL, "x"), def("other", "y")], ToolIndex::default())
+        };
+        let mut searched = paired();
+        let result = searched.search(&call(TOOL_SEARCH_TOOL, json!({"query": "sheet_read"})), 1);
+        assert_eq!(result.raw.as_ref().unwrap()["loaded"], json!(["sheet_read", "sheet_edit"]));
+        assert!(result.content.contains("- sheet_edit: 表を直します。"), "{}", result.content);
+        let mut called = paired();
+        assert!(matches!(called.check("sheet_read"), Ok(Some(_))));
+        assert_eq!(called.check("sheet_edit").ok(), Some(None), "loaded with the read");
     }
 
     /// The card answered before the turn calls its tool: the turn loads it.

@@ -12,6 +12,8 @@ pub struct ToolDef {
     /// Given in full from the turn's start (`HostToolSpec::up_front`). Every
     /// other tool but `tool_search` starts named in one line (`ToolSet`).
     pub up_front: bool,
+    /// Loaded with this one (`HostToolSpec::loads_with`).
+    pub loads_with: Vec<String>,
 }
 
 /// Whether a call's result is its answer or its failure: the `type` of the event.

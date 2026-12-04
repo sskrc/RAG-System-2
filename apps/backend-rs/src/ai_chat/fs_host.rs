@@ -1080,7 +1080,9 @@ impl HostTools for FsHost {
         // Share links, pages and albums (github-issues-19-30-2026-12-04.md #26, #29).
         let shares = super::share_tools::share_tools(&self.state);
         let albums = super::album_tools::album_tools(&self.state);
-        files.chain(browser).chain(memory).chain(schedules).chain(shares).chain(albums).collect()
+        // Spreadsheets, in the office server as they are open (claude-sheet-collabora-2026-12-04.md).
+        let sheets = super::sheet_tools::sheet_tools(&self.state);
+        files.chain(browser).chain(memory).chain(schedules).chain(shares).chain(albums).chain(sheets).collect()
     }
 
     async fn call(&self, call: HostToolCall) -> HostToolOutcome {
@@ -1096,6 +1098,9 @@ impl HostTools for FsHost {
         }
         if let Some(tool) = super::album_tools::AlbumTool::named(&call.name) {
             return super::album_tools::run_album_tool(&self.state, self.uid, tool, &call).await;
+        }
+        if let Some(tool) = super::sheet_tools::SheetTool::named(&call.name) {
+            return super::sheet_tools::run_sheet_tool(&self.state, self.uid, tool, &call).await;
         }
         // The browser's tools run on the screen (`OurHost::on_screen`): here is only their card, and
         // the click on it.
@@ -1647,7 +1652,7 @@ mod tests {
         let settings = ai_harness::TurnSettings::default();
         let all_up = ai_harness::testing::AllUp::default();
         let offer = ai_harness::Offer::new(&settings, &all_up, &[]);
-        let apps = FsHost::for_card(&state, BOB).tools().into_iter().map(|spec| ai_harness::ToolDef { name: spec.name, description: spec.description, parameters: spec.input_schema, up_front: false });
+        let apps = FsHost::for_card(&state, BOB).tools().into_iter().map(|spec| ai_harness::ToolDef { name: spec.name, description: spec.description, parameters: spec.input_schema, up_front: false, loads_with: spec.loads_with });
         let own = super::super::turns::media::table().into_iter().map(|tool| (tool.spec.definition)(&offer));
         let defs = apps.chain(own).collect::<Vec<_>>();
         assert!(defs.len() > 50, "every tool: {}", defs.len());

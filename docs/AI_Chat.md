@@ -167,6 +167,28 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 - カードの `writes` には、共有・公開するファイルやフォルダのパスが入ります。定期実行は、許した場所の下ならクリックなしで動かします。アルバムと会話には場所が無いので `writes` は空です。定期実行では持ち主を待ちます。
 - クリックで動くのは、カードを作ったときに解決した対象 (カードの `target`) です。引数を読み直しません。
 
+表計算の道具は 2 つです (claude-sheet-collabora-2026-12-04.md、`sheet_tools.rs`)。ファイルを Office (Collabora) で開いたまま扱います。
+
+| ツール | 提供元 | 主な用途 |
+| --- | --- | --- |
+| `sheet_read` | `app:files` | 表計算のファイル (xlsx・xlsm・xls・ods・fods・csv) のシートの一覧と、範囲の値と式 (`=式 → 値`) を読む。何も保存しない |
+| `sheet_edit` | `app:files` | セルに値と式を書く・範囲を空にする・太字にする・シートを足す。カードの `writes` はファイルのパス |
+
+- **2 人目の編集者として入ります。** サーバーが Office の socket (`/cool/ws`) に、利用者の画面と同じ文書の編集者としてつなぎます (`services::office_socket`)。使う行は Office の画面が送るもの (`load`・`uno`・`gettextselection`・`status`・`save`) です。公開の API ではないので、Office の像を上げるときは、この道具を dev で試してから上げます。
+- **トークンと名前:** トークンは利用者の WOPI のトークンです。ログインのセッションには結び付けません (定期実行にはセッションが無い)。サーバーの外には出しません。クレーム `ai` を持ち、Office の画面では「AI (利用者名)」の編集者として出ます (`wopi::OfficeViews`)。
+- **読む:** 読むのは、開いている画面が見ている中身です。保存していないものも読めます。式は、道具の view の数式表示 (`.uno:ToggleFormula`) で読みます。範囲を省くと値のある範囲を読みます (200 行・40 列まで)。
+- **引数:** `cells` (`at` と `values`)・`clear` (範囲の並び)・`bold`・`not_bold` (範囲の並び)・`add_sheets`。1 つの直しに 5 つの欄を持たせた形では、dev のモデルが太字を値として書き、`bold` を一度も渡しませんでした。順は clear → cells → bold・not_bold です。
+- **直す:** 次の順に動きます。
+  1. 書き込みの権限を確かめてからカードを出します。読み取り専用の view には、打った文字が入らないからです。
+  2. クリックのあと、保存していない中身をまず保存して、ファイルの写し (`AI_EDIT_BACKUP_*`) を残します。
+  3. セルを打ちます。
+  4. 打ったセルを読み返します。
+  5. 保存して、ファイルが新しくなるまで待ちます。
+- 同じファイルの直しは、一度に 1 つです。
+- **値の決まり:** 文字列は文字のまま入ります (前に `'` を付けて打つので、`00123`・`1-2` も書いたとおり)。`=` から始まる文字列は式です。数と true/false は、そのまま入ります。`{"typed": "…"}` は、人が打ったように読まれます (日付・`10%` など)。`""` は空にし、`null` はそのままにします。式の引数の区切りは、道具が `;` に替えて打ちます (文字列・シート名・`{…}` の中は替えない)。利用者の画面が開いていると、`,` は Err:509 や #NAME? になるからです (dev で確かめた)。`;` はどの場合も通ります。
+- **元に戻す:** Office の「元に戻す」は編集者ごとです。利用者の画面の「元に戻す」では、道具が打ったものは戻りません (dev で確かめた)。戻すには、写しを使います。
+- **一緒に読み込む:** 2 つは互いを `loads_with` に挙げています。どちらかを読み込むと、もう片方も読み込まれます。`sheet_read` だけを読み込んだモデルは、直すつもりのところで `sheet_read` を呼び続けました。
+
 `list_chat_files` の使い方の行・`photo_search` の使い方の行など、モデルへの案内の文は `fs_host.rs` の `FileToolFacts::guide` にあり、そのツールを渡しているときだけプロンプトに入ります。
 
 エンジン自身のツール (Web 検索・コード実行・MCP・サブエージェント・ffmpeg による変換・音の分離・高解像度化・背景の除去・生成・音声と動画を読む・ブラウザほか) は、`chat/harness` と `src/ai_chat/turns/` にあります。出す・出さないは `ai_tool_policy` と `ai_chat_*` のスイッチで決めます。
@@ -196,7 +218,7 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 
 チャットを呼ぶアプリは、組み込みのツールのほかに、自分のツールをターンに渡せます (ai-router-2026-11-01.md B3a。取り決めの型は `chat/contract` の `ai-host-contract` の `HostToolSpec` ほか)。ファイルのツール (`search_rag`・`read_file`・`edit_file_*`・`write_file`・`move_file`・`delete_file`・`create_directory`・`photo_search`・`save_chat_files`・`present_files` など 19 個) も、この形で渡しています (B3b、サーバー自身の呼び手 `FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`。下の「ファイルのツールは `FsHost`」)。ターンの要求の `tools` に載せる道です (`FsHost` もこの道です)。画面や RAG-System の API からは、アプリのツールは渡せません。
 
-- ツール 1 つは `HostToolSpec`: `name`・`description`・`input_schema` に、`approval` (`none`・`always`・`after_read`)・`reads` (呼ぶと「読んだ」ことになるか)・`preview` (確認待ちのカードの中身を呼び手が作るか)・`up_front` (このターンだけ定義を最初から渡すか。既定 false で、`tool_search` か名前で呼んだときに読み込む)・`display` (画面での名前) を持ちます。
+- ツール 1 つは `HostToolSpec`: `name`・`description`・`input_schema` に、`approval` (`none`・`always`・`after_read`)・`reads` (呼ぶと「読んだ」ことになるか)・`preview` (確認待ちのカードの中身を呼び手が作るか)・`up_front` (このターンだけ定義を最初から渡すか。既定 false で、`tool_search` か名前で呼んだときに読み込む)・`loads_with` (読み込むときに一緒に読み込む道具の名前)・`display` (画面での名前) を持ちます。
 - 名前が組み込みのツール・MCP のツール (`mcp__…`)・`tool_search` とぶつかる、呼び手の間で重なる、モデルが呼べない綴り (`[A-Za-z0-9_-]` で 64 文字まで) の場合、`HostToolSet::new` が断り、ターンは始まりません (`host_tool_name_taken`・`host_tool_duplicate`・`host_tool_invalid_name`・`host_tool_invalid_schema`・`host_duplicate`)。
 - ターンは呼び手に `HostToolCall` (`call_id`・`name`・`arguments`・`phase`・`operation_ref`) を送り、`HostToolOutcome` (`preview`・`done`・`failed`) を受けます。確認が要るかは `approval` と `reads` で決まります。`always` は毎回、`after_read` は会話が何かを読んだ後 (添付・読むツールの結果) だけ、`reads` のツールは、結果を見るモデルの行が読みを確認する行 (別のノード) のときです。
 - 確認が要るとき: `preview` のツールには `phase: preview` で呼び、カード (`ApprovalCard`: `title`・`summary`・`preview` (`format`: `diff`・`markdown`・`json`・`text`)・`approval_key`・`kind`) と `operation_ref` を受けて、ほかの確認待ちと同じ表に登録し、ターンを止めます。`preview` でないツールは、引数から作ったカードで、`operation_ref` なしです。押す (承認する) と `phase: execute` で、`operation_ref` を付けて呼びます。フルアクセスと「常に許可」の判定は、ほかのカードと同じ `settle_pending_result` の 1 か所です。

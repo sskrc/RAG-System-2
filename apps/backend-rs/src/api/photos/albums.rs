@@ -3,6 +3,7 @@
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
 use crate::api::error::AppError;
+use crate::services::sharing::{normalize_album_asset_ids, normalize_album_description, normalize_album_title};
 use super::*;
 
 pub async fn list_albums(
@@ -311,42 +312,3 @@ pub(crate) fn album_exists_for_user(state: &crate::api::ApiState, album_id: i64,
         .is_some()
 }
 
-pub(crate) fn normalize_album_title(value: &str) -> Result<String, &'static str> {
-    let title = value.trim().to_string();
-    let length = title.chars().count();
-    if length == 0 {
-        return Err("Album title is required");
-    }
-    if length > 100 {
-        return Err("Album title must be 100 characters or fewer");
-    }
-    Ok(title)
-}
-
-pub(crate) fn normalize_album_description(value: Option<String>) -> Result<Option<String>, &'static str> {
-    let description = value
-        .map(|description| description.trim().to_string())
-        .filter(|description| !description.is_empty());
-    if description
-        .as_ref()
-        .is_some_and(|description| description.chars().count() > 1000)
-    {
-        return Err("Album description must be 1000 characters or fewer");
-    }
-    Ok(description)
-}
-
-pub(crate) fn normalize_album_asset_ids(values: Vec<i64>) -> Result<Vec<i64>, &'static str> {
-    let mut seen = HashSet::new();
-    let values = values
-        .into_iter()
-        .filter(|asset_id| *asset_id > 0 && seen.insert(*asset_id))
-        .collect::<Vec<_>>();
-    if values.is_empty() {
-        return Err("At least one photo asset is required");
-    }
-    if values.len() > 500 {
-        return Err("At most 500 photo assets can be changed at once");
-    }
-    Ok(values)
-}

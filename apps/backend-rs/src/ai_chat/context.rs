@@ -34,6 +34,12 @@ pub struct ServerState {
     /// routes (`view_page::PageServer`): the API sets it when its router is
     /// built, as the chat is a layer below the API and does not name it.
     pub(crate) page_server: std::sync::OnceLock<Arc<dyn super::view_page::PageServer>>,
+    /// What opens a view of a file on the office server for the spreadsheet
+    /// tools (`sheet_tools::OfficeDocuments`): the API sets it with its router,
+    /// as it holds the WOPI keys (claude-sheet-collabora-2026-12-04.md).
+    pub(crate) office: std::sync::OnceLock<Arc<dyn super::sheet_tools::OfficeDocuments>>,
+    /// One spreadsheet edit of a file at a time, by its uuid.
+    pub(super) sheet_edits: crate::common::keyed_locks::KeyedLocks<String>,
     /// A test's line to the engine, scripted (`scripted_line`): used in place of
     /// the engine's own.
     #[cfg(test)]
