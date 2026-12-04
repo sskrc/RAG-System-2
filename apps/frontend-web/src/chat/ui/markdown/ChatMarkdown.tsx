@@ -14,6 +14,7 @@ import { MarkdownLink, PlainMarkdownImage, ZoomableMarkdownImage } from './markd
 import { normalizeLlmMathDelimiters } from './mathDelimiters';
 import { CHAT_REMARK_PLUGINS } from './remarkPipeline';
 import { rehypeChatClasses } from './rehypeChatClasses';
+import { rehypeRawAsText } from './rehypeRawAsText';
 import { sanitizeSchema } from './sanitizeSchema';
 import './ChatMarkdown.skin.css';
 import '../../../vendor/katex.css';
@@ -54,17 +55,34 @@ interface ChatMarkdownProps {
      * Pass a module-level or memoized function: it keys the memoized components below.
      */
     allowImageSrc: (src: string) => boolean;
+    /**
+     * Whether the raw HTML of the document is drawn as HTML (sanitized). False for what a person wrote: their
+     * `<script>` or `<b>` is what they typed, drawn as text (`rehypeRawAsText.ts`).
+     */
+    rawHtml?: boolean;
 }
 
-/** The rehype side, in the order that matters: parse the raw HTML, sanitize it, rename the classes it kept, and only then let KaTeX write its own. */
+/**
+ * The rehype side, in the order that matters: keep as text the raw pieces that would swallow what follows them (`rehypeRawAsText.ts`),
+ * parse the raw HTML, sanitize it, rename the classes it kept, and only then let KaTeX write its own.
+ */
 const REHYPE_PLUGINS: NonNullable<Options['rehypePlugins']> = [
+    rehypeRawAsText,
     rehypeRaw,
     [rehypeSanitize, sanitizeSchema],
     rehypeChatClasses,
     [rehypeKatex, KATEX_LIMITS],
 ];
 
-const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ content, normalizeMathDelimiters = false, zoomableMedia = false, allowImageSrc }) => {
+/** The same for what a person wrote: none of its raw HTML is parsed. */
+const REHYPE_PLUGINS_TEXT_HTML: NonNullable<Options['rehypePlugins']> = [
+    [rehypeRawAsText, { all: true }],
+    [rehypeSanitize, sanitizeSchema],
+    rehypeChatClasses,
+    [rehypeKatex, KATEX_LIMITS],
+];
+
+const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ content, normalizeMathDelimiters = false, zoomableMedia = false, allowImageSrc, rawHtml = true }) => {
     const processedContent = useMemo(
         () => (normalizeMathDelimiters ? normalizeLlmMathDelimiters(content) : content),
         [content, normalizeMathDelimiters],
@@ -150,7 +168,7 @@ const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ content, normalizeMathDelim
         <div className="chat-md">
             <ImageSrcPolicyContext.Provider value={allowImageSrc}>
                 <MarkdownBoundary content={content}>
-                    <ReactMarkdown remarkPlugins={CHAT_REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components}>
+                    <ReactMarkdown remarkPlugins={CHAT_REMARK_PLUGINS} rehypePlugins={rawHtml ? REHYPE_PLUGINS : REHYPE_PLUGINS_TEXT_HTML} components={components}>
                         {processedContent}
                     </ReactMarkdown>
                 </MarkdownBoundary>

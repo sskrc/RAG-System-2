@@ -173,7 +173,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             }}
                         />
                     ) : (
-                        <ChatMarkdown content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
+                        <ChatMarkdown content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} rawHtml={assistant} />
                     )}
                     {assistant && <PresentedFiles items={presentedFilesToShow(message)} onOpenPreview={onOpenPreview} />}
                     {assistant && !message.isStreaming && <AnswerSources items={message.sources ?? []} onOpenPreview={onOpenPreview} />}

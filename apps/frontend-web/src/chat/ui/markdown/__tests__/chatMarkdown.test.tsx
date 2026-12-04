@@ -216,7 +216,8 @@ describe('what a document may draw of a form', () => {
         const inputs = html.match(/<input[^>]*>/g) ?? [];
         expect(inputs).toHaveLength(3);
         for (const input of inputs) expect(input).toMatch(/type="checkbox"[^>]*disabled|disabled[^>]*type="checkbox"/);
-        expect(html).not.toMatch(/<(?:textarea|select|option)|type="password"|formaction/);
+        // A `<textarea>` opens text up to its end tag, so its line is drawn as the text it was written as (Issue #21): no field, no attribute.
+        expect(html).not.toMatch(/<(?:textarea|select|option)|type="password"|<[^>]*\sformaction/);
     });
 });
 
@@ -272,5 +273,30 @@ describe('what KaTeX is held to', () => {
         expect(html).toContain('Too many expansions');
         expect(html).not.toContain('class="katex"');
         expect(performance.now() - start).toBeLessThan(5000);
+    });
+});
+
+describe('raw HTML that would swallow what follows (Issue #21)', () => {
+    const message = 'Test <script> & "quote" \' % _ * ? 日本語とEnglish mix — Word.docx は何のファイルですか？';
+
+    it('draws a person\'s message whole, its tags as text', () => {
+        const html = renderToStaticMarkup(
+            <WithWords>
+                <ChatMarkdown content={message} allowImageSrc={nothing} rawHtml={false} />
+            </WithWords>,
+        );
+        expect(html).toContain('&lt;script&gt;');
+        expect(html).toContain('Word.docx は何のファイルですか？');
+        expect(html).not.toContain('<script');
+        expect(html).not.toContain('<b>');
+    });
+
+    it('keeps an answer\'s words after an unclosed <script>, <style> or <textarea>, and runs none of it', () => {
+        for (const tag of ['script', 'style', 'textarea']) {
+            const html = draw(`before <${tag}> after the tag\n\nnext paragraph`);
+            expect(html).toContain('after the tag');
+            expect(html).toContain('next paragraph');
+            expect(html).not.toContain(`<${tag}`);
+        }
     });
 });
