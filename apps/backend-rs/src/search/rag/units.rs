@@ -317,17 +317,33 @@ fn max_units_per_file_of(query_profile: &Value) -> usize {
     max_units_per_file
 }
 
+/// How far below the best candidate one may score and still be kept: a hit
+/// under this share of the best one's relevance is not what the question is
+/// about. A question about Music.mp3 that matched it by name (a filename
+/// boost) listed an Excel.xlsx that only shared a word or two as a source too
+/// (Issue #23, github-issues-19-30-2026-12-04.md). Hits of a question that
+/// matches nothing by name score close together and are all kept.
+const RELATIVE_RELEVANCE_FLOOR: f64 = 0.6;
+
 /// The candidates kept, best first: at most `max_units_per_file` units of a
-/// file and `top_k` in all. Their context blocks, and their sources (one per
-/// `source_key`).
+/// file and `top_k` in all, none far below the best ([`RELATIVE_RELEVANCE_FLOOR`]).
+/// Their context blocks, and their sources (one per `source_key`).
 fn select_unit_contexts(candidates: &[Value], max_units_per_file: usize, top_k: usize) -> (Vec<String>, Vec<Value>) {
     let mut contexts = Vec::new();
     let mut sources = Vec::new();
     let mut per_file_counts: HashMap<String, usize> = HashMap::new();
     let mut seen_source_keys = HashSet::new();
+    let floor = candidates
+        .iter()
+        .map(|source| value_f64(source.get("relevance"), 0.0))
+        .fold(0.0_f64, f64::max)
+        * RELATIVE_RELEVANCE_FLOOR;
     for source in candidates {
         let file_uuid = source.get("uuid").and_then(Value::as_str).unwrap_or("");
         if file_uuid.is_empty() {
+            continue;
+        }
+        if value_f64(source.get("relevance"), 0.0) < floor {
             continue;
         }
         if per_file_counts.get(file_uuid).copied().unwrap_or(0) >= max_units_per_file {
@@ -391,5 +407,20 @@ fn empty_search_result(query_profile: &Value, extra_stats: Value) -> RagSearchRe
         sources: Vec::new(),
         files: Vec::new(),
         stats,
+    }
+}
+
+#[cfg(test)]
+mod relevance_floor_tests {
+    use super::*;
+
+    #[test]
+    fn a_hit_far_below_the_best_is_neither_a_source_nor_a_context() {
+        let hit = |uuid: &str, relevance: f64| json!({"uuid": uuid, "source_key": format!("{uuid}:0"), "filename": uuid, "relevance": relevance});
+        let candidates = vec![hit("music", 0.9), hit("music-2", 0.6), hit("excel", 0.4)];
+        let (contexts, sources) = select_unit_contexts(&candidates, 2, 3);
+        assert_eq!(contexts.len(), 2);
+        let kept: Vec<&str> = sources.iter().filter_map(|source| source["uuid"].as_str()).collect();
+        assert_eq!(kept, ["music", "music-2"]);
     }
 }

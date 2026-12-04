@@ -11,3 +11,12 @@
 - `ChatMessage.tsx`: 利用者の吹き出しは `rawHtml={false}`。打った `<script>` や `<b>` は、打ったとおりの文字で出る。Markdown (太字・リスト・数式) はそのまま効く。
 - 答えでも、閉じていない `<script>`・`<style>`・`<textarea>` の後ろが消えなくなった。そのタグは文字として見え、何も動かない。
 - 試験: `chatMarkdown.test.tsx` に Issue の文をそのまま描く試験を足した。フォームの試験は、`<textarea>` の行が文字で出るようになったので、属性ではなくタグの中を見るように直した。
+
+## #23 出典に無関係なファイルが混ざる
+
+- `apps/backend-rs/src/search/rag/units.rs`: `select_unit_contexts` に相対の足切り `RELATIVE_RELEVANCE_FLOOR` (0.6) を足した。
+  - 最上位の当たりの relevance の 6 割に届かない当たりは、文脈にも出典にも入れない。
+  - ファイル名で当たった問い (ファイル名の加点 0.18 が付く) では、語が 1〜2 つ重なっただけの別のファイルが落ちる。
+  - 名前で何にも当たらない問いでは、当たりの点が近いので、全部残る。
+- 複数の問いを `all`/`any` で組む検索 (`boolean.rs`) は、問いごとの一致で選ぶので変えていない。
+- 試験: `relevance_floor_tests` を 1 つ足した。
