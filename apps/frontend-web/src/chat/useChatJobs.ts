@@ -5,7 +5,7 @@ import { useChatHost, type JobSeed } from './chatHost';
 
 type JobFields = Record<string, unknown>;
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
-const KINDS: readonly ChatJobKind[] = ['conversion', 'upscale', 'separation', 'dubbing'];
+const KINDS: readonly ChatJobKind[] = ['conversion', 'upscale', 'separation', 'dubbing', 'background-removal'];
 const kindOf = (value: unknown): ChatJobKind => KINDS.find((kind) => kind === value) ?? 'conversion';
 
 /** A job's id. */

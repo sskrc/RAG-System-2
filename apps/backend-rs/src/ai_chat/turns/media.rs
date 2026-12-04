@@ -261,13 +261,18 @@ fn separation_params(models: &[ai_contract::engine::SeparationModel], args: &Val
     Ok(Value::Object(params))
 }
 
+/// The largest input picture AI-Router takes for `generate_image` (`/v1/images/edits`).
+const PICTURE_INPUT_MAX_BYTES: u64 = 64 << 20;
+
 fn def_image(_: &Offer) -> ToolDef {
     tool_def(
         IMAGE,
-        "画像を生成し、画像のファイルを作ります。作ったファイルは chat:<id> で返ります。",
+        "画像を生成し、画像のファイルを作ります。image に会話の画像 (chat:<id>) を渡すと、その画像を元に作ります (img2img・画像の変換)。画像を元に作れない生成機械のときは断られます。そのときは黙って文字の説明だけで作り直さず、利用者にそう伝えてください。作ったファイルは chat:<id> で返ります。",
         object_schema(
             json!({
-                "prompt": {"type": "string", "description": "作りたい画像の説明。"},
+                "prompt": {"type": "string", "description": "作りたい画像の説明。image を渡すときは、元の画像をどう変えるか。"},
+                "image": {"type": "string", "description": "元にする画像の chat:<id> (省略すると、文字の説明だけから作る)。"},
+                "strength": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "image からどれだけ離れてよいか (0 より大きく 1 以下。1 は新しく描く)。省略すると生成機械の既定。image を渡すときだけ。"},
                 "negative_prompt": {"type": "string", "description": "入れたくないもの (省略可)。"},
                 "n": {"type": "integer", "minimum": 1, "maximum": PICTURES_MAX, "description": "枚数 (省略すると 1)。"},
                 "size": {"type": "string", "description": "大きさ。`幅x高さ` (例: 1024x1024)。省略可。"},
@@ -1007,8 +1012,10 @@ impl ChatMedia {
         Ok((encoded, record))
     }
 
-    /// Pictures made from the prompt (`POST /v1/images/generations`), kept as the
-    /// holder's files.
+    /// Pictures made from the prompt (`POST /v1/images/generations`), and from the
+    /// conversation's picture `image` when there is one (`POST /v1/images/edits`, only
+    /// an engine that takes an input picture: never made from the prompt alone in its
+    /// place, github-issues-19-30-2026-12-04.md #25), kept as the holder's files.
     async fn pictures(&self, args: &Value, call_id: &str) -> Result<Made, Failure> {
         let prompt = field_str(args, "prompt").unwrap_or_default().trim().to_string();
         if prompt.is_empty() {
@@ -1022,8 +1029,27 @@ impl ChatMedia {
         request.count = args.get("n").and_then(Value::as_u64).unwrap_or(1).clamp(1, u64::from(PICTURES_MAX)) as u32;
         request.size = size;
         request.negative_prompt = field_str(args, "negative_prompt").map(str::trim).filter(|text| !text.is_empty());
+        if let Some(target) = field_str(args, "image").map(str::trim).filter(|target| !target.is_empty()) {
+            let (record, path) = self.input_of(target, &[Kind::Image])?;
+            if record.bytes > PICTURE_INPUT_MAX_BYTES {
+                return Err(Failure::fatal("元の画像が大きすぎます (64 MiB まで)"));
+            }
+            let bytes = tokio::fs::read(&path).await.map_err(|_| Failure::fatal("元の画像を読めません"))?;
+            request.picture = Some(ai_router_client::services::Upload::bytes(&record.name, bytes));
+            request.strength = match args.get("strength").filter(|value| !value.is_null()) {
+                None => None,
+                Some(value) => Some(value.as_f64().filter(|strength| *strength > 0.0 && *strength <= 1.0).ok_or_else(|| Failure::retryable("strength は 0 より大きく 1 以下の数です"))? as f32),
+            };
+        } else if args.get("strength").is_some_and(|value| !value.is_null()) {
+            return Err(Failure::retryable("strength は image を渡すときだけ使えます"));
+        }
         self.emit_progress(call_id, "画像生成中");
-        let made = self.router()?.pictures(&request).await.map_err(Failure::router)?;
+        let made = self.router()?.pictures(&request).await.map_err(|failure| match failure.code.as_str() {
+            "image_input_not_supported" => Failure::fatal(
+                "この画像生成の機械は、画像を元に作れません (文字の説明だけから作ります)。黙って文字の説明だけで作り直さず、画像を元にできないことを利用者に伝えてください",
+            ),
+            _ => Failure::router(failure),
+        })?;
         let total = made.len();
         let mut kept = Vec::new();
         let mut lost = None;

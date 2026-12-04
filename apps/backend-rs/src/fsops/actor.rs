@@ -81,6 +81,7 @@ pub enum Source {
     Upscale,
     Separation,
     Dubbing,
+    BackgroundRemoval,
     Mount,
 }
 
@@ -97,6 +98,7 @@ impl Source {
             Source::Upscale => "upscale",
             Source::Separation => "separation",
             Source::Dubbing => "dubbing",
+            Source::BackgroundRemoval => "background-removal",
             Source::Mount => "mount",
         }
     }

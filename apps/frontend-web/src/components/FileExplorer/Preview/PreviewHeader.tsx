@@ -20,10 +20,12 @@ interface PreviewHeaderProps {
   download: { url: string; prominent: boolean } | null;
   /** Null where the preview cannot be closed (a shared file's page). */
   onClose: (() => void) | null;
+  /** What else can be done with the file (the picture's "remove background"); none on a shared file's page. */
+  actions?: React.ReactNode;
 }
 
 /** The file's name, size and type, and what can be done with it. */
-const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel, mime, save, info, download, onClose }) => {
+const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel, mime, save, info, download, onClose, actions }) => {
   const { t } = useTranslation();
   const downloadLabel = t('common.download') || 'Download';
   const infoLabel = info?.showing === 'info' ? t('preview.mediaInfo.backToImage') : t('preview.mediaInfo.title');
@@ -50,6 +52,7 @@ const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel
             {save.dirty && <div className={styles.unsavedDot} />}
           </button>
         )}
+        {actions}
         {info && (
           <button
             type="button"

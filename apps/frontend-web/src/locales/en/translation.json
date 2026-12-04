@@ -199,6 +199,8 @@
         "playEmulator": "Play in Emulator",
         "highResolution": "High Resolution",
         "separateAudio": "Separate audio",
+        "removeBackground": "Remove background",
+        "removeBackgroundFailed": "Could not start removing the background",
         "menu": {
             "dashboard": "Dashboard",
             "explorer": "Explorer",

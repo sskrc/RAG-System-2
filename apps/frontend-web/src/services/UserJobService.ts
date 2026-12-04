@@ -7,7 +7,7 @@ import type { JobKind, JobOutput, JobState, UserJob } from '@sskrc/ai-router-typ
 export type { JobKind, JobOutput, JobState, UserJob };
 
 /**
- * The jobs a user waits for (conversions, upscales): one set of routes,
+ * The jobs a user waits for (conversions, upscales, background removals): one set of routes,
  * `/jobs`, whatever the kind (architecture-review-user-jobs-2026-10-18.md).
  */
 
@@ -16,7 +16,8 @@ export type StartJobRequest =
     | { kind: 'conversion'; source_uuid: string; target_format: string; save_to_storage: boolean; options?: Record<string, string> }
     | { kind: 'conversion'; source_uuid: string; advanced: AdvancedConversion; save_to_storage: boolean }
     | { kind: 'upscale'; source_uuid: string; model_id?: string; save_to_storage: boolean }
-    | { kind: 'separation'; source_uuid: string; model_id?: string; format: StemFormat; save_to_storage: boolean };
+    | { kind: 'separation'; source_uuid: string; model_id?: string; format: StemFormat; save_to_storage: boolean }
+    | { kind: 'background-removal'; source_uuid: string; save_to_storage: boolean };
 
 /** What a separation's stems can be written as. */
 export type StemFormat = 'flac' | 'wav' | 'mp3';
@@ -48,6 +49,8 @@ export interface JobCapabilities {
     separation: { extensions: string[]; formats: StemFormat[]; max_minutes: number } | null;
     /** The video player's dub: the separation, the speech and the translation all answer. */
     dubbing: boolean;
+    /** `null` while AI-Router has no background removal engine; the pictures it reads otherwise. */
+    background_removal: { extensions: string[] } | null;
     /** The transcript's translation of the subtitles: a translation row answers. */
     subtitle_translation: boolean;
 }
@@ -121,6 +124,10 @@ export const conversionMediaType = (capabilities: JobCapabilities | null, name: 
 /** Whether the upscaler takes `name`. */
 export const canUpscale = (capabilities: JobCapabilities | null, name: string): boolean =>
     capabilities?.upscale?.supported_input_extensions.includes(extensionOf(name)) ?? false;
+
+/** Whether the background of the picture `name` can be taken away (`background-removal`). */
+export const canRemoveBackground = (capabilities: JobCapabilities | null, name: string): boolean =>
+    capabilities?.background_removal?.extensions.includes(extensionOf(name)) ?? false;
 
 /** Whether a separation takes `name` (a sound or a video the server reads). */
 export const canSeparate = (capabilities: JobCapabilities | null, name: string): boolean =>

@@ -17,6 +17,7 @@
 //! starts, and each output is taken in on its own through
 //! `FileOps::create_unique`; nothing is zipped.
 
+pub mod background_removal;
 pub mod conversion;
 pub mod dubbing;
 pub mod conversion_advanced;
@@ -61,6 +62,7 @@ fn source_of(kind: JobKind) -> crate::fsops::Source {
         JobKind::Upscale => crate::fsops::Source::Upscale,
         JobKind::Separation => crate::fsops::Source::Separation,
         JobKind::Dubbing => crate::fsops::Source::Dubbing,
+        JobKind::BackgroundRemoval => crate::fsops::Source::BackgroundRemoval,
     }
 }
 
@@ -124,6 +126,8 @@ pub enum Work {
     Separation(Box<separation::Separation>),
     /// The instrumental of a video's sound, a minute at a time.
     Dubbing(Box<dubbing::Dubbing>),
+    /// A picture with its background taken away (`background-removal`).
+    BackgroundRemoval(background_removal::BackgroundRemoval),
 }
 
 impl Work {
@@ -133,6 +137,7 @@ impl Work {
             Work::Upscale(_) => JobKind::Upscale,
             Work::Separation(_) => JobKind::Separation,
             Work::Dubbing(_) => JobKind::Dubbing,
+            Work::BackgroundRemoval(_) => JobKind::BackgroundRemoval,
         }
     }
 
@@ -146,6 +151,8 @@ impl Work {
             Work::Upscale(work) => source_bytes(work.source.path()),
             Work::Separation(work) => work.expected_bytes(),
             Work::Dubbing(work) => work.expected_bytes(),
+            // A PNG with an alpha channel: about four bytes a pixel, more than a compressed source.
+            Work::BackgroundRemoval(work) => source_bytes(work.source.path()).saturating_mul(4),
         }
     }
 
@@ -156,6 +163,7 @@ impl Work {
             Work::Upscale(work) => format!("Model: {}", work.model_id),
             Work::Separation(work) => work.describe(),
             Work::Dubbing(work) => work.describe(),
+            Work::BackgroundRemoval(_) => "Background removal".to_string(),
         }
     }
 
@@ -165,6 +173,7 @@ impl Work {
             Work::Upscale(work) => work.run(run).await,
             Work::Separation(work) => work.run(run).await,
             Work::Dubbing(work) => work.run(run).await,
+            Work::BackgroundRemoval(work) => work.run(run).await,
         }
     }
 }
@@ -748,6 +757,8 @@ pub enum WorkRequest {
     Separation { model: Option<String>, format: separation::StemFormat },
     /// The instrumental of the source's sound, for a dub.
     Dubbing,
+    /// The picture with its background taken away, `<stem>-nobg.png`.
+    BackgroundRemoval,
 }
 
 /// A conversion to one of the targets of the source's kind, or the advanced
@@ -787,6 +798,12 @@ pub fn upscale_served(settings: &crate::common::settings::Settings, liveness: &c
     settings.image_upscale_enabled && liveness.answers(UPSCALE_ENGINE, "")
 }
 
+/// Whether a background can be taken away now: AI-Router said it has a
+/// background removal engine (`GET /v1/engines`, `background-removal`) for the token.
+pub fn background_removal_served(liveness: &crate::services::liveness::Liveness) -> bool {
+    liveness.router().engines().is_some_and(|engines| engines.background_removal.is_some())
+}
+
 /// Whether a dub can be made now: every engine it takes answers — a
 /// separation engine for the instrumental, a speech engine for the voice and a
 /// translation row for the words. One missing, and there is no dub to offer
@@ -805,6 +822,7 @@ fn job_enabled(app: &crate::services::context::AppContext, work: &WorkRequest) -
         WorkRequest::Upscale { .. } => upscale_served(&settings, &app.liveness),
         WorkRequest::Separation { .. } => separation_offered(app),
         WorkRequest::Dubbing => dubbing_offered(app),
+        WorkRequest::BackgroundRemoval => background_removal_served(&app.liveness),
     }
 }
 
@@ -941,6 +959,15 @@ pub async fn start_job_on(
         }
         WorkRequest::Separation { .. } => unreachable!("started above"),
         WorkRequest::Dubbing => unreachable!("a dub returned above"),
+        WorkRequest::BackgroundRemoval => {
+            // What the upscaler reads is what the decoder of the job reads (`write_png_for_router`).
+            if !crate::common::image_upscale::is_image_upscale_supported_extension(&extension) {
+                return Err(StartError::Unsupported(format!("Not a picture to remove the background of: .{extension}")));
+            }
+            let name = format!("{}-nobg.png", sanitize_name_piece(&stem_of(&source_name, "image"), "image"));
+            let router = router_job::router_of(app).ok_or(StartError::Disabled)?;
+            (Work::BackgroundRemoval(background_removal::BackgroundRemoval::new(Arc::new(source_read), source_name.clone(), router)), name)
+        }
         WorkRequest::Upscale { model_id } => {
             let model_id = upscale::choose_model(&app.liveness.router().upscale_models(), model_id.as_deref())?;
             if !crate::common::image_upscale::is_image_upscale_supported_extension(&extension) {

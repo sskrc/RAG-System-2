@@ -2,7 +2,7 @@
 // `the_frontend_types_are_generated_from_the_chat_jobs`. Not to be edited: in
 // apps/backend-rs run `AI_CHAT_WRITE_GENERATED=1 cargo test -p ai-host-contract --features ts -- the_frontend_types` and commit it.
 
-export type ChatJobKind = "conversion" | "upscale" | "separation" | "dubbing";
+export type ChatJobKind = "conversion" | "upscale" | "separation" | "dubbing" | "background-removal";
 
 export type ChatJobState = "pending" | "running" | "completed" | "failed" | "cancelled";
 

@@ -199,6 +199,8 @@
         "playEmulator": "エミュレーターで遊ぶ",
         "highResolution": "高解像度化",
         "separateAudio": "音を分ける",
+        "removeBackground": "背景を削除",
+        "removeBackgroundFailed": "背景の削除を始められませんでした",
         "menu": {
             "dashboard": "ダッシュボード",
             "explorer": "エクスプローラー",

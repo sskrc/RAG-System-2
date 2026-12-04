@@ -57,6 +57,13 @@ pub enum StartJobRequest {
         #[serde(default = "yes")]
         save_to_storage: bool,
     },
+    /// The picture with its background taken away, as a PNG beside it.
+    #[serde(rename = "background-removal")]
+    BackgroundRemoval {
+        source_uuid: String,
+        #[serde(default = "yes")]
+        save_to_storage: bool,
+    },
 }
 
 fn default_stem_format() -> String {
@@ -103,6 +110,7 @@ pub async fn start(
             };
             (source_uuid, WorkRequest::Separation { model: model_id, format }, save_to_storage)
         }
+        StartJobRequest::BackgroundRemoval { source_uuid, save_to_storage } => (source_uuid, WorkRequest::BackgroundRemoval, save_to_storage),
     };
     let source = match state.metadata.get_inode_by_uuid(source_uuid.trim()) {
         Ok(Some(source)) => source,
@@ -268,6 +276,12 @@ pub struct SeparationCapabilities {
     pub max_minutes: u64,
 }
 
+/// What a background removal reads: the pictures the job decodes.
+#[derive(Debug, Serialize)]
+pub struct BackgroundRemovalCapabilities {
+    pub extensions: Vec<&'static str>,
+}
+
 /// What each kind takes; `null` for a kind switched off.
 #[derive(Debug, Serialize)]
 pub struct Capabilities {
@@ -279,6 +293,8 @@ pub struct Capabilities {
     /// Whether the video player offers the dub: separation, speech and
     /// translation all answer (`user_jobs::dubbing_offered`).
     pub dubbing: bool,
+    /// `null` while AI-Router has no background removal engine for the token.
+    pub background_removal: Option<BackgroundRemovalCapabilities>,
     /// Whether the player's transcript offers to translate the subtitles: a
     /// translation row answers. Not a job, but shown by the same screens.
     pub subtitle_translation: bool,
@@ -318,8 +334,10 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
         }
     });
     let dubbing = crate::services::user_jobs::dubbing_offered(&state);
+    let background_removal = crate::services::user_jobs::background_removal_served(&state.liveness)
+        .then(|| BackgroundRemovalCapabilities { extensions: crate::common::image_upscale::image_upscale_input_extensions().collect() });
     let subtitle_translation = crate::services::subtitle_translate::translation_available(&state);
-    Json(Capabilities { conversion, upscale, separation, dubbing, subtitle_translation })
+    Json(Capabilities { conversion, upscale, separation, dubbing, background_removal, subtitle_translation })
 }
 
 /// `GET /jobs/separation/models`: the models of the separation engines that

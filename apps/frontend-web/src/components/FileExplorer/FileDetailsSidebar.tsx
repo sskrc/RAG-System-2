@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Trash2, X, Download, Clock, Hash, MoreVertical, Music, Film, AudioLines, Gamepad2, User, Camera, Calendar, RotateCcw, Edit2, Move, Box, Share2, Globe, Copy, ExternalLink, Lock as LockIcon, Link2, Sparkles } from 'lucide-react';
+import { Trash2, X, Download, Clock, Hash, MoreVertical, Music, Film, AudioLines, Gamepad2, User, Camera, Calendar, RotateCcw, Edit2, Move, Box, Share2, Globe, Copy, ExternalLink, Lock as LockIcon, Link2, Sparkles, Eraser } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Thumbnail } from './Components/Thumbnail';
 import MetadataItem from './Components/MetadataItem';
@@ -11,7 +11,8 @@ import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
 import { formatSize, isUtaformatixSupported, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
 import { canOpenAsEmulator, routeArchive } from './Preview/archiveRoute';
-import { canSeparate, canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
+import { canRemoveBackground, canSeparate, canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
+import { useUserJobs } from '../../contexts/UserJobsContext';
 import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import PublishModal from './Modals/PublishModal';
@@ -94,6 +95,17 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     // What the server converts and upscales, as the dialogs see it.
     const { capabilities: jobCapabilities } = useJobCapabilities();
     const isConvertible = (fileName: string) => conversionMediaType(jobCapabilities, fileName) !== null;
+    const { start: startUserJob } = useUserJobs();
+    // No options to choose: the job starts at once, and its PNG goes beside the picture.
+    const removeBackground = async (file: Inode) => {
+        if (!file.file_uuid) return;
+        try {
+            await startUserJob({ kind: 'background-removal', source_uuid: file.file_uuid, save_to_storage: true });
+        } catch (error) {
+            const detail = errorMessage(error, '');
+            window.alert(detail ? `${t('sidebar.removeBackgroundFailed')}: ${detail}` : t('sidebar.removeBackgroundFailed'));
+        }
+    };
     const canBatchConvert = mediaConversionEnabled && selectedFiles.length > 1 && selectedFiles.every(file => isConvertible(file.name));
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -251,8 +263,9 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         const canOpenImageUpscale = imageUpscaleEnabled && canUpscale(jobCapabilities, selectedFile.name);
                                         const canOpenConversion = mediaConversionEnabled && isConvertible(selectedFile.name);
                                         const canOpenSeparation = canSeparate(jobCapabilities, selectedFile.name);
+                                        const canStartBackgroundRemoval = canRemoveBackground(jobCapabilities, selectedFile.name);
                                         const canOpenEmulator = canOpenAsEmulator(selectedFile.name);
-                                        const hasMenuItems = isMidiFile(selectedFile.name) || isUtaformatixSupported(selectedFile.name) || canOpenConversion || canOpenImageUpscale || canOpenSeparation || canOpenEmulator || (allowPublishing && isWebPublishable(selectedFile));
+                                        const hasMenuItems = isMidiFile(selectedFile.name) || isUtaformatixSupported(selectedFile.name) || canOpenConversion || canOpenImageUpscale || canStartBackgroundRemoval || canOpenSeparation || canOpenEmulator || (allowPublishing && isWebPublishable(selectedFile));
                                         return hasMenuItems ? (
                                             <div className={styles.moreMenuAnchor}>
                                                 <button
@@ -333,6 +346,19 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                             >
                                                                 <Sparkles size={14} />
                                                                 {t('sidebar.highResolution')}
+                                                            </button>
+                                                        )}
+
+                                                        {canStartBackgroundRemoval && (
+                                                            <button
+                                                                className="ui-menu-row"
+                                                                onClick={() => {
+                                                                    closeMoreMenu();
+                                                                    void removeBackground(selectedFile);
+                                                                }}
+                                                            >
+                                                                <Eraser size={14} />
+                                                                {t('sidebar.removeBackground')}
                                                             </button>
                                                         )}
 

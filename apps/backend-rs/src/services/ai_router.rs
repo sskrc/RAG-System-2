@@ -167,7 +167,7 @@ pub fn test_engines() -> Engines {
                 MusicEngine { family: Family::Yue2Turbo, capabilities: MusicCapabilities::yue2_turbo(), limit_seconds: 120 },
             ],
         }),
-        image_gen: Some(ImageEngines { max_side: 1024, max_count: 4, steps: None, negative: None, min_side: None }),
+        image_gen: Some(ImageEngines { max_side: 1024, max_count: 4, steps: None, negative: None, min_side: None, image_input: None }),
         upscale: Some(UpscaleEngines {
             models: vec![upscale_model("caidas/swin2SR-lightweight-x2-64", 2, "Lightweight x2"), upscale_model("caidas/swin2SR-classical-sr-x4-64", 4, "Classical x4")],
             max_megapixels: 16,

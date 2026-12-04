@@ -1,7 +1,7 @@
 //! A job as the chat lists and follows it (`ChatHost.jobs` of `apps/chat-ui`):
 //! what kind of work a tool started, how far it is, what it made. An app that
 //! hosts the chat answers it for the jobs it runs for the chat (conversions,
-//! upscales, separations, dubs); the TypeScript is written by this crate's test
+//! upscales, separations, dubs, background removals); the TypeScript is written by this crate's test
 //! (`chatJobs.generated.ts` of `apps/chat-types`), so the chat owns the
 //! shape. An app that lists such jobs of its own for its users hands over its
 //! rows as they are when they have these fields; the chat reads no type of the
@@ -20,6 +20,8 @@ pub enum ChatJobKind {
     Separation,
     /// The instrumental of a video's sound, for a dub.
     Dubbing,
+    /// A picture with its background taken away.
+    BackgroundRemoval,
 }
 
 /// Where a job is.
