@@ -21,6 +21,8 @@
     `ai-router-core` も 12-01 から変わっていたので、AI サービスの 3 つも作り直した (前のビルドは 12-01 20:55)。
   - 管理画面: `build_admin_ui` の dev の枝と `publish_ai_router_admin` のとおり (`web-src` に写して `pnpm build`、`current` を差し替え)。
     前の画面は 12-01 20:54 のもので、v0.10.0・v0.11.0 の版上げと `userJobs.generated.ts` が入っていなかった。
+- v0.10.0 (`e4c7b22`) から HEAD までで Rust と文書のほかに変わったのは、README・2 つの `package.json`・`userJobs.generated.ts` だけ
+  (ai-worker・`setup/`・`scripts/` は変わっていない)。ビルドした 2 つで全部入る。
 - 先に `router.db` を SQLite の backup でコンテナの `/root/router.db.before-v0.11.0-2026-12-05` に写した (`integrity_check` は ok)。
 - v0.11.0 (`2206eab`・`a0bb786`) は DB の形 (マイグレーション・表) を変えていない。エンジンの能力 `image_input` は、エンジンが
   `GET /api/ai/image` で言うもので、表には持たない。dev の画像のエンジンは `image_input` を言わないので、`/v1/images/edits` は
@@ -54,12 +56,12 @@
 ## 確かめたこと
 
 - ai-router-dev: `/healthz` は `{"status":"ok","version":"0.11.0"}`。`ai-router`・`ai-embedding`・`ai-whisper`・`ai-birefnet` が active、
-  再起動のあとの `ai-router` の journal に ERROR・WARN は無い。
+  再起動のあと (00:20:40〜) の `ai-router`・`ai-embedding`・`ai-whisper` の journal に ERROR・WARN は無い。
 - dev の設定 DB (`system_config.db` の `settings`、env に勝つ) の URL とトークンで、dev から AI-Router に `GET /v1/capabilities` を送って 200
   (`router.version` は `0.11.0`、llm 11 行ほか、`background-removal` も `up`)。`GET /v1/engines` の `image-gen` に `image_input` は出ない
   (dev の画像のエンジンが言わないため。上の「ai-router-dev」)。
 - dev: `rag-backend`・`rag-index-worker`・`caddy`・`rag-frontend-dev`・`rag-sandbox-broker` が active、`rag-backend` の再起動は 0 回。
-  起動後の journal に `SchemaMismatch` や DB の誤りは無い。出ている ERROR は 12-02 からの `生成画像.jpg` の `415 unsupported_media` と
+  起動後の journal に `SchemaMismatch` や DB の誤りは無い (`rag-index-worker` は ERROR・WARN 0)。出ている ERROR は 12-02 からの `生成画像.jpg` の `415 unsupported_media` と
   プレビューの `convert` の失敗だけ (このファイルごとの失敗で、今回と関わりが無い)。
 - dev はログインありなので、`/api/fs/system/version` と `/api/fs/ai/chat/capabilities` はログインなしでは `401`。画面からのログインと、
   本物のモデルでのチャットは試していない。版はバイナリに入ったコミットで確かめた。
