@@ -652,7 +652,10 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
         const operation = operationStatus(trace);
         const outcome = renderOperationOutcome(trace, index);
         const error = trace.error || (operation === 'error' ? trace.operation_error : undefined);
-        const hasBody = Boolean(output || codeRun || jobDetails || savedFiles || abridged || outcome);
+        // A search's pictures are fetched only when the reader opens its line
+        // (chat-search-images-on-open-2026-12-04.md).
+        const searchImages = drawnSearchImages(trace, pictures).length > 0;
+        const hasBody = Boolean(output || codeRun || jobDetails || savedFiles || abridged || outcome || searchImages);
         const opens = hasBody || Boolean(error);
         const head = (
             <>
@@ -683,6 +686,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                 {open && hasBody && (
                     <div className={styles.callBody}>
                         {outcome}
+                        {searchImages && renderSearchImages(trace)}
                         {output && <pre className={styles.callOutput}>{output}</pre>}
                         {codeRun}
                         {jobDetails}
@@ -706,7 +710,6 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                     })()}
                     {renderGeneratedFiles(trace)}
                     {renderVideoFrames(trace)}
-                    {renderSearchImages(trace)}
                     {!nested && renderInlineProgress(trace)}
                     {renderJobs(trace)}
                     {renderOperationCard(trace, index, nested)}
@@ -767,7 +770,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
 
     return (
         <div className={styles.traceList}>
-            {foldRuns(callEntries(traces), live, pictures, tools, { jobs: Boolean(followsJobs) }).map((entry) => renderEntry(entry, false, live ? traces.length - 1 : -1))}
+            {foldRuns(callEntries(traces), live, tools, { jobs: Boolean(followsJobs) }).map((entry) => renderEntry(entry, false, live ? traces.length - 1 : -1))}
         </div>
     );
 };

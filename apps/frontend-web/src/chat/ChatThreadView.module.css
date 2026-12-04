@@ -24,8 +24,9 @@
   flex-direction: column;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
-  /* The list keeps its own place (useStickToBottom, the page above): the
-     browser's anchoring would move scrollTop when rows change height. */
+  /* Off while the list follows its bottom: the browser's anchoring would
+     move scrollTop under a fast stream. useStickToBottom turns it on while
+     the reader reads above (chat-scroll-up-jerk-2026-12-04.md). */
   overflow-anchor: none;
   gap: var(--chat-x-space-7);
   padding: var(--chat-x-space-8);

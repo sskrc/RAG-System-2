@@ -14,15 +14,32 @@ const TOUCH_COAST_MS = 1500;
 export type FollowChange = 'follow' | 'release' | 'keep';
 
 /**
- * Whether a scroll event lets go of the bottom. Near the bottom, the list
- * follows it again. Away from it, only the reader moving the list up lets
- * go: a scroll that is not the reader's (rows off screen give up the height
- * they were drawn at, `content-visibility`, and the browser moves
- * `scrollTop` to match) does not, whichever way `scrollTop` went.
+ * Whether a scroll event lets go of the bottom. The reader moving the list
+ * up lets go, near the bottom too: a list that still followed there pulled
+ * the reader back down on the next row or token, and scrolling up while an
+ * answer streamed jerked (chat-scroll-up-jerk-2026-12-04.md). Otherwise the
+ * list follows again near the bottom. A scroll that is not the reader's
+ * (rows off screen give up the height they were drawn at,
+ * `content-visibility`, and the browser moves `scrollTop` to match) does not
+ * let go, whichever way `scrollTop` went.
  */
 export const followChange = (distanceFromBottom: number, top: number, lastTop: number, byReader: boolean): FollowChange => {
-    if (distanceFromBottom < NEAR_BOTTOM_PX) return 'follow';
-    return byReader && top < lastTop ? 'release' : 'keep';
+    if (byReader && top < lastTop) return 'release';
+    return distanceFromBottom < NEAR_BOTTOM_PX ? 'follow' : 'keep';
+};
+
+/** The browser keeps the reader's place itself (scroll anchoring; not in Safari). */
+const NATIVE_ANCHORING = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('overflow-anchor', 'auto');
+
+/**
+ * The browser's anchoring is on only while the list does not follow the
+ * bottom. Following, it is off: it moved `scrollTop` under a fast stream
+ * (chat-history-light-2026-10-23.md). Released, it keeps the reader's place
+ * when a row above is drawn for real after its guessed height, without
+ * stopping a fling the way setting `scrollTop` would.
+ */
+const anchorWhileReleased = (element: HTMLElement | null, stick: boolean) => {
+    if (element && NATIVE_ANCHORING) element.style.overflowAnchor = stick ? 'none' : 'auto';
 };
 
 /**
@@ -53,8 +70,10 @@ export const useStickToBottom = (scrollRef: React.RefObject<HTMLDivElement | nul
         const top = element.scrollTop;
         const byReader = touchingRef.current || performance.now() < readerUntilRef.current;
         const change = followChange(element.scrollHeight - top - element.clientHeight, top, lastTopRef.current, byReader);
-        if (change === 'follow') stickRef.current = true;
-        else if (change === 'release') stickRef.current = false;
+        if (change !== 'keep') {
+            stickRef.current = change === 'follow';
+            anchorWhileReleased(element, stickRef.current);
+        }
         lastTopRef.current = top;
     });
 
@@ -62,6 +81,7 @@ export const useStickToBottom = (scrollRef: React.RefObject<HTMLDivElement | nul
     // gesture on the list (the button that reads the page above, say).
     const release = useEventCallback(() => {
         stickRef.current = false;
+        anchorWhileReleased(scrollRef.current, false);
     });
 
     // A key that scrolls the list up: the list takes the focus when the
@@ -110,9 +130,25 @@ export const useStickToBottom = (scrollRef: React.RefObject<HTMLDivElement | nul
 
     // The rows change height after the messages did (a row that was a guess
     // is drawn, an image arrives): a list that follows its bottom stays on it.
+    // One that does not keeps the reader's place: where the browser has no
+    // anchoring, a row above the top of the window that grew or shrank moves
+    // the list by as much, before the frame is painted.
     useEffect(() => {
         const element = scrollRef.current;
         if (!element) return undefined;
+        const heights = new WeakMap<Element, number>();
+        const keepPlace = (entries: ResizeObserverEntry[]) => {
+            const viewTop = element.getBoundingClientRect().top;
+            let shift = 0;
+            entries.forEach((entry) => {
+                if (entry.target === element) return;
+                const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+                const before = heights.get(entry.target);
+                heights.set(entry.target, height);
+                if (before !== undefined && entry.target.getBoundingClientRect().top < viewTop) shift += height - before;
+            });
+            if (shift !== 0 && !stickRef.current && !NATIVE_ANCHORING) element.scrollTop += shift;
+        };
         let frame = 0;
         const follow = () => {
             if (!stickRef.current || frame) return;
@@ -121,7 +157,10 @@ export const useStickToBottom = (scrollRef: React.RefObject<HTMLDivElement | nul
                 if (stickRef.current) element.scrollTop = element.scrollHeight;
             });
         };
-        const observer = new ResizeObserver(follow);
+        const observer = new ResizeObserver((entries) => {
+            keepPlace(entries);
+            follow();
+        });
         const watch = (node: Element) => observer.observe(node);
         watch(element);
         Array.from(element.children).forEach(watch);
@@ -140,7 +179,10 @@ export const useStickToBottom = (scrollRef: React.RefObject<HTMLDivElement | nul
     useEffect(() => {
         const last = messages.length > 0 ? messages[messages.length - 1] : undefined;
         const streaming = Boolean(last?.isStreaming);
-        if (messages.length === 0 || (streaming && !lastStreamingRef.current)) stickRef.current = true;
+        if (messages.length === 0 || (streaming && !lastStreamingRef.current)) {
+            stickRef.current = true;
+            anchorWhileReleased(scrollRef.current, true);
+        }
         lastStreamingRef.current = streaming;
         if (!stickRef.current) return undefined;
         const frame = window.requestAnimationFrame(() => {

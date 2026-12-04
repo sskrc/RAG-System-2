@@ -10,6 +10,7 @@ import { WithChatHost } from '../testing/WithChatHost';
 // chat-search-thumbnails-2026-11-25.md: a web search's grid draws a tile once its
 // picture has loaded. One that fails (a thumbnail the server no longer has) never
 // shows, not even for the moment it takes to fail; the grid shows once one tile has.
+// chat-search-images-on-open-2026-12-04.md: none is fetched before the reader opens the line.
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -51,6 +52,9 @@ const show = () => act(() => root.render(
     </WithChatHost>,
 ));
 
+const openLine = () => act(() => {
+    host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+});
 const tiles = () => Array.from(host.querySelectorAll<HTMLAnchorElement>('a[aria-label]')).filter((tile) => tile.querySelector('img'));
 const grid = () => tiles()[0]?.closest<HTMLElement>('[class*="searchImages_"]') ?? null;
 const fire = (tile: HTMLAnchorElement, type: 'load' | 'error') => act(() => {
@@ -60,6 +64,8 @@ const fire = (tile: HTMLAnchorElement, type: 'load' | 'error') => act(() => {
 describe("a web search's thumbnails", () => {
     it('are drawn only once their pictures have loaded, and never when they fail', () => {
         show();
+        expect(host.querySelector('img')).toBeNull();
+        openLine();
         expect(tiles()).toHaveLength(2);
         expect(tiles().every((tile) => tile.hidden)).toBe(true);
         expect(grid()?.hidden).toBe(true);
@@ -75,6 +81,7 @@ describe("a web search's thumbnails", () => {
 
     it('load at once, not lazily: a picture that is not drawn would never load', () => {
         show();
+        openLine();
         expect(tiles().every((tile) => tile.querySelector('img')!.getAttribute('loading') !== 'lazy')).toBe(true);
     });
 });

@@ -11,9 +11,8 @@
 import { CHAT_TOOLS } from './types/chatTools.generated';
 import type { ChatHostTool, ChatTools } from './chatHost';
 import type { ToolTraceItem } from './chatTypes';
-import { drawnSearchImages, generatedFilesOf } from './chatMessages';
+import { generatedFilesOf } from './chatMessages';
 import { browserScreenOfTrace } from './browserScreens';
-import type { ChatPictures } from './chatImagePolicy';
 import { wordsLanguage } from './hostWords';
 
 /**
@@ -116,12 +115,13 @@ export interface DrawnUnderCalls {
 
 /**
  * A line with nothing under it but what its toggle opens: a thinking line,
- * or a finished call that left no picture, file, job or card to show. An
+ * or a finished call that left no picture, file, job or card to show (a
+ * search's pictures open from its line, chat-search-images-on-open-2026-12-04.md). An
  * operation that ran is one; one waiting, refused or failed says so under
  * its line. A call's jobs are something to show only where they are drawn
  * (`drawn.jobs`, the default).
  */
-export const isPlainLine = (entry: TimelineEntry, pictures: ChatPictures, tools: ChatTools = {}, drawn: DrawnUnderCalls = {}): boolean => {
+export const isPlainLine = (entry: TimelineEntry, tools: ChatTools = {}, drawn: DrawnUnderCalls = {}): boolean => {
     if (entry.kind === 'run') return false;
     const { trace } = entry;
     if (entry.kind === 'item') return trace.type === 'thinking' && Boolean(trace.content?.trim());
@@ -132,7 +132,7 @@ export const isPlainLine = (entry: TimelineEntry, pictures: ChatPictures, tools:
     if (trace.tool === 'files') return false;
     const operation = operationStatus(trace);
     const jobs = drawn.jobs !== false && Boolean(trace.jobs?.length);
-    return !(trace.figures?.length || drawnSearchImages(trace, pictures).length > 0 || jobs || trace.simulation || browserScreenOfTrace(trace)?.screenshot_id
+    return !(trace.figures?.length || jobs || trace.simulation || browserScreenOfTrace(trace)?.screenshot_id
         || generatedFilesOf(trace).length > 0
         || (operation && operation !== 'executed'));
 };
@@ -142,7 +142,7 @@ export const isPlainLine = (entry: TimelineEntry, pictures: ChatPictures, tools:
  * While the turn streams, the run at the end stays open: it is what the
  * model is doing now.
  */
-export const foldRuns = (entries: TimelineEntry[], live: boolean, pictures: ChatPictures, tools: ChatTools = {}, drawn: DrawnUnderCalls = {}): TimelineEntry[] => {
+export const foldRuns = (entries: TimelineEntry[], live: boolean, tools: ChatTools = {}, drawn: DrawnUnderCalls = {}): TimelineEntry[] => {
     const out: TimelineEntry[] = [];
     let run: TimelineEntry[] = [];
     const flush = (atEnd: boolean) => {
@@ -154,7 +154,7 @@ export const foldRuns = (entries: TimelineEntry[], live: boolean, pictures: Chat
         run = [];
     };
     for (const entry of entries) {
-        if (isPlainLine(entry, pictures, tools, drawn)) {
+        if (isPlainLine(entry, tools, drawn)) {
             run.push(entry);
             continue;
         }
