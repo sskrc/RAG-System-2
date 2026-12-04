@@ -231,7 +231,6 @@
             "truncated": "partially sent",
             "readFailed": "Could not read \"{{name}}\".",
             "tooLarge": "\"{{name}}\" is larger than a file can be (5 GiB).",
-            "extraImageIgnored": "Up to four images are supported. \"{{name}}\" was not added.",
             "score": "Score",
             "scoreTitle": "Open \"{{name}}\" as a score",
             "openTitle": "Open \"{{name}}\" in the viewer"

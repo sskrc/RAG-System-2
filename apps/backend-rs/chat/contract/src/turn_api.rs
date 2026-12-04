@@ -17,9 +17,9 @@ use ai_contract::thinking::ThinkingLevel;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The most messages a caller sends back, and the most files a turn is given.
+/// The most messages a caller sends back. The files a turn is given are not
+/// counted: the body's bound holds them (Issue #27).
 pub const MAX_MESSAGES: usize = 4_000;
-pub const MAX_FILES: usize = 32;
 /// The most the user's text may be.
 pub const MAX_TEXT_BYTES: usize = 1 << 20;
 /// The most tools a caller defines, and the most `always_allow` keys.

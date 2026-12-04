@@ -231,7 +231,6 @@
             "truncated": "一部のみ送信",
             "readFailed": "「{{name}}」を読み込めませんでした。",
             "tooLarge": "「{{name}}」は添付できる大きさ (1 件 5 GiB) を超えています。",
-            "extraImageIgnored": "画像は4枚まで対応しています。「{{name}}」は追加しませんでした。",
             "score": "楽譜",
             "scoreTitle": "「{{name}}」を楽譜で開く",
             "openTitle": "「{{name}}」をビューアで開く"

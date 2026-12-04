@@ -11,7 +11,7 @@ use serde_json::Value;
 
 // The body and its limits are the host contract's: the chat server reads what
 // the Rust client writes as one type (`ai_host_contract::turn_api`).
-pub use ai_host_contract::turn_api::{Decision, TurnBody, MAX_ALWAYS_ALLOW, MAX_FILES, MAX_HOST_TOOLS, MAX_MESSAGES, MAX_TEXT_BYTES};
+pub use ai_host_contract::turn_api::{Decision, TurnBody, MAX_ALWAYS_ALLOW, MAX_HOST_TOOLS, MAX_MESSAGES, MAX_TEXT_BYTES};
 
 /// The most places an unattended turn may be let write (a schedule keeps at most
 /// as many: `ai_chat::schedules`), and the longest path of one.
@@ -63,9 +63,6 @@ fn check(body: &TurnBody) -> Result<(), Refusal> {
     }
     if body.messages.len() > MAX_MESSAGES {
         return Err(invalid("too_many_messages"));
-    }
-    if body.input.files.len() > MAX_FILES {
-        return Err(invalid("too_many_files"));
     }
     if body.input.text.len() > MAX_TEXT_BYTES {
         return Err(invalid("input_too_long"));
@@ -141,7 +138,6 @@ mod tests {
         assert_eq!(parse_class("urgent"), None);
         let refused = |body: Value| parse_body(body.to_string().as_bytes()).err().map(|error| error.code());
         assert_eq!(refused(json!({"model": "m", "end_user": "  "})), Some("invalid_end_user"));
-        assert_eq!(refused(json!({"model": "m", "input": {"files": vec!["f"; MAX_FILES + 1]}})), Some("too_many_files"));
         assert_eq!(parse_body(json!({"model": "m", "end_user": " team/alice "}).to_string().as_bytes()).ok().unwrap().end_user.as_deref(), Some("team/alice"));
     }
 }

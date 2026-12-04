@@ -77,7 +77,6 @@ export const MAX_TEXT_ATTACHMENT_BYTES = 512 * 1024;
 export const MAX_TOTAL_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 export const MAX_BINARY_ATTACHMENT_BYTES = 12 * 1024 * 1024;
 export const MAX_TOTAL_BINARY_ATTACHMENT_BYTES = 24 * 1024 * 1024;
-export const MAX_IMAGE_ATTACHMENTS = 4;
 /**
  * The most one file sent ahead may be: the server's default
  * `AI_CHAT_ATTACHMENT_MAX_BYTES`, which it enforces itself, as it does the
@@ -337,7 +336,7 @@ export const canRestoreForEditing = (attachment: ChatAttachment) => {
 
 /** A file the composer did not take: the reason's translation key under `chat.attachments`, and the file. */
 export interface AttachmentRefusal {
-    reason: 'tooLarge' | 'extraImageIgnored' | 'readFailed';
+    reason: 'tooLarge' | 'readFailed';
     name: string;
 }
 
@@ -355,7 +354,9 @@ const isDocumentFile = (mime: string, ext: string) => {
 
 /**
  * Files dropped, pasted or picked, as composer attachments after the ones
- * already there (`current`), within the count and size ceilings.
+ * already there (`current`), within the size ceilings. There is no count:
+ * the model reads the conversation's files when it needs them, and the
+ * user's chat files are held to their quota by the server (Issue #27).
  *
  * Two roads (chat-attachments-documents-office-2026-11-29.md A3): small text
  * and small pictures are read here and ride in the request; everything else
@@ -368,7 +369,6 @@ export const readAttachmentFiles = async (files: File[], current: ChatAttachment
     const attachments: ChatAttachment[] = [];
     const uploads: Array<{ id: string; file: File }> = [];
     const refusals: AttachmentRefusal[] = [];
-    let imageCount = current.filter((attachment) => attachment.kind === 'image').length;
     let totalTextBytes = current
         .filter((attachment) => attachment.kind === 'text')
         .reduce((sum, attachment) => sum + attachment.size, 0);
@@ -402,10 +402,6 @@ export const readAttachmentFiles = async (files: File[], current: ChatAttachment
         }
         const isImage = mime.startsWith('image/') || IMAGE_ATTACHMENT_EXTENSIONS.has(ext);
         if (isImage) {
-            if (imageCount >= MAX_IMAGE_ATTACHMENTS) {
-                refuse('extraImageIgnored', file);
-                continue;
-            }
             let objectUrl: string | undefined;
             try {
                 objectUrl = URL.createObjectURL(file);
@@ -414,13 +410,11 @@ export const readAttachmentFiles = async (files: File[], current: ChatAttachment
             }
             if (file.size > MAX_BINARY_ATTACHMENT_BYTES || totalBinaryBytes + file.size > MAX_TOTAL_BINARY_ATTACHMENT_BYTES) {
                 sendAhead(file, 'image', mime, objectUrl);
-                imageCount += 1;
                 continue;
             }
             try {
                 const dataUrl = await readAsDataUrl(file, mime);
                 attachments.push({ id: attachmentIdForFile(file), kind: 'image', name: file.name, mime, size: file.size, dataUrl, previewUrl: objectUrl ?? dataUrl });
-                imageCount += 1;
                 totalBinaryBytes += file.size;
             } catch {
                 refuse('readFailed', file);

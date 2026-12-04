@@ -81,21 +81,17 @@ pub(super) fn plan_attachment_ids(request: &ChatRequest) -> Vec<String> {
         .collect()
 }
 
-/// How many files one chat request carries. The composer takes 4 images, a
-/// few documents and the text files a message may hold (and the recordings
-/// ride by id); a request past this is not the composer's.
-const MAX_ATTACHMENTS_PER_REQUEST: usize = 32;
-
 /// The most the files of one request come to, as it carries them: the
 /// composer's 24 MiB of binary files and 1 MiB of text, with room over.
+/// There is no count of files: the model reads the conversation's files when
+/// it needs them, so a message may carry as many as the user's chat files
+/// hold (Issue #27, github-issues-19-30-2026-12-04.md).
 const MAX_REQUEST_ATTACHMENT_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Why a request's files were not taken (security-leftovers-fixes-2026-10-30.md
 /// 46b). Both languages in the words: the page shows them as they are.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum AttachmentRefusal {
-    /// More files than a request carries.
-    TooMany,
     /// A file, or the files together, past the size a request carries.
     TooLarge,
     /// The user's chat files would pass what one user may hold.
@@ -105,11 +101,6 @@ pub(crate) enum AttachmentRefusal {
 impl std::fmt::Display for AttachmentRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::TooMany => write!(
-                f,
-                "1 回に添付できるファイルは {MAX_ATTACHMENTS_PER_REQUEST} 件までです / \
-                 At most {MAX_ATTACHMENTS_PER_REQUEST} files can be attached to one message"
-            ),
             Self::TooLarge => write!(
                 f,
                 "添付が大きすぎます (1 件 {} MiB、合計 {} MiB まで) / \
@@ -148,9 +139,6 @@ pub(super) async fn check_request_attachments(
         .iter()
         .filter(|att| !att.live && att.upload_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).is_none())
         .collect();
-    if request.attachments.len() > MAX_ATTACHMENTS_PER_REQUEST {
-        return Err(AttachmentRefusal::TooMany);
-    }
     let sizes: Vec<u64> = stored.iter().map(|att| payload_bytes(att)).collect();
     let total = sizes.iter().fold(0u64, |sum, size| sum.saturating_add(*size));
     if sizes.iter().any(|size| *size > DEFAULT_MAX_ATTACHMENT_BYTES as u64) || total > MAX_REQUEST_ATTACHMENT_BYTES {
@@ -512,8 +500,8 @@ mod request_limit_tests {
             async move { check_request_attachments(&state, 1000, &request).await }
         };
         assert_eq!(ok(request(vec![data_file("a.pdf", 1000)])).await, Ok(()));
-        let many = (0..=MAX_ATTACHMENTS_PER_REQUEST).map(|n| data_file(&format!("{n}.pdf"), 1)).collect();
-        assert_eq!(ok(request(many)).await, Err(AttachmentRefusal::TooMany));
+        let many = (0..=64).map(|n| data_file(&format!("{n}.pdf"), 1)).collect();
+        assert_eq!(ok(request(many)).await, Ok(()), "no count of files (Issue #27)");
         assert_eq!(ok(request(vec![data_file("big.pdf", DEFAULT_MAX_ATTACHMENT_BYTES + 1)])).await, Err(AttachmentRefusal::TooLarge));
         let together = (0..3).map(|n| data_file(&format!("{n}.pdf"), 11 * 1024 * 1024)).collect();
         assert_eq!(ok(request(together)).await, Err(AttachmentRefusal::TooLarge), "each is within, all of them are not");
