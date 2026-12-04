@@ -1,7 +1,7 @@
-# PPTX をデザインの道具で直す (ClaudeSheet の残り、2026-12-05)
+# ClaudeSheet の残り: 読み取り専用の確かめ・PPTX (2026-12-05)
 
-`claude-sheet-collabora-2026-12-04.md` (plan) の段 4 を分けた。表計算の道具は済んだ (`claude-sheet-collabora-2026-12-05.md`、prs)。
-**2026-12-05 利用者「PPTX は後で」。** 着手は利用者が言ってから。
+`claude-sheet-collabora-2026-12-04.md` (plan) の残り (段 2c の読み取り専用と、段 4) を分けた。表計算の道具は済んだ (`claude-sheet-collabora-2026-12-05.md`、prs)。
+**2026-12-05 利用者「PPTX は後で」。** PPTX (段 1・2) の着手は利用者が言ってから。段 0 は Claude ができる。
 
 ## 目指す形
 
@@ -12,6 +12,7 @@ pptx などのスライドは、Collabora の中で直さず、デザインの�
 
 | # | 段 | 状態 |
 | --- | --- | --- |
+| 0 | 読み取り専用のファイルで `sheet_edit` を確かめる (dev で、書けない利用者のファイル)。カードの前に断り、Office の view に何も打たないか。道具はカードの前に `check_writable` を見るが、dev では試していない | |
 | 1 | デザインの道具に **読み込み** を足す (pptx → 1 枚ごとの HTML)。文字・画像・図形の位置を、どこまで HTML に移せるかを先に調べる (research) | |
 | 2 | 直したものを pptx に戻す。図形が PowerPoint の図形にならない点 (今の書き出し) を、残すか直すか決める | |
 

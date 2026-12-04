@@ -245,6 +245,7 @@ fn cell_input(value: &Value) -> Result<CellInput, String> {
         // Text stays as written: `'` before it keeps the office server from reading a number or a date.
         Value::String(text) => CellInput::Type(format!("'{text}")),
         Value::Object(object) => match object.get("typed").and_then(Value::as_str) {
+            Some(typed) if object.len() == 1 && typed.starts_with('=') => CellInput::Type(native_separators(typed)),
             Some(typed) if object.len() == 1 && !typed.is_empty() => CellInput::Type(typed.to_string()),
             _ => return Err("セルの値のオブジェクトは {\"typed\": \"…\"} だけです".to_string()),
         },

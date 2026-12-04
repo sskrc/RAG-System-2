@@ -133,12 +133,14 @@ impl ToolSet {
     }
 
     /// Load the tools an assistant message already calls (the card answered
-    /// before this turn): the request carries the call, so it carries the
-    /// tool.
+    /// before this turn), and those that come with them: the request carries
+    /// the call, so it carries the tool. A turn after a card that loaded only
+    /// the read called the read again where it meant the edit
+    /// (claude-sheet-collabora-2026-12-04.md).
     pub fn load_called(&mut self, message: &Value) {
         for call in message.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
             if let Some(name) = call.pointer("/function/name").and_then(Value::as_str) {
-                self.load(name);
+                self.load_with(name);
             }
         }
     }
@@ -385,6 +387,9 @@ mod tests {
         let mut called = paired();
         assert!(matches!(called.check("sheet_read"), Ok(Some(_))));
         assert_eq!(called.check("sheet_edit").ok(), Some(None), "loaded with the read");
+        let mut resumed = paired();
+        resumed.load_called(&json!({"role": "assistant", "tool_calls": [{"id": "x", "function": {"name": "sheet_read", "arguments": {}}}]}));
+        assert_eq!(resumed.check("sheet_edit").ok(), Some(None), "the turn after the read's card has the edit too");
     }
 
     /// The card answered before the turn calls its tool: the turn loads it.
