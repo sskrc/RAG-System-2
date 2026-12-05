@@ -134,6 +134,8 @@ const ICON_RULES: readonly IconRule[] = [
     // 3D, CAD and printing.
     { icon: Box, tint: 'cad', kinds: ['cad', 'dxf'] },
     { icon: Box, tint: 'mmd', kinds: ['pmx', 'vmd', 'vpd'] },
+    // `.bdf` is BioSemi EEG and Nastran: it keeps the signal icon it had before the CAE meshes came.
+    { icon: Activity, tint: 'signal', kinds: ['edf', 'vcd', 'touchstone', 'trace'] },
     { icon: Box, tint: 'model3d', kinds: ['threeD', 'x3d', 'vox'] },
     { icon: Printer, tint: 'gcode', kinds: ['gCode'] },
     { icon: Blocks, tint: 'scratch', kinds: ['scratch'] },
@@ -142,7 +144,6 @@ const ICON_RULES: readonly IconRule[] = [
     // Science and engineering.
     { icon: Stethoscope, tint: 'dicom', kinds: ['dicom', 'nifti', 'volume', 'dwi'] },
     { icon: CircuitBoard, tint: 'circuit', kinds: ['kicad', 'edaSchematic', 'xschem', 'gds'] },
-    { icon: Activity, tint: 'signal', kinds: ['edf', 'vcd', 'touchstone', 'trace'] },
     { icon: Atom, tint: 'molecule', kinds: ['molecule', 'moleculeSim'] },
     { icon: Dna, tint: 'sequence', kinds: ['bioSequence'] },
     { icon: Telescope, tint: 'astronomy', kinds: ['fits'] },
@@ -184,6 +185,10 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: ShieldCheck, tint: 'certificate', kinds: ['secureData'] },
     { icon: FileVideo, tint: 'video', kinds: ['projectTimeline', 'nukeScript'] },
     { icon: FileText, tint: 'plainText', kinds: ['docMarkup', 'bibliography', 'manSection', 'timetable', 'genealogy', 'embroidery', 'hobbyData'] },
+    // Q5-Q7: after the rows that own the extensions they share (`.abc` is music, `.sfc` a ROM, `.rst` markup).
+    { icon: Box, tint: 'cad', kinds: ['cae2d'] },
+    { icon: Box, tint: 'model3d', kinds: ['dcc'] },
+    { icon: FileImage, tint: 'image', kinds: ['embeddedThumb'] },
     // Text that is more than prose, then prose.
     { icon: Captions, tint: 'subtitle', kinds: ['subtitle'] },
     { icon: FileJson, tint: 'config', kinds: ['plist', 'har', 'unity', 'ui'] },

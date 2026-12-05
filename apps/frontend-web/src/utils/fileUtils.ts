@@ -305,6 +305,9 @@ export const isLikelyBinary = (content: string) => {
 export const isVensimModelFile = (name: string) => hasKind(name, 'vensimModel');
 
 export const isGdsFile = (name: string) => hasKind(name, 'gds');
+export const isCae2dFile = (name: string) => hasKind(name, 'cae2d');
+export const isDccFile = (name: string) => hasKind(name, 'dcc');
+export const isEmbeddedThumbFile = (name: string) => hasKind(name, 'embeddedThumb');
 
 export const isXschemFile = (name: string) => hasKind(name, 'xschem');
 

@@ -151,10 +151,12 @@ describe('viewer registry index', () => {
 
         expect(shared).toMatchInlineSnapshot(`
           [
+            "abc: abc-score > dcc",
             "amf: amf3d > tracker",
             "asc: circuit-doc > automotive > demgrid > secureData",
             "ase: retro-image > palette",
             "atr: edf > retro-archive",
+            "bdf: edf > 3d",
             "brd: eda-ecad > eda-xschem",
             "bw: genomics-track > retro-image",
             "ccs: cevioTalk > vocaloid",
@@ -172,6 +174,7 @@ describe('viewer registry index', () => {
             "net: eda-ecad > eda-xschem",
             "nex: edf > phylogeny",
             "pal: palette > tile-graphics",
+            "rst: cae2d > docMarkup",
             "sch: eda-ecad > eda-xschem",
             "sdf: circuit-doc > robotModel > molecule",
             "smi: chemDrawing > caption",
@@ -239,9 +242,9 @@ describe('a .abc file', () => {
         expect(chosen('song.abc', text(`% rag-music engine: music-gen\n% rag-music seed: 7\n${score}`))).toBe('abc-score');
     });
 
-    it('hands Alembic and other text on', () => {
+    it('hands Alembic on to the DCC viewer, and other text on', () => {
         const ogawa = new Uint8Array([0x4f, 0x67, 0x61, 0x77, 0x61, 0xff, 0x00, 0x00, 0x0a, 0x58, 0x3a, 0x31]);
-        expect(chosen('scene.abc', ogawa)).toBeNull();
+        expect(chosen('scene.abc', ogawa)).toBe('dcc');
         expect(chosen('notes.abc', text('shopping list\nsee X:1 later\n'))).toBeNull();
     });
 });

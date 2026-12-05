@@ -904,5 +904,220 @@
   "viewer": "geomap",
   "file": "self.landxml",
   "path": "~/preview-samples-2026-12-05/Q4/src/self.landxml"
+ },
+ {
+  "viewer": "cae2d",
+  "file": "golden_entities_full.jww",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/golden_entities_full.jww"
+ },
+ {
+  "viewer": "cae2d",
+  "file": "reference_t001.sfc",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/reference_t001.sfc"
+ },
+ {
+  "viewer": "cae2d",
+  "file": "square.fcm",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/square.fcm"
+ },
+ {
+  "viewer": "cae2d",
+  "file": "garland.dsn",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/garland.dsn"
+ },
+ {
+  "viewer": "cae2d",
+  "file": "LDO-PCB.cvg",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/LDO-PCB.cvg"
+ },
+ {
+  "viewer": "cae2d-odb",
+  "file": "features",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/odb_signal_1.features"
+ },
+ {
+  "viewer": "cae2d",
+  "file": "file.rst",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/file.rst"
+ },
+ {
+  "viewer": "cae2d",
+  "file": "aerobeam.op2",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/aerobeam.op2"
+ },
+ {
+  "viewer": "cae2d",
+  "file": "bed.sat",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/bed.sat"
+ },
+ {
+  "viewer": "3d",
+  "file": "mesh.unv",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/mesh.unv"
+ },
+ {
+  "viewer": "3d",
+  "file": "UUea.inp",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/UUea.inp"
+ },
+ {
+  "viewer": "3d",
+  "file": "plate.bdf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/plate.bdf"
+ },
+ {
+  "viewer": "3d",
+  "file": "ansys_mesh.cas",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/ansys_mesh.msh"
+ },
+ {
+  "viewer": "gds",
+  "file": "t9.1.oas",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q5/dl/t9.1.oas"
+ },
+ {
+  "viewer": "dcc",
+  "file": "ray.blend",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/ray.blend"
+ },
+ {
+  "viewer": "dcc",
+  "file": "ngon.usda",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/ngon.usda"
+ },
+ {
+  "viewer": "dcc",
+  "file": "prims.usda",
+  "path": "~/preview-samples-2026-12-05/Q6/src/prims.usda"
+ },
+ {
+  "viewer": "dcc",
+  "file": "mini.abc",
+  "path": "~/preview-samples-2026-12-05/Q6/src/mini.abc"
+ },
+ {
+  "viewer": "dcc",
+  "file": "Table.ma",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/Table.ma"
+ },
+ {
+  "viewer": "dcc",
+  "file": "LowPolyStaff.mb",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/LowPolyStaff.mb"
+ },
+ {
+  "viewer": "dcc",
+  "file": "ZGroupLoops.hipnc",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/ZGroupLoops.hipnc"
+ },
+ {
+  "viewer": "dcc",
+  "file": "mini.hip",
+  "path": "~/preview-samples-2026-12-05/Q6/src/mini.hip"
+ },
+ {
+  "viewer": "dcc",
+  "file": "cube_random.bgeo",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/cube_random.bgeo"
+ },
+ {
+  "viewer": "dcc",
+  "file": "greebles.bgeo",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/greebles.bgeo"
+ },
+ {
+  "viewer": "dcc",
+  "file": "codi.lwo",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/codi.lwo"
+ },
+ {
+  "viewer": "dcc",
+  "file": "bio_cube.lws",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/bio_cube.lws"
+ },
+ {
+  "viewer": "dcc",
+  "file": "brass.mtlx",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/brass.mtlx"
+ },
+ {
+  "viewer": "dcc",
+  "file": "duct_tape.sbs",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/duct_tape.sbs"
+ },
+ {
+  "viewer": "dcc",
+  "file": "Haru.model3.json",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/Haru.model3.json"
+ },
+ {
+  "viewer": "dcc",
+  "file": "idle.motion3.json",
+  "path": "~/preview-samples-2026-12-05/Q6/dl/idle.motion3.json"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "testDWG2007.dwg",
+  "path": "~/preview-samples-2026-12-05/Q7/dl/testDWG2007.dwg"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "AecObjects.dwg",
+  "path": "~/preview-samples-2026-12-05/Q7/dl/AecObjects.dwg"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "RotatingCube.max",
+  "path": "~/preview-samples-2026-12-05/Q7/dl/RotatingCube.max"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "Sample.pub",
+  "path": "~/preview-samples-2026-12-05/Q7/dl/Sample.pub"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "testsolidworksAssembly2014SP0.SLDASM",
+  "path": "~/preview-samples-2026-12-05/Q7/dl/testsolidworksAssembly2014SP0.SLDASM"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "TestSolidWorks.sldprt",
+  "path": "~/preview-samples-2026-12-05/Q7/dl/TestSolidWorks.sldprt"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "testSKP_2017.skp",
+  "path": "~/preview-samples-2026-12-05/Q7/dl/testSKP_2017.skp"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "testINDD.indd",
+  "path": "~/preview-samples-2026-12-05/Q7/dl/testINDD.indd"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "pb-poi.cdr",
+  "path": "~/preview-samples-2026-12-05/Q7/dl/pb-poi.cdr"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "a.fig",
+  "path": "~/preview-samples-2026-12-05/Q7/src/a.fig"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "a.graffle",
+  "path": "~/preview-samples-2026-12-05/Q7/src/a.graffle"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "a.f3z",
+  "path": "~/preview-samples-2026-12-05/Q7/src/a.f3z"
+ },
+ {
+  "viewer": "embedded-thumb",
+  "file": "a.afdesign",
+  "path": "~/preview-samples-2026-12-05/Q7/src/a.afdesign"
  }
 ]

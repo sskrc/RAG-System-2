@@ -138,6 +138,8 @@ export const FILE_KIND_EXTENSIONS = {
         // P7a: `.amf` is a tracker module too (`trackerAudio`), so its 3D row is `amf3d` in the Registry; `.x`, `.off`, `.smf` and `.msh` are sniffed there.
         'mqo', 'mqoz', 'x', 'md2', 'md3', 'md5mesh', 'iqm', 'b3d', 'ms3d', 'off', 'smf', 'msh',
         'vtu', 'vtp', 'vti', 'vtr', 'vts', 'vtm', 'pvd', 'gii',
+        // Q5: finite-element meshes; shared with other tools, the 3D sniff takes them by their head.
+        'cas', 'unv', 'inp', 'bdf',
     ],
     // P7a: photometric (luminous intensity) data.
     photometric: ['ies', 'ldt'],
@@ -263,7 +265,15 @@ export const FILE_KIND_EXTENSIONS = {
     // game model formats; the viewer sniffs the content and falls back to raw text.
     vensimModel: ['mdl'],
     // GDSII IC layout stream
-    gds: ['gds', 'gds2', 'gdsii'],
+    gds: ['gds', 'gds2', 'gdsii', 'oas', 'oasis'],
+    // Q5: 2D CAD, board and CAE files drawn by Cae2dPreview. `rst` (reStructuredText), `sfc` (SNES ROM), `p21` and `dsn` (OrCAD)
+    // are shared: the registry sniff takes them by their head. ODB++'s bare `features` is in FILE_NAME_KINDS.
+    cae2d: ['jww', 'jwc', 'sfc', 'p21', 'fcm', 'dsn', 'ipc2581', 'cvg', 'rst', 'op2', 'sat', 'sab'],
+    // Q6: DCC scenes (DccPreview). `abc` is also an ABC-notation score (`abcScore`): Alembic starts `Ogawa`.
+    // `model3.json` and `motion3.json` are compound suffixes, longer than the `json` of text.
+    dcc: ['blend', 'usda', 'abc', 'ma', 'mb', 'hip', 'hiplc', 'hipnc', 'bgeo', 'lwo', 'lws', 'mtlx', 'sbs', 'model3.json', 'motion3.json'],
+    // Q7: the preview image a CAD / design file carries itself (EmbeddedThumbPreview). `pub`, `max`, `fig` and `mxd` are shared and sniffed.
+    embeddedThumb: ['max', 'sldprt', 'sldasm', 'slddrw', 'ipt', 'iam', 'idw', 'f3d', 'f3z', 'skp', 'rvt', 'rfa', 'dwg', 'mxd', 'afdesign', 'afphoto', 'afpub', 'fig', 'cdr', 'cmx', 'indd', 'pub', 'graffle', 'fla'],
     // xschem schematic / symbol (text)
     xschem: ['sch', 'sym'],
     // KiCad files whose extension belongs to KiCad alone.
@@ -545,6 +555,8 @@ export const FILE_NAME_KINDS: Readonly<Record<string, readonly FileKind[]>> = {
     '1r': ['nmrRaw'],
     '2rr': ['nmrRaw'],
     'winmail.dat': ['healthMessage'],
+    // ODB++ layer file (the registry sniffs it: a file merely named `features` is taken only when its head is ODB++)
+    'features': ['cae2d'],
 };
 
 /** Reverse index, built once: extension → every kind that claims it. */

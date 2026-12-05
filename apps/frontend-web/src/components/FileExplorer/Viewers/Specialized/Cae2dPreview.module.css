@@ -1,0 +1,74 @@
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.canvas {
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.zoomControls {
+  position: absolute;
+  bottom: var(--space-6);
+  right: var(--space-4);
+  flex-direction: column;
+  padding: var(--space-2);
+}
+
+.zoomButton {
+  width: 30px;
+  height: 30px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.infoPane {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-2);
+}
+
+.cell {
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.keyCell {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.source {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  color: var(--text-primary);
+  white-space: pre;
+}
+
+.noteLine {
+  margin: var(--space-3) 0 0;
+}
+
+/* the canvas stays mounted (its hook attached to it) while another tab shows */
+.stageOff {
+  display: none;
+}

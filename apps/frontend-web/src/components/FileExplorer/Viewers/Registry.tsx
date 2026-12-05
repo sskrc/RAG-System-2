@@ -33,6 +33,9 @@ import {
     looksLikeZipPackage,
 } from './Specialized/headSniff';
 import { MODEL3D_SHARED_EXTENSIONS, sniffModel3d } from './Specialized/model3d/sniff';
+import { CAE2D_SHARED_EXTENSIONS, sniffCae2d } from './Specialized/cae2d/sniff';
+import { DCC_SHARED_EXTENSIONS, sniffDcc } from './Specialized/dcc/sniff';
+import { looksLikeEmbeddedThumb } from './Specialized/embeddedThumb/sniff';
 import { sniffLcov } from './Specialized/devArtifact/coverage';
 import { looksLikeSnapGeneFile } from './Specialized/lifeSci/snapgene';
 import { SIM_SNIFF_EXTENSIONS, sniffMoleculeSim } from './Specialized/molecule/simSniff';
@@ -267,6 +270,9 @@ const TestReportPreview = React.lazy(() => import('./Specialized/TestReportPrevi
 const DevArtifactPreview = React.lazy(() => import('./Specialized/DevArtifactPreview'));
 const ComicViewer = React.lazy(() => import('./Specialized/ComicViewer'));
 const EmbeddedImagePreview = React.lazy(() => import('./Image/EmbeddedImagePreview'));
+const EmbeddedThumbPreview = React.lazy(() => import('./Specialized/EmbeddedThumbPreview'));
+const Cae2dPreview = React.lazy(() => import('./Specialized/Cae2dPreview'));
+const DccPreview = React.lazy(() => import('./Specialized/DccPreview'));
 const SwfPreview = React.lazy(() => import('./Specialized/SwfPreview'));
 const TrackerPlayer = React.lazy(() => import('./Audio/TrackerPlayer'));
 const FmMusicSource = React.lazy(() => import('./Audio/FmMusic/FmMusicSource'));
@@ -584,6 +590,15 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         // `.key` is Keynote's zip, and also a PEM private key (the certificate row below, which sniffs the other way)
         sniff: { extensions: ['key'], test: looksLikeZipPackage },
         component: EmbeddedImagePreview,
+    }),
+    defineViewer({
+        id: 'embedded-thumb',
+        extensions: fromKinds('embeddedThumb'),
+        test: (name) => utils.isEmbeddedThumbFile(name),
+        // `.pub` is also an SSH public key, `.max` OrCAD's, `.fig` MATLAB's and xfig's; `.mxd` is taken the same way (an OLE file or not): a head that is not the format falls through to text or hex
+        sniff: { extensions: ['pub', 'max', 'fig', 'mxd'], test: looksLikeEmbeddedThumb },
+        component: EmbeddedThumbPreview,
+        props: fileSize,
     }),
     defineViewer({
         id: 'swf',
@@ -1189,6 +1204,24 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isSplatFile(name),
         component: SplatPreview,
     }),
+    // before docMarkup (`.rst`): a file whose head is not ANSYS falls through to it
+    defineViewer({
+        id: 'cae2d',
+        extensions: fromKinds('cae2d'),
+        test: (name) => utils.isCae2dFile(name),
+        // .rst (reStructuredText) .sfc (SNES ROM) .p21 .dsn (OrCAD): only a file whose head is this format is taken
+        sniff: { extensions: [...CAE2D_SHARED_EXTENSIONS], test: sniffCae2d },
+        component: Cae2dPreview,
+    }),
+    // ODB++'s layer file is named `features` and has no extension: a file merely so named is taken only when its head is ODB++ (every file needs the look)
+    defineViewer({
+        id: 'cae2d-odb',
+        extensions: [],
+        fileNames: fileNamesOfKinds('cae2d'),
+        test: (name) => utils.isCae2dFile(name),
+        sniff: { test: sniffCae2d },
+        component: Cae2dPreview,
+    }),
     defineViewer({
         id: 'docMarkup',
         extensions: fromKinds('docMarkup', 'manSection'),
@@ -1299,6 +1332,14 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         fromBytes: true,
         component: AbcScoreViewer,
         props: saving,
+    }),
+    defineViewer({
+        id: 'dcc',
+        extensions: fromKinds('dcc'),
+        test: (name) => utils.isDccFile(name),
+        // `.abc` is also a score in ABC notation (Alembic starts `Ogawa`; the abc-score row above sniffs the other way); `.ma` `.mb` `.hip` `.sbs` are used for other things too
+        sniff: { extensions: [...DCC_SHARED_EXTENSIONS], test: sniffDcc },
+        component: DccPreview,
     }),
     defineViewer({
         id: 'audio-analysis',

@@ -21,9 +21,9 @@
 | Q2 | 体積・面・顕微鏡: mgz/mgh・FreeSurfer の面 (annot/curv/pial/inflated)・czi・lif・nd2・oib (OLE の読み手は Q7 と共通)・e2e/fda/fds・xisf | ✅ 12-05 (prs `preview-format-candidates-q1-q2-q4-2026-12-05.md`)。oif は行っていない。lsm は D2c、ims は D2d |
 | Q3 | 生命・化学: sam/bam/bai・mzml/mzxml/mgf・fid/1r/2rr・MD の軌跡 (dcd/xtc/trr/Amber nc/lammpstrj)・fchk/wfn/wfx/molden/out・dna/xdna/sbd | ✅ 12-05 (prs `preview-format-candidates-q3-2026-12-05.md`)。`.sbd` は仕様が見つからず行っていない |
 | Q4 | 地球科学・GIS: NetCDF-3 (nc/cdf)・GRIB・BUFR・osm/osm.pbf/o5m・las/e57/pts/ptx・MapInfo (tab/mif/mid)・lyrx/aprx・QGIS (qgz/qgs/qml/qlr)・S-57/S-101/BSB/KAP・LandXML | ✅ 12-05 (prs `preview-format-candidates-q1-q2-q4-2026-12-05.md`)。NetCDF-4 は D2d、LAZ は D2c |
-| Q5 | CAE・2D CAD・EDA の図面: Fluent cas・ANSYS rst/op2・unv・inp・Nastran bdf・jww/jwc・sfc/p21・sat/sab (一覧)・fcm・Specctra dsn・OASIS・IPC-2581/ODB++ | 未 |
-| Q6 | 3D・DCC: blend・usda・abc (Ogawa の木)・ma/mb・hip/bgeo・lwo/lws・mtlx・sbs・Live2D の JSON・pdo | 未 |
-| Q7 | 埋め込みのサムネイル (C): max・sldprt/sldasm/slddrw・ipt/iam/idw・f3d/f3z・skp・rvt/rfa・dwg・mxd・afdesign/afphoto/afpub・fig・cdr/cmx・indd・pub・graffle・fla。OLE (CFB) の読み手を共通に | 未 |
+| Q5 | CAE・2D CAD・EDA の図面: Fluent cas・ANSYS rst/op2・unv・inp・Nastran bdf・jww/jwc・sfc/p21・sat/sab (一覧)・fcm・Specctra dsn・OASIS・IPC-2581/ODB++ | ✅ 12-05 (prs `preview-format-candidates-q5-q6-q7-2026-12-05.md`)。jwc は仕様も見本も無く行っていない |
+| Q6 | 3D・DCC: blend・usda・abc (Ogawa の木)・ma/mb・hip/bgeo・lwo/lws・mtlx・sbs・Live2D の JSON・pdo | ✅ 12-05 (prs `preview-format-candidates-q5-q6-q7-2026-12-05.md`)。pdo は見本も仕様も無く行っていない |
+| Q7 | 埋め込みのサムネイル (C): max・sldprt/sldasm/slddrw・ipt/iam/idw・f3d/f3z・skp・rvt/rfa・dwg・mxd・afdesign/afphoto/afpub・fig・cdr/cmx・indd・pub・graffle・fla。OLE (CFB) の読み手を共通に | ✅ 12-05 (prs `preview-format-candidates-q5-q6-q7-2026-12-05.md`)。一部の形式は見本なし |
 | Q8 | EDA・計測・車載・PLC・ロボット: Altium・fst/ghw/lxt/lxt2・オシロ (wfm/isf/trc/bin)・MF4/MDF・ROS bag・l5x/l5k/plcopen (ラダー)・jbi/src/mod/ls・slx/mdl・Modelica・XTCE/CCSDS | 未 |
 | Q9 | 画像・DTP・映像: mdp・cgm・abr/gbr/gih・idml/sla・JBIG/FAX・aep/aepx・drp・aup/exo・ari・xfl/dir/dcr・mng/jng・ivf | 未 |
 | Q10 | 音楽・音声: flp・Studio One song・Pro Tools ptx/ptf・プリセット (fxp/fxb/vstpreset/aupreset/vital/h2p)・ACID の WAV・AAF/OMF・ADM/AMB・PSF のタグ・rcp/r36/g36 (MIDI へ)・mub/pmd | 未 |

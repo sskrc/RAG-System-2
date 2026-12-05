@@ -14,6 +14,7 @@ import {
     type FlatShape, type GdsLayerInfo, type GdsLibrary,
 } from './ic/gdsParser';
 import { drawLayout } from './ic/icDraw';
+import { looksLikeOasis, parseOasis } from './ic/oasisParser';
 import { buildLayerMeshes, defaultStack, disposeMeshes, type StackEntry } from './ic/gdsThree';
 import { apiFetch } from '../../../../lib/api';
 import styles from './IcLayoutPreview.module.css';
@@ -110,7 +111,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                 const res = await apiFetch(contentUrl);
                 const buf = await res.arrayBuffer();
                 if (cancelled) return;
-                const lib = parseGDS(buf);
+                const lib = looksLikeOasis(new Uint8Array(buf, 0, Math.min(buf.byteLength, 16))) ? parseOasis(buf) : parseGDS(buf);
                 const top = pickDefaultTop(lib);
                 if (!top) throw new Error('NO_CELLS');
                 applyTop(lib, top);

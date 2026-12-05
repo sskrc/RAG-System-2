@@ -78,6 +78,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
 
     // Specialized science / engineering formats: the palette is the data.
     [VIEWERS + 'Specialized/sequence/palette.ts']: 'nucleotide / amino-acid class tints, Phred quality ramp, feature-type and match colours',
+    [VIEWERS + 'Specialized/cae2d/palette.ts']: 'the 16 layer colours of 2D CAD / board drawings (drawn data, theme-independent)',
     [VIEWERS + 'Specialized/pcap/palette.ts']: 'Wireshark-style protocol colouring rule hues',
     [VIEWERS + 'Specialized/lifeSci/palette.ts']: 'plasmid-map feature-type colours (drawn data; a colour the file sets too pale for the ground is replaced)',
     [VIEWERS + 'Specialized/molecule/palette.ts']: 'CPK element, chain, residue-class and B-factor / charge ramp colours',

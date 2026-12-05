@@ -1,0 +1,50 @@
+.imageWrap {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
+
+.plainStage {
+  flex: 1 1 0;
+  padding: var(--space-6);
+}
+
+.plainImage {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.facts {
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: var(--space-5);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.factsOnly {
+  flex: 1 1 0;
+  max-height: none;
+  border-top: none;
+}
+
+.factValue {
+  white-space: pre-wrap;
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.entriesHeading {
+  margin: var(--space-5) 0 var(--space-2);
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+}

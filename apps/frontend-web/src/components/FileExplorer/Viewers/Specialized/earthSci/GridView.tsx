@@ -6,6 +6,9 @@ import { fmtNum, type Grid, type GridLayer } from './types';
 import { rampColor, rampCss } from './palette';
 import styles from './GridView.module.css';
 
+/** A grid this many cells on its longer side or fewer is drawn as square pixels (a tiny 8x6 field would otherwise be a blurred speck). */
+const PIXEL_ART_MAX_CELLS = 256;
+
 interface LoadResult { key: string; grid?: Grid; error?: string }
 
 function drawGrid(grid: Grid): HTMLCanvasElement {
@@ -70,7 +73,7 @@ const LayerView: React.FC<{ layer: GridLayer }> = ({ layer }) => {
                     {current?.error && <StatusPane tone="error">{t('preview.earthSci.fieldFailed', { message: current.error })}</StatusPane>}
                     {grid && canvas && (
                         <div className={styles.fill}>
-                            <ImageStage source={{ canvas }} width={grid.width} height={grid.height} pixelArt={Math.max(grid.width, grid.height) <= 256} alt={layer.label} info={`${grid.width} x ${grid.height}`} />
+                            <ImageStage source={{ canvas }} width={grid.width} height={grid.height} pixelArt={Math.max(grid.width, grid.height) <= PIXEL_ART_MAX_CELLS} alt={layer.label} info={`${grid.width} x ${grid.height}`} />
                         </div>
                     )}
                 </div>

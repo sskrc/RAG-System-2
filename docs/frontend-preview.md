@@ -209,7 +209,24 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | G-code | `gcode` `gc` `nc` `ngc` | 3D プリンタのツールパスをレイヤー別に 3D 表示 (レイヤースライダー付き) |
 | Gerber | 基板データの zip | PCB のレイヤー合成表示、レイヤーごとの表示切替 |
 | KiCad / EAGLE / xschem | `kicad_pcb` `kicad_sch` `kicad_sym` `kicad_mod` `kicad_pro` `kicad_prl` / `sch` `sym` `lib` `net` `brd` `lbr` | 基板・回路図・シンボル・フットプリント・ネットリストの表示。`sch` などの複数のツールが使う拡張子は中身を見てツールを決め、決まらなければテキストとして表示 |
-| GDSII | `gds` `gds2` `gdsii` | IC レイアウトの 2D 表示と、層を押し出した 3D 表示 |
+| GDSII / OASIS | `gds` `gds2` `gdsii` `oas` `oasis` | IC レイアウトの 2D 表示と、層を押し出した 3D 表示。OASIS は先頭 13 バイト `%SEMI-OASIS\r\n` で GDS と分ける (CBLOCK・繰り返し・モーダル変数に対応、台形の一部は近似) |
+| Jw_cad | `jww` | 2D の図面 (線・円弧・円・文字・ブロック、レイヤー表示の切り替え)。座標は用紙の mm。`.jwc` は読めない |
+| SXF | `sfc` `p21` | 土木 CAD の交換形式 (SXF のコメント部。線・折れ線・円・円弧・楕円・文字・複合図形)。AP202 の幾何だけのものは情報の表のみ。先頭で判定 (`.sfc` は SNES ROM、`.p21` は STEP と共有) |
+| ScanNCut | `fcm` | 切り抜きの線をそのまま描く |
+| Specctra | `dsn` | 基板の外形・層・パッド・配線・ビア。先頭 `(pcb` で判定 (OrCAD と共有) |
+| IPC-2581 | `cvg` `ipc2581` | 基板の外形・層ごとの線・パッド・穴・部品 |
+| ODB++ | `features` (拡張子なし) | 層の図形ファイル 1 つ (線・パッド・円弧・文字・面)。中身が ODB++ のときだけ。tgz/zip まるごとは対象外 |
+| ANSYS / Nastran / ACIS | `rst` `op2` `sat` `sab` | 描かずに中身の一覧 (ヘッダ・文字列・テーブル名・要素の種類)。ACIS は頂点を点群で表示。`.rst` は先頭 8 バイトで判定 (reStructuredText と共有) |
+| CAE のメッシュ | `cas` `unv` `inp` `bdf` | Fluent (ASCII)・I-DEAS・Abaqus・Nastran のメッシュを 3D で (固体は外側の面、辺を重ねる)。中身で判定 (INCLUDE の外部ファイルは読まない)。`.bdf` は BioSemi の EDF・ビットマップフォントと共有 |
+| Blender | `blend` | 保存されたサムネイル、SDNA からデータブロックの一覧 (オブジェクト・メッシュ・マテリアル…)、メッシュを 3D で (2.8〜3.5 の MVert/MPoly/MLoop と 3.6 以降の属性レイヤー、gzip/zstd 可) |
+| OpenUSD | `usda` | prim の木、ステージのメタデータ、Mesh と Cube/Sphere/Cylinder/Cone/Capsule を xformOp で置いて 3D で (参照・バリアントは辿らない)。`.usdc` は対象外 |
+| Alembic | `abc` (`Ogawa` の印) | Ogawa のオブジェクトの階層とスキーマ、アーカイブのメタデータ (範囲読みなので数 GB でも開く)。形は描かない |
+| Maya | `ma` `mb` | MEL のノードの木 (DAG と種類別)、頂点・辺・面が書かれたメッシュを 3D で。`.mb` は IFF のチャンクの木 |
+| Houdini | `hip` `hiplc` `hipnc` `bgeo` | cpio または MIME のアーカイブからノードの木と保存した版・フレーム範囲。`.bgeo` は JSON とバイナリ JSON の点・多角形を 3D で (96MiB を超えると先頭の情報だけ。`.bgeo.sc` は対象外) |
+| LightWave | `lwo` `lws` | lwo は three の LWOLoader で 3D (LWO2/LWO3)。lws はオブジェクト・ヌル・ライト・カメラの一覧とフレーム範囲 |
+| MaterialX / Substance | `mtlx` `sbs` | ノードグラフ (SVG。sbs はファイルの位置どおり)、使うテクスチャの一覧。`.sbsar` は対象外 |
+| Live2D | `model3.json` `motion3.json` | model3 は moc・テクスチャ・表情・モーション・当たり判定の一覧、motion3 はパラメータの曲線 (ベジェを標本化) |
+| 埋め込みのサムネイル (中身は描かない) | `max` `sldprt` `sldasm` `slddrw` `ipt` `iam` `idw` `f3d` `f3z` `skp` `rvt` `rfa` `dwg` `mxd` `afdesign` `afphoto` `afpub` `fig` `cdr` `cmx` `indd` `pub` `graffle` `fla` | ファイルが自分で持つプレビュー画像 (OLE の SummaryInformation・RevitPreview・DWG のヘッダ・zip の thumbnail・InDesign の XMP・RIFF DISP・本体の PNG) と作成者・日付・版・入れ物の名前。`.pub` `.max` `.mxd` は OLE の印、`.fig` は zip か `fig-` の印で分ける |
 | Vensim | `mdl` | [WebVensim](https://github.com/sskrc/WebVensim) のエディタで開く。モデル図の編集・式・シミュレーション (SyntheSim のスライダー)・グラフと表・ループ分析・感度分析をブラウザの中で行い、ヘッダの保存か Ctrl+S で `.mdl` に書き戻す。開いている間にファイルが書き換わると (チャットの編集など)、変わった所だけを図に反映する。スマホ幅では WebVensim のスマホ向けの配置 (図を全画面・ツールは下に横一列・パネルは下から出るシート) になる。共有リンクの訪問者は閲覧だけ。Simulink の `.mdl` (`Model {`) はテキストとして開く。エディタは WebVensim のリリースの束 (`web-assets.manifest.json`) で、通信は一切しない |
 | DICOM | `dcm` | 医用画像ビューア (dwv) で表示 (表示だけで、ウィンドウ調整などのツールは無い) |
 
