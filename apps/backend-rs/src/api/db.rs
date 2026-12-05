@@ -71,6 +71,24 @@ pub async fn list_tables(
     }
 }
 
+/// The decks and first notes of an Anki package, read in the parser helper
+/// like a SQLite file.
+pub async fn anki_cards(
+    access: crate::api::file_access::FileAccess,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let package = match readable_db(&access, &state) {
+        Ok(package) => package,
+        Err(response) => return response,
+    };
+    let path = package.path().to_path_buf();
+    let limit = crate::common::archive::archive_extract_max_bytes();
+    match with_user_database(move || crate::common::parse_helper::anki_cards(&path, limit)).await {
+        Ok(cards) => (StatusCode::OK, Json(cards)).into_response(),
+        Err(response) => response,
+    }
+}
+
 pub async fn get_table_data(
     access: crate::api::file_access::FileAccess,
     Path(params): Path<std::collections::HashMap<String, String>>,

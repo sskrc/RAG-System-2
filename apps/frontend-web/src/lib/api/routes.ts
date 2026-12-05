@@ -94,6 +94,8 @@ export const routes = {
     fileRomDetect: shared('files/:uuid/rom/detect', 'GET'),
     fileSqliteTables: shared('files/:uuid/sqlite/tables', 'GET'),
     fileSqliteTable: shared('files/:uuid/sqlite/tables/:table/content', 'GET'),
+    /** The decks and first notes of an Anki package, read on the server. */
+    fileAnkiCards: shared('files/:uuid/anki/cards', 'GET'),
     /** `GET ?uuid=` one item (a folder as a ZIP), `POST { uuids }` a selection as one ZIP. */
     download: shared('download', 'GET', 'POST'),
     /** A score's text (ABC, YuE2's dialect) as the score viewer draws it (`ScoreRender`); kept nowhere. */

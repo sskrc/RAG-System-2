@@ -115,6 +115,13 @@ sevenz-rust2 = { version = "0.22", default-features = false }
 lzma-rust2 = { version = "0.20", default-features = false, features = ["std", "optimization"] }
 icns = "0.4.0"
 bzip2 = "0.6"
+# The single-stream and tar decoders of the parser helper (`common::archive_stream`):
+# zstd is the C library zip's `zstd` feature already builds; lzma-rust2 0.25 is the
+# build zip's `xz` feature asks for (the 0.20 above is sevenz-rust2's), renamed so
+# both stay; lz4_flex is the one new crate (pure Rust, MIT/Apache-2.0).
+zstd = { version = "0.14", default-features = false }
+lzma-rust2-xz = { package = "lzma-rust2", version = "0.25", default-features = false, features = ["std", "xz"] }
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-decode", "frame"] }
 cab = "0.5"
 openidconnect = { version = "4.1.0", features = ["reqwest"] }
 jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }

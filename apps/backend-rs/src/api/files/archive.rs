@@ -15,7 +15,8 @@ pub async fn list_archive_contents(
     };
     let path = readable.path().to_path_buf();
 
-    let filename = inode.name.to_lowercase();
+    // As named: the one entry of a compressed file takes its name from it.
+    let filename = inode.name.clone();
 
     // 3. Read entries based on extension, one of a few heavy reads at a time.
     // The slot goes into the thread that reads, not this future: a client

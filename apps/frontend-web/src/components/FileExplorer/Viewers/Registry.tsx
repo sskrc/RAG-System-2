@@ -207,6 +207,7 @@ const fileNamesOfKinds = (...kinds: FileKind[]): readonly string[] =>
 
 // Lazy-loaded components
 const DatabasePreview = React.lazy(() => import('./Code/DatabasePreview'));
+const AnkiPreview = React.lazy(() => import('./Specialized/AnkiPreview'));
 const ThreeDPreview = React.lazy(() => import('./Specialized/ThreeDPreview'));
 const PhotometricPreview = React.lazy(() => import('./Specialized/PhotometricPreview'));
 const SecureDataPreview = React.lazy(() => import('./Specialized/SecureDataPreview'));
@@ -1260,6 +1261,13 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('sqlite'),
         test: (name) => utils.isSqliteFile(name),
         component: DatabasePreview,
+        needsServer: true,
+    }),
+    defineViewer({
+        id: 'anki',
+        extensions: fromKinds('anki'),
+        test: (name) => utils.isAnkiFile(name),
+        component: AnkiPreview,
         needsServer: true,
     }),
     defineViewer({

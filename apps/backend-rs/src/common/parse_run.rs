@@ -40,6 +40,9 @@ pub mod command {
     pub const SEVENZ_EXTRACT: &str = "sevenz-extract";
     pub const LHA_LIST: &str = "lha-list";
     pub const CAB_LIST: &str = "cab-list";
+    pub const ANKI_CARDS: &str = "anki-cards";
+    pub const ARCHIVE_LIST: &str = "archive-list";
+    pub const ARCHIVE_EXTRACT: &str = "archive-extract";
     pub const IMAGE_SIZE: &str = "image-size";
     pub const IMAGE_DECODE: &str = "image-decode";
     pub const ANI_FRAME: &str = "ani-frame";
@@ -94,9 +97,11 @@ pub struct Asked {
     /// The longest side an image is reduced to before it is sent (0: not
     /// reduced beyond [`IMAGE_OUT_MAX_PIXELS`]).
     pub max_edge: u32,
+    /// The archive's format, as `archive_stream::Format::token` writes it.
+    pub format: String,
 }
 
-/// The command line of a run: `<command> [<subject>] [--limit N] [--skip-max N] [--max-edge N] --fd N`.
+/// The command line of a run: `<command> [<subject>] [--format F] [--limit N] [--skip-max N] [--max-edge N] --fd N`.
 pub fn parse_arguments(args: &[String]) -> Result<(Asked, InputArg), String> {
     let mut asked = Asked::default();
     let mut input = None;
@@ -105,6 +110,7 @@ pub fn parse_arguments(args: &[String]) -> Result<(Asked, InputArg), String> {
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--file" => input = Some(InputArg::Named(iter.next().ok_or("--file needs a name")?.clone())),
+            "--format" => asked.format = iter.next().ok_or("--format needs a format")?.clone(),
             "--fd" | "--limit" | "--skip-max" | "--max-edge" => {
                 let number: u64 = iter.next().and_then(|value| value.parse().ok()).ok_or_else(|| format!("{arg} needs a number"))?;
                 match arg.as_str() {
@@ -200,6 +206,17 @@ pub fn dispatch(asked: &Asked, input: Input) -> Result<Vec<u8>, String> {
             cab_list(input.into_file()?, &mut listing)?;
             json(&listing.into_answer())
         }
+        command::ANKI_CARDS => match super::anki_preview::read_package(input.into_file()?, asked.limit) {
+            Ok(cards) => json(&cards),
+            Err(error) => Err(preview_failure(&error)),
+        },
+        command::ARCHIVE_LIST => {
+            let format = archive_format(asked)?;
+            let mut listing = ArchiveListing::default();
+            super::archive_stream::list(format, &asked.subject, input.into_file()?, asked.limit, &mut listing)?;
+            json(&listing.into_answer())
+        }
+        command::ARCHIVE_EXTRACT => super::archive_stream::extract(archive_format(asked)?, &asked.subject, input.into_file()?, asked.limit, asked.skip_max),
         command::IMAGE_SIZE => {
             let reader = image::ImageReader::new(std::io::BufReader::new(input.into_file()?))
                 .with_guessed_format()
@@ -224,6 +241,11 @@ pub fn dispatch(asked: &Asked, input: Input) -> Result<Vec<u8>, String> {
         command::ICNS_PNG => icns_png(input.into_file()?),
         other => Err(format!("no such command: {other}")),
     }
+}
+
+/// The archive format a run was asked for.
+fn archive_format(asked: &Asked) -> Result<super::archive_stream::Format, String> {
+    super::archive_stream::Format::parse(&asked.format).ok_or_else(|| format!("no such archive format: {}", asked.format))
 }
 
 /// A preview's failure as the line the backend reads back.

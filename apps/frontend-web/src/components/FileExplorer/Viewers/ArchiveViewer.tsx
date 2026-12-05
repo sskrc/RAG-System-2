@@ -1,8 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Folder, File as FileIconLucide, ChevronRight, CornerLeftUp, Lock } from 'lucide-react';
 import { formatSize } from '../../../utils/fileUtils';
+import { apiFetchOptional } from '../../../lib/api';
 import StatusPane from '../../common/StatusPane';
+import { useFileUrls } from './Common/ShareContext';
+import { packageInfoEntry, parsePackageInfo, type PackageInfo } from './archivePackageInfo';
 import styles from './ArchiveViewer.module.css';
 
 export interface ArchiveEntry {
@@ -16,11 +19,37 @@ export interface ArchiveEntry {
 
 interface ArchiveViewerProps {
     entries: ArchiveEntry[];
+    /** The archive itself: when it is a package that names itself (a jar, a wheel...), its name and version are shown above the listing. */
+    source?: { filename: string; fileUuid?: string; shareToken?: string };
 }
 
-export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
+export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source }) => {
     const { t } = useTranslation();
     const [currentPath, setCurrentPath] = useState<string>('');
+    const filename = source?.filename;
+    const fileUuid = source?.fileUuid;
+    const { archiveExtractUrl } = useFileUrls({ shareToken: source?.shareToken });
+    const infoEntry = useMemo(() => (filename ? packageInfoEntry(filename, entries) : null), [filename, entries]);
+    const infoKey = infoEntry && fileUuid ? `${fileUuid}\n${infoEntry}` : null;
+    const [loadedInfo, setLoadedInfo] = useState<{ key: string; info: PackageInfo | null } | null>(null);
+    useEffect(() => {
+        if (!infoKey || !infoEntry || !filename) return;
+        let cancelled = false;
+        void (async () => {
+            let text = '';
+            try {
+                const res = await apiFetchOptional(archiveExtractUrl(fileUuid, infoEntry));
+                text = res ? await res.text() : '';
+            } catch {
+                // The listing is what was asked for; a package that does not name itself is shown without.
+            }
+            if (!cancelled) setLoadedInfo({ key: infoKey, info: parsePackageInfo(filename, text) });
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [infoKey, infoEntry, filename, fileUuid, archiveExtractUrl]);
+    const packageInfo = loadedInfo?.key === infoKey ? loadedInfo.info : null;
 
     // Compute the current directory's contents
     const currentEntries = useMemo(() => {
@@ -140,6 +169,14 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                         })}
                     </div>
                 </div>
+
+                {packageInfo && (
+                    <div className={styles.packageInfo} role="group" aria-label={t('preview.archive.package')}>
+                        <span className={styles.packageName}>{packageInfo.name}</span>
+                        {packageInfo.version && <span className={styles.packageVersion}>{packageInfo.version}</span>}
+                        {packageInfo.description && <p className={styles.packageDescription}>{packageInfo.description}</p>}
+                    </div>
+                )}
 
                 <div className={styles.listingCard}>
                     {entries.length === 0 ? (

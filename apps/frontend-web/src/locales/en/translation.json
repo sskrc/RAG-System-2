@@ -568,7 +568,8 @@
             "size": "Size",
             "modified": "Modified",
             "emptyFolder": "This folder is empty.",
-            "encrypted": "Encrypted with a password (cannot be opened)"
+            "encrypted": "Encrypted with a password (cannot be opened)",
+            "package": "Package"
         },
         "image": {
             "whiteBackdrop": "White background",
@@ -605,6 +606,19 @@
             "emptyTable": "This table is currently empty",
             "firstRows": "Showing first 100 rows",
             "selectTable": "Select a table to browse"
+        },
+        "anki": {
+            "reading": "Reading the deck...",
+            "error": "This Anki package could not be read",
+            "decks": "Decks ({{count}})",
+            "allDecks": "All decks",
+            "summary": "{{notes}} notes, {{cards}} cards",
+            "noteType": "Note type",
+            "deck": "Deck",
+            "fields": "Fields",
+            "tags": "Tags",
+            "noNotes": "No notes in this deck",
+            "firstNotes": "Showing the first {{count}} notes"
         },
         "specialized": {
             "drawioLoading": "Loading Diagram Editor...",

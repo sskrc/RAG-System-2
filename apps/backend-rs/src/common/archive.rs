@@ -188,7 +188,7 @@ fn list_tar_entries<R: std::io::Read>(
 }
 
 /// The listing of the archive at `path`, by the format its `filename`
-/// (lowercased) names, reading at most `max_read` bytes through a tar, and
+/// names (the case does not matter), reading at most `max_read` bytes through a tar, and
 /// stopping early once `cancel` is set.
 pub fn list_archive(
     path: &std::path::Path,
@@ -199,6 +199,11 @@ pub fn list_archive(
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut listing = ArchiveListing { cancel: cancel.clone(), ..ArchiveListing::default() };
     let cut = std::cell::Cell::new(false);
+    // `filename` as the file is named (the name of a compressed file's one
+    // entry is it without the suffix); the formats are told by the lowercase.
+    let original = filename;
+    let lower = filename.to_lowercase();
+    let filename = lower.as_str();
 
     if is_zip_container(filename) {
         list_zip_entries(file, &mut listing)?;
@@ -231,6 +236,13 @@ pub fn list_archive(
         list_tar_entries(archive.entries().map_err(|e| e.to_string())?, &cut, &mut listing)?;
     } else if filename.ends_with(".cab") {
         let answer = crate::common::parse_helper::list(crate::common::parse_run::command::CAB_LIST, path)?;
+        listing.take_answer(answer);
+    } else if let Some(format) = crate::common::archive_stream::Format::of_name(&lower) {
+        // A zstd, xz, lzma or lz4 stream, a cpio, ar, deb or rpm, and the
+        // plain tars that are not `.tar`: decoded in the parser helper, within
+        // the same read limit.
+        let single_name = crate::common::archive_stream::Format::single_entry_name(original);
+        let answer = crate::common::parse_helper::archive_list(format, &single_name, max_read, path)?;
         listing.take_answer(answer);
     } else {
         return Err("Unsupported archive format".to_string());
@@ -375,6 +387,23 @@ pub fn is_zip_container(filename: &str) -> bool {
         ".zip",
         ".osz",
         ".cbz",
+        // Packages: a jar and the Java and .NET, Python, browser, Android,
+        // iOS and Windows packages are a zip with a manifest inside; a CRX
+        // has its header in front of the zip, which `zip_open` reads past.
+        ".jar",
+        ".war",
+        ".ear",
+        ".nupkg",
+        ".whl",
+        ".egg",
+        ".vsix",
+        ".xpi",
+        ".crx",
+        ".apk",
+        ".aab",
+        ".ipa",
+        ".msix",
+        ".appx",
         ".kra",
         ".ora",
         ".sketch",
@@ -531,6 +560,13 @@ pub fn extract_archive_entry(
         // within the limit (a solid archive is not dug through past the
         // skip budget, SD-6).
         let data = crate::common::parse_helper::rar_entry(physical_path, target_path, sink.limit, ARCHIVE_SOLID_SKIP_MAX_BYTES)?;
+        let declared = data.len() as u64;
+        sink.send(std::io::Cursor::new(data), Some(declared))
+    } else if let Some(format) = crate::common::archive_stream::Format::of_name(filename) {
+        // A tar (compressed or not), a compressed file, a cpio, ar, deb or
+        // rpm: decoded in the parser helper, whole, within the limit, not
+        // digging through more than the skip budget to reach the entry.
+        let data = crate::common::parse_helper::archive_entry(format, physical_path, target_path, sink.limit, ARCHIVE_SOLID_SKIP_MAX_BYTES)?;
         let declared = data.len() as u64;
         sink.send(std::io::Cursor::new(data), Some(declared))
     } else {

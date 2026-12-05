@@ -143,7 +143,10 @@ export const FILE_KIND_EXTENSIONS = {
     url: ['url'],
     x3d: ['x3d'],
     gCode: ['gcode', 'gc', 'nc', 'ngc'],
-    sqlite: ['db', 'sqlite', 'sqlite3'],
+    // `.db3` is ROS 2's bag, `.aup3` an Audacity project, `.sut` a Clip Studio brush, `.anki2` an Anki collection: all SQLite.
+    sqlite: ['db', 'sqlite', 'sqlite3', 'db3', 'aup3', 'sut', 'anki2'],
+    // An Anki deck package (a zip of a SQLite collection); the server reads the cards.
+    anki: ['apkg', 'colpkg'],
     virtualDisk: ['img', 'iso', 'vhd', 'vmdk', 'vdi', 'qcow2'],
     // Windows executables whose embedded icon is rendered by the thumbnail API
     // (see backend src/common/pe_icon.rs). Kept in sync with THUMBNAIL_EXECUTABLE_EXTENSIONS.
@@ -182,7 +185,7 @@ export const FILE_KIND_EXTENSIONS = {
     vmd: ['vmd'],
     vpd: ['vpd'],
     scratch: ['sb3', 'sb2', 'sb'],
-    comicArchive: ['cbz', 'cbr', 'cb7'],
+    comicArchive: ['cbz', 'cbr', 'cb7', 'cbt'],
     subtitle: ['srt', 'vtt', 'ass', 'ssa', 'lrc'],
     // Formats that are ZIP containers with an embedded flattened preview image
     // (Krita, OpenRaster, iWork, Sketch, Adobe XD, Procreate), plus Clip Studio
@@ -454,7 +457,15 @@ export const FILE_KIND_EXTENSIONS = {
     networkGraph: ['graphml', 'gexf', 'gml', 'gdf', 'paj', 'pajek', 'cys', 'cyjs', 'yed'],
     textDiagram: ['dia', 'wavedrom', 'wd', 'ditaa'],
     // `.tar.gz` is an archive, not a single gzipped file.
-    archive: ['zip', 'tar', 'tgz', 'tar.gz', 'ace', 'lzh', 'lha', 'rar', '7z', 'cab', 'tbz2', 'bz2', 'osz'],
+    archive: [
+        'zip', 'tar', 'tgz', 'tar.gz', 'ace', 'lzh', 'lha', 'rar', '7z', 'cab', 'tbz2', 'bz2', 'osz',
+        // One compressed file, and a tar compressed with the same (read on the server).
+        'zst', 'xz', 'lz4', 'lzma', 'tar.zst', 'tzst', 'tar.xz', 'txz', 'tar.lz4', 'tar.lzma',
+        // Packages that are a zip (a CRX has its header in front of it), and a gem and a crate (tars).
+        'jar', 'war', 'ear', 'nupkg', 'whl', 'egg', 'vsix', 'xpi', 'crx', 'apk', 'aab', 'ipa', 'msix', 'appx', 'gem', 'crate',
+        // Older archives and packages.
+        'cpio', 'ar', 'deb', 'rpm', 'pax',
+    ],
     // A single gzipped file (`.svgz` too); a compound suffix with a kind of its
     // own (`.tar.gz`, `.nii.gz`) is that kind instead.
     gzip: ['gz', 'svgz'],

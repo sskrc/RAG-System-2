@@ -1,0 +1,65 @@
+.decksPanel {
+  background: var(--bg-elevated);
+  z-index: 2;
+  min-width: 200px;
+}
+
+.deckList {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.summary {
+  padding: var(--space-5) var(--space-8);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.gridScroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.cell {
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.fieldsCell {
+  vertical-align: top;
+  min-width: 320px;
+  max-width: 640px;
+}
+
+.field {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: var(--leading-normal);
+}
+
+.field + .field {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--border-hairline);
+}
+
+.emptyCell {
+  padding: var(--space-9);
+  text-align: center;
+  color: var(--text-muted);
+}

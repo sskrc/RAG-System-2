@@ -167,7 +167,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
 | バイナリ | `bin` `exe` `so` `dll` `elf` `o` `class` など + 内容から自動判定 | 仮想スクロールの HEX ダンプ。実行ファイル (`exe` `dll` `so` `dylib` `elf` `o` `obj` `out` か、PE / ELF / Mach-O の先頭) には Capstone による x86 / x86-64 の逆アセンブラのタブが付く。WebAssembly には WABT によるテキスト表示のタブが付く |
-| SQLite | `db` `sqlite` `sqlite3` | テーブル一覧と内容 (先頭 100 行) をテーブル表示 (サーバー API 経由) |
+| SQLite | `db` `sqlite` `sqlite3` `db3` (ROS 2) `aup3` (Audacity) `sut` (Clip Studio のブラシ) `anki2` | テーブル一覧と内容 (先頭 100 行) をテーブル表示 (サーバー API 経由) |
 | ML モデル | `onnx` `tflite` `safetensors` `gguf` `pt` `pth` `h5` `pb` など約 70 パターン | ローカル同梱の Netron でモデルのグラフ構造を可視化 |
 | Parquet | `parquet` | hyparquet によるテーブル表示 (100 行ごとのページング。Range で要る列だけを読む) |
 | 証明書 | `pem` `crt` `cer` `der` `csr` | X.509 証明書 / CSR のフィールド表示 (サブジェクト、発行者、有効期間、SAN、期限切れ警告)。マルチブロック PEM 対応 |
@@ -324,7 +324,11 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
 | アーカイブ | `zip` `tar` `tar.gz` `tgz` `tar.bz2` `tbz2` `bz2` `7z` `rar` `lzh` `lha` `cab` `ace` `osz` | 展開せずに中身をフォルダ階層でブラウズ (中のファイルを 1 つずつ取り出す操作は無い) |
-| コミック | `cbz` `cbr` `cb7` | ページ送りのコミックビューア。見開き表示、右→左/左→右の読み方向切替、サムネイル一覧、ページの先読み |
+| 圧縮したファイル・tar | `zst` `xz` `lzma` `lz4` (中身 1 つの一覧)・`tar.zst` `tzst` `tar.xz` `txz` `tar.lzma` `tar.lz4` | サーバーのパーサ補助 (`archive_stream.rs`) が展開して一覧にする。読む量は他の圧縮 tar と同じ上限 (展開後 256 MiB) |
+| パッケージ | `jar` `war` `ear` `nupkg` `whl` `egg` `vsix` `xpi` `crx` `apk` `aab` `ipa` `msix` `appx` (zip の一覧)・`gem` `crate` (tar の一覧) | 一覧の上に、名前と版を出せるもの (jar の MANIFEST.MF・whl の METADATA・egg の PKG-INFO・nupkg の nuspec・vsix の package.json・xpi/crx の manifest.json・crate の Cargo.toml・deb の control・msix の AppxManifest.xml) を 1 つ取り出して表示。apk・ipa の名前は二進の XML・plist なので出さない。`crx` は CRX の頭を飛ばして zip として読む |
+| 古いアーカイブ・パッケージ | `cpio` (newc・crc・odc)・`ar`・`deb` (`control/` と `data/` の下に中身を出す)・`rpm` (payload の cpio。gzip・xz・zstd・bzip2・lzma)・`pax` (tar として) | サーバーのパーサ補助が読む。名前の先頭の `./` は外す |
+| Anki | `apkg` `colpkg` | デッキの一覧 (カード数)・ノートタイプと、先頭 500 件のノートを欄ごとにテキストで表示 (HTML のタグは取り除く)。サーバーが zip の中の `collection.anki21b` (zstd)・`collection.anki21`・`collection.anki2` を読む |
+| コミック | `cbz` `cbr` `cb7` `cbt` | ページ送りのコミックビューア。見開き表示、右→左/左→右の読み方向切替、サムネイル一覧、ページの先読み |
 | Flash | `swf` | Ruffle (WebAssembly) で再生 |
 | ゲーム ROM | `nes` `sfc` `smc` `gb` `gbc` `gba` `n64` `z64` `gen` `smd` `sms` `gg` `ws` `wsc` `ngp` `ngpc` `pbp` | EmulatorJS によるブラウザ内実行。ゲームパッド対応。zip の中のゲーム機の ROM は自動で判別する。アーケード (MAME) としての起動はサイドバーのメニューから |
 | ディスクイメージ | `img` `iso` `vhd` `vmdk` `vdi` `qcow2` | v86 (x86 エミュレータ) で OS をブラウザ内で起動 (ISO は CD-ROM として、フロッピーイメージは FDA として)。起動できるのは raw だけ。先頭を見て、可変長 VHD・VHDX・VMDK・VDI・qcow は起動せずに形式名と `qemu-img convert -O raw` を表示する |

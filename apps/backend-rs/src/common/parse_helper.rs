@@ -141,6 +141,9 @@ fn arguments(asked: &Asked) -> Vec<String> {
     if asked.max_edge > 0 {
         args.extend(["--max-edge".to_string(), asked.max_edge.to_string()]);
     }
+    if !asked.format.is_empty() {
+        args.extend(["--format".to_string(), asked.format.clone()]);
+    }
     args
 }
 
@@ -151,6 +154,30 @@ pub fn list(which: &str, path: &Path) -> Result<HelperListing, String> {
     let handover = handover_for(which);
     let answer = run(&arguments(&asked), path, handover, LISTING_STDOUT_MAX)?;
     serde_json::from_slice(&answer).map_err(|error| format!("the parser helper's listing is not readable: {error}"))
+}
+
+/// The entries of the stream or small container at `path` (`archive_stream`),
+/// reading through at most `max_read` decoded bytes. `single_name` names the
+/// one entry of a compressed file.
+pub fn archive_list(format: super::archive_stream::Format, single_name: &str, max_read: u64, path: &Path) -> Result<HelperListing, String> {
+    let asked = Asked { command: command::ARCHIVE_LIST.to_string(), subject: single_name.to_string(), limit: max_read, format: format.token(), ..Asked::default() };
+    let answer = run(&arguments(&asked), path, Handover::Descriptor, LISTING_STDOUT_MAX)?;
+    serde_json::from_slice(&answer).map_err(|error| format!("the parser helper's listing is not readable: {error}"))
+}
+
+/// The decks and first notes of the Anki package at `path`, whose collection
+/// may be at most `limit` bytes.
+pub fn anki_cards(path: &Path, limit: u64) -> Result<super::anki_preview::AnkiCollection, PreviewError> {
+    let asked = Asked { command: command::ANKI_CARDS.to_string(), limit, ..Asked::default() };
+    let answer = run(&arguments(&asked), path, Handover::Descriptor, PREVIEW_STDOUT_MAX).map_err(|words| preview_failure(&words))?;
+    serde_json::from_slice(&answer).map_err(|error| PreviewError::Other(error.to_string()))
+}
+
+/// The bytes of `entry` of the stream or small container at `path`, within
+/// `limit`, not decoding more than `skip_max` bytes to reach it.
+pub fn archive_entry(format: super::archive_stream::Format, path: &Path, entry: &str, limit: u64, skip_max: u64) -> Result<Vec<u8>, String> {
+    let asked = Asked { command: command::ARCHIVE_EXTRACT.to_string(), subject: entry.to_string(), limit, skip_max, format: format.token(), ..Asked::default() };
+    run(&arguments(&asked), path, Handover::Descriptor, (limit as usize).saturating_add(ENTRY_STDOUT_SLACK))
 }
 
 /// The bytes of `entry` of the RAR at `path`, within `limit`, not digging

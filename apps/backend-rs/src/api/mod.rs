@@ -317,6 +317,7 @@ pub(crate) fn file_routes(prefix: &str, owner: bool) -> Router<Arc<ApiState>> {
         .route(&path("/rom/detect"), get(files::detect_rom_type))
         .route(&path("/sqlite/tables"), get(db::list_tables))
         .route(&path("/sqlite/tables/:table/content"), get(db::get_table_data))
+        .route(&path("/anki/cards"), get(db::anki_cards))
 }
 
 /// The gallery's routes (`photos/...`), which the owner side and a share's

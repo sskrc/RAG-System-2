@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+    buildAnkiCardsUrl,
     buildArchiveExtractUrl,
     buildContentUrl,
     buildRelativeAssetUrl,
@@ -98,6 +99,7 @@ export const useFileUrls = (overrides?: ShareOverrides) => {
             buildSqliteTableContentUrl(fileUuid, table, shareToken),
         archiveExtractUrl: (fileUuid: string | undefined, entryPath: string) =>
             buildArchiveExtractUrl(fileUuid, entryPath, shareToken),
+        ankiCardsUrl: (fileUuid?: string) => buildAnkiCardsUrl(fileUuid, shareToken),
     }), [shareToken, shareParentUuid, detached]);
 };
 

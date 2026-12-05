@@ -510,7 +510,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const binaryPreview = <BinaryPreview fileUuid={actualFileUuid} filename={actualFilename} shareToken={shareToken} />;
     const archiveList = (
         <React.Suspense fallback={<div className="status-pane status-pane--filled"><Clock size={28} className="animate-spin" /></div>}>
-            <ArchiveViewer entries={localArchiveEntries} />
+            <ArchiveViewer entries={localArchiveEntries} source={{ filename: actualFilename, fileUuid: actualFileUuid, shareToken }} />
         </React.Suspense>
     );
     const renderBody = (): React.ReactNode => {

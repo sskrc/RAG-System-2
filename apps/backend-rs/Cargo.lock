@@ -1160,7 +1160,9 @@ dependencies = [
  "ldap3",
  "libc",
  "llm-wire",
+ "lz4_flex",
  "lzma-rust2 0.20.1",
+ "lzma-rust2 0.25.0",
  "openidconnect",
  "parking_lot",
  "rag-core",
@@ -1189,6 +1191,7 @@ dependencies = [
  "xattr",
  "yrs",
  "zip",
+ "zstd",
 ]
 
 [[package]]
@@ -2000,6 +2003,15 @@ name = "lru-slab"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "112b39cec0b298b6c1999fee3e31427f74f676e4cb9879ed1a121b43661a4154"
+
+[[package]]
+name = "lz4_flex"
+version = "0.11.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13591d77a9b6d941f7e6fcade7f9dfd9e801308752bde50c0a9bb5852778c22c"
+dependencies = [
+ "twox-hash",
+]
 
 [[package]]
 name = "lzma-rust2"
@@ -4052,6 +4064,12 @@ dependencies = [
  "thiserror 1.0.69",
  "utf-8",
 ]
+
+[[package]]
+name = "twox-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
 name = "typed-path"

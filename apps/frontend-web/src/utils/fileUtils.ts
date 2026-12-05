@@ -165,6 +165,8 @@ export const isGCodeFile = (name: string) => hasKind(name, 'gCode');
 
 export const isSqliteFile = (name: string) => hasKind(name, 'sqlite');
 
+export const isAnkiFile = (name: string) => hasKind(name, 'anki');
+
 export const isVirtualDiskFile = (name: string) => hasKind(name, 'virtualDisk');
 
 export const isExecutableIconFile = (name: string) => hasKind(name, 'executableIcon');
