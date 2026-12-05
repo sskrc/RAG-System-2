@@ -9,6 +9,10 @@ import { unsupportedTransport } from '../unsupportedTransport';
 import { safeLink } from '../safeLink';
 import { WithChatHost } from '../testing/WithChatHost';
 
+// chat-search-images-on-open-2026-12-04.md: a search's pictures are drawn only under an open line, and
+// static markup cannot click one open: every panel is open here.
+vi.mock('../openPanels', () => ({ useOpenPanels: () => ({ isOpen: () => true, toggle: () => undefined }) }));
+
 const ORIGIN = 'https://app.example';
 const { attachmentUrl } = attachmentUrlsOf(fakeChatTransport(), 'conv-1');
 
