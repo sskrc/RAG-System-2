@@ -29,6 +29,8 @@ lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnp
 
 - v86・netron・chiptune3・ammo.js などのランタイムは `public/` の下 (`public/lib/v86/`・`public/netron/`・`public/libs/` など) に置き、git で管理する
 - 大きい 3 つ (`public/emulatorjs/`・`public/libs/ruffle/`・`public/libs/scratch/gui/`) は git に入れない。リポジトリ直下の `web-assets.manifest.json` に版と sha256 があり、`scripts/assets-dist.py ensure web-assets.manifest.json` が GitHub Releases から取得して展開する。セットアップは本番ではコンテナの木に、dev ではホストの木に展開する。手順は [docs/assets-distribution.md](../../docs/assets-distribution.md)
+- 12-05 に足した `public/libs/` のランタイム (どれも `README.md` に元の `node_modules` のパスを書いた): `rive/` (Rive の WASM 2 つ)・`alphatab/` (alphaTab の `*.min.mjs`・フォント・SoundFont)・`web-ifc/` (IFC の WASM)・`rhino3dm/` (3DM の WASM と ESM)・`laz-perf/` (LAZ の WASM)・`sql.js/` (SQLite の WASM)。git に入れるのはここまで
+- 大きいので git に入れない 2 つ (`public/libs/duckdb/` は 34MB の WASM と worker、`public/libs/typst/` は 28MB の WASM とフォント) も `.gitignore` に入れた。`web-assets.manifest.json` の束にして Release へ上げるのは `assets-dist.py pack`・`upload` で行う (まだ束にしていない)
 - `/libs/tsx-preview/` は `public/` には無く、`vite.config.ts` が `node_modules` から作る ([preview-runtime/README.md](preview-runtime/README.md))
 
 ## `src/` の中身
