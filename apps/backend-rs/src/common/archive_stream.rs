@@ -3,7 +3,7 @@
 //! parser helper (`common::parse_run`): a listing, and one entry's bytes.
 //!
 //! The decoders are a stranger's bytes through C (zstd) or through a decoder
-//! of a format of its own (xz, lzma, lz4, the parsers below), so none of this
+//! of a format of its own (xz, lzma, lz4, brotli, `.Z`, the parsers below), so none of this
 //! runs in the backend's process (open-research-priority-fixes-2026-10-26.md).
 //!
 //! What a compressed stream may cost is the one rule of `common::archive`
@@ -22,6 +22,8 @@ use std::rc::Rc;
 /// The most memory an xz or lzma dictionary may ask for (the file declares
 /// it), in KiB: 256 MiB.
 const DICTIONARY_MAX_KIB: u32 = 256 * 1024;
+/// The input buffer of a brotli decoder (its window is the stream's, at most 16 MiB).
+const BROTLI_BUFFER: usize = 64 * 1024;
 /// The longest name of a cpio entry read (its header says how long it is).
 const CPIO_NAME_MAX: u64 = 64 * 1024;
 /// The most of an ar's long-name table, and of an rpm's headers, read.
@@ -36,16 +38,21 @@ pub enum Codec {
     Xz,
     Lzma,
     Lz4,
+    Brotli,
+    /// `compress`'s `.Z`.
+    Compress,
 }
 
 impl Codec {
-    const NAMES: [(&'static str, Codec); 6] = [
+    const NAMES: [(&'static str, Codec); 8] = [
         ("gzip", Codec::Gzip),
         ("bzip2", Codec::Bzip2),
         ("zstd", Codec::Zstd),
         ("xz", Codec::Xz),
         ("lzma", Codec::Lzma),
         ("lz4", Codec::Lz4),
+        ("brotli", Codec::Brotli),
+        ("compress", Codec::Compress),
     ];
 
     fn token(self) -> &'static str {
@@ -66,6 +73,8 @@ impl Codec {
             ".xz" => Some(Codec::Xz),
             ".lzma" => Some(Codec::Lzma),
             ".lz4" => Some(Codec::Lz4),
+            ".br" => Some(Codec::Brotli),
+            ".z" => Some(Codec::Compress),
             _ => return None,
         })
     }
@@ -110,6 +119,10 @@ impl Format {
             Format::Tar(Some(Codec::Lz4))
         } else if ends(&[".tar.lzma"]) {
             Format::Tar(Some(Codec::Lzma))
+        } else if ends(&[".tar.br"]) {
+            Format::Tar(Some(Codec::Brotli))
+        } else if ends(&[".tar.z", ".taz"]) {
+            Format::Tar(Some(Codec::Compress))
         } else if ends(&[".tar.gz", ".tgz", ".crate"]) {
             Format::Tar(Some(Codec::Gzip))
         } else if ends(&[".tar.bz2", ".tbz2", ".bz2"]) {
@@ -124,6 +137,10 @@ impl Format {
             Format::Single(Codec::Lzma)
         } else if ends(&[".lz4"]) {
             Format::Single(Codec::Lz4)
+        } else if ends(&[".br"]) {
+            Format::Single(Codec::Brotli)
+        } else if ends(&[".z"]) {
+            Format::Single(Codec::Compress)
         } else if ends(&[".cpio"]) {
             Format::Cpio
         } else if ends(&[".ar"]) {
@@ -250,6 +267,8 @@ fn decode<'a, R: Read + 'a>(codec: Option<Codec>, reader: R, budget: u64, cut: &
         Some(Codec::Xz) => Box::new(lzma_rust2_xz::XzReader::new_mem_limit(reader, true, DICTIONARY_MAX_KIB)),
         Some(Codec::Lzma) => Box::new(lzma_rust2_xz::LzmaReader::new_mem_limit(reader, DICTIONARY_MAX_KIB, None).map_err(io)?),
         Some(Codec::Lz4) => Box::new(lz4_flex::frame::FrameDecoder::new(reader)),
+        Some(Codec::Brotli) => Box::new(brotli_decompressor::Decompressor::new(reader, BROTLI_BUFFER)),
+        Some(Codec::Compress) => Box::new(super::lzw_z::LzwReader::new(reader)),
     };
     Ok(Decoded { inner, left: budget, cut: cut.clone() })
 }

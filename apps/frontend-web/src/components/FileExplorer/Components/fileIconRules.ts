@@ -107,7 +107,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: FileCode, tint: 'otherCode', extensions: ['sql', 'rb', 'php', 'swift', 'kt', 'tlh', 'java', 'vb', 'qml', 'tex', 'diff', 'patch'] },
     // Configuration and structured data.
     { icon: FileJson, tint: 'config', extensions: ['json', 'json5', 'jsonl', 'ndjson', 'toml', 'yaml', 'yml', 'xml', 'xsd', 'conf', 'ini', 'cfg', 'htaccess', 'config', 'user', 'list'] },
-    { icon: Database, tint: 'database', extensions: ['db'], kinds: ['sqlite', 'anki', 'parquet'] },
+    { icon: Database, tint: 'database', extensions: ['db'], kinds: ['sqlite', 'anki', 'parquet', 'zarr'] },
     // Office documents, by application.
     { icon: FileText, tint: 'word', extensions: ['doc', 'docx', 'docm', 'dotx', 'dotm', 'odt', 'ott', 'fodt', 'rtf', 'wpd'] },
     { icon: FileSpreadsheet, tint: 'spreadsheet', extensions: ['xls', 'xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'ods', 'ots', 'fods', 'csv'] },

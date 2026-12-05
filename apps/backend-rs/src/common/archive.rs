@@ -238,7 +238,7 @@ pub fn list_archive(
         let answer = crate::common::parse_helper::list(crate::common::parse_run::command::CAB_LIST, path)?;
         listing.take_answer(answer);
     } else if let Some(format) = crate::common::archive_stream::Format::of_name(&lower) {
-        // A zstd, xz, lzma or lz4 stream, a cpio, ar, deb or rpm, and the
+        // A zstd, xz, lzma, lz4, brotli or .Z stream, a cpio, ar, deb or rpm, and the
         // plain tars that are not `.tar`: decoded in the parser helper, within
         // the same read limit.
         let single_name = crate::common::archive_stream::Format::single_entry_name(original);

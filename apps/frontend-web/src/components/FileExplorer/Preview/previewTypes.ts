@@ -50,6 +50,8 @@ export interface PreviewViewerContext {
   registerSaveHandler: (handler: () => Promise<boolean>) => () => void;
   /** Where to open the file (`PreviewOpenAt`). */
   openAt?: PreviewOpenAt;
+  /** A folder the preview shows as a file (a Zarr store): leaves the preview and goes into it. */
+  onOpenAsFolder?: () => void;
   /** A file outside the explorer that Collabora reads: where its WOPI is asked (`DetachedFile.office`). */
   detachedOffice?: string;
   /**

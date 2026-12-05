@@ -167,6 +167,9 @@ export const isSqliteFile = (name: string) => hasKind(name, 'sqlite');
 
 export const isAnkiFile = (name: string) => hasKind(name, 'anki');
 
+/** A folder that is a Zarr store (`x.zarr`), by its name. */
+export const isZarrFolderName = (name: string) => hasKind(name, 'zarr');
+
 export const isVirtualDiskFile = (name: string) => hasKind(name, 'virtualDisk');
 
 export const isExecutableIconFile = (name: string) => hasKind(name, 'executableIcon');

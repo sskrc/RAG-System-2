@@ -34,6 +34,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U33 | 新しいプレビュー (12-05 の 21 束、約 70 のビューア) を dev の画面で人の目で見る (エラーにならず描けるかの機械の確かめは `preview-format-candidates-remaining-2026-12-05.md` の R7 で Claude がする)。特に描画の見た目を確かめていないもの: Gaussian Splatting のシェーダ・WMF/EMF・XPS・Graphviz の図 (Nuke・SBML・SPICE)・3D (MQO ほか・ロボット・線維束・ボクセル・BSP)・譜面の canvas・家系図とダイヤグラム・盤上のゲーム。ライトとダークの両方で読めるか、大きいファイルで固まらないか | `preview-format-candidates-2026-12-05.md` (plan の表) | |
 | U34 | 自作の見本でしか確かめていない形式を、本物のファイルで開く。一覧は plan の表の「見本」の欄 (自作のみ・見本なし)。主なもの: ISHNE・MAG/MAKI/Pi・KIF・SGF・GIB・ARFF・MessagePack・SCF・HGT・UBX・JaCoCo・TRX・TAP・ACO・.ctb・ANSEL の GEDCOM・VP3・SAZ・Premiere・Ableton のクリップ・Excellon・UF2・DTB・.kar・.cdg・.spz・XMind・XPS・Wwise・HCA・ディスクイメージ・VPK・NBT | 同じ | |
 | U35 | PKCS#12 (.p12/.pfx) を HTTPS の環境 (demo か本番) でパスワードを入れて開き、中の証明書が出るか (`crypto.subtle` が要るので平文 HTTP の dev では復号できない) | 同じ (P17) | |
+| U36 | ACE (`.ace` `.cba`) をどうするか決める: (a) 純 Rust の `unarc-rs` (MIT/Apache、30 形式を束ね、依存が約 20 で lock の版と食い違う) をパーサの子の中だけに入れる (b) その ACE の部分 (MIT/Apache) を出典つきで写す (~1700 行) (c) 行わない。今の `ace` は archive の kind にあるのにサーバーに読み手が無く「未対応」と出る | `preview-format-candidates-remaining-2026-12-05.md` (R10)・prs `preview-format-candidates-r10-2026-12-05.md` | |
 
 ## 声・音楽 (マイク・耳・ほかの機械)
 

@@ -208,6 +208,7 @@ const fileNamesOfKinds = (...kinds: FileKind[]): readonly string[] =>
 // Lazy-loaded components
 const DatabasePreview = React.lazy(() => import('./Code/DatabasePreview'));
 const AnkiPreview = React.lazy(() => import('./Specialized/AnkiPreview'));
+const ZarrPreview = React.lazy(() => import('./Specialized/ZarrPreview'));
 const ThreeDPreview = React.lazy(() => import('./Specialized/ThreeDPreview'));
 const PhotometricPreview = React.lazy(() => import('./Specialized/PhotometricPreview'));
 const SecureDataPreview = React.lazy(() => import('./Specialized/SecureDataPreview'));
@@ -1268,6 +1269,15 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('anki'),
         test: (name) => utils.isAnkiFile(name),
         component: AnkiPreview,
+        needsServer: true,
+    }),
+    defineViewer({
+        // A folder (`x.zarr`), which the explorer opens here instead of going into it.
+        id: 'zarr',
+        extensions: fromKinds('zarr'),
+        test: (name) => utils.isZarrFolderName(name),
+        component: ZarrPreview,
+        props: (c) => ({ folderIno: c.file?.id, onOpenAsFolder: c.onOpenAsFolder }),
         needsServer: true,
     }),
     defineViewer({

@@ -323,11 +323,12 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
-| アーカイブ | `zip` `tar` `tar.gz` `tgz` `tar.bz2` `tbz2` `bz2` `7z` `rar` `lzh` `lha` `cab` `ace` `osz` | 展開せずに中身をフォルダ階層でブラウズ (中のファイルを 1 つずつ取り出す操作は無い) |
-| 圧縮したファイル・tar | `zst` `xz` `lzma` `lz4` (中身 1 つの一覧)・`tar.zst` `tzst` `tar.xz` `txz` `tar.lzma` `tar.lz4` | サーバーのパーサ補助 (`archive_stream.rs`) が展開して一覧にする。読む量は他の圧縮 tar と同じ上限 (展開後 256 MiB) |
+| アーカイブ | `zip` `tar` `tar.gz` `tgz` `tar.bz2` `tbz2` `bz2` `7z` `rar` `lzh` `lha` `cab` `ace` `osz` | 展開せずに中身をフォルダ階層でブラウズ。ファイルの行を押すと、その 1 つをサーバーで取り出して、ふつうのファイルと同じプレビューを上に重ねて開く (取り出す大きさの上限 256 MiB を超えるものは開かずに言う。閉じると一覧に戻る。`ace` はサーバーに読み手が無く未対応) |
+| 圧縮したファイル・tar | `zst` `xz` `lzma` `lz4` `br` `z` (中身 1 つの一覧)・`tar.zst` `tzst` `tar.xz` `txz` `tar.lzma` `tar.lz4` `tar.br` `tar.z` `taz` | サーバーのパーサ補助 (`archive_stream.rs`) が展開して一覧にする。brotli は `brotli-decompressor`、`.Z` (compress の LZW) は自前の `lzw_z.rs`。読む量は他の圧縮 tar と同じ上限 (展開後 256 MiB)。`.br` は署名が無いので拡張子だけで決める |
 | パッケージ | `jar` `war` `ear` `nupkg` `whl` `egg` `vsix` `xpi` `crx` `apk` `aab` `ipa` `msix` `appx` (zip の一覧)・`gem` `crate` (tar の一覧) | 一覧の上に、名前と版を出せるもの (jar の MANIFEST.MF・whl の METADATA・egg の PKG-INFO・nupkg の nuspec・vsix の package.json・xpi/crx の manifest.json・crate の Cargo.toml・deb の control・msix の AppxManifest.xml) を 1 つ取り出して表示。apk・ipa の名前は二進の XML・plist なので出さない。`crx` は CRX の頭を飛ばして zip として読む |
 | 古いアーカイブ・パッケージ | `cpio` (newc・crc・odc)・`ar`・`deb` (`control/` と `data/` の下に中身を出す)・`rpm` (payload の cpio。gzip・xz・zstd・bzip2・lzma)・`pax` (tar として) | サーバーのパーサ補助が読む。名前の先頭の `./` は外す |
 | Anki | `apkg` `colpkg` | デッキの一覧 (カード数)・ノートタイプと、先頭 500 件のノートを欄ごとにテキストで表示 (HTML のタグは取り除く)。サーバーが zip の中の `collection.anki21b` (zstd)・`collection.anki21`・`collection.anki2` を読む |
+| Zarr | `*.zarr` (フォルダ) | エクスプローラ・共有でこの名前のフォルダを開くと、中に入らずプレビューが開く (「フォルダとして開く」で中に入れる)。グループと配列の木・形・チャンク・型・圧縮・属性と、最初のチャンクの値 (最小・最大・平均・2 次元以上は最初の面の図)。値を読むのは無圧縮・gzip・zlib のチャンクだけで、blosc・zstd などは名前だけ出す。v2 (`.zgroup` `.zarray` `.zattrs`) と v3 (`zarr.json`)。フォルダの中は、フォルダの `relative` の経路と子の一覧 (共有では共有の `children`) で読むので、共有が見せている範囲より広くは読まない。木は 300 件・深さ 6 まで |
 | コミック | `cbz` `cbr` `cb7` `cbt` | ページ送りのコミックビューア。見開き表示、右→左/左→右の読み方向切替、サムネイル一覧、ページの先読み |
 | Flash | `swf` | Ruffle (WebAssembly) で再生 |
 | ゲーム ROM | `nes` `sfc` `smc` `gb` `gbc` `gba` `n64` `z64` `gen` `smd` `sms` `gg` `ws` `wsc` `ngp` `ngpc` `pbp` | EmulatorJS によるブラウザ内実行。ゲームパッド対応。zip の中のゲーム機の ROM は自動で判別する。アーケード (MAME) としての起動はサイドバーのメニューから |

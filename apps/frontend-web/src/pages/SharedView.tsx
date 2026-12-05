@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { apiClient, errorMessage, errorStatus, apiUrl, routes } from '../lib/api';
 import { motion } from 'framer-motion';
 import { Download, Folder, Lock, AlertCircle, Share2, Loader2, Trash2, Pencil } from 'lucide-react';
-import { formatSize } from '../utils/fileUtils';
+import { formatSize, isZarrFolderName } from '../utils/fileUtils';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { FileList } from '../components/FileExplorer/Components/FileList';
 import { FileGrid } from '../components/FileExplorer/Components/FileGrid';
@@ -490,7 +490,8 @@ const SharedView: React.FC = () => {
     });
 
     const openSharedFile = useCallback((file: Inode) => {
-        if (file.kind === 'Directory') {
+        // A Zarr store is a folder that is read as one file (the preview reads it through the share's own routes).
+        if (file.kind === 'Directory' && !isZarrFolderName(file.name)) {
             goToFolder([...trail, { name: file.name, uuid: file.file_uuid?.trim() || '' }]);
             return;
         }
@@ -500,6 +501,14 @@ const SharedView: React.FC = () => {
             parentUuid: currentDirectoryUuid || info?.file_uuid || undefined,
         });
     }, [currentDirectoryUuid, goToFolder, info?.file_uuid, trail]);
+
+    /** The preview of a Zarr store, opened as the folder it is. */
+    const openPreviewedFolder = () => {
+        if (!previewFile) return;
+        const { file } = previewFile;
+        setPreviewFile(null);
+        goToFolder([...trail, { name: file.name, uuid: file.file_uuid?.trim() || '' }]);
+    };
 
     /** Back one folder, as the toolbar's arrow does. */
     const goUp = () => goToFolder(trail.slice(0, -1));
@@ -955,6 +964,7 @@ const SharedView: React.FC = () => {
                             onNext={hasPreviewNext ? () => moveSharedPreview(1) : undefined}
                             hasPrev={hasPreviewPrev}
                             hasNext={hasPreviewNext}
+                            onOpenAsFolder={previewFile.file.kind === 'Directory' ? openPreviewedFolder : undefined}
                         />
                     </React.Suspense>
                 )}

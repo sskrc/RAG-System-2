@@ -1,12 +1,16 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Folder, File as FileIconLucide, ChevronRight, CornerLeftUp, Lock } from 'lucide-react';
 import { formatSize } from '../../../utils/fileUtils';
-import { apiFetchOptional } from '../../../lib/api';
+import { apiFetch, apiFetchOptional, isApiError, errorMessage } from '../../../lib/api';
 import StatusPane from '../../common/StatusPane';
 import { useFileUrls } from './Common/ShareContext';
 import { packageInfoEntry, parsePackageInfo, type PackageInfo } from './archivePackageInfo';
 import styles from './ArchiveViewer.module.css';
+
+// Opens one file of the archive as the explorer opens a file of its own: the
+// preview in bytes-only form (`DetachedFile`), as a conversation's attachment is.
+const FullPreviewOverlay = React.lazy(() => import('../FullPreviewOverlay'));
 
 export interface ArchiveEntry {
     name: string;
@@ -23,9 +27,24 @@ interface ArchiveViewerProps {
     source?: { filename: string; fileUuid?: string; shareToken?: string };
 }
 
+/** A row of the listing: `path` is the entry's name as the archive spells it, which the server is asked for. */
+type ListedEntry = ArchiveEntry & { path?: string };
+
+interface OpenedEntry {
+    id: string;
+    name: string;
+    url: string;
+    size: number;
+    mime?: string;
+}
+
 export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source }) => {
     const { t } = useTranslation();
     const [currentPath, setCurrentPath] = useState<string>('');
+    const [opened, setOpened] = useState<OpenedEntry | null>(null);
+    const [extracting, setExtracting] = useState<{ name: string } | { name: string; error: string } | null>(null);
+    const extractRef = useRef<AbortController | null>(null);
+    const openedCount = useRef(0);
     const filename = source?.filename;
     const fileUuid = source?.fileUuid;
     const { archiveExtractUrl } = useFileUrls({ shareToken: source?.shareToken });
@@ -51,9 +70,57 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
     }, [infoKey, infoEntry, filename, fileUuid, archiveExtractUrl]);
     const packageInfo = loadedInfo?.key === infoKey ? loadedInfo.info : null;
 
+    // The entry's bytes are asked for once and held as a blob the preview reads:
+    // the server says at once whether it is within its limit (413) and cuts
+    // nothing short, and the entry is decoded one time.
+    const closeOpened = useCallback(() => {
+        setOpened(current => {
+            if (current) URL.revokeObjectURL(current.url);
+            return null;
+        });
+    }, []);
+    useEffect(() => () => extractRef.current?.abort(), []);
+    useEffect(() => () => {
+        // The viewer goes away with its entry still open.
+        setOpened(current => {
+            if (current) URL.revokeObjectURL(current.url);
+            return current;
+        });
+    }, []);
+    const openEntry = (entry: ListedEntry) => {
+        if (!fileUuid || entry.is_dir || entry.encrypted) return;
+        extractRef.current?.abort();
+        const controller = new AbortController();
+        extractRef.current = controller;
+        setExtracting({ name: entry.name });
+        void (async () => {
+            try {
+                const res = await apiFetch(archiveExtractUrl(fileUuid, entry.path ?? entry.name), { signal: controller.signal });
+                const blob = await res.blob();
+                if (controller.signal.aborted) return;
+                openedCount.current += 1;
+                setExtracting(null);
+                setOpened({
+                    id: `archive-${fileUuid}-${openedCount.current}`,
+                    name: entry.name,
+                    url: URL.createObjectURL(blob),
+                    size: blob.size,
+                    mime: blob.type || undefined,
+                });
+            } catch (error) {
+                if (controller.signal.aborted) return;
+                const tooLarge = isApiError(error) && error.status === 413;
+                setExtracting({
+                    name: entry.name,
+                    error: tooLarge ? t('preview.archive.entryTooLarge') : errorMessage(error, t('preview.archive.entryFailed')),
+                });
+            }
+        })();
+    };
+
     // Compute the current directory's contents
     const currentEntries = useMemo(() => {
-        const result = new Map<string, ArchiveEntry>();
+        const result = new Map<string, ListedEntry>();
 
         entries.forEach(entry => {
             // Normalize path (ensure no leading slash for consistency)
@@ -77,7 +144,8 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
                 if (isImmediateFile || isImmediateDir) {
                     result.set(childName, {
                         ...entry,
-                        name: childName // Show only the basename
+                        name: childName, // Show only the basename
+                        path: entry.name,
                     });
                 } else if (isChildDir) {
                     // It's a file/dir inside a subdirectory. 
@@ -101,6 +169,8 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
             return a.name.localeCompare(b.name);
         });
     }, [entries, currentPath]);
+
+    const canOpenFiles = (entry: ArchiveEntry) => Boolean(fileUuid) && !entry.encrypted;
 
     const handleNavigate = (dirName: string) => {
         setCurrentPath(prev => {
@@ -178,6 +248,14 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
                     </div>
                 )}
 
+                {extracting && (
+                    'error' in extracting ? (
+                        <div className={styles.entryStatus} role="alert">{extracting.name}: {extracting.error}</div>
+                    ) : (
+                        <div className={styles.entryStatus} role="status">{t('preview.archive.extracting', { name: extracting.name })}</div>
+                    )
+                )}
+
                 <div className={styles.listingCard}>
                     {entries.length === 0 ? (
                         <StatusPane tone="info" filled={false} padded>{t('preview.archive.emptyArchive')}</StatusPane>
@@ -216,17 +294,23 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
                                 )}
 
                                 {currentEntries.map((entry, idx) => (
-                                    // pointer-only: a folder's whole row opens it; its name is the
-                                    // button, and that click is this one. A file opens nothing.
+                                    // pointer-only: the whole row opens a folder, or a file where
+                                    // the archive's own file is known; its name is the button, and
+                                    // that click is this one.
                                     <tr
                                         key={idx}
-                                        className={`ui-state-row${entry.is_dir ? '' : ' is-inert'} ${styles.entryRow} ${entry.is_dir ? styles.entryRowFolder : styles.entryRowFile}`}
-                                        onClick={() => entry.is_dir && handleNavigate(entry.name)}
+                                        className={`ui-state-row${entry.is_dir || canOpenFiles(entry) ? '' : ' is-inert'} ${styles.entryRow} ${entry.is_dir ? styles.entryRowFolder : styles.entryRowFile}`}
+                                        onClick={() => (entry.is_dir ? handleNavigate(entry.name) : openEntry(entry))}
                                     >
                                         <td className={styles.nameCell}>
                                             {entry.is_dir ? (
                                                 <button type="button" className={`ui-plain-button ${styles.nameButton}`}>
                                                     <Folder size={16} />
+                                                    {entry.name}
+                                                </button>
+                                            ) : canOpenFiles(entry) ? (
+                                                <button type="button" className={`ui-plain-button ${styles.nameButton}`}>
+                                                    <FileIconLucide size={16} />
                                                     {entry.name}
                                                 </button>
                                             ) : (
@@ -250,6 +334,16 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
                     )}
                 </div>
             </div>
+            {opened && (
+                <React.Suspense fallback={null}>
+                    <FullPreviewOverlay
+                        filename={opened.name}
+                        shareToken={source?.shareToken}
+                        detachedFile={{ id: opened.id, url: opened.url, size: opened.size, mime: opened.mime }}
+                        onClose={closeOpened}
+                    />
+                </React.Suspense>
+            )}
         </div>
     );
 };

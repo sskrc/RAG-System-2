@@ -6,6 +6,7 @@ pub mod parser_unit_storage;
 pub mod anki_preview;
 pub mod archive;
 pub mod archive_stream;
+pub mod lzw_z;
 pub mod build_version;
 pub mod catch_up;
 pub mod dead_props;

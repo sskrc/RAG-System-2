@@ -147,6 +147,8 @@ export const FILE_KIND_EXTENSIONS = {
     sqlite: ['db', 'sqlite', 'sqlite3', 'db3', 'aup3', 'sut', 'anki2'],
     // An Anki deck package (a zip of a SQLite collection); the server reads the cards.
     anki: ['apkg', 'colpkg'],
+    // A Zarr store is a folder named `x.zarr`: it opens in the preview from the explorer's folder row, not as a file.
+    zarr: ['zarr'],
     virtualDisk: ['img', 'iso', 'vhd', 'vmdk', 'vdi', 'qcow2'],
     // Windows executables whose embedded icon is rendered by the thumbnail API
     // (see backend src/common/pe_icon.rs). Kept in sync with THUMBNAIL_EXECUTABLE_EXTENSIONS.
@@ -460,7 +462,7 @@ export const FILE_KIND_EXTENSIONS = {
     archive: [
         'zip', 'tar', 'tgz', 'tar.gz', 'ace', 'lzh', 'lha', 'rar', '7z', 'cab', 'tbz2', 'bz2', 'osz',
         // One compressed file, and a tar compressed with the same (read on the server).
-        'zst', 'xz', 'lz4', 'lzma', 'tar.zst', 'tzst', 'tar.xz', 'txz', 'tar.lz4', 'tar.lzma',
+        'zst', 'xz', 'lz4', 'lzma', 'br', 'z', 'tar.zst', 'tzst', 'tar.xz', 'txz', 'tar.lz4', 'tar.lzma', 'tar.br', 'tar.z', 'taz',
         // Packages that are a zip (a CRX has its header in front of it), and a gem and a crate (tars).
         'jar', 'war', 'ear', 'nupkg', 'whl', 'egg', 'vsix', 'xpi', 'crx', 'apk', 'aab', 'ipa', 'msix', 'appx', 'gem', 'crate',
         // Older archives and packages.

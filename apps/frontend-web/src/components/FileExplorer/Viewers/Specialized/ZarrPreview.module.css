@@ -1,0 +1,84 @@
+.treePanel {
+  background: var(--bg-elevated);
+  z-index: 2;
+  min-width: 220px;
+}
+
+.tree {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.panelFoot {
+  padding: var(--space-4);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.detail {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+.detailBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-8);
+}
+
+.nodeTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-5);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nodeKind {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+  font-weight: var(--weight-normal);
+}
+
+.sectionTitle {
+  margin: var(--space-4) 0 0;
+}
+
+.attributes {
+  margin: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-2);
+  font-size: var(--text-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The chunk's first plane is data, drawn pixel for pixel. */
+.plane {
+  align-self: flex-start;
+  width: min(100%, 384px);
+  height: auto;
+  image-rendering: pixelated;
+  border: 1px solid var(--border-hairline);
+}
+
+.values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  font-family: var(--font-mono);
+  font-size: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}

@@ -90,6 +90,8 @@ interface FullPreviewOverlayProps {
     detachedFile?: DetachedFile;
     /** A still picture is taken of it (`PreviewViewerContext.still`): the chat's `view_file` page. */
     still?: boolean;
+    /** The file is a folder shown as a file (a Zarr store): how to go into it as a folder. */
+    onOpenAsFolder?: () => void;
 }
 
 const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
@@ -109,6 +111,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         openAt,
         detachedFile,
         still = false,
+        onOpenAsFolder,
     } = props;
 
     // A file outside the explorer is named by a key no file of the explorer's
@@ -140,6 +143,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const richMetadata = richMetadataState.metadata;
     const contentKey = `${actualFileUuid}\u0000${shareToken ?? ''}`;
     const canRead = Boolean(actualFileUuid || shareToken);
+    // A folder shown as a file (a Zarr store) has no bytes to read, as text or otherwise.
+    const isFolder = file?.kind === 'Directory';
     // The listing of an archive; the preview shows its loading state until it is in.
     const archiveResource = useApiResource<ArchiveEntry[]>(isArchiveFile(actualFilename) && !bytesOnly ? resolveUrl('archive') : null);
     const localArchiveEntries = Array.isArray(archiveResource.data) ? archiveResource.data : EMPTY_ARCHIVE_ENTRIES;
@@ -171,7 +176,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         contentKey,
         contentUrl: resolveUrl('content'),
         // A viewer's file is also asked whether it is text, for "open as text".
-        wanted: canRead && (unreadPlan.kind === 'needs-head' || (unreadPlan.kind === 'viewer' && legacyUnreadPlan.kind === 'needs-head')),
+        wanted: canRead && !isFolder && (unreadPlan.kind === 'needs-head' || (unreadPlan.kind === 'viewer' && legacyUnreadPlan.kind === 'needs-head')),
     });
     const headBytes = headRead.head?.bytes ?? null;
     // useMemo keeps the viewer's identity across renders.
@@ -185,7 +190,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // text editor used to open (`planPreviewBody` without the viewer says
     // `text`: not an archive, a ROM, a picture or video, a binary or audio
     // format, nor a head that looks binary). It is not remembered.
-    const canOpenAsText = viewerPlan.kind === 'viewer'
+    const canOpenAsText = viewerPlan.kind === 'viewer' && !isFolder
         && planPreviewBody({ ...bodyInput, viewer: { kind: 'none' }, head: headState }).kind === 'text';
     const [asTextFor, setAsTextFor] = useState<string | null>(null);
     const openedAsText = canOpenAsText && asTextFor === contentKey;
@@ -220,7 +225,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const canOpenAiChat = !isShareMode && Boolean(aiChatFileUuid);
 
 
-    const canDownloadContent = actualFileUuid !== 'root';
+    const canDownloadContent = actualFileUuid !== 'root' && !isFolder;
     // Nothing is written back through a share link, or to a file outside the explorer.
     const readOnly = isShareMode || bytesOnly;
 
@@ -488,6 +493,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         openAt,
         detachedOffice,
         still,
+        onOpenAsFolder,
     };
     // The text editor writes the file itself, whoever opened the preview (the
     // server refuses a user who may not write it); another body has no text
