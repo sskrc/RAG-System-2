@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | Q1 | 生体信号: fif・cnt・abf・smr/smrx・acq・plx/nex/nex5・scp・mfer・nirs・set/fdt (MAT v5)・WIN/WIN32・OpenSim (trc/mot/sto/osim)。MAT v5 の読み手は共通にする (Q12 の `.mat` も使う) | 未 |
 | Q2 | 体積・面・顕微鏡: mgz/mgh・FreeSurfer の面 (annot/curv/pial/inflated)・czi・lif・nd2・oib (OLE の読み手は Q7 と共通)・e2e/fda/fds・xisf | 未 |
-| Q3 | 生命・化学: sam/bam/bai・mzml/mzxml/mgf・fid/1r/2rr・MD の軌跡 (dcd/xtc/trr/Amber nc/lammpstrj)・fchk/wfn/wfx/molden/out・dna/xdna/sbd | 未 |
+| Q3 | 生命・化学: sam/bam/bai・mzml/mzxml/mgf・fid/1r/2rr・MD の軌跡 (dcd/xtc/trr/Amber nc/lammpstrj)・fchk/wfn/wfx/molden/out・dna/xdna/sbd | ✅ 12-05 (prs `preview-format-candidates-q3-2026-12-05.md`)。`.sbd` は仕様が見つからず行っていない |
 | Q4 | 地球科学・GIS: NetCDF-3 (nc/cdf)・GRIB・BUFR・osm/osm.pbf/o5m・las/e57/pts/ptx・MapInfo (tab/mif/mid)・lyrx/aprx・QGIS (qgz/qgs/qml/qlr)・S-57/S-101/BSB/KAP・LandXML | 未 |
 | Q5 | CAE・2D CAD・EDA の図面: Fluent cas・ANSYS rst/op2・unv・inp・Nastran bdf・jww/jwc・sfc/p21・sat/sab (一覧)・fcm・Specctra dsn・OASIS・IPC-2581/ODB++ | 未 |
 | Q6 | 3D・DCC: blend・usda・abc (Ogawa の木)・ma/mb・hip/bgeo・lwo/lws・mtlx・sbs・Live2D の JSON・pdo | 未 |

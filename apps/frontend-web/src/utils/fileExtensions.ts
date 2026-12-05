@@ -274,6 +274,13 @@ export const FILE_KIND_EXTENSIONS = {
     // Atomic coordinates. `.pdb` is also a Microsoft debug-symbol file and the
     // viewer sniffs for that; `.xyz` stays with the point clouds in `threeD`.
     molecule: ['pdb', 'ent', 'cif', 'mmcif', 'sdf', 'mol', 'mol2', 'pqr', 'gro', 'vasp', 'poscar', 'contcar', 'xdatcar', 'xsf', 'axsf', 'pw'],
+    // Life-science files: aligned reads, mass spectra, Bruker NMR raw data, SnapGene / Xdna maps, MD trajectories and quantum-chemistry output.
+    // `.nc` is also G-code and NetCDF, `.out` a binary, `.xtc` XTrackCAD: the viewer sniffs for them.
+    readAlignment: ['sam', 'bam', 'bai'],
+    massSpec: ['mzml', 'mzxml', 'mgf'],
+    nmrRaw: ['fid', '1r', '2rr'],
+    plasmidMap: ['dna', 'xdna'],
+    moleculeSim: ['dcd', 'xtc', 'trr', 'nc', 'lammpstrj', 'fchk', 'wfn', 'wfx', 'molden', 'out'],
     // Nucleotide / protein sequences and GenBank flat files.
     bioSequence: [
         'fasta', 'fa', 'fna', 'faa', 'ffn', 'frn', 'fas', 'fastq', 'fq', 'gb', 'gbk', 'genbank',
@@ -517,6 +524,10 @@ export const FILE_NAME_KINDS: Readonly<Record<string, readonly FileKind[]>> = {
     'poscar': ['molecule'],
     'contcar': ['molecule'],
     'xdatcar': ['molecule'],
+    // Bruker NMR raw data has no extension
+    'fid': ['nmrRaw'],
+    '1r': ['nmrRaw'],
+    '2rr': ['nmrRaw'],
     'winmail.dat': ['healthMessage'],
 };
 

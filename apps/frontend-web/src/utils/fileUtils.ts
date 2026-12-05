@@ -316,6 +316,12 @@ export const isVcdFile = (name: string) => hasKind(name, 'vcd');
 
 export const isMoleculeFile = (name: string) => hasKind(name, 'molecule');
 
+export const isReadAlignmentFile = (name: string) => hasKind(name, 'readAlignment');
+export const isMassSpecFile = (name: string) => hasKind(name, 'massSpec');
+export const isNmrRawFile = (name: string) => hasKind(name, 'nmrRaw');
+export const isPlasmidMapFile = (name: string) => hasKind(name, 'plasmidMap');
+export const isMoleculeSimFile = (name: string) => hasKind(name, 'moleculeSim');
+
 export const isBioSequenceFile = (name: string) => hasKind(name, 'bioSequence');
 
 export const isFitsFile = (name: string) => hasKind(name, 'fits');

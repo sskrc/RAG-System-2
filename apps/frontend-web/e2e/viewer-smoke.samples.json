@@ -511,5 +511,120 @@
   "viewer": "step",
   "file": "cube.FCStd",
   "path": "~/preview-samples-2026-12-05/r7-self/cube.FCStd"
+ },
+ {
+  "viewer": "read-alignment",
+  "file": "toy.sam",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/toy.sam"
+ },
+ {
+  "viewer": "read-alignment",
+  "file": "range.bam",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/range.bam"
+ },
+ {
+  "viewer": "read-alignment",
+  "file": "range.bam.bai",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/range.bam.bai"
+ },
+ {
+  "viewer": "mass-spec",
+  "file": "test.mzML",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/pyteomics_test.mzML"
+ },
+ {
+  "viewer": "mass-spec",
+  "file": "test.mzXML",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/test.mzXML"
+ },
+ {
+  "viewer": "mass-spec",
+  "file": "test.mgf",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/test.mgf"
+ },
+ {
+  "viewer": "nmr-raw",
+  "file": "sample.fid",
+  "path": "~/preview-samples-2026-12-05/Q3/src/sample.fid"
+ },
+ {
+  "viewer": "nmr-raw",
+  "file": "sample.1r",
+  "path": "~/preview-samples-2026-12-05/Q3/src/sample.1r"
+ },
+ {
+  "viewer": "nmr-raw",
+  "file": "sample.2rr",
+  "path": "~/preview-samples-2026-12-05/Q3/src/sample.2rr"
+ },
+ {
+  "viewer": "plasmid-map",
+  "file": "pFA-KanMX4.dna",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/pFA-KanMX4.dna"
+ },
+ {
+  "viewer": "plasmid-map",
+  "file": "sample-d.dna",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/sample-d.dna"
+ },
+ {
+  "viewer": "plasmid-map",
+  "file": "sample-b.xdna",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/xdna_sample-b.xdna"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "frame0.dcd",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/frame0.dcd"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "frame0.xtc",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/frame0.xtc"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "frame0.trr",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/frame0.trr"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "frame0.nc",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/frame0.nc"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "frame0.lammpstrj",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/frame0.lammpstrj"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "h2o_sto3g.fchk",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/h2o_sto3g.fchk"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "h2o_sto3g.wfn",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/h2o_sto3g.wfn"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "h2_ub3lyp_ccpvtz.wfx",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/h2_ub3lyp_ccpvtz.wfx"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "water.molden",
+  "path": "~/preview-samples-2026-12-05/Q3/src/water.molden"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "dvb_gopt.out",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/gaussian_dvb_gopt.out"
+ },
+ {
+  "viewer": "molecule-sim",
+  "file": "dvb_ir.out",
+  "path": "~/preview-samples-2026-12-05/Q3/dl/orca_dvb_ir.out"
  }
 ]

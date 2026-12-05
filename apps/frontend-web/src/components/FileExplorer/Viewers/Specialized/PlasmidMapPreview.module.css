@@ -1,0 +1,136 @@
+.body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr minmax(220px, 320px);
+}
+
+.bodyNarrow {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mapPane {
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.side {
+  min-height: 0;
+  border-left: 1px solid var(--border-color);
+}
+
+.map {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.linear {
+  display: block;
+  width: 100%;
+}
+
+.backbone {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 2;
+}
+
+.tick {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.tickText {
+  fill: var(--text-muted);
+  font-size: var(--text-1);
+}
+
+.feature {
+  cursor: pointer;
+}
+
+.arc {
+  fill: none;
+  stroke-width: 14;
+}
+
+.arcSelected {
+  fill: none;
+  stroke-width: 18;
+}
+
+.label {
+  fill: var(--text-primary);
+  font-size: var(--text-2);
+}
+
+.primer {
+  fill: none;
+  stroke-width: 4;
+}
+
+.centerName {
+  fill: var(--text-primary);
+  font-size: var(--text-4);
+  font-weight: var(--weight-semibold);
+}
+
+.centerSize {
+  fill: var(--text-secondary);
+  font-size: var(--text-3);
+}
+
+.bar {
+  stroke: none;
+}
+
+.barSelected {
+  stroke: var(--text-primary);
+  stroke-width: 2;
+}
+
+.barText {
+  fill: var(--text-primary);
+  font-size: var(--text-2);
+  pointer-events: none;
+}
+
+.pre {
+  margin: 0;
+  padding: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  color: var(--text-primary);
+  white-space: pre;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.primerRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-2);
+}
+
+.primerSwatch {
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: var(--radius-1);
+}
+
+.primerSeq {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

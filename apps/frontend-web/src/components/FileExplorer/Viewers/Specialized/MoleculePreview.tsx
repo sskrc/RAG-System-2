@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Atom as AtomIcon, Box, ChevronLeft, ChevronRight, Maximize2, PanelRight, X } from 'lucide-react';
+import { Atom as AtomIcon, Box, ChevronLeft, ChevronRight, Maximize2, PanelRight, Pause, Play, X } from 'lucide-react';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
@@ -11,6 +11,7 @@ import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { entryMolecule, LIMITS, MoleculeError, type Bond, type Molecule, type MoleculeFile, type MoleculeFormat } from './molecule/model';
 import { parseMoleculeBytes } from './molecule/parse';
+import { parseSimulationBytes } from './molecule/simulation';
 import { resolveBonds } from './molecule/bonds';
 import { hillFormula, summarize } from './molecule/summary';
 import { residueClass, type ResidueClass } from './molecule/elements';
@@ -37,6 +38,7 @@ interface MoleculePreviewProps {
 
 const FORMAT_LABEL: Record<MoleculeFormat, string> = {
     pdb: 'PDB', pqr: 'PQR', mmcif: 'mmCIF', cif: 'CIF', mol: 'MOL', sdf: 'SDF', mol2: 'MOL2', gro: 'GRO', vasp: 'VASP', xsf: 'XSF', pw: 'QE',
+    dcd: 'DCD', xtc: 'XTC', trr: 'TRR', nc: 'Amber NetCDF', lammpstrj: 'LAMMPS dump', fchk: 'FCHK', wfn: 'WFN', wfx: 'WFX', molden: 'Molden', out: 'QM output',
 };
 
 const STYLES: DrawStyle[] = ['ballstick', 'spacefill', 'sticks', 'lines'];
@@ -88,6 +90,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
     const [hiddenChains, setHiddenChains] = useState<ReadonlySet<string>>(new Set());
     const [picked, setPicked] = useState(-1);
     const [glError, setGlError] = useState(false);
+    const [playing, setPlaying] = useState(false);
 
     const rootRef = useRef<HTMLDivElement>(null);
     const hostRef = useRef<HTMLDivElement>(null);
@@ -107,7 +110,15 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
         setFile(null);
         setError(null);
         setLoading(true);
+        setPlaying(false);
     }
+
+    // Frames of a trajectory play in order, a few a second.
+    useEffect(() => {
+        if (!playing || !file || file.entries.length < 2) return;
+        const id = setInterval(() => setEntryIdx(i => (i + 1) % file.entries.length), 120);
+        return () => clearInterval(id);
+    }, [playing, file]);
 
     // ───────────── load ─────────────
     useEffect(() => {
@@ -117,7 +128,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                 // Only LIMITS.maxBytes of the file is read (PA-211).
                 const head = await fetchHead(contentUrl, LIMITS.maxBytes);
                 if (cancelled) return;
-                const parsed = parseMoleculeBytes(head.buffer, filename, head.truncated);
+                const parsed = parseSimulationBytes(head.bytes, filename, head.truncated) ?? parseMoleculeBytes(head.buffer, filename, head.truncated);
                 if (cancelled) return;
                 fitPendingRef.current = true;
                 setFile(parsed);
@@ -386,7 +397,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
             case 'cell': return t('preview.molecule.meta_cell');
             case 'angles': return t('preview.molecule.meta_angles');
             case 'volume': return t('preview.molecule.meta_volume');
-            default: return k;
+            default: return t(`preview.lifeSci.meta_${k}`, { defaultValue: k });
         }
     };
 
@@ -496,6 +507,14 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                                     <button className="ui-tab-btn" onClick={() => selectEntry(entryIdx + 1)} disabled={entryIdx >= file.entries.length - 1} title={t('preview.molecule.next')}>
                                         <ChevronRight size={13} />
                                     </button>
+                                    {file.entryKind === 'frame' && (
+                                        <button
+                                            type="button" className={`ui-tab-btn${playing ? ' is-active' : ''}`} aria-pressed={playing}
+                                            aria-label={t('preview.lifeSci.playFrames')} title={t('preview.lifeSci.playFrames')} onClick={() => setPlaying(p => !p)}
+                                        >
+                                            {playing ? <Pause size={13} /> : <Play size={13} />}
+                                        </button>
+                                    )}
                                 </div>
                                 {entry && file.entries.length > SELECT_CAP && <div className="vw-note">{entryLabel(entryIdx)}</div>}
                             </>

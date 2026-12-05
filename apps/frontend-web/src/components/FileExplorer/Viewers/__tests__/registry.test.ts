@@ -166,6 +166,7 @@ describe('viewer registry index', () => {
             "lbr: eda-ecad > eda-xschem",
             "lib: eda-ecad > eda-xschem",
             "mdl: source-asset > vensim",
+            "nc: molecule-sim > gcode",
             "net: eda-ecad > eda-xschem",
             "pal: palette > tile-graphics",
             "sch: eda-ecad > eda-xschem",

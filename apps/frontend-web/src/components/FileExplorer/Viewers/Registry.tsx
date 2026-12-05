@@ -31,6 +31,8 @@ import {
 } from './Specialized/headSniff';
 import { MODEL3D_SHARED_EXTENSIONS, sniffModel3d } from './Specialized/model3d/sniff';
 import { sniffLcov } from './Specialized/devArtifact/coverage';
+import { looksLikeSnapGeneFile } from './Specialized/lifeSci/snapgene';
+import { SIM_SNIFF_EXTENSIONS, sniffMoleculeSim } from './Specialized/molecule/simSniff';
 import { sniffTap } from './Specialized/devArtifact/testReport';
 import { looksLikeManPage } from './Specialized/docMarkup/roff';
 import { looksLikeHobbyData } from './Specialized/hobbyData/sniff';
@@ -329,6 +331,10 @@ const RobotPreview = React.lazy(() => import('./Specialized/RobotPreview'));
 const FlightLogPreview = React.lazy(() => import('./Specialized/FlightLogPreview'));
 const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
 const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
+const ReadAlignmentPreview = React.lazy(() => import('./Specialized/ReadAlignmentPreview'));
+const MassSpecPreview = React.lazy(() => import('./Specialized/MassSpecPreview'));
+const NmrPreview = React.lazy(() => import('./Specialized/NmrPreview'));
+const PlasmidMapPreview = React.lazy(() => import('./Specialized/PlasmidMapPreview'));
 const RetroImagePreview = React.lazy(() => import('./Image/RetroImagePreview'));
 const DataTablePreview = React.lazy(() => import('./Specialized/DataTablePreview'));
 const BinaryJsonPreview = React.lazy(() => import('./Specialized/BinaryJsonPreview'));
@@ -1209,6 +1215,25 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         component: ThreeDPreview,
         takes: ['view'],
         props: (c) => ({ view: c.openAt?.view, still: c.still }),
+    }),
+    defineViewer({ id: 'read-alignment', extensions: fromKinds('readAlignment'), test: (name) => utils.isReadAlignmentFile(name), component: ReadAlignmentPreview }),
+    defineViewer({ id: 'mass-spec', extensions: fromKinds('massSpec'), test: (name) => utils.isMassSpecFile(name), component: MassSpecPreview }),
+    defineViewer({ id: 'nmr-raw', extensions: fromKinds('nmrRaw'), fileNames: fileNamesOfKinds('nmrRaw'), test: (name) => utils.isNmrRawFile(name), component: NmrPreview }),
+    defineViewer({
+        id: 'plasmid-map',
+        extensions: fromKinds('plasmidMap'),
+        test: (name) => utils.isPlasmidMapFile(name),
+        // `.dna` is also any other DNA-named file: only SnapGene's packet header is this viewer's
+        sniff: { extensions: ['dna'], test: (head) => looksLikeSnapGeneFile(head) },
+        component: PlasmidMapPreview,
+    }),
+    defineViewer({
+        id: 'molecule-sim',
+        extensions: fromKinds('moleculeSim'),
+        test: (name) => utils.isMoleculeSimFile(name),
+        // `.nc` is also G-code and any NetCDF (Amber has Conventions=AMBER), `.xtc` XTrackCAD (text), `.out` any program's output or a binary (Gaussian / ORCA logs only)
+        sniff: { extensions: [...SIM_SNIFF_EXTENSIONS], test: sniffMoleculeSim },
+        component: MoleculePreview,
     }),
     defineViewer({
         id: 'gcode',

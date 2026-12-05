@@ -81,7 +81,8 @@ export interface Entry {
 
 export type EntryKind = 'model' | 'record' | 'frame' | 'block';
 
-export type MoleculeFormat = 'pdb' | 'pqr' | 'mmcif' | 'cif' | 'mol' | 'sdf' | 'mol2' | 'gro' | 'vasp' | 'xsf' | 'pw';
+export type MoleculeFormat = 'pdb' | 'pqr' | 'mmcif' | 'cif' | 'mol' | 'sdf' | 'mol2' | 'gro' | 'vasp' | 'xsf' | 'pw'
+    | 'dcd' | 'xtc' | 'trr' | 'nc' | 'lammpstrj' | 'fchk' | 'wfn' | 'wfx' | 'molden' | 'out';
 
 export interface MoleculeFile {
     format: MoleculeFormat;
