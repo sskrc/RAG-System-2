@@ -153,7 +153,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: Brain, tint: 'mlModel', kinds: ['model'] },
     { icon: Type, tint: 'font', kinds: ['font'] },
     // Mail, calendars, keys, links.
-    { icon: Mail, tint: 'mail', kinds: ['email', 'msg'] },
+    { icon: Mail, tint: 'mail', kinds: ['email', 'msg', 'mailArchive'] },
     { icon: Calendar, tint: 'calendar', kinds: ['calendar'] },
     { icon: Contact, tint: 'contact', kinds: ['vCard'] },
     { icon: ShieldCheck, tint: 'certificate', kinds: ['certificate'] },
@@ -161,7 +161,7 @@ const ICON_RULES: readonly IconRule[] = [
     // Books, archives, torrents, disks, programs.
     { icon: Magnet, tint: 'torrent', kinds: ['torrent'] },
     { icon: BookOpen, tint: 'epub', kinds: ['epub', 'ebook', 'comicArchive', 'djvu'] },
-    { icon: FileArchive, tint: 'archive', kinds: ['archive', 'gzip'] },
+    { icon: FileArchive, tint: 'archive', kinds: ['archive', 'gzip', 'sniffedArchive'] },
     { icon: HardDrive, tint: 'disk', kinds: ['virtualDisk'] },
     { icon: Binary, tint: 'executable', extensions: ['exe', 'bin', 'app', 'so', 'dll'], kinds: ['binary', 'wasm', 'executableIcon'] },
     // Kinds added by the preview families (P1-P19b): each takes the icon and tint of the nearest older kind.
@@ -189,6 +189,14 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: Box, tint: 'cad', kinds: ['cae2d'] },
     { icon: Box, tint: 'model3d', kinds: ['dcc'] },
     { icon: FileImage, tint: 'image', kinds: ['embeddedThumb'] },
+    // Q8-Q11: after the rows that own the extensions they share (`.wav` and `.dsf` stay audio, `.bdf` keeps the signal icon, `.pdb` stays a molecule, `.trc` `.dat` `.mdf` keep theirs).
+    { icon: CircuitBoard, tint: 'circuit', kinds: ['industrial'] },
+    { icon: Activity, tint: 'signal', kinds: ['signalInstrument'] },
+    { icon: FileImage, tint: 'image', kinds: ['mediaImage2', 'brushTip', 'layoutDoc'] },
+    { icon: FileVideo, tint: 'video', kinds: ['projectTree'] },
+    { icon: FileAudio, tint: 'audio', kinds: ['audioProject', 'audioProjectShared', 'recomposer'] },
+    { icon: FileText, tint: 'plainText', kinds: ['docFormat', 'docFormatShared'] },
+    { icon: Type, tint: 'font', kinds: ['glyphFont'] },
     // Text that is more than prose, then prose.
     { icon: Captions, tint: 'subtitle', kinds: ['subtitle'] },
     { icon: FileJson, tint: 'config', kinds: ['plist', 'har', 'unity', 'ui'] },

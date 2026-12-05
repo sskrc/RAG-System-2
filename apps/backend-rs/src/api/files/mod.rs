@@ -37,7 +37,7 @@ mod metadata;
 mod save;
 mod size;
 
-pub use archive::{detect_rom_type, get_archive_file_content, list_archive_contents};
+pub use archive::{detect_rom_type, get_archive_file_content, list_archive_contents, mail_archive};
 pub use crud::{batch_copy_files, batch_move_files, create_directory, delete_file, rename_file, update_acl};
 pub(crate) use crud::{create_directory_as, delete_named_inode, rename_named_inode};
 #[cfg(test)]

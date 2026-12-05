@@ -166,6 +166,8 @@ export const isGCodeFile = (name: string) => hasKind(name, 'gCode');
 export const isSqliteFile = (name: string) => hasKind(name, 'sqlite');
 
 export const isAnkiFile = (name: string) => hasKind(name, 'anki');
+export const isSniffedArchiveFile = (name: string) => hasKind(name, 'sniffedArchive');
+export const isMailArchiveFile = (name: string) => hasKind(name, 'mailArchive');
 
 /** A folder that is a Zarr store (`x.zarr`), by its name. */
 export const isZarrFolderName = (name: string) => hasKind(name, 'zarr');
@@ -383,7 +385,7 @@ export const isMsaAlignmentFile = (name: string) => hasKind(name, 'msaAlignment'
 // `.spc` and `.las` are shared with other formats: the registry row's sniff decides those.
 export const isSignalPlotFile = (name: string) =>
     hasKind(name, 'signalSanger') || hasKind(name, 'signalFcs') || hasKind(name, 'signalJcamp') || hasKind(name, 'signalSeismic')
-    || hasKind(name, 'signalSpc') || hasKind(name, 'signalWellLog');
+    || hasKind(name, 'signalSpc') || hasKind(name, 'signalWellLog') || hasKind(name, 'signalInstrument');
 export const isGeoTrackExtraFile = (name: string) => hasKind(name, 'geoExtra');
 export const isGeoEarthFile = (name: string) => hasKind(name, 'geoEarth');
 export const isEarthSciFile = (name: string) => hasKind(name, 'earthSci');
@@ -415,3 +417,14 @@ export const isCaptionFile = (name: string) => hasAnyKind(name, ['caption', 'cap
 export const isNetworkGraphFile = (name: string) => hasKind(name, 'networkGraph');
 
 export const isTextDiagramFile = (name: string) => hasKind(name, 'textDiagram');
+
+// Q8 industrial documents; Q9 images, brushes, layouts and project trees; Q10 audio projects and Recomposer; Q11 documents and glyph fonts.
+export const isIndustrialFile = (name: string) => hasKind(name, 'industrial');
+export const isMediaImage2File = (name: string) => hasKind(name, 'mediaImage2');
+export const isBrushTipFile = (name: string) => hasKind(name, 'brushTip');
+export const isLayoutDocFile = (name: string) => hasKind(name, 'layoutDoc');
+export const isProjectTreeFile = (name: string) => hasKind(name, 'projectTree');
+export const isAudioProjectFile = (name: string) => hasKind(name, 'audioProject') || hasKind(name, 'audioProjectShared');
+export const isRecomposerFile = (name: string) => hasKind(name, 'recomposer');
+export const isDocFormatFile = (name: string) => hasKind(name, 'docFormat') || hasKind(name, 'docFormatShared');
+export const isGlyphFontFile = (name: string) => hasKind(name, 'glyphFont');

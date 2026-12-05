@@ -171,7 +171,7 @@ export const FILE_KIND_EXTENSIONS = {
     ],
     wasm: ['wasm'],
     drawio: ['drawio'],
-    font: ['woff', 'woff2', 'otf', 'ttf', 'ttc', 'fon'],
+    font: ['woff', 'woff2', 'otf', 'ttf', 'ttc', 'fon', 'eot'],
     vector: ['bval', 'bvec'],
     volume: ['cube'],
     cad: ['stp', 'step', 'iges', 'igs', 'brep', 'brp', 'fcstd'],
@@ -310,7 +310,7 @@ export const FILE_KIND_EXTENSIONS = {
     // Video / audio editing and compositing projects, as a timeline.
     projectTimeline: [
         'prproj', 'fcpxml', 'fcpxmld', 'edl', 'ale', 'otio', 'otioz', 'ymmp', 'kdenlive', 'mlt', 'osp',
-        'als', 'alc', 'adg', 'rpp', 'dawproject',
+        'als', 'alc', 'adg', 'rpp', 'dawproject', 'flp', 'exo',
     ],
     nukeScript: ['nk'],
     colorDecisionList: ['cdl', 'ccc'],
@@ -375,7 +375,32 @@ export const FILE_KIND_EXTENSIONS = {
     sourceAsset: ['bsp', 'mdl', 'vtf'],
     fantasyConsole: ['p8', 'p8.png', 'tic'],
     // P8b: pictures' neighbours. `.ase` and `.pal` (palette / NES tiles) and `.cube` (LUT / Gaussian cube) are shared; the viewers sniff.
-    metafile: ['wmf', 'emf', 'emz'],
+    metafile: ['wmf', 'emf', 'emz', 'cgm'],
+    // Q8: EDA, PLC, robot, Simulink, Modelica, ROS bag and XTCE documents. `.mod` (tracker), `.mdl` (Vensim, Half-Life), `.mo` (gettext), `.src`, `.ls`, `.bag`, `.ccsds` are shared: the registry's sniff takes them when the head is this family's.
+    industrial: ['schdoc', 'pcbdoc', 'prjpcb', 'intlib', 'bag', 'l5x', 'l5k', 'plcopen', 'jbi', 'src', 'mod', 'ls', 'slx', 'mdl', 'mo', 'xtce', 'ccsds'],
+    // Q8: oscilloscope captures and ASAM MDF logs, drawn by the SignalPlot viewer. `.mdf` `.dat` `.trc` `.bin` are shared (an archive, a binary, a CAN or OpenSim trace, a ROM): the sniff decides.
+    signalInstrument: ['isf', 'mf4', 'mdf', 'dat', 'trc', 'bin'],
+    // Q9: still-image formats of fax, JBIG, MNG/JNG, MediBang and IVF (`.mng` is also in the media list: this viewer takes it first).
+    mediaImage2: ['mdp', 'jbg', 'jbig', 'bie', 'g3', 'g4', 'fax', 'mng', 'jng', 'ivf'],
+    // Q9: brush tips. `.gbr` is also a Gerber layer: the head decides.
+    brushTip: ['abr', 'gih', 'gbr'],
+    // Q9: InDesign IDML and Scribus. `.sla` is also an ASCII STL.
+    layoutDoc: ['idml', 'sla'],
+    // Q9: After Effects, Resolve, Animate and Director project trees. `.dcr` (Kodak RAW) and `.dir` are shared: only a RIFX / XFIR head is this viewer's.
+    projectTree: ['aep', 'aepx', 'drp', 'xfl', 'dir', 'dcr'],
+    // Q10: DAW sessions, plug-in presets, PSF-family game music and the like, taken unseen.
+    audioProject: ['vstpreset', 'aupreset', 'aaf', 'mub', 'bwf', 'amb',
+        'psf', 'minipsf', 'psf2', 'minipsf2', 'ssf', 'minissf', 'minidsf', 'gsf', 'minigsf', 'usf', 'miniusf',
+        '2sf', 'mini2sf', 'qsf', 'miniqsf', 'snsf', 'minisnsf'],
+    // Q10: shared with other formats (`.ptx` / `.pts` point clouds, `.dsf` DSD audio, `.wav`, `.fxp` FoxPro, ...): the head decides, and what is not this family's goes on to the others.
+    audioProjectShared: ['song', 'ptx', 'ptf', 'pts', 'dsf', 'fxp', 'fxb', 'vital', 'h2p', 'omf', 'wav', 'wave'],
+    recomposer: ['rcp', 'r36', 'g36'],
+    // Q11: Ichitaro, XDV, OneNote packages, LRF and PML (taken unseen).
+    docFormat: ['jtd', 'jtdc', 'jtt', 'xdv', 'onepkg', 'lrf', 'pml'],
+    // Q11: shared with molecules / MSVC (`.pdb`), the text help and others: the head decides.
+    docFormatShared: ['pdb', 'prc', 'hlp', 'one', 'lit', 'dvi'],
+    // Q11: font files. `.bdf` is also EDF / Nastran, `.fnt` `.afm` `.sfd` `.glyphs` have other uses: the head decides.
+    glyphFont: ['bdf', 'pcf', 'fnt', 'pfa', 'pfb', 'afm', 'sfd', 'glyphs'],
     palette: ['aco', 'gpl', 'act', 'ase', 'pal'],
     iccProfile: ['icc', 'icm'],
     stereoPhoto: ['mpo', 'jps', 'pns'],
@@ -500,7 +525,13 @@ export const FILE_KIND_EXTENSIONS = {
         'jar', 'war', 'ear', 'nupkg', 'whl', 'egg', 'vsix', 'xpi', 'crx', 'apk', 'aab', 'ipa', 'msix', 'appx', 'gem', 'crate',
         // Older archives and packages.
         'cpio', 'ar', 'deb', 'rpm', 'pax',
+        // Q15: shell and BinHex archives, ZOO, ARJ, StuffIt, installer packages (a Windows Installer, a macOS xar), and the optical images nobody else claims.
+        'shar', 'hqx', 'zoo', 'arj', 'sit', 'msi', 'pkg', 'xar', 'nrg', 'cdi',
     ],
+    // Q15: extensions an archive shares with other formats (`.arc` and `.pak` are also game or tool files, `.mdf` is a measurement file, `.iso` and `.img` boot in the emulator): the registry's sniff tells an archive by its head, and the listing reads it on the server.
+    sniffedArchive: ['arc', 'pak', 'mdf', 'img', 'iso'],
+    // Q15: Outlook data files and Outlook for Mac's export; the server reads the folders and messages.
+    mailArchive: ['pst', 'ost', 'olm'],
     // A single gzipped file (`.svgz` too); a compound suffix with a kind of its
     // own (`.tar.gz`, `.nii.gz`) is that kind instead.
     gzip: ['gz', 'svgz'],

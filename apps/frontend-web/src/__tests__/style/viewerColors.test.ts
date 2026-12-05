@@ -86,6 +86,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/microscopy/palette.ts']: 'channel colours: fluorescence composite hues and colours from a wavelength (data colours, theme-independent; tintCss builds the rgb() strings)',
     [VIEWERS + 'Specialized/earthSci/palette.ts']: 'grid and point-cloud height colour ramps (numeric RGB), ASPRS classification colours, and one function turning a colour the document names into rgb()',
     [VIEWERS + 'Specialized/edf/palette.ts']: 'per-signal-type trace colours and the annotation / cursor / gap marks',
+    [VIEWERS + 'Specialized/media2/palette.ts']: 'page paper, frame-edge and text colours of the layout viewer, and the rgb() strings handed to the canvas (CGM colours; drawn data)',
     [VIEWERS + 'Specialized/audioExtra/palette.ts']: 'waveform, loop band, playhead, decay / frequency-response lines, annotation tier colours and the feature heat-map steps (drawn data)',
     [VIEWERS + 'Specialized/gameAsset/palette.ts']: 'PICO-8 and TIC-80 16-colour palettes, Doom map line colours, input-strip colours, tile-map object / LDtk colours, tile and block colours from IDs, BSP / MDL wire colours (drawn data, theme-independent)',
     [VIEWERS + 'Specialized/nifti/palette.ts']: 'intensity colormaps and the crosshair / side-letter ink painted into the slices',

@@ -47,6 +47,37 @@ pub async fn list_archive_contents(
     }
 }
 
+/// The folders and messages of an Outlook data file or an Outlook for Mac
+/// export, read in the parser helper (`common::mail_archive`).
+pub async fn mail_archive(
+    access: crate::api::file_access::FileAccess,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> impl IntoResponse {
+    let inode = access.inode().clone();
+    let Some(readable) = state.files.read(&inode).ok() else {
+        return AppError::from(StatusCode::NOT_FOUND).into_response();
+    };
+    let path = readable.path().to_path_buf();
+    let kind = inode.name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let Some(slot) = crate::common::heavy_read::enter().await else {
+        return AppError::from(crate::common::heavy_read::Busy).into_response();
+    };
+    let limit = archive_extract_max_bytes();
+    let res = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        crate::common::parse_helper::mail_archive(&kind, &path, limit)
+    })
+    .await;
+    match res {
+        Ok(Ok(archive)) => (StatusCode::OK, Json(archive)).into_response(),
+        Ok(Err(e)) if e.starts_with(crate::common::archive::ARCHIVE_UNSUPPORTED_METHOD) => {
+            AppError::new(StatusCode::UNPROCESSABLE_ENTITY, e).into_response()
+        }
+        Ok(Err(e)) => AppError::internal(e).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
+    }
+}
+
 pub async fn detect_rom_type(
     access: crate::api::file_access::FileAccess,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -157,6 +188,8 @@ pub async fn get_archive_file_content(
             } else if e == ARCHIVE_ENTRY_ENCRYPTED {
                 AppError::new(StatusCode::UNPROCESSABLE_ENTITY, "Archive entry is encrypted; opening it needs a password")
                     .into_response()
+            } else if e.starts_with(crate::common::archive::ARCHIVE_UNSUPPORTED_METHOD) {
+                AppError::new(StatusCode::UNPROCESSABLE_ENTITY, format!("This archive entry cannot be opened: {e}")).into_response()
             } else if e == ARCHIVE_ENTRY_TOO_LARGE {
                 AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!(
                         "Archive entry exceeds the preview limit of {} bytes",

@@ -3,7 +3,9 @@ import { parseAle } from './ale';
 import { parseAls } from './als';
 import { parseDawproject } from './dawproject';
 import { parseEdl } from './edl';
+import { parseExo } from './exo';
 import { parseFcpxml } from './fcpxml';
+import { parseFlp } from './flp';
 import { parseMlt } from './mlt';
 import type { ProjectModel } from './model';
 import { parseOsp } from './osp';
@@ -41,6 +43,8 @@ export function openProject(bytes: Uint8Array, filename: string): ProjectModel {
         case 'alc':
         case 'adg': return parseAls(liveXml(bytes), ext);
         case 'rpp': return parseRpp(utf8(bytes));
+        case 'exo': return parseExo(bytes);
+        case 'flp': return parseFlp(bytes);
         case 'dawproject': return parseDawproject(bytes);
         default: throw new Error(`Unsupported project file: .${ext}`);
     }

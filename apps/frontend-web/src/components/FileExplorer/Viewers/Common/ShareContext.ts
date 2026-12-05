@@ -2,6 +2,8 @@ import React from 'react';
 import {
     buildAnkiCardsUrl,
     buildArchiveExtractUrl,
+    buildArchiveListUrl,
+    buildMailArchiveUrl,
     buildContentUrl,
     buildRelativeAssetUrl,
     buildSqliteTableContentUrl,
@@ -100,6 +102,8 @@ export const useFileUrls = (overrides?: ShareOverrides) => {
         archiveExtractUrl: (fileUuid: string | undefined, entryPath: string) =>
             buildArchiveExtractUrl(fileUuid, entryPath, shareToken),
         ankiCardsUrl: (fileUuid?: string) => buildAnkiCardsUrl(fileUuid, shareToken),
+        archiveListUrl: (fileUuid?: string) => buildArchiveListUrl(fileUuid, shareToken),
+        mailArchiveUrl: (fileUuid?: string) => buildMailArchiveUrl(fileUuid, shareToken),
     }), [shareToken, shareParentUuid, detached]);
 };
 

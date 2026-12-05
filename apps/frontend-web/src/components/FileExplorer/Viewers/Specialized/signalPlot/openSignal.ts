@@ -6,6 +6,7 @@ import { parseLas } from './las';
 import { parseAbif, parseScf, looksLikeScf } from './sanger';
 import { parseMiniSeed, parseSac, parseSegy } from './seismic';
 import { parseSpc } from './spc';
+import { openInstrumentSignal } from './industrial';
 import { SignalError, type SignalDoc } from './types';
 
 export type SignalFormat = 'abif' | 'scf' | 'fcs' | 'jcamp' | 'spc' | 'mseed' | 'sac' | 'segy' | 'las';
@@ -15,7 +16,7 @@ const EXT: Record<string, SignalFormat> = {
     fcs: 'fcs', lmd: 'fcs',
     jdx: 'jcamp', dx: 'jcamp', jcamp: 'jcamp',
     spc: 'spc',
-    mseed: 'mseed', miniseed: 'mseed', seed: 'mseed',
+    mseed: 'mseed', mseed3: 'mseed', miniseed: 'mseed', seed: 'mseed',
     sac: 'sac',
     segy: 'segy', sgy: 'segy',
     las: 'las',
@@ -26,6 +27,8 @@ const signalFormatOf = (filename: string): SignalFormat | null => EXT[(filename.
 const decode = (bytes: Uint8Array) => new TextDecoder('windows-1252').decode(bytes);
 
 export function openSignal(filename: string, bytes: Uint8Array): SignalDoc {
+    const instrument = openInstrumentSignal(filename, bytes);
+    if (instrument) return instrument;
     const format = signalFormatOf(filename);
     switch (format) {
         case 'abif': return looksLikeScf(bytes) ? parseScf(bytes, filename) : parseAbif(bytes, filename);

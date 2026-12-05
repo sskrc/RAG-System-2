@@ -314,6 +314,7 @@ pub(crate) fn file_routes(prefix: &str, owner: bool) -> Router<Arc<ApiState>> {
         .route(&path("/dub"), post(dub::start_dub))
         .route(&path("/archive/contents"), get(files::list_archive_contents))
         .route(&path("/archive/extract"), get(files::get_archive_file_content))
+        .route(&path("/mail/archive"), get(files::mail_archive))
         .route(&path("/rom/detect"), get(files::detect_rom_type))
         .route(&path("/sqlite/tables"), get(db::list_tables))
         .route(&path("/sqlite/tables/:table/content"), get(db::get_table_data))

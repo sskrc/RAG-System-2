@@ -1119,5 +1119,425 @@
   "viewer": "embedded-thumb",
   "file": "a.afdesign",
   "path": "~/preview-samples-2026-12-05/Q7/src/a.afdesign"
+ },
+ {
+  "viewer": "industrial",
+  "file": "mpcie.SchDoc",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/mpcie.SchDoc"
+ },
+ {
+  "viewer": "industrial",
+  "file": "sub_sheet.SchDoc",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/sub_sheet.SchDoc"
+ },
+ {
+  "viewer": "industrial",
+  "file": "eDP.PcbDoc",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/eDP.PcbDoc"
+ },
+ {
+  "viewer": "industrial",
+  "file": "region.PcbDoc",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/region.PcbDoc"
+ },
+ {
+  "viewer": "industrial",
+  "file": "eDP.PrjPcb",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/eDP.PrjPcb"
+ },
+ {
+  "viewer": "industrial",
+  "file": "ZTZ_F1.IntLib",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/ZTZ_F1.IntLib"
+ },
+ {
+  "viewer": "industrial",
+  "file": "rosbag1.bag",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/rosbag1.bag"
+ },
+ {
+  "viewer": "industrial",
+  "file": "rll_real.L5X",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/rll_real.L5X"
+ },
+ {
+  "viewer": "industrial",
+  "file": "demo.L5K",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/src/demo.L5K"
+ },
+ {
+  "viewer": "industrial",
+  "file": "ladder.plcopen",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/src/ladder.plcopen"
+ },
+ {
+  "viewer": "industrial",
+  "file": "PROGRAM.JBI",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/PROGRAM.JBI"
+ },
+ {
+  "viewer": "industrial",
+  "file": "ptp.src",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/ptp.src"
+ },
+ {
+  "viewer": "industrial",
+  "file": "Module1.mod",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/Module1.mod"
+ },
+ {
+  "viewer": "industrial",
+  "file": "PROG_VIS.LS",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/PROG_VIS.LS"
+ },
+ {
+  "viewer": "industrial",
+  "file": "synth.slx",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/src/synth.slx"
+ },
+ {
+  "viewer": "industrial",
+  "file": "viewer.mdl",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/viewer.mdl"
+ },
+ {
+  "viewer": "industrial",
+  "file": "classic.mdl",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/src/classic.mdl"
+ },
+ {
+  "viewer": "industrial",
+  "file": "Types.mo",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/Types.mo"
+ },
+ {
+  "viewer": "industrial",
+  "file": "oresat0.xtce",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/oresat0.xtce"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "tek.isf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/src/tek.isf"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "lecroy.trc",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/src/lecroy.trc"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "keysight.bin",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/src/keysight.bin"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "synth.mdf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/src/synth.mdf"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "bmw.MF4",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/bmw.MF4"
+ },
+ {
+  "viewer": "industrial",
+  "file": "hs3.SchDoc",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/hs3.SchDoc"
+ },
+ {
+  "viewer": "industrial",
+  "file": "pcb-v1.PcbDoc",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q8/dl/pcb-v1.PcbDoc"
+ },
+ {
+  "viewer": "media2-image",
+  "file": "8bit_test.mdp",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/8bit_test.mdp"
+ },
+ {
+  "viewer": "media2-image",
+  "file": "yohaku_370x320.mdp",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/yohaku_370x320.mdp"
+ },
+ {
+  "viewer": "media2-image",
+  "file": "page_p0.jbg",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/src/page_p0.jbg"
+ },
+ {
+  "viewer": "media2-image",
+  "file": "page.g4",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/src/page.g4"
+ },
+ {
+  "viewer": "media2-image",
+  "file": "page.g3",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/src/page.g3"
+ },
+ {
+  "viewer": "media2-image",
+  "file": "anim.mng",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/src/anim.mng"
+ },
+ {
+  "viewer": "media2-image",
+  "file": "rose.jng",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/src/rose.jng"
+ },
+ {
+  "viewer": "media2-image",
+  "file": "vp9.ivf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/src/vp9.ivf"
+ },
+ {
+  "viewer": "brush-tip",
+  "file": "brushes.abr",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/brushes.abr"
+ },
+ {
+  "viewer": "brush-tip",
+  "file": "Charcoal-01.gbr",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/gimp/Charcoal-01.gbr"
+ },
+ {
+  "viewer": "brush-tip",
+  "file": "GEGL-goat.gih",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/gimp/GEGL-goat.gih"
+ },
+ {
+  "viewer": "layout-doc",
+  "file": "layout.idml",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/layout.idml"
+ },
+ {
+  "viewer": "layout-doc",
+  "file": "next_record.sla",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/next_record.sla"
+ },
+ {
+  "viewer": "project-tree",
+  "file": "1layer.aepx",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/1layer.aepx"
+ },
+ {
+  "viewer": "project-tree",
+  "file": "Axes.xfl",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/Axes.xfl"
+ },
+ {
+  "viewer": "metafile",
+  "file": "ral_nasa.cgm",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/ral_nasa.cgm"
+ },
+ {
+  "viewer": "project-timeline",
+  "file": "overlay.exo",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q9/dl/overlay.exo"
+ },
+ {
+  "viewer": "project-timeline",
+  "file": "FL20.8.4.flp",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/dl/FL20.8.4.flp"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "TestPTX.ptx",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/dl/TestPTX.ptx"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "goodplaylists2.ptf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/dl/goodplaylists2.ptf"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "WarmTube.vstpreset",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/dl/WarmTube.vstpreset"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "lead.aupreset",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/dl/lead.aupreset"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "AKWF_9.h2p",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/dl/AKWF_9.h2p"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "linear01.aaf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/dl/linear01.aaf"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "OPMPart_test.mub",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/dl/OPMPart_test.mub"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "synth.fxp",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/synth.fxp"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "bank.fxb",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/bank.fxb"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "pad.vstpreset",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/pad.vstpreset"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "bin.aupreset",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/bin.aupreset"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "test.vital",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/test.vital"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "diva.h2p",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/diva.h2p"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "loop.wav",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/loop.wav"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "adm.bwf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/adm.wav"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "field.amb",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/field.amb"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "song.minipsf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/song.minipsf"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "song.dsf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/song.dsf"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "test.song",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/test.song"
+ },
+ {
+  "viewer": "audio-project",
+  "file": "test.omf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/test.omf"
+ },
+ {
+  "viewer": "recomposer",
+  "file": "song.rcp",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q10/src/song.rcp"
+ },
+ {
+  "viewer": "doc-format",
+  "file": "t.dvi",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/t.dvi"
+ },
+ {
+  "viewer": "doc-format",
+  "file": "palmdoc.pdb",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/palmdoc.pdb"
+ },
+ {
+  "viewer": "doc-format",
+  "file": "ereader.pdb",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/ereader.pdb"
+ },
+ {
+  "viewer": "doc-format",
+  "file": "test.pml",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/test.pml"
+ },
+ {
+  "viewer": "doc-format",
+  "file": "test.jtd",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/test.jtd"
+ },
+ {
+  "viewer": "doc-format",
+  "file": "test.one",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/test.one"
+ },
+ {
+  "viewer": "doc-format",
+  "file": "test.onepkg",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/test.onepkg"
+ },
+ {
+  "viewer": "doc-format",
+  "file": "test.hlp",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/test.hlp"
+ },
+ {
+  "viewer": "doc-format",
+  "file": "test.lrf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/test.lrf"
+ },
+ {
+  "viewer": "glyph-font",
+  "file": "C059-Roman.pfb",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/dl/C059-Roman.pfb"
+ },
+ {
+  "viewer": "glyph-font",
+  "file": "C059-Roman.pfa",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/dl/C059-Roman.pfa"
+ },
+ {
+  "viewer": "glyph-font",
+  "file": "spleen-8x16.bdf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/dl/spleen-8x16.bdf"
+ },
+ {
+  "viewer": "glyph-font",
+  "file": "spleen.pcf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/spleen.pcf"
+ },
+ {
+  "viewer": "glyph-font",
+  "file": "ptmr8a.afm",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/dl/ptmr8a.afm"
+ },
+ {
+  "viewer": "glyph-font",
+  "file": "Ambrosia.sfd",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/dl/Ambrosia.sfd"
+ },
+ {
+  "viewer": "glyph-font",
+  "file": "GlyphsUnitTestSans.glyphs",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/dl/GlyphsUnitTestSans.glyphs"
+ },
+ {
+  "viewer": "glyph-font",
+  "file": "GlyphsUnitTestSans3.glyphs",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/dl/GlyphsUnitTestSans3.glyphs"
+ },
+ {
+  "viewer": "glyph-font",
+  "file": "test.fnt",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/test.fnt"
+ },
+ {
+  "viewer": "font",
+  "file": "lato.eot",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/lato.eot"
  }
 ]

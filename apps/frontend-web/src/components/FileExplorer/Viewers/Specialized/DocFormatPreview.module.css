@@ -1,0 +1,93 @@
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-8);
+  min-width: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--text-4);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.text {
+  max-height: calc(var(--space-12) * 8);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cell {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-secondary);
+}
+
+.sheet {
+  width: 100%;
+  max-width: calc(var(--space-12) * 14);
+  height: auto;
+  padding: 0;
+  color: var(--text-primary);
+}
+
+.glyphs {
+  fill: currentColor;
+  font-family: serif;
+}
+
+.ink {
+  fill: currentColor;
+}
+
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.picture {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.image {
+  max-width: 100%;
+  max-height: calc(var(--space-12) * 6);
+  object-fit: contain;
+}
+
+.caption {
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}

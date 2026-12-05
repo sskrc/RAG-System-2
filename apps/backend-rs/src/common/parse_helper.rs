@@ -173,6 +173,13 @@ pub fn anki_cards(path: &Path, limit: u64) -> Result<super::anki_preview::AnkiCo
     serde_json::from_slice(&answer).map_err(|error| PreviewError::Other(error.to_string()))
 }
 
+/// The folders and messages of the mail archive at `path` (`kind`: `pst`, `ost` or `olm`).
+pub fn mail_archive(kind: &str, path: &Path, limit: u64) -> Result<super::mail_archive::MailArchive, String> {
+    let asked = Asked { command: command::MAIL_ARCHIVE.to_string(), subject: kind.to_string(), limit, ..Asked::default() };
+    let answer = run(&arguments(&asked), path, Handover::Descriptor, PREVIEW_STDOUT_MAX)?;
+    serde_json::from_slice(&answer).map_err(|error| format!("the parser helper's answer is not readable: {error}"))
+}
+
 /// The bytes of `entry` of the stream or small container at `path`, within
 /// `limit`, not decoding more than `skip_max` bytes to reach it.
 pub fn archive_entry(format: super::archive_stream::Format, path: &Path, entry: &str, limit: u64, skip_max: u64) -> Result<Vec<u8>, String> {
@@ -503,6 +510,8 @@ mod tests {
             // The readers themselves, which only the helper calls.
             "src/common/pe_icon.rs",
             "src/common/ani_cursor.rs",
+            "src/common/archive_stream/retro.rs",
+            "src/common/archive_stream/msi.rs",
         ];
         for (relative, path) in crate::common::source_scan::rust_sources() {
             if allowed.contains(&relative.as_str()) {

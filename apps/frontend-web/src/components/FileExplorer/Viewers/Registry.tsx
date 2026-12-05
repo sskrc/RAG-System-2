@@ -24,6 +24,7 @@ import { sniffGeoExtra } from './Specialized/geo';
 import { sniffOpenSim } from './Specialized/model3dExtra/opensim';
 import { sniffMicroscopy } from './Specialized/microscopy/sniff';
 import { sniffEarthSci } from './Specialized/earthSci/sniff';
+import { ARCHIVE_SNIFF_EXTENSIONS, sniffArchive } from './Specialized/archiveSniff/sniff';
 import { looksLikeAsciiGrid } from './Specialized/geo/dem';
 import { looksLikePgpArmor } from './Specialized/secureData/pgp';
 import {
@@ -56,6 +57,12 @@ import { isGerberLayer } from './Specialized/circuitFab/gerberSniff';
 import { isCircuitDoc } from './Specialized/circuitFab/open';
 import { isLogicCapture } from './Specialized/circuitFab/sigrok';
 import { chooseFmEngine, enginesFor, sharedFmExtensions } from './Audio/FmMusic/fmEngines';
+import { looksLikePmd } from './Audio/FmMusic/pmdSniff';
+import { INDUSTRIAL_SHARED_EXTENSIONS, sniffIndustrial } from './Specialized/industrial/sniff';
+import { isInstrumentSignal } from './Specialized/signalPlot/industrial';
+import { looksLikeDirector, looksLikeGimpBrush, looksLikeScribus } from './Specialized/media2/sniff';
+import { sniffAudioProject, sniffRecomposer } from './Specialized/audioProject/sniff';
+import { DOC_FORMAT_SHARED_EXTENSIONS, GLYPH_FONT_SHARED_EXTENSIONS, sniffDocFormat, sniffGlyphFont } from './Specialized/docFont/sniff';
 
 /**
  * What every viewer is given, whatever its row says: the file, and the share
@@ -216,6 +223,8 @@ const fileNamesOfKinds = (...kinds: FileKind[]): readonly string[] =>
 // Lazy-loaded components
 const DatabasePreview = React.lazy(() => import('./Code/DatabasePreview'));
 const AnkiPreview = React.lazy(() => import('./Specialized/AnkiPreview'));
+const MailArchivePreview = React.lazy(() => import('./Specialized/MailArchivePreview'));
+const ArchiveListingPreview = React.lazy(() => import('./Specialized/ArchiveListingPreview'));
 const ZarrPreview = React.lazy(() => import('./Specialized/ZarrPreview'));
 const ThreeDPreview = React.lazy(() => import('./Specialized/ThreeDPreview'));
 const PhotometricPreview = React.lazy(() => import('./Specialized/PhotometricPreview'));
@@ -343,6 +352,16 @@ const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview')
 const MicroscopyPreview = React.lazy(() => import('./Specialized/MicroscopyPreview'));
 const EarthSciPreview = React.lazy(() => import('./Specialized/EarthSciPreview'));
 const ReadAlignmentPreview = React.lazy(() => import('./Specialized/ReadAlignmentPreview'));
+const IndustrialPreview = React.lazy(() => import('./Specialized/IndustrialPreview'));
+const Media2ImagePreview = React.lazy(() => import('./Specialized/Media2ImagePreview'));
+const BrushPreview = React.lazy(() => import('./Specialized/BrushPreview'));
+const LayoutDocPreview = React.lazy(() => import('./Specialized/LayoutDocPreview'));
+const ProjectTreePreview = React.lazy(() => import('./Specialized/ProjectTreePreview'));
+const AudioProjectPreview = React.lazy(() => import('./Specialized/AudioProjectPreview'));
+const RecomposerPreview = React.lazy(() => import('./Specialized/RecomposerPreview'));
+const PmdSongPreview = React.lazy(() => import('./Specialized/PmdSongPreview'));
+const DocFormatPreview = React.lazy(() => import('./Specialized/DocFormatPreview'));
+const GlyphFontPreview = React.lazy(() => import('./Specialized/GlyphFontPreview'));
 const MassSpecPreview = React.lazy(() => import('./Specialized/MassSpecPreview'));
 const NmrPreview = React.lazy(() => import('./Specialized/NmrPreview'));
 const PlasmidMapPreview = React.lazy(() => import('./Specialized/PlasmidMapPreview'));
@@ -406,6 +425,22 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isGenomicsVariantFile(name) || utils.isGenomicsTrackFile(name),
         sniff: { extensions: ['bw', 'bb'], test: (head) => looksLikeBigTrack(head) },
         component: GenomicsTrackPreview,
+    }),
+    // Q11: before 'molecule' (`.pdb`: a PalmDoc / eReader database goes here, a text PDB falls through) and before every row that shares hlp / one / lit / dvi
+    defineViewer({
+        id: 'doc-format',
+        extensions: fromKinds('docFormat', 'docFormatShared'),
+        test: (name) => utils.isDocFormatFile(name),
+        sniff: { extensions: DOC_FORMAT_SHARED_EXTENSIONS, test: sniffDocFormat },
+        component: DocFormatPreview,
+    }),
+    // Q11: before 'edf' (`.bdf`: STARTFONT is a font; anything else falls through to EDF / Nastran) and before 'font'
+    defineViewer({
+        id: 'glyph-font',
+        extensions: fromKinds('glyphFont'),
+        test: (name) => utils.isGlyphFontFile(name),
+        sniff: { extensions: GLYPH_FONT_SHARED_EXTENSIONS, test: sniffGlyphFont },
+        component: GlyphFontPreview,
     }),
     // before phylogeny (`.nex`), msa-alignment (`.sto`) and automotive (`.trc`): their sniffs say no and the file falls through
     defineViewer({
@@ -606,6 +641,32 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isSwfFile(name),
         component: SwfPreview,
     }),
+    // Q9: `.mng` is also in the media list and `.gbr` is a Gerber layer, `.sla` an ASCII STL, `.dcr` Kodak RAW: these go before the rows that share them; a sniff that says no falls through
+    defineViewer({ id: 'media2-image', extensions: fromKinds('mediaImage2'), test: (name) => utils.isMediaImage2File(name), component: Media2ImagePreview }),
+    // `.gbr` is also Gerber: only a GIMP head (`GIMP` at byte 20) is this viewer's
+    defineViewer({
+        id: 'brush-tip',
+        extensions: fromKinds('brushTip'),
+        test: (name) => utils.isBrushTipFile(name),
+        sniff: { extensions: ['gbr'], test: (head) => looksLikeGimpBrush(head) },
+        component: BrushPreview,
+    }),
+    // `.sla` is also an ASCII STL: only a Scribus head is this viewer's
+    defineViewer({
+        id: 'layout-doc',
+        extensions: fromKinds('layoutDoc'),
+        test: (name) => utils.isLayoutDocFile(name),
+        sniff: { extensions: ['sla'], test: (head) => looksLikeScribus(head) },
+        component: LayoutDocPreview,
+    }),
+    // `.dcr` is also Kodak RAW and `.dir` is a name for anything: only a RIFX / XFIR head is this viewer's
+    defineViewer({
+        id: 'project-tree',
+        extensions: fromKinds('projectTree'),
+        test: (name) => utils.isProjectTreeFile(name),
+        sniff: { extensions: ['dcr', 'dir'], test: (head) => looksLikeDirector(head) },
+        component: ProjectTreePreview,
+    }),
     // the next three go before every row that shares one of their extensions (fm-music `.gbs`, molecule `.sdf`, testReport `.tap`, demgrid and secureData `.asc`, and the media `.raw` / `.sr`): a sniff that says no falls through to those
     defineViewer({
         id: 'gerber-layer',
@@ -653,6 +714,23 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         // `.dts` is also DTS audio: only a device tree is this viewer's
         sniff: { extensions: ['dts'], test: (head) => looksLikeDeviceTree(head) },
         component: HwDescPreview,
+    }),
+    // Q8: before automotive (`.trc`) and the built-in binary / ROM bodies (`.bin`, `.dat`): the head decides, a sniff that says no falls through. `.trc` is also an OpenSim marker file (the motionCapture row above sniffs first; the two are exclusive) and a PEAK trace; `.mdf` is also an archive
+    defineViewer({
+        id: 'industrial',
+        extensions: fromKinds('industrial'),
+        test: (name) => utils.isIndustrialFile(name),
+        // `.mod` is also a tracker module, `.mdl` a Vensim / Half-Life model, `.mo` a gettext catalog, `.src` / `.ls` / `.bag` / `.ccsds` anything: taken when the head is this family's
+        sniff: { extensions: INDUSTRIAL_SHARED_EXTENSIONS, test: (head, name) => sniffIndustrial(head, name) },
+        component: IndustrialPreview,
+    }),
+    // before fm-music: a GRAMS `.spc` is this viewer's by its head, and an SNES-SPC700 `.spc` goes on to the FM-music row
+    defineViewer({
+        id: 'signalPlot',
+        extensions: fromKinds('signalSanger', 'signalFcs', 'signalJcamp', 'signalSpc', 'signalSeismic', 'signalWellLog', 'signalInstrument'),
+        test: (name) => utils.isSignalPlotFile(name),
+        sniff: { extensions: ['spc', 'las', 'isf', 'mf4', 'mdf', 'dat', 'trc', 'bin'], test: (head, name) => isGramsSpc(head, name) || isLasWellLog(head, name) || isInstrumentSignal(head, name) },
+        component: SignalPlotPreview,
     }),
     defineViewer({
         id: 'automotive',
@@ -745,13 +823,31 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isSciDataFile(name),
         component: SciDataPreview,
     }),
-    // before fm-music: a GRAMS `.spc` is this viewer's by its head, and an SNES-SPC700 `.spc` goes on to the FM-music row
+    // Q10: before audio-analysis (`.wav` with an ACID / ADM / channel-assignment chunk, `.dsf` that is a PSF) and before the extension-only rows of other kinds
     defineViewer({
-        id: 'signalPlot',
-        extensions: fromKinds('signalSanger', 'signalFcs', 'signalJcamp', 'signalSpc', 'signalSeismic', 'signalWellLog'),
-        test: (name) => utils.isSignalPlotFile(name),
-        sniff: { extensions: ['spc', 'las'], test: (head, name) => isGramsSpc(head, name) || isLasWellLog(head, name) },
-        component: SignalPlotPreview,
+        id: 'audio-project',
+        extensions: fromKinds('audioProject', 'audioProjectShared'),
+        test: (name) => utils.isAudioProjectFile(name),
+        // the extensions other formats share: the head decides (an ordinary `.wav` or a DSD `.dsf` goes on to the audio player); the rest (vstpreset, aaf, bwf, amb, the PSF family ...) are taken unseen
+        sniff: { extensions: fromKinds('audioProjectShared'), test: sniffAudioProject },
+        component: AudioProjectPreview,
+    }),
+    defineViewer({
+        id: 'recomposer',
+        extensions: fromKinds('recomposer'),
+        test: (name) => utils.isRecomposerFile(name),
+        // `.rcp` is also an Emacs package recipe
+        sniff: { extensions: ['rcp'], test: (head) => sniffRecomposer(head) },
+        component: RecomposerPreview,
+    }),
+    // before 'mmd': a `.pmd` is a PMD song (PC-98 FM music) when its head is one; MikuMikuDance's model goes on to the mmd row
+    defineViewer({
+        id: 'pmd-song',
+        extensions: ['pmd'],
+        test: (name) => name.toLowerCase().endsWith('.pmd'),
+        sniff: { test: (head) => looksLikePmd(head) },
+        component: PmdSongPreview,
+        props: fileSize,
     }),
     // before the tracker player: `.dmf` is DefleMask's (this viewer, by its mark) and X-Tracker's (the tracker player's, when the sniff says no)
     defineViewer({
@@ -1364,6 +1460,13 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         needsServer: true,
     }),
     defineViewer({
+        id: 'mail-archive',
+        extensions: fromKinds('mailArchive'),
+        test: (name) => utils.isMailArchiveFile(name),
+        component: MailArchivePreview,
+        needsServer: true,
+    }),
+    defineViewer({
         // A folder (`x.zarr`), which the explorer opens here instead of going into it.
         id: 'zarr',
         extensions: fromKinds('zarr'),
@@ -1464,6 +1567,16 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('font'),
         test: (name) => utils.isFontFile(name),
         component: FontPreview,
+    }),
+    // Before the emulator: an `.iso` or `.img` that holds an ISO 9660 volume is listed (the page can still start it); the others go on to the rows after.
+    defineViewer({
+        id: 'archive-listing',
+        extensions: fromKinds('sniffedArchive'),
+        test: (name) => utils.isSniffedArchiveFile(name),
+        sniff: { extensions: [...ARCHIVE_SNIFF_EXTENSIONS], test: sniffArchive },
+        component: ArchiveListingPreview,
+        props: fileSize,
+        needsServer: true,
     }),
     defineViewer({
         id: 'v86',

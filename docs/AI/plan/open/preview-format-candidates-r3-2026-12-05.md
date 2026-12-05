@@ -24,14 +24,14 @@
 | Q5 | CAE・2D CAD・EDA の図面: Fluent cas・ANSYS rst/op2・unv・inp・Nastran bdf・jww/jwc・sfc/p21・sat/sab (一覧)・fcm・Specctra dsn・OASIS・IPC-2581/ODB++ | ✅ 12-05 (prs `preview-format-candidates-q5-q6-q7-2026-12-05.md`)。jwc は仕様も見本も無く行っていない |
 | Q6 | 3D・DCC: blend・usda・abc (Ogawa の木)・ma/mb・hip/bgeo・lwo/lws・mtlx・sbs・Live2D の JSON・pdo | ✅ 12-05 (prs `preview-format-candidates-q5-q6-q7-2026-12-05.md`)。pdo は見本も仕様も無く行っていない |
 | Q7 | 埋め込みのサムネイル (C): max・sldprt/sldasm/slddrw・ipt/iam/idw・f3d/f3z・skp・rvt/rfa・dwg・mxd・afdesign/afphoto/afpub・fig・cdr/cmx・indd・pub・graffle・fla。OLE (CFB) の読み手を共通に | ✅ 12-05 (prs `preview-format-candidates-q5-q6-q7-2026-12-05.md`)。一部の形式は見本なし |
-| Q8 | EDA・計測・車載・PLC・ロボット: Altium・fst/ghw/lxt/lxt2・オシロ (wfm/isf/trc/bin)・MF4/MDF・ROS bag・l5x/l5k/plcopen (ラダー)・jbi/src/mod/ls・slx/mdl・Modelica・XTCE/CCSDS | 未 |
-| Q9 | 画像・DTP・映像: mdp・cgm・abr/gbr/gih・idml/sla・JBIG/FAX・aep/aepx・drp・aup/exo・ari・xfl/dir/dcr・mng/jng・ivf | 未 |
-| Q10 | 音楽・音声: flp・Studio One song・Pro Tools ptx/ptf・プリセット (fxp/fxb/vstpreset/aupreset/vital/h2p)・ACID の WAV・AAF/OMF・ADM/AMB・PSF のタグ・rcp/r36/g36 (MIDI へ)・mub/pmd | 未 |
-| Q11 | 文書・フォント: 一太郎・DVI/XDV・OneNote・WinHelp・lit/lrf/PalmDoc/prc/pml・フォント (eot・pfb/pfa・afm・BDF・pcf・fnt・glyphs・sfd) | 未 |
+| Q8 | EDA・計測・車載・PLC・ロボット: Altium・fst/ghw/lxt/lxt2・オシロ (wfm/isf/trc/bin)・MF4/MDF・ROS bag・l5x/l5k/plcopen (ラダー)・jbi/src/mod/ls・slx/mdl・Modelica・XTCE/CCSDS | ✅ 12-05 (prs `preview-format-candidates-q8-q11-2026-12-05.md`)。fst・ghw・lxt・wfm は見本が無く行っていない (V3a で見本を見つけた。下の「中断時の状態」) |
+| Q9 | 画像・DTP・映像: mdp・cgm・abr/gbr/gih・idml/sla・JBIG/FAX・aep/aepx・drp・aup/exo・ari・xfl/dir/dcr・mng/jng・ivf | ✅ 12-05 (prs `preview-format-candidates-q8-q11-2026-12-05.md`)。`.aup`・`.ari` は仕様も見本も無く行っていない |
+| Q10 | 音楽・音声: flp・Studio One song・Pro Tools ptx/ptf・プリセット (fxp/fxb/vstpreset/aupreset/vital/h2p)・ACID の WAV・AAF/OMF・ADM/AMB・PSF のタグ・rcp/r36/g36 (MIDI へ)・mub/pmd | ✅ 12-05 (prs `preview-format-candidates-q8-q11-2026-12-05.md`)。PSF と mub の再生は無い |
+| Q11 | 文書・フォント: 一太郎・DVI/XDV・OneNote・WinHelp・lit/lrf/PalmDoc/prc/pml・フォント (eot・pfb/pfa・afm・BDF・pcf・fnt・glyphs・sfd) | ✅ 12-05 (prs `preview-format-candidates-q8-q11-2026-12-05.md`)。一部は自作の見本だけ |
 | Q12 | 図・UML・DB・データ: tldr・xmi/uml/mdj・lmdb・rdata/rds/rda・mat・pbix/pbit・qvd | 未 |
 | Q13 | 開発・フォレンジック: folded/speedscope/perf.data/jfr・Perfetto・ミニダンプ/core・MSVC pdb/map・class/dex/odex/vdex/apk/aab/ipa・journal・asl・Prefetch/reg/hive/NTUSER.DAT/$MFT/usn・E01 の頭 | 未 |
 | Q14 | ゲーム: uasset/umap・uproject/uplugin・unitypackage・UnityFS・rpgmvp・rvdata2/rxdata・lmu/ldb/lmt・xp3/ks/tjs/rpa/rpy/nsa/sar・ROM (EmulatorJS のコアがあるものは ROM の道、無いものは頭の情報)・セーブとメモリーカード・XTrackCAD | 未 |
-| Q15 | サーバーのアーカイブの追い (R2 の続き): shar・hqx・arc・zoo・arj・sit・pak・ISO 9660 の光ディスク (mdf/nrg/cdi/ccd)・msi・pkg (xar)・pst/ost/olm | 未 |
+| Q15 | サーバーのアーカイブの追い (R2 の続き): shar・hqx・arc・zoo・arj・sit・pak・ISO 9660 の光ディスク (mdf/nrg/cdi/ccd)・msi・pkg (xar)・pst/ost/olm | 12-05 実装・コミット (prs `preview-format-candidates-q15-2026-12-05.md`)。画面の台本では未確認。StuffIt の方式 3/13・SIT5・PST の ANSI と cyclic が残り |
 | D1 | 依存の取り込み (R1 と B の行): 許すライセンスのものを 1 つずつ入れ、`pnpm audit` 0・本番の CSP・別のチャンクを確かめる | ✅ 12-05 (prs `preview-format-candidates-d1-2026-12-05.md`)。DuckDB と Typst の付きものを Release の資産にするのは user-actions の U37 |
 | D2 | 依存を使うビューア: Lottie/Rive/SVGA・alphaTab・DuckDB・Arrow/Feather・Access (+ eap)・jsroot・PMTiles/MBTiles/MVT/GeoTIFF/GeoPackage・IFC・3DM・Vega・Typst・HWP・CHM (自前の LZX)・SGP4 (R6)・HDF5 の行 (nwb・snirf・h5ad・loom・fast5・NetCDF-4・cgns・MAT v7.3・ims)・WSI と lsm (geotiff)・LAZ・mcap/pod5 (fzstd) | 未 |
 | V1 | 束の中で省いた変種 (R5) | 未 |
@@ -43,3 +43,22 @@
   bpmn-js/dmn-js/cmmn-js (bpmn.io のライセンス、ロゴを残す条件)・pikchr-wasm (ライセンスの記載なし)・PSF/SID ほかのエミュレータ (GPL が多い)・
   LibreDWG (GPL、DWG を描く)・Ghostscript (AGPL)・LilyPond (GPL、サーバーで動かす)・flif/bpg の復号器。
 - 記号 X の行 (research の表)。
+
+## 中断時の状態 (12-05、利用者の指示で一時停止)
+
+コミット済み: Q1〜Q11・D1 (Q15 は画面の確かめが残る)。**作業ツリーにあってコミットしていないもの** (各担当の manifest は会話の scratchpad にあったので、
+再開したら新しく取り込みの指示を書く。ファイルは下のとおり作業ツリーにある):
+
+- Q12 (`DataModelPreview`・`dataModel/`)・Q13 (`DevForensicPreview`・`PerfettoPreview`・`devForensic/`・`devArtifact/profileExtra.ts`・`ProfilePreview.tsx`・`ArchiveViewer.*`・`archivePackageInfo.ts`)・
+  Q14 (`GameDataPreview`・`gameData/`)。Q13 の journal の見本は公開の試験用のものに替える (この機械のログの写しは消した)。
+- D2a (`LottiePreview`・`RivePreview`・`SvgaPreview`・`GuitarProPreview`・`animScore/`・`public/libs/svga/`)・D2b (`DataEnginePreview`・`VegaPreview`・`RootPreview`・`dataEngine/`)・
+  D2c (`Cad3dPreview`・`cad3d/`・`geo3d/`・`microscopy/wsi.ts`・`geo/orbit.ts` の SGP4 (R6)・`geo/index.ts`・`GeoMapPreview.tsx`・`EarthSciPreview.tsx`)・
+  D2d (`Hdf5Preview`・`DatasetView`・`LogContainerPreview`・`TypstPreview`・`HwpPreview`・`D2Preview`・`ChmPreview`・`hdf5/`・`sciDoc/`・`chm/`・`typst/`)。
+  rhino3dm と Typst の worker は STEP の worker と同じ CSP の行 (`80-caddy.sh`・`caddyFrontendPolicy.test.ts`・worker の番人) が要る。
+- V1a・V1b (R5 の変種。既存のビューアの補助ディレクトリ)・V2a (HCA・Wwise の Vorbis・`.gig` の再生と鍵盤・Anycubic。ww2ogg の表を同梱したので THIRD_PARTY_NOTICES に 1 行)・
+  V2b (DLIS・PKCS#12 の旧 PBE・JFR のフレームグラフ (スタックが無い JFR はフォレンジックの要約に戻す形にする)・R の xz/ASCII・tldraw v1・oif・Godot の scn)・
+  V3a (HDF5 の LZF/Blosc/VBZ・Typst の日本語フォント (git に入らない `public/libs/typst/fonts/`)・Vega の CSV・WSI の RGB・プラスミドの地図のラベル)。
+
+まだ始めていないもの: fst と Tektronix/Rigol の wfm (V3a が公開の見本と BSD の参考を見つけた)・ghw・StuffIt の方式 3/13 と SIT5・PST の ANSI と cyclic・S1・最後の集計 (`chooseViewer` で数え直す)。
+利用者に確かめてもらうもの (HCA を耳で・自作の見本だけの形式を本物で) は、最後に user-actions へ写す。
+

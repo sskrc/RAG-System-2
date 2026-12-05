@@ -3,9 +3,11 @@ import { Gdi } from './gdi';
 import { PAPER } from './palette';
 import { isEmf, parseEmf, playEmf } from './emf';
 import { isWmf, parseWmf, playWmf } from './wmf';
+import { renderCgm } from './cgm';
+import { looksLikeCgm } from '../media2/sniff';
 
 export interface MetafileResult {
-    format: 'WMF' | 'EMF';
+    format: 'WMF' | 'EMF' | 'CGM';
     canvas: HTMLCanvasElement;
     /** The picture's size in the file's own units. */
     width: number;
@@ -32,6 +34,14 @@ export const renderMetafile = (input: Uint8Array): MetafileResult => {
     if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = gunzipSync(bytes);
     if (bytes.length > MAX_UNGZIP) throw new Error('metafile too large');
     const emf = isEmf(bytes);
+    if (!emf && !isWmf(bytes) && looksLikeCgm(bytes)) {
+        const c = renderCgm(bytes);
+        return {
+            format: 'CGM', canvas: c.canvas, width: c.width, height: c.height, records: c.records, drawn: c.drawn,
+            description: c.description, placeable: false, unitsPerInch: 0, version: 0,
+            skipped: c.skipped, plus: [], plusOnly: false,
+        };
+    }
     if (!emf && !isWmf(bytes)) throw new Error('not a Windows metafile');
     const file = emf ? parseEmf(bytes) : parseWmf(bytes);
     const [x, y, w, h] = file.frame;

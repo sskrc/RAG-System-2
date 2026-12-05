@@ -41,6 +41,7 @@ pub mod command {
     pub const LHA_LIST: &str = "lha-list";
     pub const CAB_LIST: &str = "cab-list";
     pub const ANKI_CARDS: &str = "anki-cards";
+    pub const MAIL_ARCHIVE: &str = "mail-archive";
     pub const ARCHIVE_LIST: &str = "archive-list";
     pub const ARCHIVE_EXTRACT: &str = "archive-extract";
     pub const IMAGE_SIZE: &str = "image-size";
@@ -210,6 +211,8 @@ pub fn dispatch(asked: &Asked, input: Input) -> Result<Vec<u8>, String> {
             Ok(cards) => json(&cards),
             Err(error) => Err(preview_failure(&error)),
         },
+        // The subject says which: `pst` or `olm`.
+        command::MAIL_ARCHIVE => json(&super::mail_archive::read(input.into_file()?, &asked.subject, asked.limit)?),
         command::ARCHIVE_LIST => {
             let format = archive_format(asked)?;
             let mut listing = ArchiveListing::default();

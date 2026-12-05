@@ -1,0 +1,47 @@
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.layers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow: auto;
+  padding: var(--space-4);
+  border-left: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+}
+
+.layer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.layer[aria-pressed='false'] {
+  color: var(--text-muted);
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-3) var(--space-6);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}

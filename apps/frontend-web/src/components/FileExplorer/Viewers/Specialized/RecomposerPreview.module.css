@@ -1,0 +1,42 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.player {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+}
+
+.details {
+  flex: 0 0 auto;
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--viewer-bar);
+}
+
+.summary {
+  cursor: pointer;
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+  max-height: calc(var(--space-12) * 4);
+  overflow: auto;
+}
+
+.comment {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}

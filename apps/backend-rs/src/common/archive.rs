@@ -430,6 +430,10 @@ pub const ARCHIVE_ENTRY_ENCRYPTED: &str = "ENTRY_ENCRYPTED";
 
 pub const ARCHIVE_SKIP_TOO_LARGE: &str = "SKIP_TOO_LARGE";
 
+/// An entry packed with a method this build does not read; a text after the
+/// colon says which. The listing of such an archive still works.
+pub const ARCHIVE_UNSUPPORTED_METHOD: &str = "UNSUPPORTED_METHOD";
+
 /// The most a solid archive (RAR, 7z) may decompress to reach the entry asked
 /// for.
 pub const ARCHIVE_SOLID_SKIP_MAX_BYTES: u64 = 256 * 1024 * 1024;

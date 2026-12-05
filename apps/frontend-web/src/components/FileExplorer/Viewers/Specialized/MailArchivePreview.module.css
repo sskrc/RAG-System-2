@@ -1,0 +1,102 @@
+.foldersPanel {
+  background: var(--bg-elevated);
+  z-index: 2;
+  min-width: 220px;
+}
+
+.folderList {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.summary {
+  padding: var(--space-5) var(--space-8);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.tableScroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 120px;
+}
+
+.cell {
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.subject {
+  vertical-align: top;
+  min-width: 240px;
+  overflow-wrap: anywhere;
+}
+
+.clip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+
+.emptyCell {
+  padding: var(--space-8);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.detail {
+  max-height: 45%;
+  overflow: auto;
+  padding: var(--space-5) var(--space-8);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.detailHead {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.detailMeta {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.body {
+  margin: var(--space-4) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  line-height: var(--leading-normal);
+}
+
+.attachments {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.attachment {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

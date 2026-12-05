@@ -14,6 +14,14 @@
 //! with another and shown, never opened, so a `..` in it reaches nothing.
 
 use super::archive::{ArchiveListing, ARCHIVE_ENTRY_TOO_LARGE, ARCHIVE_SKIP_TOO_LARGE};
+mod msi;
+mod optical;
+mod package;
+mod retro;
+mod text;
+
+pub(in crate::common) use retro::unix_text;
+
 use std::cell::Cell;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -41,10 +49,12 @@ pub enum Codec {
     Brotli,
     /// `compress`'s `.Z`.
     Compress,
+    /// A macOS installer payload's chunks of xz.
+    Pbzx,
 }
 
 impl Codec {
-    const NAMES: [(&'static str, Codec); 8] = [
+    const NAMES: [(&'static str, Codec); 9] = [
         ("gzip", Codec::Gzip),
         ("bzip2", Codec::Bzip2),
         ("zstd", Codec::Zstd),
@@ -53,6 +63,7 @@ impl Codec {
         ("lz4", Codec::Lz4),
         ("brotli", Codec::Brotli),
         ("compress", Codec::Compress),
+        ("pbzx", Codec::Pbzx),
     ];
 
     fn token(self) -> &'static str {
@@ -105,6 +116,22 @@ pub enum Format {
     Deb,
     /// A header and a compressed cpio.
     Rpm,
+    /// A shell archive: its here-documents are read, never run.
+    Shar,
+    /// BinHex 4.
+    Hqx,
+    Arc,
+    Zoo,
+    Arj,
+    Sit,
+    /// Quake's PACK.
+    Pak,
+    /// The ISO 9660 filesystem of an optical disc image (`.iso`, `.mdf`, `.nrg`, `.cdi`, a raw `.img`).
+    Optical,
+    /// A Windows Installer package.
+    Msi,
+    /// A xar, which a macOS installer package is.
+    Xar,
 }
 
 impl Format {
@@ -149,6 +176,26 @@ impl Format {
             Format::Deb
         } else if ends(&[".rpm"]) {
             Format::Rpm
+        } else if ends(&[".shar"]) {
+            Format::Shar
+        } else if ends(&[".hqx"]) {
+            Format::Hqx
+        } else if ends(&[".arc"]) {
+            Format::Arc
+        } else if ends(&[".zoo"]) {
+            Format::Zoo
+        } else if ends(&[".arj"]) {
+            Format::Arj
+        } else if ends(&[".sit"]) {
+            Format::Sit
+        } else if ends(&[".pak"]) {
+            Format::Pak
+        } else if ends(&[".iso", ".img", ".mdf", ".nrg", ".cdi"]) {
+            Format::Optical
+        } else if ends(&[".msi"]) {
+            Format::Msi
+        } else if ends(&[".pkg", ".xar"]) {
+            Format::Xar
         } else {
             return None;
         })
@@ -164,6 +211,16 @@ impl Format {
             Format::Ar => "ar".to_string(),
             Format::Deb => "deb".to_string(),
             Format::Rpm => "rpm".to_string(),
+            Format::Shar => "shar".to_string(),
+            Format::Hqx => "hqx".to_string(),
+            Format::Arc => "arc".to_string(),
+            Format::Zoo => "zoo".to_string(),
+            Format::Arj => "arj".to_string(),
+            Format::Sit => "sit".to_string(),
+            Format::Pak => "pak".to_string(),
+            Format::Optical => "optical".to_string(),
+            Format::Msi => "msi".to_string(),
+            Format::Xar => "xar".to_string(),
         }
     }
 
@@ -178,6 +235,16 @@ impl Format {
                 "ar" => Format::Ar,
                 "deb" => Format::Deb,
                 "rpm" => Format::Rpm,
+                "shar" => Format::Shar,
+                "hqx" => Format::Hqx,
+                "arc" => Format::Arc,
+                "zoo" => Format::Zoo,
+                "arj" => Format::Arj,
+                "sit" => Format::Sit,
+                "pak" => Format::Pak,
+                "optical" => Format::Optical,
+                "msi" => Format::Msi,
+                "xar" => Format::Xar,
                 _ => return None,
             },
         })
@@ -269,6 +336,7 @@ fn decode<'a, R: Read + 'a>(codec: Option<Codec>, reader: R, budget: u64, cut: &
         Some(Codec::Lz4) => Box::new(lz4_flex::frame::FrameDecoder::new(reader)),
         Some(Codec::Brotli) => Box::new(brotli_decompressor::Decompressor::new(reader, BROTLI_BUFFER)),
         Some(Codec::Compress) => Box::new(super::lzw_z::LzwReader::new(reader)),
+        Some(Codec::Pbzx) => Box::new(package::Pbzx::new(reader)),
     };
     Ok(Decoded { inner, left: budget, cut: cut.clone() })
 }
@@ -302,6 +370,34 @@ impl<S: Source> Member<'_, S> {
     fn finish(&mut self) -> std::io::Result<()> {
         let rest = self.left;
         self.skip(rest)
+    }
+}
+
+type Opener<'a> = Box<dyn FnOnce() -> std::io::Result<Box<dyn Read + 'a>> + 'a>;
+
+/// A reader that is opened when it is first read: the visitor of a listing
+/// never reads an entry, so what opening costs (a decoder, a cabinet) is not
+/// paid for it, and a method that is refused fails the extraction, not the listing.
+struct Deferred<'a> {
+    open: Option<Opener<'a>>,
+    reader: Option<Box<dyn Read + 'a>>,
+}
+
+impl<'a> Deferred<'a> {
+    fn new(open: impl FnOnce() -> std::io::Result<Box<dyn Read + 'a>> + 'a) -> Self {
+        Self { open: Some(Box::new(open)), reader: None }
+    }
+}
+
+impl Read for Deferred<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(open) = self.open.take() {
+            self.reader = Some(open()?);
+        }
+        match &mut self.reader {
+            Some(reader) => reader.read(buf),
+            None => Ok(0),
+        }
     }
 }
 
@@ -590,6 +686,16 @@ fn walk(format: Format, file: &mut File, only: Option<&str>, budget: u64, cut: &
         Format::Ar => walk_ar(file, |item, data| visit(item, data)),
         Format::Deb => walk_deb(file, only, budget, cut, visit),
         Format::Rpm => walk_rpm(file, budget, cut, visit),
+        Format::Shar => text::walk_shar(file, only, budget, cut, visit),
+        Format::Hqx => text::walk_hqx(file, budget, cut, visit),
+        Format::Arc => retro::walk_arc(file, visit),
+        Format::Zoo => retro::walk_zoo(file, visit),
+        Format::Arj => retro::walk_arj(file, visit),
+        Format::Sit => retro::walk_sit(file, visit),
+        Format::Pak => retro::walk_pak(file, visit),
+        Format::Optical => optical::walk_optical(file, only, visit),
+        Format::Msi => msi::walk_msi(file, only, visit),
+        Format::Xar => package::walk_xar(file, only, budget, cut, visit),
     }
 }
 

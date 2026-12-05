@@ -1,0 +1,37 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-6);
+  gap: var(--space-6);
+}
+
+.svg {
+  flex: none;
+  width: 100%;
+  height: auto;
+  max-height: 80vh;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-3);
+  background: var(--surface-hover);
+}
+
+.stories {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.story {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+}
+
+.select {
+  color: var(--text-primary);
+}

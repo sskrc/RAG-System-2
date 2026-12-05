@@ -368,6 +368,11 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | パッケージ | `jar` `war` `ear` `nupkg` `whl` `egg` `vsix` `xpi` `crx` `apk` `aab` `ipa` `msix` `appx` (zip の一覧)・`gem` `crate` (tar の一覧) | 一覧の上に、名前と版を出せるもの (jar の MANIFEST.MF・whl の METADATA・egg の PKG-INFO・nupkg の nuspec・vsix の package.json・xpi/crx の manifest.json・crate の Cargo.toml・deb の control・msix の AppxManifest.xml) を 1 つ取り出して表示。apk・ipa の名前は二進の XML・plist なので出さない。`crx` は CRX の頭を飛ばして zip として読む |
 | 古いアーカイブ・パッケージ | `cpio` (newc・crc・odc)・`ar`・`deb` (`control/` と `data/` の下に中身を出す)・`rpm` (payload の cpio。gzip・xz・zstd・bzip2・lzma)・`pax` (tar として) | サーバーのパーサ補助が読む。名前の先頭の `./` は外す |
 | Anki | `apkg` `colpkg` | デッキの一覧 (カード数)・ノートタイプと、先頭 500 件のノートを欄ごとにテキストで表示 (HTML のタグは取り除く)。サーバーが zip の中の `collection.anki21b` (zstd)・`collection.anki21`・`collection.anki2` を読む |
+| 昔のアーカイブ (Q15) | `shar` `hqx` `arc` `zoo` `arj` `sit` `pak` | 一覧と取り出しをサーバーのパーサ補助が読む (展開は宣言した大きさで止め、CRC を確かめる。方式が読めないエントリは一覧には出て、取り出しは 422)。`shar`: here-document の区切りだけを読む (中のスクリプトは実行しない・`sed 's/^X//'` の接頭辞を外す)。`hqx`: BinHex 4 (6 ビット・RLE・ヘッダと各 fork の CRC)。データ fork が `名前`、リソース fork が `名前.rsrc`。`arc`: 格納・packed・squeezed・crunched (12 ビット LZW)・squashed (13 ビット LZW)。`zoo`: 格納・LZW・LH5。`arj`: 方式 0 から 3 (4 は一覧まで)。`sit`: StuffIt 1.x 形式の方式 0・1・2 (13 以降は一覧まで・5.x は読まない)。`pak`: Quake の PACK。`.arc` `.pak` は先頭の印で見分ける (`archiveSniff/sniff.ts`) |
+| 光ディスクのイメージ (Q15) | `iso` `img` `mdf` `nrg` `cdi` | 中の ISO 9660 を一覧と取り出し (Joliet の名前、なければ Rock Ridge の `NM`、なければ ISO の名前)。セクタの置き方 (2048 バイトだけ・2352 バイトの生セクタ・2336 バイト) はボリューム記述子の位置で見分ける。`.iso` `.img` は ISO 9660 のときだけ一覧に開き、画面の「エミュレータで起動する」で今までの起動もできる。ディスクの境界 (複数セッション) とマルチエクステントは読まない |
+| Windows Installer | `msi` | OLE 複合ファイルの `File` 表を `Component`・`Directory` の木と合わせて一覧し、中に埋め込んだ CAB (MSZIP・LZX) から取り出す。外の CAB と Quantum は取り出せない (一覧だけ) |
+| macOS のインストーラ | `pkg` `xar` | xar の目次 (zlib の XML) を一覧し、`Payload` と `Scripts` は cpio (gzip・bzip2・xz・pbzx) を `…/Payload/…` の下に出す |
+| メールのアーカイブ | `pst` `ost` `olm` | サーバーがフォルダの木とメッセージの表 (件名・差出人・日付・本文の先頭 1,500 字・添付の名前と大きさ) を JSON で返す。先頭 2,000 通まで。本文はテキストだけ (HTML は文字に直す)。PST は Unicode 形式 (版 23) と「permute」の暗号まで (ANSI 形式・4 KiB ページ・鍵の暗号は 422)。OLM は zip の中の XML |
 | Zarr | `*.zarr` (フォルダ) | エクスプローラ・共有でこの名前のフォルダを開くと、中に入らずプレビューが開く (「フォルダとして開く」で中に入れる)。グループと配列の木・形・チャンク・型・圧縮・属性と、最初のチャンクの値 (最小・最大・平均・2 次元以上は最初の面の図)。値を読むのは無圧縮・gzip・zlib のチャンクだけで、blosc・zstd などは名前だけ出す。v2 (`.zgroup` `.zarray` `.zattrs`) と v3 (`zarr.json`)。フォルダの中は、フォルダの `relative` の経路と子の一覧 (共有では共有の `children`) で読むので、共有が見せている範囲より広くは読まない。木は 300 件・深さ 6 まで |
 | コミック | `cbz` `cbr` `cb7` `cbt` | ページ送りのコミックビューア。見開き表示、右→左/左→右の読み方向切替、サムネイル一覧、ページの先読み |
 | Flash | `swf` | Ruffle (WebAssembly) で再生 |
@@ -432,3 +437,39 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 - Web 公開 — `html` `htm` のファイルとフォルダを Web ページとして公開 → [sharing.md](sharing.md#web-公開-pages)
 - ダウンロード — 全ビューアのヘッダーからダウンロード可能。共有側では選択ファイルの ZIP 一括ダウンロードに対応
 - ナビゲーション — 矢印キー / モバイルのスワイプで前後のファイルへ移動。未保存の編集がある場合は確認を出します
+| Altium Designer | `.schdoc` | OLE (ASCII 版も) の回路図を SVG で (線・部品・ピン・ラベル・電源・ポート・シートシンボル)、部品表・ネット表 |
+| Altium Designer | `.pcbdoc` | OLE (ASCII 版も) の基板外形・配線 (表裏・シルク)・ビア・部品の位置を SVG で、部品・ネット・ルール・層の表 |
+| Altium Designer | `.prjpcb` `.intlib` | プロジェクトの INI の文書表。統合ライブラリの部品一覧 (LibCrossRef) と中身 |
+| PLC ラダー | `.l5x` `.l5k` `.plcopen` | Rockwell の RLL のラング (L5X は XML、L5K はテキスト) を分岐つきのラダー図に、PLCopen XML の LD・FBD を位置のとおりに。ルーチン・タグ・POU・変数の表 |
+| Simulink | `.slx` `.mdl` | ブロック線図を位置どおり SVG で (サブシステムごとに 1 枚、SLX・古い MDL・R2021b 以降のテキスト MDL)。ブロックの表 |
+| Modelica | `.mo` | クラスの木 (種類・説明・継承)、コンポーネント、方程式の表 (gettext の `.mo` は対象外) |
+| ロボットのプログラム | `.jbi` `.src` `.mod` `.ls` | 命令の一覧と教示点の表、直交座標の点があれば軌跡を XY・XZ の図で (Yaskawa INFORM・KUKA KRL・ABB RAPID・FANUC TP) |
+| ROS bag | `.bag` | ROS 1 (形式 2.0) の索引だけを読み、トピック・型・件数・頻度・時間幅・メッセージの定義 (チャンクは読まない) |
+| XTCE | `.xtce` `.ccsds` | パラメータ・型・パケットのコンテナ・コマンドの表 (`.ccsds` は根が SpaceSystem のときだけ) |
+| オシロスコープ | `.isf` `.trc` `.bin` | Tektronix ISF・LeCroy `.trc`・Keysight/Agilent `.bin` の波形を SignalPlot の折れ線で (`.trc` は CAN・OpenSim、`.bin` は ROM と、頭の印で分ける) |
+| MDF | `.mf4` `.mdf` `.dat` | ASAM MDF 4 (DT・DZ・DL、合成チャンネル、未完了の `UnFinMF`) と MDF 3 のチャンネルを時間軸の折れ線で (SignalPlot) |
+| MediBang Paint | `.mdp` | 層の一覧 (表示切り替え) と合成した絵。zlib/Snappy/FastLZ のタイル |
+| JBIG1・CCITT FAX | `.jbg` `.jbig` `.bie` `.g3` `.g4` `.fax` | 画像に復号して表示 (JBIG は全解像度の段、FAX は幅と方式を自動判定) |
+| MNG・JNG・IVF | `.mng` `.jng` `.ivf` | コマを再生 (IVF は WebCodecs。復号できなければ情報だけ)。`.mng` は動画の kind にもあるが、このビューアが先に取る |
+| ブラシの先端 | `.abr` `.gih` `.gbr` | ブラシの先端の一覧と大きい 1 つ (`.gbr` は GIMP の頭のときだけ。Gerber は今までの行) |
+| レイアウト文書 | `.idml` `.sla` | 見開きごとの頁と枠 (文字は枠の中に折り返す)、文章の一覧 (`.sla` は Scribus の頭のときだけ) |
+| プロジェクトの木 | `.aep` `.dir` `.dcr` `.aepx` `.xfl` `.drp` | RIFX/XFIR のチャンクの木・集計・文字列 (`.dir` `.dcr` は RIFX/XFIR の頭のときだけ)。`.aepx` `.xfl`: XML の木。`.drp` と zip の `.xfl`: 中身の一覧 |
+| CGM | `.cgm` | Metafile のビューアへ: バイナリとクリアテキストの線・面・文字・セル配列 |
+| AviUtl | `.exo` | ProjectTimeline へ: AviUtl のオブジェクトをレイヤーごとの時間軸に |
+| FL Studio プロジェクト | `.flp` | project-timeline: プレイリストのトラックとクリップ (パターンはピアノロール)・チャンネル/パターンの表 |
+| Studio One の曲 | `.song` | audio-project: zip の中身・トラック/チャンネル・素材の一覧と song.xml (時間位置は単位が不明なので描かない) |
+| Pro Tools セッション | `.ptx` `.ptf` `.pts` | audio-project: 版・サンプルレート・オーディオ/MIDI トラック名・リージョン (名前と長さ)・音声ファイル (ptformat 準拠、配置は読まない)。sniff は Pro Tools の印 |
+| プラグインのプリセット | `.fxp` `.fxb` `.vstpreset` `.aupreset` `.vital` `.h2p` | audio-project: パラメータの表 (fxb は program の一覧、状態の塊はサイズと中の文字列)。VST3 は Info の XML、aupreset は XML/バイナリの plist、vital は JSON、h2p は Meta と key=value |
+| ACID・Broadcast・ADM・Ambisonic の WAV | `.wav` (acid/axml/chna の印がある) `.wave` `.bwf` `.amb` | audio-project: WAV を鳴らし、acid の拍・テンポ・基準音、bext、cue、smpl、LIST、axml (ADM の番組・対象・チャンネル形式の表)、chna、iXML、アンビソニックの次数。Range 読みで data は読まない。ふつうの `.wav` は今までの音声プレーヤー |
+| AAF / OMF | `.aaf` `.omf` | audio-project: AAF は cfb で mob (種類・名前・スロット数) とオブジェクトの木、OMF は Bento の印と OMFI の名前 |
+| PSF 系 | `.psf` `.minipsf` `.psf2` `.ssf` `.dsf` (PSF の印) `.gsf` `.usf` `.2sf` `.qsf` ほか | audio-project: タグ (曲名・ゲーム・長さ・フェード・ライブラリ) とヘッダ。鳴らさない (DSD の `.dsf` は今までの経路) |
+| Recomposer | `.rcp` `.r36` `.g36` | recomposer: MIDI に変換して既存の MIDI 再生 (ループ・小節の繰り返し・テンポ・音色を変換、機種ごとの命令は飛ばす)・曲名・コメント・トラック表 |
+| MUCOM88 の曲 | `.mub` | audio-project: 版・チップ数・パート数・曲の情報 (#title など)。鳴らさない |
+| PMD の曲 | `.pmd` (PMD の印) | pmd-song: FM 音源ビューアに `.m` の名前で渡して鳴らす。MMD のモデルは今までの mmd の行 |
+| 一太郎 | `.jtd` `.jtdc` `.jtt` | OLE のストリーム一覧・概要情報・読める本文 (本文の並びは非公開なので整形しない) |
+| TeX・XeTeX | `.dvi` `.xdv` | DVI はページに字を置いて SVG で描く (フォントは近似・幅は cmr10 の表)。XDV はヘッダと後書きだけ |
+| OneNote | `.one` `.onepkg` | one は文字列 (ファイル順) と中の PNG/JPEG。onepkg は CAB のファイル一覧 |
+| WinHelp | `.hlp` | 内部ファイルの一覧・|SYSTEM の題名・|TOPIC の LZ77 を展開して読める文字 |
+| 電子書籍 | `.lit` `.lrf` `.pdb` `.prc` `.pml` | PalmDoc・eReader (PML)・PML の本文 (整形/元のテキスト)・LRF のメタデータと表紙・LIT はヘッダだけ (`.pdb` は PalmDoc/eReader のときだけ。分子は今までの行) |
+| フォント (EOT) | `.eot` | 既存のフォントのビューア (EOT を FontFace に渡せる形にほどく。MTX 圧縮は不可) |
+| フォントの字形 | `.pfa` `.pfb` `.bdf` `.pcf` `.fnt` `.glyphs` `.sfd` `.afm` | 字形の一覧 (Type 1 は charstring を実行・ビットマップは画素・Glyphs/SFD は輪郭)。AFM は字幅と外接枠の表。`.bdf` は STARTFONT のときだけ (EDF・Nastran は今までの行) |

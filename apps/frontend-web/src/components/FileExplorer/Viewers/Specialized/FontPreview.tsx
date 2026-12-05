@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { apiFetch } from '../../../../lib/api';
 import { useFileUrls } from '../Common/ShareContext';
+import { eotToFont } from './docFont/eot';
 import styles from './FontPreview.module.css';
 
 interface FontPreviewProps {
@@ -15,7 +17,30 @@ const SPECIMEN_SIZES = [12, 16, 24, 36, 48];
 const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
-    const fontUrl = contentUrl(fileUuid);
+    const sourceUrl = contentUrl(fileUuid);
+    // An Embedded OpenType file wraps an ordinary font: unwrap it to a blob the FontFace can load.
+    const [eotUrl, setEotUrl] = useState<{ source: string; url: string } | null>(null);
+    const isEot = /\.eot$/i.test(filename);
+    useEffect(() => {
+        if (!isEot) return;
+        const controller = new AbortController();
+        let made = '';
+        void (async () => {
+            try {
+                const res = await apiFetch(sourceUrl, { signal: controller.signal });
+                const font = eotToFont(new Uint8Array(await res.arrayBuffer()));
+                made = URL.createObjectURL(new Blob([font.buffer as ArrayBuffer]));
+                if (!controller.signal.aborted) setEotUrl({ source: sourceUrl, url: made });
+            } catch {
+                /* the rows stay in the fallback face */
+            }
+        })();
+        return () => {
+            controller.abort();
+            if (made) URL.revokeObjectURL(made);
+        };
+    }, [isEot, sourceUrl]);
+    const fontUrl = isEot ? (eotUrl?.source === sourceUrl ? eotUrl.url : '') : sourceUrl;
     const fontFamily = useMemo(() => `font-preview-${fileUuid}`, [fileUuid]);
 
     // The file's glyphs, registered under a family of their own for the rows
@@ -23,6 +48,7 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
     // through the FontFace API rather than written into a stylesheet. A font
     // that does not load leaves the rows in the fallback face.
     useEffect(() => {
+        if (!fontUrl) return;
         const face = new FontFace(fontFamily, `url("${fontUrl}")`);
         document.fonts.add(face);
         face.load().catch(() => {});

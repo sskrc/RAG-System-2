@@ -88,7 +88,12 @@ function drawLine(ctx: CanvasRenderingContext2D, m: Mapper, box: Box, v: View, s
     } else {
         // More samples than pixels: the min-max envelope of each pixel column.
         let col = NaN, mn = 0, mx = 0;
-        const flush = () => { if (!Number.isNaN(col)) { ctx.moveTo(col + 0.5, m.py(mn)); ctx.lineTo(col + 0.5, m.py(mx)); } };
+        // A column whose samples are all equal (a constant channel) is a zero-length vertical line, which a butt cap does not draw: make it one pixel wide.
+        const flush = () => {
+            if (Number.isNaN(col)) return;
+            ctx.moveTo(col + 0.5, m.py(mn));
+            if (mn === mx) ctx.lineTo(col + 1.5, m.py(mx)); else ctx.lineTo(col + 0.5, m.py(mx));
+        };
         for (let i = a; i <= b; i++) {
             const y = s.y[i];
             if (Number.isNaN(y)) continue;

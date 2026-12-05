@@ -90,6 +90,9 @@ export const buildSqliteTableContentUrl = (fileUuid: string | undefined, table: 
 export const buildAnkiCardsUrl = (fileUuid?: string, shareToken?: string) =>
     apiUrl(routes.fileAnkiCards, { uuid: fileUuid ?? '' }, { share: shareToken });
 
+export const buildMailArchiveUrl = (fileUuid?: string, shareToken?: string) =>
+    apiUrl(routes.fileMailArchive, { uuid: fileUuid ?? '' }, { share: shareToken });
+
 export const buildArchiveListUrl = (fileUuid?: string, shareToken?: string) =>
     apiUrl(routes.fileArchiveContents, { uuid: fileUuid ?? '' }, { share: shareToken });
 
