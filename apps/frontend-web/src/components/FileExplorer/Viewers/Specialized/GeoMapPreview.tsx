@@ -10,6 +10,9 @@ import { apiFetch } from '../../../../lib/api';
 import { importFit } from './fitImport';
 import { fitShapeOf } from './fitShape';
 import { MAX_ZOOM, MIN_ZOOM, TILE_SIZE, getFitView, project, unproject, visibleTiles } from './geomap/mercator';
+import { type GeoExtra, isGeoExtraFile, readGeoExtra, sniffGeoExtra } from './geo';
+import GeoExtraPanel from './geo/GeoExtraPanel';
+import GeoPlanView from './geo/GeoPlanView';
 import styles from './GeoMapPreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
 
@@ -21,7 +24,7 @@ interface GeoMapPreviewProps {
     bytes?: Uint8Array;
 }
 
-type GeoSourceKind = 'gpx' | 'kml' | 'geojson' | 'topojson' | 'shp' | 'fit';
+type GeoSourceKind = 'gpx' | 'kml' | 'geojson' | 'topojson' | 'shp' | 'fit' | 'extra';
 type GeoFeatureKind = 'track' | 'route' | 'line' | 'polygon' | 'point' | 'waypoint';
 
 interface GeoPoint {
@@ -732,6 +735,8 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     const [parseError, setParseError] = useState<string | null>(null);
     const [rawText, setRawText] = useState<string | null>(null);
     const [documentData, setDocumentData] = useState<GeoDocument | null>(null);
+    // IGC, TCX, NMEA, AIS, WKT, CityGML ... (geo/): their charts, facts and tables, and whether the coordinates are a plan rather than degrees.
+    const [extra, setExtra] = useState<GeoExtra | null>(null);
     const [viewMode, setViewMode] = useState<'map' | 'raw'>('map');
     // The view the user made by panning or zooming. Null means "the whole
     // document in frame", which `effectiveView` works out while rendering, so
@@ -744,12 +749,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     const sourceLabel = useMemo(() => {
         const lower = filename.toLowerCase();
+        if (extra) return extra.label;
         if (lower.endsWith('.kmz')) return 'KMZ';
         if (lower.endsWith('.gpx')) return 'GPX';
         if (lower.endsWith('.kml')) return 'KML';
         const ext = filename.split('.').pop()?.trim();
         return ext ? ext.toUpperCase() : 'MAP';
-    }, [filename]);
+    }, [filename, extra]);
 
     useEffect(() => {
         let cancelled = false;
@@ -760,6 +766,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             setParseError(null);
             setRawText(null);
             setDocumentData(null);
+            setExtra(null);
             setView(null);
             setViewMode('map');
 
@@ -768,6 +775,19 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 const wantsZipExtraction = lower.endsWith('.kmz');
                 const isBinarySource = lower.endsWith('.shp') || lower.endsWith('.fit');
                 const isJsonSource = lower.endsWith('.geojson') || lower.endsWith('.topojson');
+
+                if (isGeoExtraFile(filename)) {
+                    const bytes = givenBytes ?? new Uint8Array(await (await apiFetch(contentUrl)).arrayBuffer());
+                    if (!sniffGeoExtra(bytes.subarray(0, 64 * 1024), filename)) throw new Error('This file is not in the format its extension names.');
+                    const read = readGeoExtra(filename, bytes);
+                    if (cancelled) return;
+                    const base = finalizeDocument('extra', read.features);
+                    // A plan's "latitudes" are metres: no bounds for the map, no distance in degrees.
+                    setDocumentData(read.planar ? { ...base, bounds: null, center: null, distanceMeters: 0 } : base);
+                    setExtra(read);
+                    setRawText(read.rawText);
+                    return;
+                }
 
                 if (isBinarySource) {
                     let buffer: ArrayBuffer;
@@ -1046,6 +1066,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 t('preview.geoMap.parseFailed'),
                 parseError
             );
+        }
+
+        if (extra?.planar && documentData && documentData.features.length > 0) {
+            return <GeoPlanView features={documentData.features} />;
         }
 
         if (!documentData || documentData.features.length === 0 || !documentData.bounds) {
@@ -1393,6 +1417,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             <div className={styles.body}>
                 {body}
             </div>
+            {extra && viewMode === 'map' && <GeoExtraPanel extra={extra} />}
         </div>
     );
 };

@@ -85,6 +85,12 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/touchstone/palette.ts']: 'S-parameter trace colours and dashes, and the stability traces',
     [VIEWERS + 'Specialized/boardGame/palette.ts']: 'chess, go, shogi and mahjong board, stone, piece and tile colours; the crossword grid (drawn data, theme-independent)',
     [VIEWERS + 'Specialized/fits/palette.ts']: 'FITS image colormaps (viridis / inferno / ds9 heat)',
+    [VIEWERS + 'Specialized/genomics/bed.ts']: 'the itemRgb a BED record carries: the file\'s own colour for its feature',
+    [VIEWERS + 'Specialized/genomics/bigwig.ts']: 'the itemRgb a bigBed record carries: the file\'s own colour for its feature',
+    [VIEWERS + 'Specialized/genomics/palette.ts']: 'genomic track, gene model, alignment and tree data colours',
+    [VIEWERS + 'Specialized/signalPlot/palette.ts']: 'series, base (A/C/G/T), quality, FCS density ramp, seismic section (blue-white-red) and peak-mark colours',
+    [VIEWERS + 'Specialized/geo/palette.ts']: 'track-chart and plan-view line colours and the DEM hypsometric ramp',
+    [VIEWERS + 'Specialized/devArtifact/palette.ts']: 'flame-graph box hues (warm hsl from the function name), dark ink and selection frame',
     [VIEWERS + 'Specialized/vcd/vcdPalette.ts']: 'waveform signal-state colours (driven, unknown x, high-Z, real, cursor)',
 
     // Images and volumes.

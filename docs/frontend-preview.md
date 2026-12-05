@@ -214,6 +214,32 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 化学・構造生物 | PDB / mmCIF / 小分子 CIF / SDF / MOL / MOL2 / PQR / GRO | `pdb` `ent` `cif` `mmcif` `sdf` `mol` `mol2` `pqr` `gro` | 分子を 3D 表示 (球棒 / 空間充填 / スティック / 線)。元素・鎖・残基・B 因子の色分け、結合の自動推定、モデル / SDF レコード切替と SDF の属性、原子クリックで情報、結晶は単位格子を表示 |
 | 生命情報 | FASTA / FASTQ / GenBank | `fasta` `fa` `fna` `faa` `ffn` `frn` `fas` `fastq` `fq` `gb` `gbk` `genbank` | レコード一覧と統計 (N50 / GC / 組成 / 長さ分布)、塩基着色の配列表示、相補鎖・6 フレーム翻訳、IUPAC モチーフ検索、FASTQ の位置別品質、GenBank の特徴マップと表 |
 | 天文 | FITS | `fits` `fts` | 画像 (zscale / パーセンタイル切り、linear / log / sqrt / asinh / 平坦化、カラーマップ、キューブの面送り)、TAN の WCS で赤経・赤緯を表示、ヘッダ表、BINTABLE / TABLE |
+| ゲノム | VCF / BCF | `vcf.gz` `bcf` | ヘッダ定義・変異の表・染色体ごとの件数・区間のトラック描画 (`.vcf` 単体は vCard なので対象外) |
+| ゲノム | BED / bedGraph / WIG / bigWig / bigBed | `bed` `bedgraph` `wig` `bigwig` `bigbed` `bb` `bw` | 染色体を選びズーム・パンするトラック。bigWig はズームレベルの要約と R ツリーで範囲読み。`.bw` `.bb` は中身で判定 (`.bw` は SGI 画像と共有。先にこちらが見る) |
+| ゲノム | GFF / GTF | `gff` `gff3` `gtf` | 遺伝子・転写産物・エクソンの木と遺伝子モデルの描画 |
+| 系統樹 | Newick / NHX / PhyloXML / NEXUS | `nwk` `newick` `nhx` `phyloxml` `nex` `nexus` | 矩形・円形・枝長の有無・支持値・クレードの折りたたみ。NEXUS の DATA は配列として表示 |
+| 多重配列アライメント | Clustal / Stockholm / MSF / MAF | `aln` `clustal` `sto` `stockholm` `maf` `msf` | 残基の色・保存度・コンセンサス・差分表示。`.sto` は `# STOCKHOLM`、`.maf` は MAF の中身で判定 |
+| 計測波形 | Sanger シーケンス波形 | `ab1` `abi` `scf` | 4 色クロマトグラム + 塩基呼び出し + 品質値バー。横ズーム・パン |
+| 計測波形 | フローサイトメトリー | `fcs` `lmd` | FCS 2.0/3.x。パラメータ選択・1D ヒストグラム・2D 密度散布・対数/線形 |
+| 計測波形 | JCAMP-DX | `jdx` `dx` `jcamp` | XYDATA (SQZ/DIF/DUP/PAC)・XYPOINTS・PEAK TABLE・NTUPLES。ズーム。元テキスト切替 |
+| 計測波形 | GRAMS SPC | `spc` | 新 (0x4B/0x4C)・旧 (0x4D) 形式。複数サブファイルは選択。SNES の `.spc` とは中身で分け、そちらは FM 音源のビューアで開く |
+| 計測波形 | 地震波形 | `mseed` `miniseed` `seed` `sac` `segy` `sgy` | miniSEED (Steim1/2 ほか) はチャンネル選択、SAC (バイナリ/ASCII)、SEG-Y は EBCDIC ヘッダ + 濃淡/ウィグル |
+| 計測波形 | 物理検層 | `las` | LAS 1.2/2.0/3.0。曲線を並べた検層図 (深度が縦)。LiDAR の `.las` とは先頭 `~V` で分ける |
+| 地図・軌跡 | IGC | `igc` | B レコードの軌跡 + GPS/気圧高度のグラフ + 課題の旋回点 (C レコード) |
+| 地図・軌跡 | スポーツログ | `tcx` `crs` `pwx` `hrm` | 軌跡 + 高度・心拍・パワー・ケイデンス・速度のグラフ + ラップ表。`.hrm` は位置が無いので心拍 (または R-R 間隔) のグラフだけ |
+| 地図・軌跡 | GPS 生ログ | `nmea` `nmea0183` `ubx` | GGA/RMC・NAV-PVT/POSLLH から軌跡 + 高度・衛星数・速度 + メッセージ表 |
+| 地図・軌跡 | AIS | `ais` | !AIVDM の 6bit を解き、型 1/2/3/18/19 の位置を船 (MMSI) ごとの軌跡に。型 5・24A で船名・船種 |
+| 地図・軌跡 | WKT / WKB | `wkt` `wkb` `ewkb` | 地図に描く。SRID があれば変換、度でない座標は平面図 |
+| 地図・軌跡 | CityJSON / CityGML | `city.json` `citygml` `gml` | 建物の足跡を地図に。EPSG は 4326 系・3857・UTM・日本の平面直角を自前で逆変換。ほかは平面図。`.gml` は中身で判定 (グラフの GML と共有) |
+| 地図・軌跡 | 数値標高モデル | `hgt` `bil` `flt` `asc` | 陰影段彩の画像 + 標高の凡例。位置が分かれば (hgt はファイル名、bil/flt は .hdr/.prj、asc はヘッダ) 地図に重ねる。`.asc` は ASCII グリッドの中身で判定 |
+| 地図・軌跡 | SIMA | `sim` `sima` `apa` | 点と区画を平面図に (系番号が不明なので地図には載せない) |
+| 地図・軌跡 | FlatGeobuf | `fgb` | 自前の FlatBuffers 読みで地図に + 属性表 |
+| 地図・軌跡 | 衛星軌道 | `tle` `3le` `omm` `oem` | TLE/OMM は二体運動 + J2 の近似 (SGP4 ではない。画面に明記) で今から ±1 周回の地上軌跡。OEM は状態ベクトルから地上軌跡 |
+| 地図・軌跡 | RINEX / SP3 | `rinex` `rnx` `obs` `nav` `sp3` | ヘッダ + 衛星ごとのエポック数の表、観測局の位置、SP3 は先頭 12 機の地上軌跡。`.obs` `.nav` は中身で判定 |
+| 開発 | プロファイル | `cpuprofile` `heapprofile` `pprof` `pb.gz` | V8 / pprof のフレームグラフ (icicle、箱のクリックで拡大、検索で強調) と関数ごとの self/total の表。pprof は sample_type を選べる |
+| 開発 | カバレッジ | `lcov` `gcov` `jacoco` `info` | ファイルごとの行・関数・分岐の率の表と行ごとの当たり。`.info` は先頭が `TN:` か `SF:` のとき (lcov) |
+| 開発 | 試験結果 | `junit` `trx` `tap` | スイート/ケースの木、成功/失敗/スキップの数、失敗のメッセージとスタック。`.tap` は TAP の中身のとき (NC 加工データと共有) |
+| 開発 | SBOM / Source Map / API スキーマ / Terraform / イベントログ / バイトコード / ヒープ | `spdx` `cdx.json` `sbom` `js.map` `css.map` `sourcemap` `openapi` `swagger` `asyncapi` `graphql` `gql` `tfstate` `evtx` `pyc` `pyo` `luac` `beam` `heapsnapshot` | 部品・依存・ライセンスの表、Source Map の対応表、API の操作と型の表、tfstate のリソース (秘密の値は伏せる)、evtx のレコード、pyc/luac/beam の構造 (pyc 3.11〜3.13 は逆アセンブル)、V8 ヒープのコンストラクタ別件数
 | 脳画像 | NIfTI-1 / NIfTI-2 | `nii` `nii.gz` | 軸位・冠状・矢状の 3 断面を連動カーソルで表示。sform / qform から向きを合わせ、窓調整・カラーマップ・4D の時間送り・ヘッダ情報 |
 | RF・高周波 | Touchstone | `s1p` 〜 `s8p` (`s5p` を除く) `snp` | \|S\| dB・位相・群遅延・安定係数のグラフ、スミスチャート (Z = R + jX / VSWR の読み取り)、表 |
 | ネットワーク | pcap / pcapng | `pcap` `pcapng` `cap` | Wireshark 風のパケット一覧 (表示フィルタ・プロトコル色)、プロトコルツリーと HEX の相互ハイライト、プロトコル階層・会話の統計 |

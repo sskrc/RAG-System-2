@@ -1,0 +1,73 @@
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+}
+
+.search {
+  min-width: 0;
+  flex: 1 1 var(--space-12);
+}
+
+.flameScroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.canvas {
+  display: block;
+}
+
+.tip {
+  position: absolute;
+  pointer-events: none;
+  max-width: 100%;
+  z-index: 2;
+}
+
+.tipName {
+  font-weight: var(--weight-semibold);
+  word-break: break-all;
+}
+
+.tipFile {
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.tableScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.fnName {
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+
+.fnFile {
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.focusNote {
+  color: var(--text-muted);
+  min-width: 0;
+}

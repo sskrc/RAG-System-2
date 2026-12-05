@@ -13,6 +13,12 @@ import { looksLikeAbcScore } from './Specialized/abcScore/abcSniff';
 import { BIOSIGNAL_SHARED_EXTENSIONS, sniffBiosignal } from './Specialized/edf/biosignalSniff';
 import { looksLikeRetroImage } from './Image/retro/sniff';
 import { looksLikeSpssSav } from './Specialized/dataTable/spssCommon';
+import { looksLikeBigTrack, looksLikeAlignmentFile } from './Specialized/genomics/sniff';
+import { isGramsSpc, isLasWellLog } from './Specialized/signalPlot/sniff';
+import { sniffGeoExtra } from './Specialized/geo';
+import { looksLikeAsciiGrid } from './Specialized/geo/dem';
+import { sniffLcov } from './Specialized/devArtifact/coverage';
+import { sniffTap } from './Specialized/devArtifact/testReport';
 import { chooseFmEngine, enginesFor, sharedFmExtensions } from './Audio/FmMusic/fmEngines';
 
 /**
@@ -204,6 +210,15 @@ const AbcScoreViewer = React.lazy(() => import('./Specialized/AbcScoreViewer'));
 const V86Preview = React.lazy(() => import('./Specialized/V86Preview'));
 const EpubPreview = React.lazy(() => import('./Specialized/EpubPreview'));
 const GeoMapPreview = React.lazy(() => import('./Specialized/GeoMapPreview'));
+const DemPreview = React.lazy(() => import('./Specialized/DemPreview'));
+const GenomicsTrackPreview = React.lazy(() => import('./Specialized/GenomicsTrackPreview'));
+const PhylogenyPreview = React.lazy(() => import('./Specialized/PhylogenyPreview'));
+const AlignmentPreview = React.lazy(() => import('./Specialized/AlignmentPreview'));
+const SignalPlotPreview = React.lazy(() => import('./Specialized/SignalPlotPreview'));
+const ProfilePreview = React.lazy(() => import('./Specialized/ProfilePreview'));
+const CoveragePreview = React.lazy(() => import('./Specialized/CoveragePreview'));
+const TestReportPreview = React.lazy(() => import('./Specialized/TestReportPreview'));
+const DevArtifactPreview = React.lazy(() => import('./Specialized/DevArtifactPreview'));
 const ComicViewer = React.lazy(() => import('./Specialized/ComicViewer'));
 const EmbeddedImagePreview = React.lazy(() => import('./Image/EmbeddedImagePreview'));
 const SwfPreview = React.lazy(() => import('./Specialized/SwfPreview'));
@@ -282,6 +297,27 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isTgaFile(name),
         component: TgaPreview,
     }),
+    // before retro-image: `.bw` is bigWig here when the head says so, and an SGI image there when it does not
+    defineViewer({
+        id: 'genomics-track',
+        extensions: fromKinds('genomicsVariant', 'genomicsTrack'),
+        test: (name) => utils.isGenomicsVariantFile(name) || utils.isGenomicsTrackFile(name),
+        sniff: { extensions: ['bw', 'bb'], test: (head) => looksLikeBigTrack(head) },
+        component: GenomicsTrackPreview,
+    }),
+    defineViewer({
+        id: 'phylogeny',
+        extensions: fromKinds('phylogeny'),
+        test: (name) => utils.isPhylogenyFile(name),
+        component: PhylogenyPreview,
+    }),
+    defineViewer({
+        id: 'msa-alignment',
+        extensions: fromKinds('msaAlignment'),
+        test: (name) => utils.isMsaAlignmentFile(name),
+        sniff: { extensions: ['maf', 'sto'], test: (head) => looksLikeAlignmentFile(head) },
+        component: AlignmentPreview,
+    }),
     defineViewer({
         id: 'retro-image',
         extensions: fromKinds('retroImage'),
@@ -355,6 +391,14 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('swf'),
         test: (name) => utils.isSwfFile(name),
         component: SwfPreview,
+    }),
+    // before fm-music: a GRAMS `.spc` is this viewer's by its head, and an SNES-SPC700 `.spc` goes on to the FM-music row
+    defineViewer({
+        id: 'signalPlot',
+        extensions: fromKinds('signalSanger', 'signalFcs', 'signalJcamp', 'signalSpc', 'signalSeismic', 'signalWellLog'),
+        test: (name) => utils.isSignalPlotFile(name),
+        sniff: { extensions: ['spc', 'las'], test: (head, name) => isGramsSpc(head, name) || isLasWellLog(head, name) },
+        component: SignalPlotPreview,
     }),
     // before the tracker player: `.dmf` is DefleMask's (this viewer, by its mark) and X-Tracker's (the tracker player's, when the sniff says no)
     defineViewer({
@@ -536,6 +580,35 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isMsgFile(name),
         component: MsgPreview,
     }),
+    // before gzip and the binary/JSON rows: `.pb.gz`, `.js.map`, `.cdx.json`, `.pyc` are these viewers' by their longer suffix
+    defineViewer({
+        id: 'profile',
+        extensions: fromKinds('profile'),
+        test: (name) => utils.isProfileFile(name),
+        component: ProfilePreview,
+    }),
+    defineViewer({
+        id: 'coverage',
+        extensions: fromKinds('coverage'),
+        test: (name) => utils.isCoverageFile(name),
+        // `.info` is a common extension: only a head that starts `TN:` or `SF:` is lcov
+        sniff: { extensions: ['info'], test: (head) => sniffLcov(head) },
+        component: CoveragePreview,
+    }),
+    defineViewer({
+        id: 'testReport',
+        extensions: fromKinds('testReport'),
+        test: (name) => utils.isTestReportFile(name),
+        // `.tap` is also NC machining data: only a TAP stream is a test report
+        sniff: { extensions: ['tap'], test: (head) => sniffTap(head) },
+        component: TestReportPreview,
+    }),
+    defineViewer({
+        id: 'devArtifact',
+        extensions: fromKinds('devArtifact'),
+        test: (name) => utils.isDevArtifactFile(name),
+        component: DevArtifactPreview,
+    }),
     defineViewer({
         id: 'gzip',
         extensions: fromKinds('gzip'),
@@ -587,10 +660,18 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     }),
     defineViewer({
         id: 'geomap',
-        extensions: fromKinds('gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit'),
-        test: (name) => utils.isGeoMapFile(name),
+        extensions: fromKinds('gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit', 'geoExtra'),
+        test: (name) => utils.isGeoMapFile(name) || utils.isGeoTrackExtraFile(name),
         fromBytes: true,
+        sniff: { extensions: ['gml', 'obs', 'nav', 'sim', 'crs', 'apa'], test: (head, name) => sniffGeoExtra(head, name) },
         component: GeoMapPreview,
+    }),
+    defineViewer({
+        id: 'demgrid',
+        extensions: fromKinds('demGrid'),
+        test: (name) => utils.isDemGridFile(name),
+        sniff: { extensions: ['asc'], test: (head) => looksLikeAsciiGrid(head) },
+        component: DemPreview,
     }),
     defineViewer({
         id: 'url',

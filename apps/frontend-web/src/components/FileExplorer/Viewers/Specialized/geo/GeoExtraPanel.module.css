@@ -1,0 +1,99 @@
+.panel {
+  flex: none;
+  max-height: 46%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+  border-top: 1px solid var(--border-color);
+  background: var(--surface-color);
+  color: var(--text-primary);
+  font-size: var(--text-3);
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.noteIcon {
+  flex: none;
+  margin-top: 0.15em;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: var(--space-3) var(--space-6);
+  margin: 0;
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.factLabel {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.factValue {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.tableBlock {
+  min-width: 0;
+}
+
+.tableTitle {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-3);
+  display: flex;
+  gap: var(--space-4);
+  align-items: baseline;
+}
+
+.tableCount {
+  color: var(--text-muted);
+  font-weight: normal;
+  font-size: var(--text-2);
+}
+
+.tableScroll {
+  overflow-x: auto;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--text-2);
+}
+
+.cell {
+  text-align: left;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.headCell {
+  text-align: left;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+
+  color: var(--text-muted);
+  font-weight: normal;
+}

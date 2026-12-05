@@ -141,7 +141,7 @@ export const FILE_KIND_EXTENSIONS = {
     // Windows executables whose embedded icon is rendered by the thumbnail API
     // (see backend src/common/pe_icon.rs). Kept in sync with THUMBNAIL_EXECUTABLE_EXTENSIONS.
     executableIcon: ['exe'],
-    binary: ['bin', 'out', 'exe', 'so', 'dll', 'pyc', 'o', 'obj', 'elf', 'dat', 'class', 'hex'],
+    binary: ['bin', 'out', 'exe', 'so', 'dll', 'o', 'obj', 'elf', 'dat', 'class', 'hex'],
     dicom: ['dcm'],
     netpbm: ['pbm', 'pgm', 'ppm', 'pnm'],
     unity: [
@@ -275,6 +275,33 @@ export const FILE_KIND_EXTENSIONS = {
     retroImage: [
         'qoi', 'pcx', 'sgi', 'rgb', 'rgba', 'bw', 'ras', 'sun', 'pict', 'pct', 'iff', 'pi', 'mag', 'mki',
         'pic', 'farbfeld', 'ff', 'pfm', 'cin', 'dpx', 'ase', 'aseprite', 'pyxel', 'piskel',
+    ],
+    // P3: genomics. `.vcf` alone is a vCard, so only the gzipped form and BCF are here. `.bw` (bigWig, shared
+    // with SGI images), `.bb`, `.maf` and `.sto` are shared; the viewer sniffs.
+    genomicsVariant: ['vcf.gz', 'bcf'],
+    genomicsTrack: ['bed', 'bedgraph', 'wig', 'bigwig', 'bigbed', 'bb', 'bw', 'gff', 'gff3', 'gtf'],
+    phylogeny: ['nwk', 'newick', 'nhx', 'phyloxml', 'nex', 'nexus'],
+    msaAlignment: ['aln', 'clustal', 'sto', 'stockholm', 'maf', 'msf'],
+    // P4: instrument signals and waveforms. `.spc` (SNES music) and `.las` (LiDAR) are shared; the viewer sniffs.
+    signalSanger: ['ab1', 'abi', 'scf'],
+    signalFcs: ['fcs', 'lmd'],
+    signalJcamp: ['jdx', 'dx', 'jcamp'],
+    signalSpc: ['spc'],
+    signalSeismic: ['mseed', 'miniseed', 'seed', 'sac', 'segy', 'sgy'],
+    signalWellLog: ['las'],
+    // P6: maps and tracks beyond GPX/KML. `.gml`, `.obs`, `.nav`, `.sim`, `.crs`, `.apa` and `.asc` are shared; the viewer sniffs.
+    geoExtra: [
+        'igc', 'tcx', 'crs', 'pwx', 'hrm', 'nmea', 'nmea0183', 'ubx', 'ais', 'wkt', 'wkb', 'ewkb', 'city.json', 'citygml',
+        'gml', 'sim', 'sima', 'apa', 'fgb', 'tle', '3le', 'omm', 'oem', 'rinex', 'rnx', 'obs', 'nav', 'sp3',
+    ],
+    demGrid: ['hgt', 'bil', 'flt', 'asc'],
+    // P16: development, build and profile artifacts. `.info` and `.tap` are shared; the viewer sniffs.
+    profile: ['cpuprofile', 'heapprofile', 'pprof', 'pb.gz'],
+    coverage: ['lcov', 'gcov', 'jacoco', 'info'],
+    testReport: ['junit', 'trx', 'tap'],
+    devArtifact: [
+        'spdx', 'cdx.json', 'sbom', 'js.map', 'css.map', 'sourcemap', 'openapi', 'swagger', 'asyncapi', 'graphql', 'gql',
+        'tfstate', 'evtx', 'pyc', 'pyo', 'luac', 'beam', 'heapsnapshot',
     ],
     // Statistical / columnar data tables. `.sav` is also a game's save file; the viewer sniffs.
     dataTable: ['avro', 'dbf', 'sav', 'zsav', 'por', 'sas7bdat', 'xpt', 'dta', 'arff', 'tsv', 'psv', 'ssv', 'fwf'],

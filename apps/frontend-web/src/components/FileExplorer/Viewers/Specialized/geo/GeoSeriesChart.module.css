@@ -1,0 +1,57 @@
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-5);
+}
+
+.chart {
+  margin: 0;
+  min-width: 0;
+}
+
+.chartCaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-2);
+}
+
+.swatch {
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: var(--radius-1);
+}
+
+.chartRange {
+  color: var(--text-muted);
+}
+
+.chartReadout {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.chartSvg {
+  width: 100%;
+  height: 6rem;
+  display: block;
+  touch-action: none;
+}
+
+.axis {
+  stroke: var(--border-color);
+  stroke-width: 1;
+}
+
+.cursor {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.chartAxisLabels {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}

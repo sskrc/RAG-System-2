@@ -309,6 +309,21 @@ export const isEdfFile = (name: string) => hasKind(name, 'edf');
 
 export const isRetroImageFile = (name: string) => hasKind(name, 'retroImage');
 
+export const isGenomicsVariantFile = (name: string) => hasKind(name, 'genomicsVariant');
+export const isGenomicsTrackFile = (name: string) => hasKind(name, 'genomicsTrack');
+export const isPhylogenyFile = (name: string) => hasKind(name, 'phylogeny');
+export const isMsaAlignmentFile = (name: string) => hasKind(name, 'msaAlignment');
+// `.spc` and `.las` are shared with other formats: the registry row's sniff decides those.
+export const isSignalPlotFile = (name: string) =>
+    hasKind(name, 'signalSanger') || hasKind(name, 'signalFcs') || hasKind(name, 'signalJcamp') || hasKind(name, 'signalSeismic')
+    || hasKind(name, 'signalSpc') || hasKind(name, 'signalWellLog');
+export const isGeoTrackExtraFile = (name: string) => hasKind(name, 'geoExtra');
+export const isDemGridFile = (name: string) => hasKind(name, 'demGrid');
+export const isProfileFile = (name: string) => hasKind(name, 'profile');
+export const isCoverageFile = (name: string) => hasKind(name, 'coverage');
+export const isTestReportFile = (name: string) => hasKind(name, 'testReport');
+export const isDevArtifactFile = (name: string) => hasKind(name, 'devArtifact');
+
 export const isDataTableFile = (name: string) => hasKind(name, 'dataTable');
 
 export const isBinaryJsonFile = (name: string) => hasKind(name, 'binaryJson');

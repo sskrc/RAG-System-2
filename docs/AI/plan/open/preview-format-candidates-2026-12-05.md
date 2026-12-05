@@ -39,10 +39,10 @@
 | --- | --- | --- | --- | --- | --- |
 | P1 生体信号 | BrainVision・GDF・XDF・WFDB・ISHNE | EDF ビューアに読み手を足す | 1 | 取り込み済み (12-05)。WFDB 形式 8/310/311・複数セグメント・BrainVision ASCII・GDF のビット詰めは未対応 | 本物: BrainVision・GDF・XDF・WFDB / 自作のみ: ISHNE |
 | P2 医用ボリューム | NRRD・MetaImage・GIFTI・TrackVis/MRtrix | NIfTI ビューアに足す・3D | 3 | 未 | — |
-| P3 ゲノム | VCF.gz/BCF・BED/WIG/bigWig・GFF/GTF・系統樹・アライメント | 新 | 2 | 未 | — |
-| P4 スペクトル・波形 | AB1/SCF・FCS・JCAMP・GRAMS SPC・地震波形・検層 LAS | 新 | 2 | 未 | — |
+| P3 ゲノム | VCF.gz/BCF・BED/WIG/bigWig・GFF/GTF・系統樹・アライメント | 新 | 2 | 取り込み済み (12-05) | 本物: VCF.gz・BCF・bigWig・bigBed・BED・bedGraph・WIG・GFF3・GTF・Newick・PhyloXML・NEXUS・Clustal・Stockholm・MSF・MAF / 自作のみ: NHX |
+| P4 スペクトル・波形 | AB1/SCF・FCS・JCAMP・GRAMS SPC・地震波形・検層 LAS | 新 | 2 | 取り込み済み (12-05)。DLIS・miniSEED 3・SEG-Y の可変長トレースは無し | 本物: AB1・FCS・JCAMP・SPC・miniSEED・SAC・SEG-Y・LAS / 自作のみ: SCF |
 | P5 化学・物理 | VASP/XSF/QE・化学構造式 (CDXML/MRV/RXN/SMILES)・SBML・VOTable・HepMC/LHE/SLHA | 分子ビューアに足す・新 | 3 | 未 | — |
-| P6 地図・軌跡 | TLE/OEM・RINEX/NMEA/UBX・DEM・CityGML/CityJSON・WKT/WKB・IGC・TCX ほか・SIMA・AIS・FlatGeobuf | 地図ビューアに足す | 2 | 未 | — |
+| P6 地図・軌跡 | TLE/OEM・RINEX/NMEA/UBX・DEM・CityGML/CityJSON・WKT/WKB・IGC・TCX ほか・SIMA・AIS・FlatGeobuf | 地図ビューアに足す | 2 | 取り込み済み (12-05)。軌道は SGP4 でなく二体+J2 の近似 (画面に明記)・GML はポリゴンだけ・RINEX v2 の航法はヘッダだけ | 本物: IGC・NMEA・AIS・TCX・HRM・TLE・OMM JSON・OEM・SP3・CityJSON・FlatGeobuf・BIL/FLT/ASC / 自作のみ: HGT・WKT/WKB・UBX・SIMA・RINEX v3・OMM XML・CityGML |
 | P7a 3D モデル | MQO・X・MD2/MD3/MD5/IQM/B3D/MS3D・OFF/SMF/MSH・AMF・VTK XML・IES/LDT | 3D ビューアに足す | 3 | 未 | — |
 | P7b 3D その他 | BVH/AMC/C3D・Gaussian Splatting・IGES/BRep/FCStd (occt) | 新・STEP ビューアに足す | 4 | 未 | — |
 | P8a 画像の復号 | QOI・PCX/SGI/RAS/IFF/PICT・日本のレトロ PC 画像・farbfeld/PFM/DPX/CIN・Aseprite・Pyxel/Piskel | 新 | 1 | 取り込み済み (12-05)。Q0/Q4・MAGIC の .pic・GAL・EDGE は復号しない | 本物: QOI・PCX・SGI・RAS・DPX・farbfeld・PICT 24bit・IFF ILBM・Aseprite・CIN・PFM / 自作のみ: MAG・MAKI・Pi・Piskel・Pyxel・PICT の索引色と JPEG・IFF PBM/EHB |
@@ -55,7 +55,7 @@
 | P13 文書 | RST・Org・Wiki/man・Texinfo/DocBook・文献・ENEX・Obsidian Canvas・OPML/マインドマップ・AbiWord・XPS・HWPX | 新 | 5 | 未 | — |
 | P14 図・グラフ | GraphML/GEXF/GML/Pajek/Cytoscape/yEd・Dia・WaveDrom・Ditaa | 新 | 5 | 未 | — |
 | P15 データ | Avro・dBase・SPSS・SAS・Stata・ARFF・MessagePack/CBOR/BSON・TSV/PSV・Tableau | 新 (表) | 1 | 取り込み済み (12-05)。ORC・Ion・Smile・FlexBuffers は無し | 本物: Avro・dBase・SPSS・SAS・Stata / 自作のみ: ARFF・TSV/PSV/FWF・MessagePack・CBOR・BSON・UBJSON・Tableau・dBase の .dbt と Shift_JIS・SAS RDC |
-| P16 開発 | V8 プロファイル・pprof・カバレッジ・試験結果・SBOM・Source Map・OpenAPI/GraphQL・Terraform・EVTX・バイトコード | 新 | 2 | 未 | — |
+| P16 開発 | V8 プロファイル・pprof・カバレッジ・試験結果・SBOM・Source Map・OpenAPI/GraphQL・Terraform・EVTX・バイトコード | 新 | 2 | 取り込み済み (12-05)。gcda/gcno・tfplan・旧 EVT・retained size は無し | 本物: cpuprofile・heapprofile・pprof・lcov・gcov・JUnit・CycloneDX・SPDX tag-value・Source Map・OpenAPI・AsyncAPI・GraphQL・EVTX・pyc / 自作のみ: JaCoCo・TRX・TAP・tfstate・luac・beam・heapsnapshot |
 | P17 セキュリティ・通信 | PKCS#12/JKS・CRL/PKCS#7・OpenPGP・PuTTY/known_hosts・JWT・KeePass・VPN・ショートカット・YARA/Sigma・Fiddler/Charles・WARC・HL7/CDA・TNEF・DNS ゾーン | 証明書・HAR に足す・新 | 3 | 未 | — |
 | P18 ゲームの資産 | Godot・Tiled/LDtk・WAD/BSP/VPK/VTF・NBT/schematic・ROM パッチ・TAS・PICO-8/TIC-80・仮想マシンの設定・レトロのディスクイメージ | 新 | 5 | 未 | — |
 | P19a 盤上のゲーム | チェス・囲碁・将棋・麻雀・クロスワード | 新 | 1 | 取り込み済み (12-05)。KIF/KI2 の変化手順は件数だけ | 本物: PGN・NGF・KI2・CSA・JKF・天鳳 mjlog・PUZ・IPUZ・JPZ / 自作のみ: KIF・FEN/EPD・SFEN/USI・天鳳 JSON・SGF・GIB・UGF・mjai |

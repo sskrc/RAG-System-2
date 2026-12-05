@@ -152,12 +152,14 @@ describe('viewer registry index', () => {
         expect(shared).toMatchInlineSnapshot(`
           [
             "brd: eda-ecad > eda-xschem",
+            "bw: genomics-track > retro-image",
             "ccs: cevioTalk > vocaloid",
             "dmf: fm-music > tracker",
             "lbr: eda-ecad > eda-xschem",
             "lib: eda-ecad > eda-xschem",
             "net: eda-ecad > eda-xschem",
             "sch: eda-ecad > eda-xschem",
+            "spc: signalPlot > fm-music",
             "sym: eda-ecad > eda-xschem",
             "x3d: x3d > 3d",
           ]
@@ -272,7 +274,8 @@ describe('FM music extensions', () => {
         const claimed: string[] = [];
         for (const extension of [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared]) {
             for (const viewer of viewerCandidates(`song.${extension}`)) {
-                if (viewer.id !== 'fm-music' && !(extension === 'dmf' && viewer.id === 'tracker')) claimed.push(`${extension}:${viewer.id}`);
+                // `.spc` is also GRAMS' spectrum: signalPlot takes it only when its sniff says so, and an SNES file goes on to fm-music
+                if (viewer.id !== 'fm-music' && !(extension === 'dmf' && viewer.id === 'tracker') && !(extension === 'spc' && viewer.id === 'signalPlot')) claimed.push(`${extension}:${viewer.id}`);
             }
         }
         expect(claimed).toEqual([]);

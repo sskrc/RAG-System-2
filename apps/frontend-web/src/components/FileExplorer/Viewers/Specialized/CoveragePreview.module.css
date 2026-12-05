@@ -1,0 +1,104 @@
+.split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.files {
+  flex: 1 1 50%;
+  min-width: 0;
+  overflow: auto;
+}
+
+.detail {
+  flex: 1 1 50%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-color);
+}
+
+.detailScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.fileName {
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.meter {
+  display: block;
+  min-width: var(--space-12);
+  height: var(--space-2);
+  background: var(--border-hairline);
+  border-radius: var(--radius-1);
+  overflow: hidden;
+}
+
+.meterFill {
+  display: block;
+  height: 100%;
+}
+
+.good {
+  background: var(--success);
+}
+
+.fair {
+  background: var(--warning);
+}
+
+.poor {
+  background: var(--danger);
+}
+
+.line {
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  white-space: pre;
+}
+
+.lineNo {
+  flex: none;
+  min-width: var(--space-12);
+  padding: 0 var(--space-3);
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.lineCount {
+  flex: none;
+  min-width: var(--space-12);
+  padding: 0 var(--space-3);
+  text-align: right;
+}
+
+.hit {
+  background: var(--success-soft);
+}
+
+.miss {
+  background: var(--danger-soft);
+}
+
+.noCode {
+  color: var(--text-muted);
+}
+
+.lineText {
+  padding-left: var(--space-3);
+}
+
+.fnTitle {
+  padding: var(--space-2) var(--space-4);
+  font-weight: var(--weight-semibold);
+}

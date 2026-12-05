@@ -1,0 +1,128 @@
+.shell {
+  min-height: 20rem;
+}
+
+.header {
+  flex-direction: row;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-3);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-3) var(--space-6);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.legend {
+  flex: none;
+  width: 10rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-left: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  overflow-y: auto;
+}
+
+.legendBar {
+  flex: 1;
+  min-height: 8rem;
+  width: 1.5rem;
+  align-self: center;
+  border-radius: var(--radius-3);
+  border: 1px solid var(--border-color);
+}
+
+.legendValue {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.legendTitle {
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.legendFact {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.mapWrap {
+  position: absolute;
+  inset: 0;
+}
+
+.map {
+  position: absolute;
+  inset: 0;
+}
+
+.tile {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tilesMissing {
+  position: absolute;
+  inset: auto 0 0 0;
+}
+
+.opacity {
+  position: absolute;
+  left: var(--space-5);
+  bottom: var(--space-5);
+}
