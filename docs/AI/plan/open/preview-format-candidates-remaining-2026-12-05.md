@@ -14,3 +14,7 @@
 | R4 | **既存の G-code ビューアが切削の G-code を描かない**: 押し出し (E) の無い移動を「移動」として隠すので、`nc`・`ngc` の切削のファイルが空に見える (P9a で見つけた。`.cnc`・`.tap` は回路のビューアへ回した) | 未 |
 | R5 | **束の中で省いた変種** (各束の「状態」の欄、done の文書): WFDB の形式 8/310/311・Q0/Q4・ORC・DLIS・miniSEED 3・旧 EVT・gcda・tfplan・HUS/VIP の刺繍・CTB v4 以降の層・.clr・.pwmo・.goo・バイナリの DirectX・md5anim・NRRD の bzip2・.logicdata・Vegas・HCA の復号・Wwise の Vorbis・.gig の再生・BMS の #RANDOM・WaveDrom の reg・BSD mdoc の man・XPS のフォント・C3D のアナログ・ksplat の圧縮・.scn・PICO-8 の pxa・PKCS#12 の旧 PBE ほか | 未 |
 | R6 | **衛星軌道を SGP4 にする** (いまは二体 + J2 の近似で、画面に近似と出している) | 未 |
+| R7 | **各ビューアを一度描く** (Claude ができる確かめ): 約 70 のビューアは一度もマウントしていない (TTML・FCStd の木・Splat のシェーダはパーサも node で流せていない)。e2e の台本 (`apps/frontend-web/e2e/`) か CDP の模擬で、ビューア 1 つに見本 1 つ (`~/preview-samples-2026-12-05/`) を開いて、エラーにならず何かが描かれるかを撮る。本番の vite build も一度通す | 未 |
+| R8 | **テキスト形式がエディタで直せなくなった**: Registry の行が取ったテキスト形式 (`.tsv` `.psv` `.rst` `.org` `.bib` `.graphql` `.gql` `.tscn` `.tres` `.ged` `.pgn` `.wkt` `.dtsi` `.cook` `.chordpro` `.mml` など) は、前はエディタで開いて保存できた。オーバーレイに「テキストで開く」の汎用の道が無い。直し方は利用者の判断待ち (汎用の切り替えを足す・テキスト形式は行から外す・今のまま) | 利用者の判断待ち |
+| R9 | **中身で分けきれていない拡張子**: `.key` は Keynote (zip) と PEM の秘密鍵が重なる (`archiveRoute.test` が先頭を読まずに Keynote と決める前提なので、sniff を足すと試験の前提が変わる)。FPGA のビットストリーム・刺繍の `.dst`・DAW のプロジェクトは署名が弱く、sniff を書いていない | 未 (`.key` は利用者の判断待ち) |
+

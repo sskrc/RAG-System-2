@@ -16,20 +16,25 @@ import {
 } from './Specialized/gameAsset/sniff';
 import { looksLikeAbcScore } from './Specialized/abcScore/abcSniff';
 import { BIOSIGNAL_SHARED_EXTENSIONS, sniffBiosignal } from './Specialized/edf/biosignalSniff';
-import { looksLikeRetroImage } from './Image/retro/sniff';
+import { looksLikeRetroImage, RETRO_IMAGE_SNIFF_EXTENSIONS } from './Image/retro/sniff';
 import { looksLikeSpssSav } from './Specialized/dataTable/spssCommon';
 import { looksLikeBigTrack, looksLikeAlignmentFile } from './Specialized/genomics/sniff';
 import { isGramsSpc, isLasWellLog } from './Specialized/signalPlot/sniff';
 import { sniffGeoExtra } from './Specialized/geo';
 import { looksLikeAsciiGrid } from './Specialized/geo/dem';
 import { looksLikePgpArmor } from './Specialized/secureData/pgp';
+import {
+    looksLikeCanDbc, looksLikeClinicalDocument, looksLikeFreeMind, looksLikeGCodeText, looksLikeKeePass1,
+    looksLikeMagicaVoxel, looksLikeMavlinkLog, looksLikeMelcoEmbroidery, looksLikeMusicMml, looksLikeOpenIoc,
+    looksLikePacketCapture, looksLikePdbText, looksLikeResinCtb, looksLikeTrackerModule, looksLikeTrackVis,
+} from './Specialized/headSniff';
 import { MODEL3D_SHARED_EXTENSIONS, sniffModel3d } from './Specialized/model3d/sniff';
 import { sniffLcov } from './Specialized/devArtifact/coverage';
 import { sniffTap } from './Specialized/devArtifact/testReport';
 import { looksLikeManPage } from './Specialized/docMarkup/roff';
 import { looksLikeHobbyData } from './Specialized/hobbyData/sniff';
 import { looksLikeSwatchFile } from './Specialized/palette/sniff';
-import { looksLikeNesPalette } from './Specialized/tile/sniff';
+import { sniffTile, TILE_SNIFF_EXTENSIONS } from './Specialized/tile/sniff';
 import { looksLikeCubeLut } from './Specialized/lut/parse';
 import { looksLikeSmiles } from './Specialized/chemDraw/sniff';
 import { sniffCaption, sniffRhythmChart } from './Specialized/chartScore/sniff';
@@ -399,8 +404,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'retro-image',
         extensions: fromKinds('retroImage'),
         test: (name) => utils.isRetroImageFile(name),
-        // `.bw` is also bigWig and `.ase` Adobe's swatch file: only a file that decodes as an image is this viewer's
-        sniff: { extensions: ['bw', 'ase'], test: looksLikeRetroImage },
+        // `.bw` is also bigWig, `.ase` Adobe's swatch file, and `.pic` / `.pi` / `.ff` / `.rgb` anything: only a file with the format's mark is this viewer's
+        sniff: { extensions: [...RETRO_IMAGE_SNIFF_EXTENSIONS], test: looksLikeRetroImage },
         component: RetroImagePreview,
     }),
     defineViewer({
@@ -419,6 +424,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'embroidery',
         extensions: fromKinds('embroidery'),
         test: (name) => utils.isEmbroideryFile(name),
+        // `.exp` is also MSVC's export file (a COFF object) and `.xxx` can be anything: only a file that is neither COFF, `ar` nor text is Melco's
+        sniff: { extensions: ['exp', 'xxx'], test: looksLikeMelcoEmbroidery },
         component: EmbroideryPreview,
     }),
     defineViewer({
@@ -465,7 +472,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'tile-graphics',
         extensions: fromKinds('tileGraphics'),
         test: (name) => utils.isTileGraphicsFile(name),
-        sniff: { extensions: ['pal'], test: (head) => looksLikeNesPalette(head) },
+        // `.pal` is also a RIFF / JASC palette and `.chr` a Borland BGI font: the head tells them apart
+        sniff: { extensions: [...TILE_SNIFF_EXTENSIONS], test: sniffTile },
         component: TilePreview,
     }),
     // before the code editor's volume preview: `.cube` is a LUT here when it has LUT_*_SIZE, a Gaussian cube there when it does not
@@ -480,6 +488,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'slice-file',
         extensions: fromKinds('sliceFile'),
         test: (name) => utils.isSliceFile(name),
+        // `.ctb` is also an AutoCAD plot style table
+        sniff: { extensions: ['ctb'], test: looksLikeResinCtb },
         component: SlicePreview,
     }),
     defineViewer({
@@ -600,8 +610,11 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'automotive',
         extensions: fromKinds('automotive'),
         test: (name) => utils.isAutomotiveFile(name),
-        // `.trc` (other trace formats) and `.asc` (LTspice / DEM / PGP): only a PEAK trace or a Vector ASCII log is this viewer's
-        sniff: { extensions: ['trc', 'asc'], test: (head, name) => (/\.trc$/i.test(name) ? looksLikePeakTrace(head) : looksLikeVectorAsc(head)) },
+        // `.trc` (other trace formats), `.asc` (LTspice / DEM / PGP) and `.dbc` (Visual FoxPro): only a PEAK trace, a Vector ASCII log or a CAN database in text is this viewer's
+        sniff: {
+            extensions: ['trc', 'asc', 'dbc'],
+            test: (head, name) => (/\.trc$/i.test(name) ? looksLikePeakTrace(head) : /\.dbc$/i.test(name) ? looksLikeCanDbc(head) : looksLikeVectorAsc(head)),
+        },
         component: AutomotivePreview,
     }),
     defineViewer({
@@ -616,6 +629,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'flightLog',
         extensions: fromKinds('flightLog'),
         test: (name) => utils.isFlightLogFile(name),
+        // `.tlog` is also a plain log: only an 8-byte time and a MAVLink packet start (0xFE / 0xFD) is this viewer's
+        sniff: { extensions: ['tlog'], test: looksLikeMavlinkLog },
         component: FlightLogPreview,
     }),
     defineViewer({
@@ -644,6 +659,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'score-table',
         extensions: fromKinds('scoreTable'),
         test: (name) => utils.isScoreTableFile(name),
+        // `.mml` is also MathML (XML)
+        sniff: { extensions: ['mml'], test: looksLikeMusicMml },
         component: ScoreTablePreview,
     }),
     defineViewer({
@@ -713,6 +730,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'tracker',
         extensions: fromKinds('trackerAudio'),
         test: (name) => utils.isTrackerAudioFile(name),
+        // `.mod` is also `go.mod` and Modula-2 source: a tracker module is binary
+        sniff: { extensions: ['mod'], test: looksLikeTrackerModule },
         component: TrackerPlayer,
     }),
     defineViewer({
@@ -744,6 +763,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'vox',
         extensions: fromKinds('vox'),
         test: (name) => utils.isVoxFile(name),
+        // `.vox` is also Dialogic ADPCM audio: MagicaVoxel starts `VOX `
+        sniff: { extensions: ['vox'], test: looksLikeMagicaVoxel },
         component: VoxPreview,
         takes: ['view'],
         props: (c) => ({ view: c.openAt?.view, still: c.still }),
@@ -871,6 +892,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'tractography',
         extensions: fromKinds('tractography'),
         test: (name) => utils.isTractographyFile(name),
+        // `.trk` is also other track files: TrackVis starts `TRACK` and has a 1000-byte header
+        sniff: { extensions: ['trk'], test: looksLikeTrackVis },
         component: TractographyPreview,
     }),
     defineViewer({
@@ -904,12 +927,16 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('molecule'),
         fileNames: fileNamesOfKinds('molecule'),
         test: (name) => utils.isMoleculeFile(name),
+        // `.pdb` is also an MSVC program database and a Palm database (binary)
+        sniff: { extensions: ['pdb'], test: looksLikePdbText },
         component: MoleculePreview,
     }),
     defineViewer({
         id: 'pcap',
         extensions: fromKinds('pcap'),
         test: (name) => utils.isPcapFile(name),
+        // `.cap` is also NetMon / Airodump captures: only a pcap or pcapng header is this viewer's
+        sniff: { extensions: ['cap'], test: looksLikePacketCapture },
         fromBytes: true,
         component: PcapPreview,
     }),
@@ -1074,7 +1101,11 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: [...fromKinds('secureData'), 'asc'],
         fileNames: fileNamesOfKinds('secureData'),
         test: (name) => utils.isSecureDataFile(name) || name.toLowerCase().endsWith('.asc'),
-        sniff: { extensions: ['asc'], test: (head) => looksLikePgpArmor(head) },
+        // `.ioc` is also STM32CubeMX's text and `.kdb` anything: only OpenIOC XML and KeePass 1's signature are this viewer's
+        sniff: {
+            extensions: ['asc', 'ioc', 'kdb'],
+            test: (head, name) => (/\.ioc$/i.test(name) ? looksLikeOpenIoc(head) : /\.kdb$/i.test(name) ? looksLikeKeePass1(head) : looksLikePgpArmor(head)),
+        },
         component: SecureDataPreview,
     }),
     defineViewer({
@@ -1088,6 +1119,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('healthMessage'),
         fileNames: fileNamesOfKinds('healthMessage'),
         test: (name) => utils.isHealthMessageFile(name),
+        // `.cda` is also a CD Audio shortcut (RIFF `CDDA`)
+        sniff: { extensions: ['cda'], test: looksLikeClinicalDocument },
         component: MessagePreview,
     }),
     defineViewer({
@@ -1150,6 +1183,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'mindMap',
         extensions: fromKinds('mindMap'),
         test: (name) => utils.isMindMapFile(name),
+        // `.mm` is also Objective-C++: only `<map version=...` is FreeMind's
+        sniff: { extensions: ['mm'], test: looksLikeFreeMind },
         component: MindMapPreview,
     }),
     defineViewer({
@@ -1172,6 +1207,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'gcode',
         extensions: fromKinds('gCode'),
         test: (name) => utils.isGCodeFile(name),
+        // `.nc` is also NetCDF
+        sniff: { extensions: ['nc'], test: looksLikeGCodeText },
         component: GCodeViewer,
     }),
     defineViewer({
