@@ -133,6 +133,8 @@ export const FILE_KIND_EXTENSIONS = {
     threeD: [
         'glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', '3ds', '3mf', 'usdz', 'x3d', 'dae', 'pcd',
         'xyz', 'vtk', 'wrl', 'vrm',
+        // FreeSurfer surfaces; `.annot` and `.curv` are shared, the 3D sniff takes them by their head.
+        'pial', 'inflated', 'smoothwm', 'sphere', 'annot', 'curv',
         // P7a: `.amf` is a tracker module too (`trackerAudio`), so its 3D row is `amf3d` in the Registry; `.x`, `.off`, `.smf` and `.msh` are sniffed there.
         'mqo', 'mqoz', 'x', 'md2', 'md3', 'md5mesh', 'iqm', 'b3d', 'ms3d', 'off', 'smf', 'msh',
         'vtu', 'vtp', 'vti', 'vtr', 'vts', 'vtm', 'pvd', 'gii',
@@ -171,7 +173,8 @@ export const FILE_KIND_EXTENSIONS = {
     vector: ['bval', 'bvec'],
     volume: ['cube'],
     cad: ['stp', 'step', 'iges', 'igs', 'brep', 'brp', 'fcstd'],
-    motionCapture: ['bvh', 'amc', 'c3d'],
+    // `.trc` is also a Vector CAN trace and `.sto` a Stockholm alignment: the viewer's sniff (OpenSim's headers) takes them first.
+    motionCapture: ['bvh', 'amc', 'c3d', 'trc', 'mot', 'sto', 'osim'],
     splat: ['splat', 'ksplat', 'spz'],
     docMarkup: ['rst', 'rest', 'org', 'wiki', 'mediawiki', 'textile', 'creole', 'pod', 'man', 'texi', 'texinfo', 'docbook', 'dbk', 'abw', 'zabw', 'hwpx', 'enex'],
     manSection: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
@@ -289,9 +292,11 @@ export const FILE_KIND_EXTENSIONS = {
     fits: ['fits', 'fts'],
     // NIfTI brain volumes, also gzipped (the viewer inflates them itself), and
     // NRRD / MetaImage volumes, which the same three-plane viewer reads.
-    nifti: ['nii', 'nii.gz', 'nrrd', 'nhdr', 'mha', 'mhd'],
+    nifti: ['nii', 'nii.gz', 'nrrd', 'nhdr', 'mha', 'mhd', 'mgh', 'mgz'],
     // Diffusion-MRI streamlines (TrackVis / MRtrix).
     tractography: ['trk', 'tck'],
+    // Microscopy images and ophthalmic OCT. `.lif` is also a Life pattern, `.fda` a floppy image and `.fds` a fire simulation input or Famicom disk: the viewer sniffs.
+    microscopy: ['czi', 'lif', 'nd2', 'oib', 'e2e', 'fda', 'fds', 'xisf'],
     // Video / audio editing and compositing projects, as a timeline.
     projectTimeline: [
         'prproj', 'fcpxml', 'fcpxmld', 'edl', 'ale', 'otio', 'otioz', 'ymmp', 'kdenlive', 'mlt', 'osp',
@@ -326,7 +331,11 @@ export const FILE_KIND_EXTENSIONS = {
     pcap: ['pcap', 'pcapng', 'cap'],
     // European Data Format biosignals. `.bdf` is also a bitmap font; the
     // viewer sniffs for that.
-    edf: ['edf', 'bdf', 'vhdr', 'vmrk', 'eeg', 'gdf', 'xdf', 'hea', 'atr', 'ishne'],
+    edf: [
+        'edf', 'bdf', 'vhdr', 'vmrk', 'eeg', 'gdf', 'xdf', 'hea', 'atr', 'ishne',
+        // `.nex` is also a NEXUS tree (phylogeny); `.win` / `.win32` are WIN seismic: the viewer sniffs for them.
+        'fif', 'cnt', 'abf', 'smr', 'acq', 'plx', 'nex', 'nex5', 'scp', 'mfer', 'mwf', 'nirs', 'set', 'fdt', 'win', 'win32',
+    ],
     // Raster formats the browser cannot decode, read in the page (Image/retro).
     // `.bw` (bigWig) and `.ase` (Adobe ASEF) are shared; the viewer sniffs.
     retroImage: [
@@ -382,6 +391,13 @@ export const FILE_KIND_EXTENSIONS = {
         'igc', 'tcx', 'crs', 'pwx', 'hrm', 'nmea', 'nmea0183', 'ubx', 'ais', 'wkt', 'wkb', 'ewkb', 'city.json', 'citygml',
         'gml', 'sim', 'sima', 'apa', 'fgb', 'tle', '3le', 'omm', 'oem', 'rinex', 'rnx', 'obs', 'nav', 'sp3',
     ],
+    // Earth science and GIS. `.nc` / `.cdf` (NetCDF-3), `.las`, `.pts` / `.ptx`, `.mid`, `.tab` and `.qml` are shared: the viewer sniffs.
+    earthSci: [
+        'nc', 'cdf', 'grib', 'grib2', 'grb', 'grb2', 'bufr', 'las', 'e57', 'pts', 'ptx', 'tab', 'mid',
+        'lyrx', 'aprx', 'qgz', 'qgs', 'qml', 'qlr', 'bsb', 'kap',
+    ],
+    // Drawn on the map (GeoMap's extra path). `.osm`, `.000`, `.xml` (LandXML only) and `.mif` are shared: the viewer sniffs.
+    geoEarth: ['osm', 'osm.pbf', 'o5m', 'mif', 's57', 's101', '000', 'landxml', 'xml'],
     demGrid: ['hgt', 'bil', 'flt', 'asc'],
     // P17: keys, certificates, configs and rules; `.asc` is shared with demGrid (the viewer sniffs for a PGP armor), `.pub` is not taken.
     secureData: [

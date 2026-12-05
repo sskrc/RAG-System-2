@@ -12,10 +12,15 @@ import { readSima } from './sima';
 import { looksLikeFgb, readFgb } from './flatgeobuf';
 import { readOem, readOmm, readTle } from './orbit';
 import { readRinex } from './rinex';
+import { looksLikeLandXml, readLandXml } from '../earthSci/landxml';
+import { looksLikeMif, readMif } from '../earthSci/mif';
+import { readO5m, readOsmPbf, readOsmXml } from '../earthSci/osm';
+import { looksLikeIso8211, readS57 } from '../earthSci/s57';
 
 type GeoExtraKind =
     | 'igc' | 'tcx' | 'crs' | 'pwx' | 'hrm' | 'nmea' | 'ubx' | 'ais' | 'wkt' | 'wkb' | 'ewkb'
-    | 'cityjson' | 'citygml' | 'gml' | 'sima' | 'fgb' | 'tle' | '3le' | 'omm' | 'oem' | 'rinex';
+    | 'cityjson' | 'citygml' | 'gml' | 'sima' | 'fgb' | 'tle' | '3le' | 'omm' | 'oem' | 'rinex'
+    | 'osm' | 'osmpbf' | 'o5m' | 'mif' | 's57' | 'landxml';
 
 const BY_EXTENSION: Record<string, GeoExtraKind> = {
     igc: 'igc', tcx: 'tcx', crs: 'crs', pwx: 'pwx', hrm: 'hrm',
@@ -24,11 +29,13 @@ const BY_EXTENSION: Record<string, GeoExtraKind> = {
     sim: 'sima', sima: 'sima', apa: 'sima', fgb: 'fgb',
     tle: 'tle', '3le': '3le', omm: 'omm', oem: 'oem',
     rinex: 'rinex', rnx: 'rinex', obs: 'rinex', nav: 'rinex', sp3: 'rinex',
+    osm: 'osm', o5m: 'o5m', mif: 'mif', s57: 's57', s101: 's57', '000': 's57', landxml: 'landxml', xml: 'landxml',
 };
 
 const geoExtraKindOf = (filename: string): GeoExtraKind | null => {
     const lower = filename.toLowerCase();
     if (lower.endsWith('.city.json')) return 'cityjson';
+    if (lower.endsWith('.osm.pbf')) return 'osmpbf';
     const ext = lower.slice(lower.lastIndexOf('.') + 1);
     return BY_EXTENSION[ext] ?? null;
 };
@@ -59,6 +66,12 @@ export const readGeoExtra = (filename: string, bytes: Uint8Array): GeoExtra => {
         case 'omm': return readOmm(bytes);
         case 'oem': return readOem(bytes);
         case 'rinex': return readRinex(bytes, filename.toLowerCase().endsWith('.sp3') ? 'SP3' : 'RINEX');
+        case 'osm': return readOsmXml(bytes);
+        case 'osmpbf': return readOsmPbf(bytes);
+        case 'o5m': return readO5m(bytes);
+        case 'mif': return readMif(bytes);
+        case 's57': return readS57(bytes);
+        case 'landxml': return readLandXml(bytes);
         default: throw new Error('not a geo file');
     }
 };
@@ -80,6 +93,11 @@ export const sniffGeoExtra = (head: Uint8Array, filename: string): boolean => {
         case 'igc': return looksLikeIgc(head);
         case 'nmea': return looksLikeNmea(head);
         case 'fgb': return looksLikeFgb(head);
+        case 'osm': return /<osm[\s>]/.test(headText(head));
+        case 'osmpbf': return headText(head.subarray(0, 40)).includes('OSMHeader');
+        case 'mif': return looksLikeMif(head);
+        case 's57': return looksLikeIso8211(head);
+        case 'landxml': return looksLikeLandXml(head);
         default: return kind !== null;
     }
 };

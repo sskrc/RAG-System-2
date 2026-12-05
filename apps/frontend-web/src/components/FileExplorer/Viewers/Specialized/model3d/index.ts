@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { standardMaterial, zUpToYUp, type Model3dResult } from './build';
 import { parseB3d } from './b3d';
+import { loadCaeMesh } from './caeMesh';
 import { parseDirectX } from './directx';
 import { parseGifti } from './gifti';
+import { loadFreesurfer, SURFACE_EXTENSIONS } from './freesurfer';
 import { parseGmsh } from './gmsh';
 import { parseIqm } from './iqm';
 import { parseMd3 } from './md3';
@@ -18,7 +20,15 @@ import { parseVtk, type VtkContext } from './vtk';
 
 const asText = (buffer: ArrayBuffer): string => new TextDecoder('utf-8').decode(buffer);
 
-export async function loadModel3d(ext: string, buffer: ArrayBuffer, ctx: VtkContext): Promise<Model3dResult> {
+export interface Model3dContext extends VtkContext {
+    /** The file's own name (readers that find their neighbours by it). */
+    filename: string;
+}
+
+export async function loadModel3d(ext: string, buffer: ArrayBuffer, ctx: Model3dContext): Promise<Model3dResult> {
+    if (ext === 'annot' || ext === 'curv' || (SURFACE_EXTENSIONS as readonly string[]).includes(ext)) {
+        return loadFreesurfer(ext, buffer, ctx.filename, ctx.readSibling);
+    }
     switch (ext) {
         case 'mqo': return { object: parseMqo(buffer, false) };
         case 'mqoz': return { object: parseMqo(buffer, true) };
@@ -51,6 +61,7 @@ export async function loadModel3d(ext: string, buffer: ArrayBuffer, ctx: VtkCont
         case 'vtu': case 'vtp': case 'vti': case 'vtr': case 'vts': case 'vtm': case 'pvd':
             return parseVtk(buffer, ctx);
         case 'gii': return parseGifti(buffer);
+        case 'cas': case 'unv': case 'inp': case 'bdf': return loadCaeMesh(ext, buffer);
         default: throw new Error(`Unsupported format: .${ext}`);
     }
 }

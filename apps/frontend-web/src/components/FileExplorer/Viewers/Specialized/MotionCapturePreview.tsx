@@ -11,6 +11,10 @@ import { parseBvh } from './model3dExtra/bvh';
 import { acclaimMotion, parseAmc, parseAsf, type AmcMotion } from './model3dExtra/acclaim';
 import { parseC3d } from './model3dExtra/c3d';
 import { MOTION_COLORS } from './model3dExtra/palette';
+import { osimReport, parseMotionTable, parseOsim, parseTrc, sniffOpenSim, type MotionTable } from './model3dExtra/opensim';
+import ReportView from './ReportView';
+import OpenSimCurves from './OpenSimCurves';
+import type { Report } from './gameAsset/report';
 import { sampleFrames, type MotionData } from './model3dExtra/motion';
 import styles from './MotionCapturePreview.module.css';
 
@@ -27,7 +31,9 @@ const TABLE_ROWS = 400;
 
 type Loaded =
     | { kind: 'scene'; motion: MotionData; skeleton: string | null }
-    | { kind: 'angles'; amc: AmcMotion };
+    | { kind: 'angles'; amc: AmcMotion }
+    | { kind: 'curves'; table: MotionTable }
+    | { kind: 'model'; report: Report };
 
 type Result = { key: string; loaded?: Loaded; error?: string };
 
@@ -49,10 +55,17 @@ async function readSkeleton(urlOf: (name: string) => string, filename: string): 
     return null;
 }
 
-async function load(url: string, urlOf: (name: string) => string, filename: string): Promise<Loaded> {
+async function load(url: string, urlOf: (name: string) => string, filename: string, label: (key: string) => string): Promise<Loaded> {
     const ext = (filename.split('.').pop() ?? '').toLowerCase();
     const head = await fetchHead(url, MAX_BYTES);
     if (ext === 'c3d') return { kind: 'scene', motion: parseC3d(head.bytes).motion, skeleton: null };
+    if ((ext === 'trc' || ext === 'sto') && !sniffOpenSim(head.bytes, filename)) throw new Error('not an OpenSim file');
+    if (ext === 'trc') return { kind: 'scene', motion: parseTrc(decode(head.bytes)), skeleton: null };
+    if (ext === 'mot' || ext === 'sto') return { kind: 'curves', table: parseMotionTable(decode(head.bytes)) };
+    if (ext === 'osim') {
+        const text = decode(head.bytes);
+        return { kind: 'model', report: osimReport(parseOsim(text), label, filename.split('/').pop() ?? filename) };
+    }
     if (ext === 'amc') {
         const amc = parseAmc(decode(head.bytes));
         const asf = await readSkeleton(urlOf, filename);
@@ -281,20 +294,22 @@ const MotionCapturePreview: React.FC<MotionCapturePreviewProps> = ({ fileUuid, f
 
     useEffect(() => {
         let cancelled = false;
-        load(urls.contentUrl(fileUuid), (name) => urls.relativeAssetUrl(fileUuid, name), filename).then(
+        load(urls.contentUrl(fileUuid), (name) => urls.relativeAssetUrl(fileUuid, name), filename, (k) => t(`preview.opensim.${k}`)).then(
             (loaded) => { if (!cancelled) setResult({ key, loaded }); },
             (error: unknown) => { if (!cancelled) setResult({ key, error: error instanceof Error ? error.message : String(error) }); },
         );
         return () => { cancelled = true; };
-    }, [key, urls, fileUuid, filename]);
+    }, [key, urls, fileUuid, filename, t]);
 
     if (!result || result.key !== key) return <StatusPane tone="loading">{t('preview.model3dExtra.loading')}</StatusPane>;
     if (result.error !== undefined || !result.loaded) {
         return <StatusPane tone="error">{t('preview.model3dExtra.readFailed', { detail: result.error ?? '' })}</StatusPane>;
     }
-    return result.loaded.kind === 'scene'
-        ? <MotionScene motion={result.loaded.motion} skeleton={result.loaded.skeleton} />
-        : <AngleTable amc={result.loaded.amc} />;
+    const loaded = result.loaded;
+    if (loaded.kind === 'scene') return <MotionScene motion={loaded.motion} skeleton={loaded.skeleton} />;
+    if (loaded.kind === 'curves') return <OpenSimCurves table={loaded.table} />;
+    if (loaded.kind === 'model') return <ReportView filename={filename} report={loaded.report} />;
+    return <AngleTable amc={loaded.amc} />;
 };
 
 export default MotionCapturePreview;

@@ -382,6 +382,9 @@ export const isSignalPlotFile = (name: string) =>
     hasKind(name, 'signalSanger') || hasKind(name, 'signalFcs') || hasKind(name, 'signalJcamp') || hasKind(name, 'signalSeismic')
     || hasKind(name, 'signalSpc') || hasKind(name, 'signalWellLog');
 export const isGeoTrackExtraFile = (name: string) => hasKind(name, 'geoExtra');
+export const isGeoEarthFile = (name: string) => hasKind(name, 'geoEarth');
+export const isEarthSciFile = (name: string) => hasKind(name, 'earthSci');
+export const isMicroscopyFile = (name: string) => hasKind(name, 'microscopy');
 export const isDemGridFile = (name: string) => hasKind(name, 'demGrid');
 export const isProfileFile = (name: string) => hasKind(name, 'profile');
 export const isCoverageFile = (name: string) => hasKind(name, 'coverage');

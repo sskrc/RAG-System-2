@@ -626,5 +626,283 @@
   "viewer": "molecule-sim",
   "file": "dvb_ir.out",
   "path": "~/preview-samples-2026-12-05/Q3/dl/orca_dvb_ir.out"
+ },
+ {
+  "viewer": "edf",
+  "file": "test_raw.fif",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/test_raw.fif"
+ },
+ {
+  "viewer": "edf",
+  "file": "scan41_short.cnt",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/scan41_short.cnt"
+ },
+ {
+  "viewer": "edf",
+  "file": "14o08011_ic_pair.abf",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/14o08011_ic_pair.abf"
+ },
+ {
+  "viewer": "edf",
+  "file": "File_spike2_1.smr",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/File_spike2_1.smr"
+ },
+ {
+  "viewer": "edf",
+  "file": "physio-4.4.0.acq",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/physio-4.4.0.acq"
+ },
+ {
+  "viewer": "edf",
+  "file": "File_plexon_1.plx",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/File_plexon_1.plx"
+ },
+ {
+  "viewer": "edf",
+  "file": "File_neuroexplorer_1.nex",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/File_neuroexplorer_1.nex"
+ },
+ {
+  "viewer": "edf",
+  "file": "eeglab_data.set",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/eeglab_data.set",
+  "with": [
+   "/home/riichi/preview-samples-2026-12-05/Q1/dl/eeglab_data.fdt"
+  ]
+ },
+ {
+  "viewer": "edf",
+  "file": "Simple_Probe.nirs",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/Simple_Probe.nirs"
+ },
+ {
+  "viewer": "edf",
+  "file": "Example.scp",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/Example.scp"
+ },
+ {
+  "viewer": "motionCapture",
+  "file": "trial.trc",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/trial.trc"
+ },
+ {
+  "viewer": "motionCapture",
+  "file": "grf_run.mot",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/grf_run.mot"
+ },
+ {
+  "viewer": "motionCapture",
+  "file": "q.sto",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/q.sto"
+ },
+ {
+  "viewer": "motionCapture",
+  "file": "arm26.osim",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/arm26.osim"
+ },
+ {
+  "viewer": "motionCapture",
+  "file": "rajagopal.osim",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/rajagopal.osim"
+ },
+ {
+  "viewer": "motionCapture",
+  "file": "gait9dof18musc.osim",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/dl/gait9dof18musc.osim"
+ },
+ {
+  "viewer": "edf",
+  "file": "synthetic.mfer",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/src/synthetic.mfer"
+ },
+ {
+  "viewer": "edf",
+  "file": "synthetic.win",
+  "path": "/home/riichi/preview-samples-2026-12-05/Q1/src/synthetic.win"
+ },
+ {
+  "viewer": "nifti",
+  "file": "test.mgz",
+  "path": "~/preview-samples-2026-12-05/Q2/dl/test.mgz"
+ },
+ {
+  "viewer": "nifti",
+  "file": "lh.curv.fsaverage.mgz",
+  "path": "~/preview-samples-2026-12-05/Q2/dl/lh.curv.fsaverage.mgz"
+ },
+ {
+  "viewer": "3d",
+  "file": "lh.pial",
+  "path": "~/preview-samples-2026-12-05/Q2/src/lh.pial"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "s_3_t_1_c_3_z_5.czi",
+  "path": "~/preview-samples-2026-12-05/Q2/dl/s3.czi"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "mosaic_test.czi",
+  "path": "~/preview-samples-2026-12-05/Q2/dl/mosaic_test.czi"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "xz-example.lif",
+  "path": "~/preview-samples-2026-12-05/Q2/dl/xz-example.lif"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "BF007.nd2",
+  "path": "~/preview-samples-2026-12-05/Q2/dl/BF007.nd2"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "sample.oib",
+  "path": "~/preview-samples-2026-12-05/Q2/dl/sample.oib"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "NGC3372-zlib-16.1.xisf",
+  "path": "~/preview-samples-2026-12-05/Q2/dl/nzlib.xisf"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "self.fds",
+  "path": "~/preview-samples-2026-12-05/Q2/src/self.fds"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "self.e2e",
+  "path": "~/preview-samples-2026-12-05/Q2/src/self.e2e"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "self_rec.nc",
+  "path": "~/preview-samples-2026-12-05/Q4/src/self_rec.nc"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "cf_geog.nc",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/cf_geog.nc"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "era5.grib",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/era5.grib"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "gfs.grib2",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/gfs10p0.grib2"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "mrms.grib2",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/mrms.grib2"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "spatdiff.grb2",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/spatdiff.grb2"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "eccodes.bufr",
+  "path": "~/preview-samples-2026-12-05/Q4/src/eccodes-bufr4.bufr"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "simple.las",
+  "path": "~/preview-samples-2026-12-05/Q4/src/simple.las"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "bunny.e57",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/bunnyDouble.e57"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "self.pts",
+  "path": "~/preview-samples-2026-12-05/Q4/src/self.pts"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "self.ptx",
+  "path": "~/preview-samples-2026-12-05/Q4/src/self.ptx"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "first_table.tab",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/first_table.tab"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "small.mid",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/small.mid"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "self.lyrx",
+  "path": "~/preview-samples-2026-12-05/Q4/src/self.lyrx"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "self.aprx",
+  "path": "~/preview-samples-2026-12-05/Q4/src/self.aprx"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "test_project.qgs",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/test_project.qgs"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "self.qgz",
+  "path": "~/preview-samples-2026-12-05/Q4/src/self.qgz"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "graduated.qml",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/graduated.qml"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "broken.qlr",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/broken.qlr"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "australia4c.kap",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/australia4c.kap"
+ },
+ {
+  "viewer": "geomap",
+  "file": "test.osm",
+  "path": "~/preview-samples-2026-12-05/Q4/src/test.osm"
+ },
+ {
+  "viewer": "geomap",
+  "file": "test.osm.pbf",
+  "path": "~/preview-samples-2026-12-05/Q4/src/test.osm.pbf"
+ },
+ {
+  "viewer": "geomap",
+  "file": "self.o5m",
+  "path": "~/preview-samples-2026-12-05/Q4/src/self.o5m"
+ },
+ {
+  "viewer": "geomap",
+  "file": "small.mif",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/small.mif"
+ },
+ {
+  "viewer": "geomap",
+  "file": "s57.000",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/s57.000"
+ },
+ {
+  "viewer": "geomap",
+  "file": "self.landxml",
+  "path": "~/preview-samples-2026-12-05/Q4/src/self.landxml"
  }
 ]

@@ -31,7 +31,9 @@ export class EdfError extends Error {
 }
 
 /** `edf` / `bdf` are read here; the rest are the readers of biosignal.ts, which fill the same model. */
-export type EdfFlavor = 'edf' | 'bdf' | 'brainvision' | 'gdf' | 'xdf' | 'wfdb' | 'ishne';
+export type EdfFlavor =
+    | 'edf' | 'bdf' | 'brainvision' | 'gdf' | 'xdf' | 'wfdb' | 'ishne'
+    | 'fif' | 'cnt' | 'abf' | 'smr' | 'acq' | 'plexon' | 'nex' | 'scp' | 'mfer' | 'nirs' | 'eeglab' | 'win';
 
 export interface EdfSignal {
     index: number;

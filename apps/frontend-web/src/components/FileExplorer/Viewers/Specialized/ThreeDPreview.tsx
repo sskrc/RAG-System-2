@@ -910,6 +910,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                         if (disposed) return;
                         const { loadModel3d } = await import('./model3d');
                         const loaded = await loadModel3d(ext, buffer, {
+                            filename,
                             readSibling: async (path) => {
                                 const sibling = await apiFetch(resolveAsset(path));
                                 if (!sibling.ok) throw new Error(`HTTP ${sibling.status}`);

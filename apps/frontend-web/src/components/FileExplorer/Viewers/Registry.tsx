@@ -21,6 +21,9 @@ import { looksLikeSpssSav } from './Specialized/dataTable/spssCommon';
 import { looksLikeBigTrack, looksLikeAlignmentFile } from './Specialized/genomics/sniff';
 import { isGramsSpc, isLasWellLog } from './Specialized/signalPlot/sniff';
 import { sniffGeoExtra } from './Specialized/geo';
+import { sniffOpenSim } from './Specialized/model3dExtra/opensim';
+import { sniffMicroscopy } from './Specialized/microscopy/sniff';
+import { sniffEarthSci } from './Specialized/earthSci/sniff';
 import { looksLikeAsciiGrid } from './Specialized/geo/dem';
 import { looksLikePgpArmor } from './Specialized/secureData/pgp';
 import {
@@ -331,6 +334,8 @@ const RobotPreview = React.lazy(() => import('./Specialized/RobotPreview'));
 const FlightLogPreview = React.lazy(() => import('./Specialized/FlightLogPreview'));
 const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
 const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
+const MicroscopyPreview = React.lazy(() => import('./Specialized/MicroscopyPreview'));
+const EarthSciPreview = React.lazy(() => import('./Specialized/EarthSciPreview'));
 const ReadAlignmentPreview = React.lazy(() => import('./Specialized/ReadAlignmentPreview'));
 const MassSpecPreview = React.lazy(() => import('./Specialized/MassSpecPreview'));
 const NmrPreview = React.lazy(() => import('./Specialized/NmrPreview'));
@@ -395,6 +400,23 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isGenomicsVariantFile(name) || utils.isGenomicsTrackFile(name),
         sniff: { extensions: ['bw', 'bb'], test: (head) => looksLikeBigTrack(head) },
         component: GenomicsTrackPreview,
+    }),
+    // before phylogeny (`.nex`), msa-alignment (`.sto`) and automotive (`.trc`): their sniffs say no and the file falls through
+    defineViewer({
+        id: 'edf',
+        extensions: fromKinds('edf'),
+        test: (name) => utils.isEdfFile(name),
+        // `.gdf` (GUESS graph), `.xdf` (X68000 disk), `.atr` (Atari disk): taken when the head carries the biosignal mark
+        sniff: { extensions: BIOSIGNAL_SHARED_EXTENSIONS, test: (head, name) => sniffBiosignal(head, name) },
+        component: EdfPreview,
+    }),
+    defineViewer({
+        id: 'motionCapture',
+        extensions: fromKinds('motionCapture'),
+        test: (name) => utils.isMotionCaptureFile(name),
+        // `.trc` is also a Vector CAN trace, `.sto` a Stockholm alignment: taken when the head is OpenSim's
+        sniff: { extensions: ['trc', 'sto'], test: (head, name) => sniffOpenSim(head, name) },
+        component: MotionCapturePreview,
     }),
     defineViewer({
         id: 'phylogeny',
@@ -910,6 +932,14 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         component: TractographyPreview,
     }),
     defineViewer({
+        id: 'microscopy',
+        extensions: fromKinds('microscopy'),
+        test: (name) => utils.isMicroscopyFile(name),
+        // `.lif` is also a Life pattern, `.fda` a floppy image, `.fds` a fire simulation input / Famicom disk: the reader's own mark decides
+        sniff: { extensions: ['lif', 'fda', 'fds'], test: sniffMicroscopy },
+        component: MicroscopyPreview,
+    }),
+    defineViewer({
         id: 'project-timeline',
         extensions: fromKinds('projectTimeline'),
         test: (name) => utils.isProjectTimelineFile(name),
@@ -926,14 +956,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('colorDecisionList'),
         test: (name) => utils.isColorDecisionListFile(name),
         component: CdlPreview,
-    }),
-    defineViewer({
-        id: 'edf',
-        extensions: fromKinds('edf'),
-        test: (name) => utils.isEdfFile(name),
-        // `.gdf` (GUESS graph), `.xdf` (X68000 disk), `.atr` (Atari disk): taken when the head carries the biosignal mark
-        sniff: { extensions: BIOSIGNAL_SHARED_EXTENSIONS, test: (head, name) => sniffBiosignal(head, name) },
-        component: EdfPreview,
     }),
     defineViewer({
         id: 'molecule',
@@ -1095,10 +1117,10 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     }),
     defineViewer({
         id: 'geomap',
-        extensions: fromKinds('gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit', 'geoExtra'),
-        test: (name) => utils.isGeoMapFile(name) || utils.isGeoTrackExtraFile(name),
+        extensions: fromKinds('gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit', 'geoExtra', 'geoEarth'),
+        test: (name) => utils.isGeoMapFile(name) || utils.isGeoTrackExtraFile(name) || utils.isGeoEarthFile(name),
         fromBytes: true,
-        sniff: { extensions: ['gml', 'obs', 'nav', 'sim', 'crs', 'apa'], test: (head, name) => sniffGeoExtra(head, name) },
+        sniff: { extensions: ['gml', 'obs', 'nav', 'sim', 'crs', 'apa', 'osm', '000', 'xml', 'mif'], test: (head, name) => sniffGeoExtra(head, name) },
         component: GeoMapPreview,
     }),
     defineViewer({
@@ -1160,12 +1182,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isCadFile(name),
         fromBytes: true,
         component: StepPreview,
-    }),
-    defineViewer({
-        id: 'motionCapture',
-        extensions: fromKinds('motionCapture'),
-        test: (name) => utils.isMotionCaptureFile(name),
-        component: MotionCapturePreview,
     }),
     defineViewer({
         id: 'splat',
@@ -1234,6 +1250,16 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         // `.nc` is also G-code and any NetCDF (Amber has Conventions=AMBER), `.xtc` XTrackCAD (text), `.out` any program's output or a binary (Gaussian / ORCA logs only)
         sniff: { extensions: [...SIM_SNIFF_EXTENSIONS], test: sniffMoleculeSim },
         component: MoleculePreview,
+    }),
+    // after molecule-sim (Amber `.nc` stays there), before gcode / midi / text / ui: the sniff is exclusive, so what it refuses goes on to those rows
+    defineViewer({
+        id: 'earthSci',
+        extensions: fromKinds('earthSci'),
+        test: (name) => utils.isEarthSciFile(name),
+        // `.nc`/`.cdf` only by the CDF\x01 / \x02 mark (G-code, Amber and NetCDF-4 keep their routes), `.las` only LASF (well-log text keeps its own),
+        // `.ptx`/`.pts` only point rows (Pro Tools keeps its own), `.mid` only when it is not MThd, `.tab` only a MapInfo definition, `.qml` only a QGIS style
+        sniff: { extensions: ['nc', 'cdf', 'las', 'ptx', 'pts', 'mid', 'tab', 'qml'], test: (head, name) => sniffEarthSci(head, name) },
+        component: EarthSciPreview,
     }),
     defineViewer({
         id: 'gcode',

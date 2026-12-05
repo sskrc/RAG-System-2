@@ -1,0 +1,44 @@
+.root {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) var(--space-5);
+}
+
+.node {
+  margin: var(--space-1) 0;
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  min-width: 0;
+  cursor: pointer;
+}
+
+.leaf {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.label {
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}

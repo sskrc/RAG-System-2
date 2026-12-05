@@ -196,6 +196,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | CAD (STEP) | `stp` `step` | OpenCASCADE (WebAssembly) でメッシュ化して 3D 表示。メッシュ化は Web Worker の中で行う (ページのスレッドを止めないため。また、CAD カーネルを読み込むコードが eval を使うので、ページの CSP の外に置くため) |
 | CAD の B-rep | `iges` `igs` `brep` `brp` `fcstd` | STEP と同じ occt-import-js の経路 (ReadIgesFile / ReadBrepFile)。FCStd は zip の Document.xml のオブジェクトの木と `*.brp` の形を一緒に表示 (最大 64 形) |
 | モーションキャプチャ | `bvh` `amc` `c3d` | 3D で骨格 (BVH、ASF+AMC) またはマーカーの点 (C3D) を再生・一時停止・位置スライダーで動かす。AMC は同じフォルダの `.asf` を読み、無ければ関節角の表。C3D は Intel/DEC/MIPS・int16/float32。アナログのグラフは未実装 (チャンネル名のみ) |
+| モーションキャプチャ (OpenSim) | OpenSim TRC / MOT / STO / OSIM | `trc` `mot` `sto` `osim` | `.trc` はマーカーの点群、`.mot`/`.sto` は列を選んで曲線を重ね描き、`.osim` はモデルの剛体と関節の木。`.trc` は Vector CAN トレース、`.sto` は Stockholm 整列と共有で、OpenSim のヘッダのときだけ |
 | 3D Gaussian Splatting | `splat` `ksplat` `spz` | three.js で奥から手前に並べ替えた異方性ガウスの描画 (カメラが動いたときだけ並べ替え、40 万点まで間引く)。「点群」ボタンで簡易表示に切り替え。`.ksplat` は圧縮レベル 0 のみ、`.spz` は版 2/3 |
 | 文書のマークアップ | `rst` `rest` `org` `wiki` `mediawiki` `textile` `creole` `pod` `man` `1`-`9` `texi` `texinfo` `docbook` `dbk` `enex` `abw` `zabw` `hwpx` | 整形した本文 + 目次 + 元のテキスト。Org は見出しを折りたため、todo/タグ付き。HTML 文字列は作らず React の木で描く (ENEX の ENML も同じ。DOMPurify は不要)。`.1`-`.9` は他の用途と重なるので、先頭に man のマクロ (`.TH` `.SH` `.PP` `.TP` など) があるときだけ開く。`.hwp` は非対応 |
 | 文献 | `bib` `ris` `enw` `nbib` `csl` | 一覧 (著者・年・題名・誌名・DOI リンク)、検索・種類・年で絞り込み、並べ替え、1 件の詳細。BibTeX の @string と LaTeX アクセント解決。`.csl` は引用様式の情報 (CSL-JSON も可) |
@@ -245,6 +246,16 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 地図・軌跡 | CityJSON / CityGML | `city.json` `citygml` `gml` | 建物の足跡を地図に。EPSG は 4326 系・3857・UTM・日本の平面直角を自前で逆変換。ほかは平面図。`.gml` は中身で判定 (グラフの GML と共有) |
 | 地図・軌跡 | 数値標高モデル | `hgt` `bil` `flt` `asc` | 陰影段彩の画像 + 標高の凡例。位置が分かれば (hgt はファイル名、bil/flt は .hdr/.prj、asc はヘッダ) 地図に重ねる。`.asc` は ASCII グリッドの中身で判定 |
 | 地図・軌跡 | SIMA | `sim` `sima` `apa` | 点と区画を平面図に (系番号が不明なので地図には載せない) |
+| 地球科学・GIS | NetCDF-3 | `.nc` `.cdf` (CDF\x01/\x02) | 変数・属性の表と、2 次元以上の変数をフィールドの図 (先頭の次元はスライダー、scale_factor/add_offset/_FillValue を適用)。NetCDF-4 (HDF5) は対象外 |
+| 地球科学・GIS | GRIB / GRIB2 | `.grib` `.grib2` `.grb` `.grb2` | メッセージの一覧 (要素・面・予報・格子・圧縮方式) と格子のフィールドの図。単純・複合 (5.2/5.3)・PNG・JPEG 2000・IEEE の圧縮。CCSDS (5.42)・GRIB1 の複合は一覧のみ |
+| 地球科学・GIS | BUFR | `.bufr` | メッセージと節 (版・センター・種別・時刻・サブセット) と記述子の一覧 (値は復号しない) |
+| 地球科学・GIS | 点群 | `.las` `.e57` `.pts` `.ptx` | three.js の点 (最大 60 万点を均等に間引き)。高さ・色・反射強度・分類で色分け。LAS 1.0-1.4 (形式 0-10、LAZ は頭だけ)・E57 (圧縮ベクトルの固定幅の項目)・PTS・PTX |
+| 地球科学・GIS | OpenStreetMap | `.osm` `.osm.pbf` `.o5m` | GeoMap に道・建物・点 (先頭 5000 本)・件数・主なタグ |
+| 地球科学・GIS | MapInfo | `.mif` / `.tab` `.mid` | `.mif` は GeoMap に図形 (経緯度なら地図、他は平面図)。`.tab` は定義 (項目・座標系)、`.mid` は属性の表 |
+| 地球科学・GIS | ArcGIS | `.lyrx` `.aprx` | レイヤの木 (データソース・定義クエリ・レンダラと分類の色・縮尺・ラベル)。aprx は zip の CIM JSON の一覧と木 |
+| 地球科学・GIS | QGIS | `.qgz` `.qgs` `.qlr` `.qml` | レイヤの木 (ソース・座標系・レンダラの分類と色・ルール・ラベル) とデータソースの表 |
+| 地球科学・GIS | 電子海図 | `.000` `.s57` `.s101` / `.bsb` `.kap` | S-57 は GeoMap に点・線・面 (物標の種類つき)。S-101 はレコード数だけ。BSB/KAP はラスタを復号して絵 + 基準点・縮尺・図法 |
+| 地球科学・GIS | LandXML | `.landxml` `.xml` (根が LandXML) | GeoMap の平面図に TIN の三角形 (最大 2500 面)・線形 (線・曲線・スパイラル)・区画・CgPoint |
 | 地図・軌跡 | FlatGeobuf | `fgb` | 自前の FlatBuffers 読みで地図に + 属性表 |
 | 地図・軌跡 | 衛星軌道 | `tle` `3le` `omm` `oem` | TLE/OMM は二体運動 + J2 の近似 (SGP4 ではない。画面に明記) で今から ±1 周回の地上軌跡。OEM は状態ベクトルから地上軌跡 |
 | 地図・軌跡 | RINEX / SP3 | `rinex` `rnx` `obs` `nav` `sp3` | ヘッダ + 衛星ごとのエポック数の表、観測局の位置、SP3 は先頭 12 機の地上軌跡。`.obs` `.nav` は中身で判定 |
@@ -255,6 +266,11 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 脳画像 | NIfTI-1 / NIfTI-2 | `nii` `nii.gz` | 軸位・冠状・矢状の 3 断面を連動カーソルで表示。sform / qform から向きを合わせ、窓調整・カラーマップ・4D の時間送り・ヘッダ情報 |
 | 医用ボリューム (NIfTI と同じ 3 断面ビューア) | NRRD / MetaImage | `nrrd` `nhdr` `mha` `mhd` | `.nhdr`/`.mhd` は `data file:` / `ElementDataFile` の兄弟ファイルを読む。NRRD は raw・gzip・ascii・hex (bzip2 は未対応)、MetaImage は非圧縮・zlib。向きは space directions / TransformMatrix から |
 | 脳画像 | 線維束 | `trk` `tck` | three.js で流線を表示、局所の向きで RGB に色付け。多いときは間引き (スライダーで増減) |
+| 医用ボリューム (NIfTI と同じ 3 断面ビューア) | FreeSurfer MGH / MGZ | `mgh` `mgz` | 284 バイトの頭 (大きさ・型・向き) と体積 (gzip は頭が示す所まで展開)。向きは頭の方向余弦と中心から RAS に。FreeSurfer 既定の LIA を向きが無いときに仮定 |
+| 脳表 (3D ビューア) | FreeSurfer の面 / 曲率 / 注釈 | `pial` `inflated` `smoothwm` `sphere` `curv` `annot` | 三角形の面を 3D で。同じ場所の `lh.curv`・`thickness`・`sulc` と `../label/lh.aparc.annot` があれば色付けの選択肢に (値の色 / 領域の色)。`curv`・`annot` だけを開いたときは隣の面 (`pial` など、`../surf` も) に載せ、無ければ説明付きのエラー。`annot`・`curv` は先頭で他の形式と分ける |
+| 顕微鏡・OCT | Zeiss CZI / Leica LIF / Nikon ND2 / Olympus OIB / PixInsight XISF | `czi` `lif` `nd2` `oib` `xisf` | 範囲指定の読み出しで 1 面ずつ。チャンネルを色付きの層として足し合わせ、チャンネルごとの表示範囲・Z と時間のスライダ・シーン/系列の切り替え・メタ情報。CZI は非圧縮と JPEG (モザイクはタイルを貼る)、LZW・JPEG XR・Zstd は名指しの説明付きエラー。LIF は BytesInc で面を引く。ND2 は v3 (無圧縮・zlib)。OIB は OLE の中の TIFF (`cfb/` の読み手) |
+| 眼科 OCT | Topcon FDA / FDS・Heidelberg E2E | `fda` `fds` `e2e` | B スキャンを Z スライダで (16 ビット)、眼底写真を別の系列で。患者名・生年月日は出さない |
+| OLE (CFB) の読み手 | — | — | `Specialized/cfb/cfbReader.ts`: ディレクトリ木とストリーム (ミニストリーム込み)。Q7・Q10・Q11 が使う |
 | 映像・音楽・合成 | プロジェクトのタイムライン | `prproj` `fcpxml` `fcpxmld` `edl` `ale` `otio` `otioz` `ymmp` `kdenlive` `mlt` `osp` `als` `alc` `adg` `rpp` `dawproject` | 形式ごとのパーサが共通のモデルに直し、横がタイム・縦がトラックのタイムライン (ズーム・クリックで詳細・マーカー・MIDI はピアノロール) と、表 (EDL の行・ALE の列・ymmp の台詞・DAW のデバイスの連なり)・素材の一覧・メタデータ・元のテキストを出す。ALE は clip の記録なので一列に並べて見せる。Premiere は ObjectRef をたどれる範囲でシーケンスを出し、たどれなければ素材と要素の数だけ。`.veg` `.vep` は未対応 |
 | 映像・音楽・合成 | Nuke スクリプト | `nk` | スクリプトのノードを Graphviz で図にし (入力は辺・Group は別の図)、ノードを選ぶとパラメータ。ノードの表と元のテキストの切り替え |
 | 映像・音楽・合成 | ASC CDL | `cdl` `ccc` | ColorCorrection ごとの Slope / Offset / Power / Saturation の表と、テストカード (グレーのランプ・色相・カラーバー) を補正の前と後で並べた canvas。`.cc` は対象外 |
@@ -272,6 +288,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | ネットワーク | pcap / pcapng | `pcap` `pcapng` `cap` | Wireshark 風のパケット一覧 (表示フィルタ・プロトコル色)、プロトコルツリーと HEX の相互ハイライト、プロトコル階層・会話の統計 |
 | 生体信号 | EDF / EDF+ / BDF | `edf` `bdf` | EEG / ECG / PSG の多チャネル波形。時間窓・振幅倍率・自動スケール、表示フィルタ (HPF / LPF / ノッチ)、EDF+ の注釈、ヘッダ表 |
 | 生体信号 (EDF と同じ波形ビューア) | BrainVision / GDF / XDF (LSL) / WFDB / ISHNE | `vhdr` `vmrk` `eeg` `gdf` `xdf` `hea` `atr` `ishne` | BrainVision はどれを開いても 3 つ (ヘッダ・マーカー・データ) を同じフォルダから探す。マーカーは注釈。`.gdf` は先頭 `GDF ` (GUESS のグラフと共有)、`.xdf` は先頭 `XDF:` (X68000 のディスクと共有)、`.atr` は語の並び (Atari のディスクと共有) で判定。WFDB は .hea が指す信号ファイルを読み、同名の .atr を注釈として重ねる |
+| 生体信号 (EDF と同じ波形ビューア) | MNE FIF / Neuroscan CNT / Axon ABF / Spike2 SMR / AcqKnowledge / Plexon PLX / NeuroExplorer NEX / EEGLAB SET+FDT / Homer NIRS / SCP-ECG / MFER / WIN | `fif` `cnt` `abf` `smr` `acq` `plx` `nex` `nex5` `set` `fdt` `nirs` `scp` `mfer` `mwf` `win` `win32` | 波形をチャンネルごとに描く。`.nex` は NEXUS の系統樹と共有で、NeuroExplorer の頭 (`NEX1`/`NEX5`) のときだけ。`.set` は MATLAB v5 (圧縮・構造体・セル込み) で、データが `.fdt` にあれば同じフォルダから読む。MAT v7.3 (HDF5) の `.set` と Spike2 64bit の `.smrx` は未対応 |
 | 音声 | サウンドバンク | `sf2` `sf3` `sfz` `dls` `gig` `nki` `nkm` `exs` | プリセット/楽器/リージョンの木・サンプル表・サンプルの波形と再生 (ループ点つき)。sf3 の Ogg は decodeAudioData。sfz は兄弟の wav を読む。`.gig` は一覧のみ。`.nki` `.nkm` `.exs` は署名と読める文字列 (サンプルのパス) |
 | 音声 | ゲーム・研究の音声 | `brstm` `bfstm` `bcstm` `adx` `hca` `acb` `awb` `wem` `bnk` `sph` `nist` `ircam` `paf` `pvf` `htk` `avr` `sd2` | PCM に復号して波形と再生 (BRSTM 系はループ点つき・DSP-ADPCM / PCM8 / PCM16)。`.hca` はヘッダのみ。`.acb` `.awb` `.bnk` は中の波形の一覧 (ADX / PCM の wem は再生)。`.htk` の特徴量はヒートマップ。`.bnk` `.acb` `.awb` `.sph` `.avr` `.paf` `.adx` は他の形式と共有で、先頭の印で判定 |
 | 音声 | インパルス応答 | `ir` `sdir` `ki` | 中身が WAVE / AIFF のとき、波形・Schroeder 減衰曲線・RT60 (T20 / T30 / EDT)・周波数特性 |

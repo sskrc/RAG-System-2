@@ -1,0 +1,55 @@
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.info {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) var(--space-6);
+}
+
+.tableBlock {
+  margin-top: var(--space-6);
+}
+
+.count {
+  margin-left: var(--space-4);
+  color: var(--text-muted);
+  font-weight: var(--weight-normal);
+}
+
+.table {
+  min-width: 100%;
+}
+
+.cell {
+  max-width: calc(var(--space-12) * 12);
+  overflow-wrap: anywhere;
+}
+
+.raw {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
