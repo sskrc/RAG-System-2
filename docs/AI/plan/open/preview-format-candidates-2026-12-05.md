@@ -46,7 +46,7 @@
 | P7a 3D モデル | MQO・X・MD2/MD3/MD5/IQM/B3D/MS3D・OFF/SMF/MSH・AMF・VTK XML・IES/LDT | 3D ビューアに足す | 3 | 未 | — |
 | P7b 3D その他 | BVH/AMC/C3D・Gaussian Splatting・IGES/BRep/FCStd (occt) | 新・STEP ビューアに足す | 4 | 未 | — |
 | P8a 画像の復号 | QOI・PCX/SGI/RAS/IFF/PICT・日本のレトロ PC 画像・farbfeld/PFM/DPX/CIN・Aseprite・Pyxel/Piskel | 新 | 1 | 取り込み済み (12-05)。Q0/Q4・MAGIC の .pic・GAL・EDGE は復号しない | 本物: QOI・PCX・SGI・RAS・DPX・farbfeld・PICT 24bit・IFF ILBM・Aseprite・CIN・PFM / 自作のみ: MAG・MAKI・Pi・Piskel・Pyxel・PICT の索引色と JPEG・IFF PBM/EHB |
-| P8b 画像の周り | WMF/EMF・パレット・ICC・MPO/JPS・Live/Motion Photo・CHR/NAM・3D LUT・光造形のスライス | 新 | 3 | 未 | — |
+| P8b 画像の周り | WMF/EMF・パレット・ICC・MPO/JPS・Live/Motion Photo・CHR/NAM・3D LUT・光造形のスライス | 新 | 3 | 取り込み済み (12-05)。.clr・.pwmo・.goo は無し・EMF+ は一覧だけ・CTB v4 以降と暗号化版は情報だけ | 本物: WMF/EMF (描画の見た目は未確認)・ASE・GPL・ICC・MPO・Motion Photo・.cube・.csp・.cbddlp・.sl1s・.bgcode / 自作のみ: ACO・ACT・JASC-PAL・.3dl・.livp・NES タイル / 見本なし: RIFF PAL・.emz・.look・.ctb・JPS/PNS |
 | P9a 回路・製造 | Gerber 単体・HP-GL・SPICE/LTspice・LEF/DEF・Liberty/SPEF・sigrok/Saleae・NC/APT・Fritzing | 既存に足す・新 | 4 | 未 | — |
 | P9b 組み込み・車載 | FPGA ビットストリーム・Intel HEX/S-rec・UF2・SVD・Device Tree・DBC/ARXML・BLF・A2L・URDF・ULog・FMU | 新 | 4 | 未 | — |
 | P10 編集・DAW のプロジェクト | Premiere・FCPXML・EDL/OTIO・YMM4・Kdenlive/MLT・Nuke・CDL・Ableton・REAPER・DAWproject | 新 (タイムライン) | 4 | 未 | — |
@@ -59,7 +59,7 @@
 | P17 セキュリティ・通信 | PKCS#12/JKS・CRL/PKCS#7・OpenPGP・PuTTY/known_hosts・JWT・KeePass・VPN・ショートカット・YARA/Sigma・Fiddler/Charles・WARC・HL7/CDA・TNEF・DNS ゾーン | 証明書・HAR に足す・新 | 3 | 未 | — |
 | P18 ゲームの資産 | Godot・Tiled/LDtk・WAD/BSP/VPK/VTF・NBT/schematic・ROM パッチ・TAS・PICO-8/TIC-80・仮想マシンの設定・レトロのディスクイメージ | 新 | 5 | 未 | — |
 | P19a 盤上のゲーム | チェス・囲碁・将棋・麻雀・クロスワード | 新 | 1 | 取り込み済み (12-05)。KIF/KI2 の変化手順は件数だけ | 本物: PGN・NGF・KI2・CSA・JKF・天鳳 mjlog・PUZ・IPUZ・JPZ / 自作のみ: KIF・FEN/EPD・SFEN/USI・天鳳 JSON・SGF・GIB・UGF・mjai |
-| P19b 趣味のデータ | GEDCOM・OuDia・レシピ・会計・旧予定表/LDIF・折り紙・刺繍・編み図 | 新 | 2 | 未 | — |
+| P19b 趣味のデータ | GEDCOM・OuDia・レシピ・会計・旧予定表/LDIF・折り紙・刺繍・編み図 | 新 | 2 | 取り込み済み (12-05)。刺繍の HUS/VIP・.knt/.knit/.origami は無し | 本物: GEDCOM・OuDia・Cooklang・OFX/QFX・MT940・Beancount・FOLD・CP・DST/EXP/JEF/SEW/PES/PEC/XXX / 自作のみ: Shift_JIS の GEDCOM・Meal-Master・mx2・schema.org・QIF・camt.053・GnuCash・vcs・LDIF・OXS / 見本なし: ANSEL・.gedx・VP3 |
 
 ### 後の段
 

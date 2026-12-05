@@ -308,6 +308,18 @@ export const isPcapFile = (name: string) => hasKind(name, 'pcap');
 export const isEdfFile = (name: string) => hasKind(name, 'edf');
 
 export const isRetroImageFile = (name: string) => hasKind(name, 'retroImage');
+export const isGenealogyFile = (name: string) => hasKind(name, 'genealogy');
+export const isTimetableFile = (name: string) => hasKind(name, 'timetable');
+export const isEmbroideryFile = (name: string) => hasKind(name, 'embroidery');
+export const isHobbyDataFile = (name: string) => hasKind(name, 'hobbyData');
+export const isMetafileFile = (name: string) => hasKind(name, 'metafile');
+export const isPaletteFile = (name: string) => hasKind(name, 'palette');
+export const isIccProfileFile = (name: string) => hasKind(name, 'iccProfile');
+export const isStereoPhotoFile = (name: string) => hasKind(name, 'stereoPhoto');
+export const isLivePhotoFile = (name: string) => hasKind(name, 'livePhoto');
+export const isTileGraphicsFile = (name: string) => hasKind(name, 'tileGraphics');
+export const isLutFile = (name: string) => hasKind(name, 'lut');
+export const isSliceFile = (name: string) => hasKind(name, 'sliceFile');
 
 export const isGenomicsVariantFile = (name: string) => hasKind(name, 'genomicsVariant');
 export const isGenomicsTrackFile = (name: string) => hasKind(name, 'genomicsTrack');

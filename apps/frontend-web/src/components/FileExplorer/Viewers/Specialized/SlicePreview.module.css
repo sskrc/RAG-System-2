@@ -1,0 +1,83 @@
+.layerArea {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.slider {
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+}
+
+.range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent-primary);
+}
+
+.side {
+  flex: 0 0 auto;
+  width: 22rem;
+  max-width: 45%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  overflow-y: auto;
+  border-left: 1px solid var(--border-color);
+}
+
+.sideAlone {
+  flex: 1;
+  width: auto;
+  max-width: none;
+  border-left: none;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.chip {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-3);
+  background: var(--surface-hover);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.kv {
+  --kv-key: 100px;
+}
+
+.previews {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.figure {
+  margin: 0;
+}
+
+.caption {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}

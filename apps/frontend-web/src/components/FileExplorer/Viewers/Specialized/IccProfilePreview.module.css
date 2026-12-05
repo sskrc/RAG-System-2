@@ -1,0 +1,114 @@
+.scroll {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.stack {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-6);
+}
+
+.kv {
+  --kv-key: 120px;
+}
+
+.graphs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-5);
+}
+
+.diagram,
+.curveGraph {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  background: var(--surface-color);
+}
+
+.grid {
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+}
+
+.locus {
+  fill: var(--surface-hover);
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+
+.srgb {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.gamut {
+  fill: var(--accent-soft);
+  stroke: var(--accent-primary);
+  stroke-width: 2;
+}
+
+.primary {
+  stroke: var(--text-primary);
+  stroke-width: 1;
+}
+
+.white {
+  fill: var(--text-primary);
+}
+
+.axis {
+  fill: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.curve {
+  fill: none;
+  stroke-width: 2;
+}
+
+.legend {
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.key {
+  display: inline-block;
+  width: var(--space-4);
+  height: var(--space-4);
+  margin-right: var(--space-3);
+  border-radius: var(--radius-1);
+}
+
+.headCell {
+  text-align: left;
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+  padding: var(--space-2) var(--space-4);
+}
+
+
+.cell {
+  padding: var(--space-2) var(--space-4);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.value {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}

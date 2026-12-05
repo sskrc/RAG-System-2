@@ -286,6 +286,22 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | フォント | `woff` `woff2` `otf` `ttf` `ttc` `fon` | 英数字・記号・ひらがなのサンプルと、サイズ別 (12〜48 px) のサンプルを表示 |
 | ショートカット | `url` | リンク先の表示と外部オープン |
 | トレース | `traceevents` | トレースイベント (Chrome の trace JSON) の先頭 100 件を、時刻順のフローで表示 |
+| GEDCOM | `.ged` `.gedcom` `.gedx` | 人物の一覧と検索・詳細 (出来事の日付と場所・出典・メモ・家族)・選んだ人の祖先と子孫の家系図 (SVG)。UTF-8/UTF-16/ANSEL (主要な文字)/Shift_JIS。`.gedx` は zip 内の XML (GEDCOM X) |
+| OuDia | `.oud` `.oud2` | 駅・列車種別・ダイヤごとの下り/上りの時刻表 (30 本ずつのページ)、ダイヤグラム (横が時刻・縦が駅、種別ごとにファイルの線の色・線種・太さ)。oud は Shift_JIS、oud2 は UTF-8 |
+| 刺繍 | `.dst` `.exp` `.jef` `.sew` `.xxx` `.pes` `.pec` `.vp3` | 針目を糸の色で canvas に描く、縫い進みのスライダー、針数・色替え・ジャンプ・糸切り・寸法 |
+| レシピ | `.cook` `.mmf` `.mx2` `.recipe` | 材料 (倍率で量が変わる)・手順・道具・メタデータ。`.mmf` は Meal-Master と読めるときだけ、`.recipe` は schema.org Recipe の JSON だけ |
+| 会計 | `.ofx` `.qfx` `.qif` `.mt940` `.camt` `.beancount` `.gnucash` | 取引の表 (日付・相手・摘要・金額・残高)、残高の推移の折れ線、月ごとの入出金 |
+| 旧予定表・LDIF | `.vcs` `.vnt` `.ldif` | vCalendar 1.0 の予定・ToDo・メモ (quoted-printable と文字コードを解く)。LDIF は DN の木と属性の表 |
+| 折り紙 | `.fold` `.cp` | 展開図を山 (赤)・谷 (青の破線)・境界で SVG に。FOLD は複数フレームの切り替え。`.cp` は折り線の行と読めるときだけ |
+| 編み図 | `.oxs` | 格子と糸色、記号、凡例 (糸ごとの針数)、バックステッチ |
+| Windows Metafile | `.wmf` `.emf` `.emz` | レコードを canvas 2D に再生 (線・多角形・曲線・文字・ペン/ブラシ・ウィンドウ/ビューポートと世界変換・パス・クリップ・DIB)。描けないレコードと EMF+ のレコードは数を出す |
+| カラーパレット | `.aco` `.gpl` `.act` `.ase` (ASEF) `.pal` (RIFF/JASC) | 色見本の格子・表・名前・HEX/RGB/CMYK/Lab・コピー |
+| ICC プロファイル | `.icc` `.icm` | ヘッダ・タグ表・CIE xy 上の原色の三角形・トーンカーブ |
+| 3D ステレオ画像 | `.mpo` `.jps` `.pns` | 左右並べ・交差法・赤青アナグリフ・片目・入れ替え |
+| Live / Motion Photo | `.livp` `.mvimg` | 静止画と動画の切り替え (HEIC はブラウザ次第) |
+| NES タイル | `.chr` `.nam` `.pal` (192/1536 B) | タイルシート (パレット切替)・ネームテーブル (隣の .chr/.pal で描く)・システムパレット |
+| 3D LUT | `.cube` (LUT_*_SIZE) `.3dl` `.csp` `.look` | 色相環とランプに当てた前後・グレー軸の曲線 |
+| 光造形スライス | `.sl1` `.sl1s` `.ctb` `.cbddlp` `.bgcode` | 層スライダー (RLE 復号)・プレビュー・設定。bgcode はサムネイルとメタデータ (G-code 本体は描かない) |
 
 ![GPX表示](./assets/GPX.png)
 

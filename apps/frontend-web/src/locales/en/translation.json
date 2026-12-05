@@ -2780,6 +2780,339 @@
                 "functions": "Functions",
                 "branches": "Branches"
             }
+        },
+        "hobbyData": {
+            "raw": "Source",
+            "rawCut": "Showing the first {{n}} characters",
+            "prevPage": "Previous page",
+            "nextPage": "Next page",
+            "errors": {
+                "empty": "Nothing to show was found in this file",
+                "format": "Could not be read as this format",
+                "large": "The file is too large"
+            },
+            "ged": {
+                "stats": "{{people}} people, {{families}} families",
+                "people": "People",
+                "tree": "Tree",
+                "search": "Search name, place or date",
+                "moreResults": "{{n}} more (narrow the search)",
+                "noMatch": "No matching person",
+                "ancestors": "Ancestor generations",
+                "descendants": "Descendant generations",
+                "truncated": "Too many people: part of the tree is left out",
+                "eventCol": "Event",
+                "dateCol": "Date",
+                "placeCol": "Place / source",
+                "parents": "Parents",
+                "spouses": "Spouses",
+                "children": "Children",
+                "sex": {
+                    "M": "Male",
+                    "F": "Female",
+                    "U": "Unknown"
+                },
+                "header": {
+                    "source": "Created by",
+                    "version": "GEDCOM version",
+                    "date": "Date",
+                    "submitter": "Submitter"
+                },
+                "event": {
+                    "BIRT": "Birth",
+                    "DEAT": "Death",
+                    "CHR": "Christening",
+                    "BAPM": "Baptism",
+                    "BURI": "Burial",
+                    "CREM": "Cremation",
+                    "MARR": "Marriage",
+                    "DIV": "Divorce",
+                    "OCCU": "Occupation",
+                    "RESI": "Residence",
+                    "EDUC": "Education",
+                    "IMMI": "Immigration",
+                    "EMIG": "Emigration",
+                    "NATU": "Naturalization",
+                    "CENS": "Census",
+                    "GRAD": "Graduation",
+                    "RETI": "Retirement",
+                    "EVEN": "Event",
+                    "FACT": "Fact",
+                    "TITL": "Title",
+                    "RELI": "Religion",
+                    "NATI": "Nationality",
+                    "PROB": "Probate",
+                    "WILL": "Will",
+                    "ENGA": "Engagement"
+                }
+            },
+            "oud": {
+                "stats": "{{stations}} stations, {{down}} down, {{up}} up trains",
+                "dia": "Diagram",
+                "down": "Down",
+                "up": "Up",
+                "table": "Timetable",
+                "graph": "Train graph",
+                "station": "Station",
+                "pass": "pass",
+                "trains": "{{n}} trains",
+                "zoom": "Time scale"
+            },
+            "emb": {
+                "stats": "{{stitches}} stitches, {{colors}} colours",
+                "travel": "Show jump lines",
+                "travelShort": "Jumps",
+                "darkGround": "Dark fabric",
+                "darkShort": "Dark",
+                "canvas": "Embroidery stitches",
+                "progress": "Stitching progress",
+                "threads": "Threads",
+                "block": "Colour {{n}}",
+                "info": {
+                    "format": "Format",
+                    "name": "Name",
+                    "stitches": "Stitches",
+                    "colorChanges": "Colour changes",
+                    "jumps": "Jumps",
+                    "trims": "Trims",
+                    "size": "Size",
+                    "version": "Version",
+                    "AU": "Author",
+                    "CP": "Copyright"
+                }
+            },
+            "recipe": {
+                "title": "Recipe",
+                "pick": "Choose a recipe",
+                "scale": "Scale",
+                "servings": "{{n}} servings",
+                "ingredients": "Ingredients",
+                "cookware": "Cookware",
+                "method": "Method"
+            },
+            "fin": {
+                "txns": "Transactions",
+                "balance": "Balance",
+                "months": "By month",
+                "account": "Account",
+                "period": "Period",
+                "count": "Count",
+                "in": "In",
+                "out": "Out",
+                "net": "Net",
+                "endBalance": "Closing balance",
+                "date": "Date",
+                "payee": "Counterparty",
+                "memo": "Memo",
+                "amount": "Amount",
+                "cumulative": "Running total",
+                "month": "Month",
+                "noData": "No transactions",
+                "relative": "The file states no balance, so this is the running total of its transactions from zero",
+                "absolute": "Daily balance, worked back from the balance in the file"
+            },
+            "cal": {
+                "count": "{{n}} items",
+                "list": "List",
+                "untitled": "(untitled)",
+                "kind": {
+                    "event": "Event",
+                    "todo": "To-do",
+                    "note": "Note"
+                }
+            },
+            "ldif": {
+                "count": "{{n}} entries",
+                "tree": "Directory",
+                "attribute": "Attribute",
+                "value": "Value",
+                "expand": "Expand",
+                "collapse": "Collapse",
+                "cut": "Showing the first {{n}} rows"
+            },
+            "origami": {
+                "count": "{{n}} creases",
+                "frame": "Frame",
+                "frameN": "Frame {{n}}",
+                "pattern": "Crease pattern",
+                "legend": "Legend",
+                "kind": {
+                    "B": "Border",
+                    "M": "Mountain",
+                    "V": "Valley",
+                    "F": "Flat",
+                    "U": "Auxiliary / unassigned"
+                }
+            },
+            "knit": {
+                "stats": "{{w}} × {{h}} cells, {{n}} stitches",
+                "chart": "Chart",
+                "legend": "Threads",
+                "info": {
+                    "charttitle": "Title",
+                    "author": "Author",
+                    "copyright": "Copyright",
+                    "instructions": "Instructions",
+                    "comments": "Comments"
+                }
+            }
+        },
+        "imageExtra": {
+            "truncated": "Only the first part of the file was read.",
+            "metafile": {
+                "unreadable": "Cannot read this metafile: {{reason}}",
+                "records": "{{count}} records",
+                "unitsPerInch": "{{count}} units/inch",
+                "plusOnly": "This is an EMF+ drawing without the plain EMF fallback records, so nothing could be drawn.",
+                "plus": "EMF+ records (listed, not drawn): {{list}}",
+                "skipped": "{{count}} records not drawn: {{list}}"
+            },
+            "palette": {
+                "unreadable": "Cannot read this palette: {{reason}}",
+                "empty": "The palette has no colors.",
+                "count": "{{count}} colors",
+                "grid": "Swatches",
+                "list": "Table",
+                "name": "Name",
+                "copyHex": "Copy {{hex}}",
+                "listLimit": "Showing the first {{count}} colors.",
+                "truncated": "Only the first colors were read.",
+                "stored": "Stored as {{value}}"
+            },
+            "icc": {
+                "unreadable": "Cannot read this ICC profile: {{reason}}",
+                "header": "Profile",
+                "gamut": "Gamut on the CIE xy chromaticity diagram",
+                "curves": "Tone curves",
+                "gamutNote": "Dashed: sRGB primaries. The colorants are the profile's own (D50-adapted) values.",
+                "lutBased": "This profile converts through lookup tables (A2B/B2A); it has no colorants or tone curves to draw.",
+                "tags": "Tags ({{count}})",
+                "tag": "Tag",
+                "type": "Type",
+                "bytes": "Bytes",
+                "value": "Value",
+                "field": {
+                    "description": "Description",
+                    "copyright": "Copyright",
+                    "version": "Version",
+                    "class": "Class",
+                    "colorSpace": "Color space",
+                    "pcs": "PCS",
+                    "intent": "Rendering intent",
+                    "created": "Created",
+                    "cmm": "CMM",
+                    "platform": "Platform",
+                    "manufacturer": "Manufacturer",
+                    "model": "Model",
+                    "creator": "Creator",
+                    "flags": "Flags",
+                    "whitePoint": "White point",
+                    "size": "Size"
+                },
+                "curveKind": {
+                    "identity": "identity",
+                    "gamma": "gamma",
+                    "table": "table",
+                    "parametric": "parametric"
+                }
+            },
+            "stereo": {
+                "unreadable": "Cannot read this stereo photo: {{reason}}",
+                "parallel": "Side by side",
+                "cross": "Cross-eyed",
+                "anaglyph": "Red-cyan",
+                "left": "Left eye",
+                "right": "Right eye",
+                "swap": "Swap the eyes",
+                "eye": "{{width}}×{{height}} per eye, {{count}} images",
+                "single": "The file holds one image only, so both eyes are the same."
+            },
+            "live": {
+                "unreadable": "Cannot read this photo: {{reason}}",
+                "still": "Photo",
+                "video": "Video",
+                "noVideo": "No video found",
+                "heic": "The still is a HEIC, which this browser cannot show.",
+                "stillBroken": "The still image cannot be shown."
+            },
+            "tile": {
+                "systemPalette": "NES system palette",
+                "variant": "Variant {{n}}",
+                "hover": "Point at a color",
+                "preset": {
+                    "mono": "Gray",
+                    "standard": "Standard",
+                    "warm": "Warm",
+                    "cool": "Cool"
+                },
+                "bank": "Pattern table {{n}}",
+                "grid": "Gaps between tiles",
+                "tiles": "{{count}} tiles",
+                "nametable": "Nametable",
+                "ownPalette": "palette from the .pal beside it",
+                "noChr": "No {{name}} beside this file: showing the tile numbers."
+            },
+            "lut": {
+                "unreadable": "Cannot read this LUT: {{reason}}",
+                "info": "Table",
+                "field": {
+                    "format": "Format",
+                    "title": "Title",
+                    "cube": "3D cube",
+                    "curve": "1D curve",
+                    "domain": "Domain",
+                    "bitDepth": "Output depth"
+                },
+                "curvePoints": "{{count}} points",
+                "before": "Before",
+                "after": "After",
+                "noTable": "This file holds no table to apply.",
+                "response": "Response along the gray axis",
+                "responseNote": "The red, green and blue output for an input of equal R, G and B."
+            },
+            "slice": {
+                "unreadable": "Cannot read this file: {{reason}}",
+                "layerOf": "Layer {{n}} / {{total}}",
+                "layerUnreadable": "This layer cannot be decoded.",
+                "prev": "Previous layer",
+                "next": "Next layer",
+                "layer": "Layer",
+                "previews": "Previews",
+                "layers": "{{count}} layers",
+                "group": {
+                    "header": "Header",
+                    "config": "config.ini",
+                    "file": "File metadata",
+                    "printer": "Printer",
+                    "print": "Print",
+                    "slicer": "Slicer",
+                    "gcode": "G-code blocks"
+                },
+                "field": {
+                    "version": "Version",
+                    "bed": "Bed",
+                    "resolution": "Resolution",
+                    "layers": "Layers",
+                    "layerHeight": "Layer height",
+                    "exposure": "Exposure",
+                    "bottomExposure": "Bottom exposure (layers)",
+                    "lightOff": "Light-off delay",
+                    "printTime": "Print time",
+                    "antiAlias": "Anti-alias",
+                    "blocks": "Blocks",
+                    "size": "Size",
+                    "compression": "Compression"
+                },
+                "note": {
+                    "headerUnreadable": "The header is not in a form this viewer reads.",
+                    "encrypted": "The layer data of this version is encrypted or coded in a form that is not decoded: only the information is shown.",
+                    "cutShort": "The file ends inside a block.",
+                    "rowsCut": "The {{title}} block is cut to {{count}} rows.",
+                    "metaUnreadable": "The {{title}} block cannot be read.",
+                    "gcodeNotDrawn": "The G-code is heatshrink-compressed and its toolpath is not drawn.",
+                    "thumbnailsSkipped": "{{count}} thumbnails are in a form that cannot be shown."
+                }
+            }
         }
     },
     "photos": {

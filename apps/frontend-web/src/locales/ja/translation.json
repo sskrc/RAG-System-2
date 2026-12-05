@@ -2780,6 +2780,339 @@
                 "functions": "関数",
                 "branches": "分岐"
             }
+        },
+        "hobbyData": {
+            "raw": "元のテキスト",
+            "rawCut": "先頭 {{n}} 文字だけ表示",
+            "prevPage": "前のページ",
+            "nextPage": "次のページ",
+            "errors": {
+                "empty": "表示できる内容が見つかりませんでした",
+                "format": "この形式として読めませんでした",
+                "large": "ファイルが大きすぎます"
+            },
+            "ged": {
+                "stats": "{{people}} 人・{{families}} 家族",
+                "people": "人物",
+                "tree": "家系図",
+                "search": "名前・場所・日付で検索",
+                "moreResults": "ほか {{n}} 人 (検索で絞り込み)",
+                "noMatch": "該当する人物がありません",
+                "ancestors": "祖先の世代",
+                "descendants": "子孫の世代",
+                "truncated": "人数が多いため一部を省略",
+                "eventCol": "出来事",
+                "dateCol": "日付",
+                "placeCol": "場所・出典",
+                "parents": "両親",
+                "spouses": "配偶者",
+                "children": "子",
+                "sex": {
+                    "M": "男性",
+                    "F": "女性",
+                    "U": "不明"
+                },
+                "header": {
+                    "source": "作成元",
+                    "version": "GEDCOM 版",
+                    "date": "作成日",
+                    "submitter": "提出者"
+                },
+                "event": {
+                    "BIRT": "出生",
+                    "DEAT": "死亡",
+                    "CHR": "洗礼 (出生時)",
+                    "BAPM": "洗礼",
+                    "BURI": "埋葬",
+                    "CREM": "火葬",
+                    "MARR": "結婚",
+                    "DIV": "離婚",
+                    "OCCU": "職業",
+                    "RESI": "居住",
+                    "EDUC": "学歴",
+                    "IMMI": "移住 (入)",
+                    "EMIG": "移住 (出)",
+                    "NATU": "帰化",
+                    "CENS": "国勢調査",
+                    "GRAD": "卒業",
+                    "RETI": "退職",
+                    "EVEN": "出来事",
+                    "FACT": "事実",
+                    "TITL": "称号",
+                    "RELI": "宗教",
+                    "NATI": "国籍",
+                    "PROB": "遺言検認",
+                    "WILL": "遺言",
+                    "ENGA": "婚約"
+                }
+            },
+            "oud": {
+                "stats": "{{stations}} 駅・下り {{down}} 本・上り {{up}} 本",
+                "dia": "ダイヤ",
+                "down": "下り",
+                "up": "上り",
+                "table": "時刻表",
+                "graph": "ダイヤグラム",
+                "station": "駅",
+                "pass": "レ",
+                "trains": "{{n}} 本",
+                "zoom": "横の拡大"
+            },
+            "emb": {
+                "stats": "{{stitches}} 針・{{colors}} 色",
+                "travel": "ジャンプの線を表示",
+                "travelShort": "移動",
+                "darkGround": "暗い地",
+                "darkShort": "暗",
+                "canvas": "刺繍の針目",
+                "progress": "縫い進み",
+                "threads": "糸",
+                "block": "{{n}} 番目の色",
+                "info": {
+                    "format": "形式",
+                    "name": "名前",
+                    "stitches": "針数",
+                    "colorChanges": "色替え",
+                    "jumps": "ジャンプ",
+                    "trims": "糸切り",
+                    "size": "寸法",
+                    "version": "版",
+                    "AU": "作者",
+                    "CP": "著作権"
+                }
+            },
+            "recipe": {
+                "title": "レシピ",
+                "pick": "レシピを選ぶ",
+                "scale": "倍率",
+                "servings": "{{n}} 人分",
+                "ingredients": "材料",
+                "cookware": "道具",
+                "method": "作り方"
+            },
+            "fin": {
+                "txns": "取引",
+                "balance": "残高の推移",
+                "months": "月ごと",
+                "account": "口座",
+                "period": "期間",
+                "count": "件数",
+                "in": "入金",
+                "out": "出金",
+                "net": "収支",
+                "endBalance": "最終残高",
+                "date": "日付",
+                "payee": "相手",
+                "memo": "摘要",
+                "amount": "金額",
+                "cumulative": "累計",
+                "month": "月",
+                "noData": "取引がありません",
+                "relative": "ファイルに残高の記載がないため、取引の累計 (0 から) で描いています",
+                "absolute": "ファイルの残高から逆算した日ごとの残高"
+            },
+            "cal": {
+                "count": "{{n}} 件",
+                "list": "一覧",
+                "untitled": "(無題)",
+                "kind": {
+                    "event": "予定",
+                    "todo": "ToDo",
+                    "note": "メモ"
+                }
+            },
+            "ldif": {
+                "count": "{{n}} エントリ",
+                "tree": "ディレクトリ",
+                "attribute": "属性",
+                "value": "値",
+                "expand": "開く",
+                "collapse": "閉じる",
+                "cut": "先頭 {{n}} 行だけ表示"
+            },
+            "origami": {
+                "count": "{{n}} 本の線",
+                "frame": "フレーム",
+                "frameN": "フレーム {{n}}",
+                "pattern": "展開図",
+                "legend": "凡例",
+                "kind": {
+                    "B": "境界",
+                    "M": "山折り",
+                    "V": "谷折り",
+                    "F": "平坦",
+                    "U": "補助・未割り当て"
+                }
+            },
+            "knit": {
+                "stats": "{{w}} × {{h}} 目・{{n}} ステッチ",
+                "chart": "図",
+                "legend": "糸",
+                "info": {
+                    "charttitle": "題名",
+                    "author": "作者",
+                    "copyright": "著作権",
+                    "instructions": "説明",
+                    "comments": "コメント"
+                }
+            }
+        },
+        "imageExtra": {
+            "truncated": "ファイルの先頭部分だけを読みました。",
+            "metafile": {
+                "unreadable": "このメタファイルを読めません: {{reason}}",
+                "records": "{{count}} レコード",
+                "unitsPerInch": "{{count}} 単位/インチ",
+                "plusOnly": "通常の EMF の代替レコードを持たない EMF+ の図形なので、何も描けませんでした。",
+                "plus": "EMF+ レコード (一覧のみ・描画なし): {{list}}",
+                "skipped": "描けなかったレコード {{count}} 件: {{list}}"
+            },
+            "palette": {
+                "unreadable": "このパレットを読めません: {{reason}}",
+                "empty": "色がありません。",
+                "count": "{{count}} 色",
+                "grid": "色見本",
+                "list": "表",
+                "name": "名前",
+                "copyHex": "{{hex}} をコピー",
+                "listLimit": "先頭 {{count}} 色を表示しています。",
+                "truncated": "先頭の色だけを読みました。",
+                "stored": "保存値: {{value}}"
+            },
+            "icc": {
+                "unreadable": "この ICC プロファイルを読めません: {{reason}}",
+                "header": "プロファイル",
+                "gamut": "CIE xy 色度図上の色域",
+                "curves": "トーンカーブ",
+                "gamutNote": "破線は sRGB の原色。三角形はプロファイル自身の (D50 に適応した) 原色です。",
+                "lutBased": "このプロファイルはルックアップテーブル (A2B/B2A) で変換するため、描く原色やトーンカーブがありません。",
+                "tags": "タグ ({{count}})",
+                "tag": "タグ",
+                "type": "型",
+                "bytes": "バイト",
+                "value": "値",
+                "field": {
+                    "description": "説明",
+                    "copyright": "著作権",
+                    "version": "版",
+                    "class": "クラス",
+                    "colorSpace": "色空間",
+                    "pcs": "PCS",
+                    "intent": "レンダリングインテント",
+                    "created": "作成日時",
+                    "cmm": "CMM",
+                    "platform": "プラットフォーム",
+                    "manufacturer": "製造元",
+                    "model": "モデル",
+                    "creator": "作成元",
+                    "flags": "フラグ",
+                    "whitePoint": "白色点",
+                    "size": "サイズ"
+                },
+                "curveKind": {
+                    "identity": "恒等",
+                    "gamma": "ガンマ",
+                    "table": "テーブル",
+                    "parametric": "パラメトリック"
+                }
+            },
+            "stereo": {
+                "unreadable": "この立体写真を読めません: {{reason}}",
+                "parallel": "左右並べ",
+                "cross": "交差法",
+                "anaglyph": "赤青",
+                "left": "左目",
+                "right": "右目",
+                "swap": "左右を入れ替え",
+                "eye": "片目 {{width}}×{{height}}・{{count}} 枚",
+                "single": "画像が 1 枚だけなので、左右とも同じ画像です。"
+            },
+            "live": {
+                "unreadable": "この写真を読めません: {{reason}}",
+                "still": "写真",
+                "video": "動画",
+                "noVideo": "動画が見つかりません",
+                "heic": "静止画は HEIC で、このブラウザでは表示できません。",
+                "stillBroken": "静止画を表示できません。"
+            },
+            "tile": {
+                "systemPalette": "NES システムパレット",
+                "variant": "バリアント {{n}}",
+                "hover": "色にポインタを合わせてください",
+                "preset": {
+                    "mono": "グレー",
+                    "standard": "標準",
+                    "warm": "暖色",
+                    "cool": "寒色"
+                },
+                "bank": "パターンテーブル {{n}}",
+                "grid": "タイルの間隔",
+                "tiles": "{{count}} タイル",
+                "nametable": "ネームテーブル",
+                "ownPalette": "隣の .pal のパレット",
+                "noChr": "隣に {{name}} が無いので、タイル番号を表示しています。"
+            },
+            "lut": {
+                "unreadable": "この LUT を読めません: {{reason}}",
+                "info": "テーブル",
+                "field": {
+                    "format": "形式",
+                    "title": "題名",
+                    "cube": "3D キューブ",
+                    "curve": "1D カーブ",
+                    "domain": "入力範囲",
+                    "bitDepth": "出力の深さ"
+                },
+                "curvePoints": "{{count}} 点",
+                "before": "適用前",
+                "after": "適用後",
+                "noTable": "適用できるテーブルがありません。",
+                "response": "グレー軸の応答",
+                "responseNote": "R=G=B を入力したときの赤・緑・青の出力です。"
+            },
+            "slice": {
+                "unreadable": "このファイルを読めません: {{reason}}",
+                "layerOf": "層 {{n}} / {{total}}",
+                "layerUnreadable": "この層を復号できません。",
+                "prev": "前の層",
+                "next": "次の層",
+                "layer": "層",
+                "previews": "プレビュー",
+                "layers": "{{count}} 層",
+                "group": {
+                    "header": "ヘッダ",
+                    "config": "config.ini",
+                    "file": "ファイルのメタデータ",
+                    "printer": "プリンター",
+                    "print": "印刷",
+                    "slicer": "スライサー",
+                    "gcode": "G-code ブロック"
+                },
+                "field": {
+                    "version": "版",
+                    "bed": "造形領域",
+                    "resolution": "解像度",
+                    "layers": "層数",
+                    "layerHeight": "層の厚さ",
+                    "exposure": "露光",
+                    "bottomExposure": "ボトム露光 (層数)",
+                    "lightOff": "消灯待ち",
+                    "printTime": "印刷時間",
+                    "antiAlias": "アンチエイリアス",
+                    "blocks": "ブロック数",
+                    "size": "サイズ",
+                    "compression": "圧縮"
+                },
+                "note": {
+                    "headerUnreadable": "ヘッダがこのビューアの読める形ではありません。",
+                    "encrypted": "この版の層データは暗号化されているか、復号に対応していない符号化です。情報だけを表示しています。",
+                    "cutShort": "ブロックの途中でファイルが終わっています。",
+                    "rowsCut": "{{title}} ブロックは {{count}} 行までに切っています。",
+                    "metaUnreadable": "{{title}} ブロックを読めません。",
+                    "gcodeNotDrawn": "G-code は heatshrink 圧縮のため、ツールパスは描きません。",
+                    "thumbnailsSkipped": "表示できない形式のサムネイルが {{count}} 件あります。"
+                }
+            }
         }
     },
     "photos": {

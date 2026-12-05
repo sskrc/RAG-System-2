@@ -276,6 +276,23 @@ export const FILE_KIND_EXTENSIONS = {
         'qoi', 'pcx', 'sgi', 'rgb', 'rgba', 'bw', 'ras', 'sun', 'pict', 'pct', 'iff', 'pi', 'mag', 'mki',
         'pic', 'farbfeld', 'ff', 'pfm', 'cin', 'dpx', 'ase', 'aseprite', 'pyxel', 'piskel',
     ],
+    // P19b: hobby data. `.mmf` (also Yamaha SMAF), `.cp` and `.recipe` are shared; the viewer sniffs.
+    genealogy: ['ged', 'gedcom', 'gedx'],
+    timetable: ['oud', 'oud2'],
+    embroidery: ['dst', 'exp', 'jef', 'sew', 'xxx', 'pes', 'pec', 'vp3'],
+    hobbyData: [
+        'cook', 'mmf', 'mx2', 'recipe', 'ofx', 'qfx', 'qif', 'mt940', 'camt', 'beancount', 'gnucash',
+        'vcs', 'vnt', 'ldif', 'fold', 'cp', 'oxs',
+    ],
+    // P8b: pictures' neighbours. `.ase` and `.pal` (palette / NES tiles) and `.cube` (LUT / Gaussian cube) are shared; the viewers sniff.
+    metafile: ['wmf', 'emf', 'emz'],
+    palette: ['aco', 'gpl', 'act', 'ase', 'pal'],
+    iccProfile: ['icc', 'icm'],
+    stereoPhoto: ['mpo', 'jps', 'pns'],
+    livePhoto: ['livp', 'mvimg'],
+    tileGraphics: ['chr', 'nam', 'pal'],
+    lut: ['cube', '3dl', 'csp', 'look'],
+    sliceFile: ['sl1', 'sl1s', 'ctb', 'cbddlp', 'bgcode'],
     // P3: genomics. `.vcf` alone is a vCard, so only the gzipped form and BCF are here. `.bw` (bigWig, shared
     // with SGI images), `.bb`, `.maf` and `.sto` are shared; the viewer sniffs.
     genomicsVariant: ['vcf.gz', 'bcf'],

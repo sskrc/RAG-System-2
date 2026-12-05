@@ -19,6 +19,10 @@ import { sniffGeoExtra } from './Specialized/geo';
 import { looksLikeAsciiGrid } from './Specialized/geo/dem';
 import { sniffLcov } from './Specialized/devArtifact/coverage';
 import { sniffTap } from './Specialized/devArtifact/testReport';
+import { looksLikeHobbyData } from './Specialized/hobbyData/sniff';
+import { looksLikeSwatchFile } from './Specialized/palette/sniff';
+import { looksLikeNesPalette } from './Specialized/tile/sniff';
+import { looksLikeCubeLut } from './Specialized/lut/parse';
 import { chooseFmEngine, enginesFor, sharedFmExtensions } from './Audio/FmMusic/fmEngines';
 
 /**
@@ -235,6 +239,18 @@ const PlaylistPreview = React.lazy(() => import('./Specialized/PlaylistPreview')
 const MhtmlPreview = React.lazy(() => import('./Specialized/MhtmlPreview'));
 const MsgPreview = React.lazy(() => import('./Specialized/MsgPreview'));
 const GzipPreview = React.lazy(() => import('./Specialized/GzipPreview'));
+const GenealogyPreview = React.lazy(() => import('./Specialized/GenealogyPreview'));
+const TimetablePreview = React.lazy(() => import('./Specialized/TimetablePreview'));
+const EmbroideryPreview = React.lazy(() => import('./Specialized/EmbroideryPreview'));
+const HobbyDataPreview = React.lazy(() => import('./Specialized/HobbyDataPreview'));
+const MetafilePreview = React.lazy(() => import('./Specialized/MetafilePreview'));
+const PalettePreview = React.lazy(() => import('./Specialized/PalettePreview'));
+const IccProfilePreview = React.lazy(() => import('./Specialized/IccProfilePreview'));
+const StereoPhotoPreview = React.lazy(() => import('./Specialized/StereoPhotoPreview'));
+const LivePhotoPreview = React.lazy(() => import('./Specialized/LivePhotoPreview'));
+const TilePreview = React.lazy(() => import('./Specialized/TilePreview'));
+const LutPreview = React.lazy(() => import('./Specialized/LutPreview'));
+const SlicePreview = React.lazy(() => import('./Specialized/SlicePreview'));
 const EbookPreview = React.lazy(() => import('./Specialized/EbookPreview'));
 const ExcalidrawPreview = React.lazy(() => import('./Specialized/ExcalidrawPreview'));
 const DjvuPreview = React.lazy(() => import('./Specialized/DjvuPreview'));
@@ -325,6 +341,85 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         // `.bw` is also bigWig and `.ase` Adobe's swatch file: only a file that decodes as an image is this viewer's
         sniff: { extensions: ['bw', 'ase'], test: looksLikeRetroImage },
         component: RetroImagePreview,
+    }),
+    defineViewer({
+        id: 'genealogy',
+        extensions: fromKinds('genealogy'),
+        test: (name) => utils.isGenealogyFile(name),
+        component: GenealogyPreview,
+    }),
+    defineViewer({
+        id: 'timetable',
+        extensions: fromKinds('timetable'),
+        test: (name) => utils.isTimetableFile(name),
+        component: TimetablePreview,
+    }),
+    defineViewer({
+        id: 'embroidery',
+        extensions: fromKinds('embroidery'),
+        test: (name) => utils.isEmbroideryFile(name),
+        component: EmbroideryPreview,
+    }),
+    defineViewer({
+        id: 'hobbyData',
+        extensions: fromKinds('hobbyData'),
+        test: (name) => utils.isHobbyDataFile(name),
+        // `.mmf` is also Yamaha SMAF audio; `.cp` and `.recipe` are names other tools use: only text that reads as Meal-Master / crease lines / a schema.org Recipe is this viewer's.
+        sniff: { extensions: ['mmf', 'cp', 'recipe'], test: looksLikeHobbyData },
+        component: HobbyDataPreview,
+    }),
+    defineViewer({
+        id: 'metafile',
+        extensions: fromKinds('metafile'),
+        test: (name) => utils.isMetafileFile(name),
+        component: MetafilePreview,
+    }),
+    // `.ase` is also Aseprite (retro-image) and `.pal` NES tiles: the three sniffs are exclusive (ASEF / RIFF or JASC / 192- or 1536-byte bare file), so their order does not matter
+    defineViewer({
+        id: 'palette',
+        extensions: fromKinds('palette'),
+        test: (name) => utils.isPaletteFile(name),
+        sniff: { extensions: ['ase', 'pal'], test: (head, name) => looksLikeSwatchFile(head, name) },
+        component: PalettePreview,
+    }),
+    defineViewer({
+        id: 'icc-profile',
+        extensions: fromKinds('iccProfile'),
+        test: (name) => utils.isIccProfileFile(name),
+        component: IccProfilePreview,
+    }),
+    defineViewer({
+        id: 'stereo-photo',
+        extensions: fromKinds('stereoPhoto'),
+        test: (name) => utils.isStereoPhotoFile(name),
+        component: StereoPhotoPreview,
+    }),
+    defineViewer({
+        id: 'live-photo',
+        extensions: fromKinds('livePhoto'),
+        test: (name) => utils.isLivePhotoFile(name),
+        component: LivePhotoPreview,
+    }),
+    defineViewer({
+        id: 'tile-graphics',
+        extensions: fromKinds('tileGraphics'),
+        test: (name) => utils.isTileGraphicsFile(name),
+        sniff: { extensions: ['pal'], test: (head) => looksLikeNesPalette(head) },
+        component: TilePreview,
+    }),
+    // before the code editor's volume preview: `.cube` is a LUT here when it has LUT_*_SIZE, a Gaussian cube there when it does not
+    defineViewer({
+        id: 'lut',
+        extensions: fromKinds('lut'),
+        test: (name) => utils.isLutFile(name),
+        sniff: { extensions: ['cube'], test: (head) => looksLikeCubeLut(head) },
+        component: LutPreview,
+    }),
+    defineViewer({
+        id: 'slice-file',
+        extensions: fromKinds('sliceFile'),
+        test: (name) => utils.isSliceFile(name),
+        component: SlicePreview,
     }),
     defineViewer({
         id: 'dataTable',

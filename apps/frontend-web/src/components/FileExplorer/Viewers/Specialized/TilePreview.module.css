@@ -1,0 +1,49 @@
+.header {
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.paletteBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-6);
+}
+
+.paletteGrid {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(var(--space-8), var(--space-11)));
+  gap: var(--space-1);
+}
+
+.cell {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-1);
+  cursor: pointer;
+}
+
+.indices {
+  flex: 1;
+  margin: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-5);
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+}

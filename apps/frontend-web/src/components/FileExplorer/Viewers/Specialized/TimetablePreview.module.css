@@ -1,0 +1,129 @@
+.tableScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.timetable {
+  width: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.cell {
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.stationCol {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: left;
+  background: var(--bg-elevated);
+  border-right: 1px solid var(--border-color);
+}
+
+.mainStation {
+  font-weight: var(--weight-semibold);
+}
+
+.trainHead {
+  border-bottom: 3px solid var(--border-strong);
+  font-weight: var(--weight-medium);
+}
+
+.typeName {
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  font-weight: var(--weight-normal);
+}
+
+.time {
+  color: var(--text-primary);
+}
+
+.arr {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}
+
+.pass,
+.empty {
+  color: var(--text-muted);
+}
+
+.pager {
+  justify-content: center;
+}
+
+.graphWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.graphControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-left: var(--space-4);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.swatch {
+  width: var(--space-6);
+  height: var(--space-2);
+  border-radius: var(--radius-1);
+}
+
+.graphScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.graphRow {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+}
+
+.labels {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  background: inherit;
+}
+
+.plot {
+  flex: none;
+}
+
+.stationLabel {
+  font-size: var(--text-2);
+}
+
+.hourLabel {
+  font-size: var(--text-1);
+}

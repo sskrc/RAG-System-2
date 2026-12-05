@@ -1,0 +1,18 @@
+.header {
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}

@@ -151,6 +151,7 @@ describe('viewer registry index', () => {
 
         expect(shared).toMatchInlineSnapshot(`
           [
+            "ase: retro-image > palette",
             "brd: eda-ecad > eda-xschem",
             "bw: genomics-track > retro-image",
             "ccs: cevioTalk > vocaloid",
@@ -158,6 +159,7 @@ describe('viewer registry index', () => {
             "lbr: eda-ecad > eda-xschem",
             "lib: eda-ecad > eda-xschem",
             "net: eda-ecad > eda-xschem",
+            "pal: palette > tile-graphics",
             "sch: eda-ecad > eda-xschem",
             "spc: signalPlot > fm-music",
             "sym: eda-ecad > eda-xschem",
