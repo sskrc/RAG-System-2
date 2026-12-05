@@ -1,0 +1,63 @@
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.list {
+  flex: none;
+  width: calc(var(--space-12) * 4);
+  max-width: 40%;
+  border-right: 1px solid var(--border-color);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.subTabs {
+  flex: none;
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.tables {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) var(--space-5);
+}
+
+.graph {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.tableBlock {
+  margin-bottom: var(--space-6);
+}
+
+.table {
+  min-width: 100%;
+}
+
+.cell {
+  max-width: calc(var(--space-12) * 12);
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.info {
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--viewer-bar);
+}

@@ -56,6 +56,9 @@ export function vdwRadius(el: string): number {
     return VDW[alias(el)] ?? 2.0;
 }
 
+/** Symbol of atomic number `z` (1 = H); "" when out of range. */
+export const symbolOfAtomicNumber = (z: number): string => SYMBOLS[z - 1] ?? '';
+
 /** "FE" / "fe" / "Fe3+" / "O2-" → "Fe" / "O"; "" when nothing element-like is there. */
 export function normalizeElement(raw: string): string {
     const letters = raw.replace(/[^A-Za-z]/g, '');

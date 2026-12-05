@@ -1,0 +1,30 @@
+.root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+}
+
+.readout {
+  margin-left: auto;
+}
+
+.stage {
+  background: var(--media-ground);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.canvas {
+  display: block;
+  image-rendering: pixelated;
+}

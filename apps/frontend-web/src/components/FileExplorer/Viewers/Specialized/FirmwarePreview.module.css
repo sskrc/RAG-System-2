@@ -1,0 +1,33 @@
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.summary {
+  padding: var(--space-4);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.barCell {
+  width: 50%;
+}
+
+.bar {
+  display: block;
+  height: var(--space-4);
+  border-radius: var(--radius-1);
+  background: var(--accent-primary);
+}
+
+.source {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  white-space: pre;
+}

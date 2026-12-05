@@ -315,6 +315,14 @@ export const isColorDecisionListFile = (name: string) => hasKind(name, 'colorDec
 export const isGerberLayerFile = (name: string) => hasKind(name, 'gerberLayer');
 export const isCircuitDocFile = (name: string) => hasKind(name, 'circuitDoc');
 export const isLogicCaptureFile = (name: string) => hasKind(name, 'logicCapture');
+export const isChemDrawingFile = (name: string) => hasKind(name, 'chemDrawing');
+export const isSciDataFile = (name: string) => hasKind(name, 'sciData');
+export const isFirmwareImageFile = (name: string) => hasKind(name, 'firmwareImage');
+export const isFpgaConfigFile = (name: string) => hasKind(name, 'fpgaConfig');
+export const isHwDescriptionFile = (name: string) => hasKind(name, 'hwDescription');
+export const isAutomotiveFile = (name: string) => hasKind(name, 'automotive');
+export const isRobotModelFile = (name: string) => hasKind(name, 'robotModel');
+export const isFlightLogFile = (name: string) => hasKind(name, 'flightLog');
 
 export const isTouchstoneFile = (name: string) => hasKind(name, 'touchstone');
 

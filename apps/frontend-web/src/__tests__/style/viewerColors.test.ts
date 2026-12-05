@@ -98,6 +98,9 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/hobbyData/palette.ts']: 'embroidery thread tables (PEC / JEF / SEW), default thread inks for colourless DST / EXP, the embroidery ground and jump-line colours',
     [VIEWERS + 'Specialized/metafile/palette.ts']: 'the white paper a Windows metafile is replayed on, and the default pen and stock-brush colours (fixed GDI colours)',
     [VIEWERS + 'Specialized/icc/palette.ts']: 'tone-curve and primary R / G / B line colours (the channel itself is the colour)',
+    [VIEWERS + 'Specialized/chemDraw/palette.ts']: 'structure-formula hetero-atom label colours (CPK as mid tones that read on both themes)',
+    [VIEWERS + 'Specialized/sciData/palette.ts']: 'Graphviz fills for reaction boxes and event vertices',
+    [VIEWERS + 'Specialized/embedded/palette.ts']: 'robot 3D scene: link-shape hues for links without a colour, and the selected-link glow (fixed, on STAGE.ground)',
 
     // Images and volumes.
     [VIEWERS + 'Specialized/DwiPreview.tsx']: 'diffusion direction colormap',

@@ -36,7 +36,7 @@ interface MoleculePreviewProps {
 }
 
 const FORMAT_LABEL: Record<MoleculeFormat, string> = {
-    pdb: 'PDB', pqr: 'PQR', mmcif: 'mmCIF', cif: 'CIF', mol: 'MOL', sdf: 'SDF', mol2: 'MOL2', gro: 'GRO',
+    pdb: 'PDB', pqr: 'PQR', mmcif: 'mmCIF', cif: 'CIF', mol: 'MOL', sdf: 'SDF', mol2: 'MOL2', gro: 'GRO', vasp: 'VASP', xsf: 'XSF', pw: 'QE',
 };
 
 const STYLES: DrawStyle[] = ['ballstick', 'spacefill', 'sticks', 'lines'];
@@ -385,6 +385,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
             case 'spaceGroup': return t('preview.molecule.meta_spaceGroup');
             case 'cell': return t('preview.molecule.meta_cell');
             case 'angles': return t('preview.molecule.meta_angles');
+            case 'volume': return t('preview.molecule.meta_volume');
             default: return k;
         }
     };

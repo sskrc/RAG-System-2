@@ -1,0 +1,56 @@
+.split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.treePane {
+  flex: 1 1 calc(var(--space-12) * 5);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  border-right: 1px solid var(--border-hairline);
+}
+
+.detail {
+  flex: 1 1 calc(var(--space-12) * 5);
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.kv {
+  padding: var(--space-2) 0;
+}
+
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.includes {
+  margin: 0;
+  padding: var(--space-4);
+  white-space: pre-wrap;
+}
+
+.source {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  white-space: pre;
+}
+
+.current {
+  background: var(--surface-active);
+}

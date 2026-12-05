@@ -25,6 +25,11 @@ import { looksLikeHobbyData } from './Specialized/hobbyData/sniff';
 import { looksLikeSwatchFile } from './Specialized/palette/sniff';
 import { looksLikeNesPalette } from './Specialized/tile/sniff';
 import { looksLikeCubeLut } from './Specialized/lut/parse';
+import { looksLikeSmiles } from './Specialized/chemDraw/sniff';
+import { looksLikeIntelHex } from './Specialized/embedded/memoryImage';
+import { looksLikeDeviceTree } from './Specialized/embedded/deviceTree';
+import { looksLikePeakTrace, looksLikeVectorAsc } from './Specialized/embedded/canLog';
+import { looksLikeSdfModel } from './Specialized/embedded/robot';
 import { isGerberLayer } from './Specialized/circuitFab/gerberSniff';
 import { isCircuitDoc } from './Specialized/circuitFab/open';
 import { isLogicCapture } from './Specialized/circuitFab/sigrok';
@@ -281,6 +286,14 @@ const CdlPreview = React.lazy(() => import('./Specialized/CdlPreview'));
 const GerberLayerPreview = React.lazy(() => import('./Specialized/GerberLayerPreview'));
 const CircuitDocPreview = React.lazy(() => import('./Specialized/CircuitDocPreview'));
 const LogicCapturePreview = React.lazy(() => import('./Specialized/LogicCapturePreview'));
+const ChemDrawingPreview = React.lazy(() => import('./Specialized/ChemDrawingPreview'));
+const SciDataPreview = React.lazy(() => import('./Specialized/SciDataPreview'));
+const FirmwarePreview = React.lazy(() => import('./Specialized/FirmwarePreview'));
+const FpgaPreview = React.lazy(() => import('./Specialized/FpgaPreview'));
+const HwDescPreview = React.lazy(() => import('./Specialized/HwDescPreview'));
+const AutomotivePreview = React.lazy(() => import('./Specialized/AutomotivePreview'));
+const RobotPreview = React.lazy(() => import('./Specialized/RobotPreview'));
+const FlightLogPreview = React.lazy(() => import('./Specialized/FlightLogPreview'));
 const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
 const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
 const RetroImagePreview = React.lazy(() => import('./Image/RetroImagePreview'));
@@ -528,6 +541,65 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         sniff: { extensions: ['sr'], test: (head, name) => isLogicCapture(head, name) },
         component: LogicCapturePreview,
     }),
+    // P9b: before every row that shares one of their extensions (binary `.hex`, audio `.dts`, molecule `.sdf`, demgrid and secureData `.asc`); a sniff that says no falls through to those. `.asc` is asked of circuit-doc (LTspice), then here, then demgrid and PGP: the four are exclusive
+    defineViewer({
+        id: 'firmware',
+        extensions: fromKinds('firmwareImage'),
+        test: (name) => utils.isFirmwareImageFile(name),
+        // `.hex` is also a plain binary dump: only Intel HEX lines are this viewer's
+        sniff: { extensions: ['hex'], test: (head) => looksLikeIntelHex(head) },
+        component: FirmwarePreview,
+    }),
+    defineViewer({
+        id: 'fpga',
+        extensions: fromKinds('fpgaConfig'),
+        test: (name) => utils.isFpgaConfigFile(name),
+        component: FpgaPreview,
+    }),
+    defineViewer({
+        id: 'hwDescription',
+        extensions: fromKinds('hwDescription'),
+        test: (name) => utils.isHwDescriptionFile(name),
+        // `.dts` is also DTS audio: only a device tree is this viewer's
+        sniff: { extensions: ['dts'], test: (head) => looksLikeDeviceTree(head) },
+        component: HwDescPreview,
+    }),
+    defineViewer({
+        id: 'automotive',
+        extensions: fromKinds('automotive'),
+        test: (name) => utils.isAutomotiveFile(name),
+        // `.trc` (other trace formats) and `.asc` (LTspice / DEM / PGP): only a PEAK trace or a Vector ASCII log is this viewer's
+        sniff: { extensions: ['trc', 'asc'], test: (head, name) => (/\.trc$/i.test(name) ? looksLikePeakTrace(head) : looksLikeVectorAsc(head)) },
+        component: AutomotivePreview,
+    }),
+    defineViewer({
+        id: 'robotModel',
+        extensions: fromKinds('robotModel'),
+        test: (name) => utils.isRobotModelFile(name),
+        // `.sdf` is also MDL molecules and delay files: only `<sdf` is this viewer's
+        sniff: { extensions: ['sdf'], test: (head) => looksLikeSdfModel(head) },
+        component: RobotPreview,
+    }),
+    defineViewer({
+        id: 'flightLog',
+        extensions: fromKinds('flightLog'),
+        test: (name) => utils.isFlightLogFile(name),
+        component: FlightLogPreview,
+    }),
+    defineViewer({
+        id: 'chemDrawing',
+        extensions: fromKinds('chemDrawing'),
+        test: (name) => utils.isChemDrawingFile(name),
+        // `.smi` is also SAMI, a subtitle format: only a file that reads as SMILES is this viewer's
+        sniff: { extensions: ['smi'], test: (head) => looksLikeSmiles(head) },
+        component: ChemDrawingPreview,
+    }),
+    defineViewer({
+        id: 'sciData',
+        extensions: fromKinds('sciData'),
+        test: (name) => utils.isSciDataFile(name),
+        component: SciDataPreview,
+    }),
     // before fm-music: a GRAMS `.spc` is this viewer's by its head, and an SNES-SPC700 `.spc` goes on to the FM-music row
     defineViewer({
         id: 'signalPlot',
@@ -678,6 +750,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     defineViewer({
         id: 'molecule',
         extensions: fromKinds('molecule'),
+        fileNames: fileNamesOfKinds('molecule'),
         test: (name) => utils.isMoleculeFile(name),
         component: MoleculePreview,
     }),

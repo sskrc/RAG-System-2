@@ -1,0 +1,34 @@
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.summary {
+  padding: var(--space-4);
+}
+
+.strings {
+  margin: 0;
+  padding: var(--space-4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.detail {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.source {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  white-space: pre;
+}

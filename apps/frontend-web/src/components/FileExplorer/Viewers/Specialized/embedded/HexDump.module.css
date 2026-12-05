@@ -1,0 +1,38 @@
+.root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+}
+
+.goto {
+  width: calc(var(--space-12) * 2);
+  font-family: var(--font-mono);
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.rows {
+  position: relative;
+  min-width: calc(var(--space-12) * 11);
+}
+
+.row {
+  position: absolute;
+  left: 0;
+  display: flex;
+  gap: var(--space-8);
+  white-space: pre;
+}

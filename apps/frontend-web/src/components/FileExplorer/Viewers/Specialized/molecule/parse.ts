@@ -12,6 +12,7 @@ import { parseCif } from './cif';
 import { parseSdf } from './mol';
 import { parseMol2 } from './mol2';
 import { parseGro } from './gro';
+import { parsePw, parseVasp, parseXsf } from './crystal';
 
 const ascii = (bytes: Uint8Array, n: number) => {
     let s = '';
@@ -31,7 +32,7 @@ function hasNul(bytes: Uint8Array): boolean {
     return false;
 }
 
-type Kind = 'pdb' | 'pqr' | 'cif' | 'sdf' | 'mol' | 'mol2' | 'gro';
+type Kind = 'pdb' | 'pqr' | 'cif' | 'sdf' | 'mol' | 'mol2' | 'gro' | 'vasp' | 'xdatcar' | 'xsf' | 'pw';
 
 /** Format from the text, or null when nothing is recognisable. */
 export function sniffText(text: string): Kind | null {
@@ -55,11 +56,20 @@ const fromExt = (ext: string): Kind | null => {
         case 'mol': return 'mol';
         case 'mol2': return 'mol2';
         case 'gro': return 'gro';
+        case 'vasp': case 'poscar': case 'contcar': return 'vasp';
+        case 'xdatcar': return 'xdatcar';
+        case 'xsf': case 'axsf': return 'xsf';
+        case 'pw': return 'pw';
         default: return null;
     }
 };
 
+/** Crystal files are often named whole (`POSCAR`, `XDATCAR`), with no extension. */
+const WHOLE_NAMES = new Set(['poscar', 'contcar', 'xdatcar']);
+
 function extOf(filename: string): string {
+    const base = (filename.split('/').pop() ?? '').toLowerCase();
+    if (WHOLE_NAMES.has(base)) return base;
     const m = /\.([^./\\]+)$/.exec(filename);
     return m ? m[1].toLowerCase() : '';
 }
@@ -70,8 +80,11 @@ export function parseMoleculeText(text: string, ext: string, truncatedBytes = fa
     // The content wins when it clearly says something else; a PQR written
     // with PDB records still sniffs as 'pdb', so the extension keeps it PQR.
     let kind: Kind | null = byExt;
+    // The crystal formats have no header of their own to sniff, and a POSCAR's
+    // numbers can pass for a GRO's.
+    const crystal = byExt === 'vasp' || byExt === 'xdatcar' || byExt === 'xsf' || byExt === 'pw';
     const family = (k: Kind | null) => (k === 'pqr' ? 'pdb' : k === 'mol' ? 'sdf' : k);
-    if (sniffed && family(sniffed) !== family(byExt)) kind = sniffed;
+    if (!crystal && sniffed && family(sniffed) !== family(byExt)) kind = sniffed;
     if (!kind) throw new MoleculeError('badFormat');
     let file: MoleculeFile;
     switch (kind) {
@@ -82,6 +95,10 @@ export function parseMoleculeText(text: string, ext: string, truncatedBytes = fa
         case 'mol': file = parseSdf(text, true); break;
         case 'mol2': file = parseMol2(text); break;
         case 'gro': file = parseGro(text); break;
+        case 'vasp': file = parseVasp(text, false); break;
+        case 'xdatcar': file = parseVasp(text, true); break;
+        case 'xsf': file = parseXsf(text); break;
+        case 'pw': file = parsePw(text); break;
     }
     if (truncatedBytes) file.truncated = true;
     return file;

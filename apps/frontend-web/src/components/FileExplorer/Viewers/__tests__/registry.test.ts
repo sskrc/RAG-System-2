@@ -152,7 +152,7 @@ describe('viewer registry index', () => {
         expect(shared).toMatchInlineSnapshot(`
           [
             "amf: amf3d > tracker",
-            "asc: circuit-doc > demgrid > secureData",
+            "asc: circuit-doc > automotive > demgrid > secureData",
             "ase: retro-image > palette",
             "brd: eda-ecad > eda-xschem",
             "bw: genomics-track > retro-image",
@@ -164,7 +164,7 @@ describe('viewer registry index', () => {
             "net: eda-ecad > eda-xschem",
             "pal: palette > tile-graphics",
             "sch: eda-ecad > eda-xschem",
-            "sdf: circuit-doc > molecule",
+            "sdf: circuit-doc > robotModel > molecule",
             "spc: signalPlot > fm-music",
             "sym: eda-ecad > eda-xschem",
             "tap: circuit-doc > testReport",

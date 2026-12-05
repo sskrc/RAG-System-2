@@ -258,7 +258,7 @@ export const FILE_KIND_EXTENSIONS = {
     vcd: ['vcd'],
     // Atomic coordinates. `.pdb` is also a Microsoft debug-symbol file and the
     // viewer sniffs for that; `.xyz` stays with the point clouds in `threeD`.
-    molecule: ['pdb', 'ent', 'cif', 'mmcif', 'sdf', 'mol', 'mol2', 'pqr', 'gro'],
+    molecule: ['pdb', 'ent', 'cif', 'mmcif', 'sdf', 'mol', 'mol2', 'pqr', 'gro', 'vasp', 'poscar', 'contcar', 'xdatcar', 'xsf', 'axsf', 'pw'],
     // Nucleotide / protein sequences and GenBank flat files.
     bioSequence: [
         'fasta', 'fa', 'fna', 'faa', 'ffn', 'frn', 'fas', 'fastq', 'fq', 'gb', 'gbk', 'genbank',
@@ -289,6 +289,14 @@ export const FILE_KIND_EXTENSIONS = {
     ],
     // Logic-analyzer captures (sigrok, Saleae). `.sr` is shared with the media table.
     logicCapture: ['sr', 'sal'],
+    chemDrawing: ['cdxml', 'cdx', 'mrv', 'rxn', 'smiles', 'smi', 'inchi'],
+    sciData: ['sbml', 'cellml', 'sedml', 'omex', 'vot', 'votable', 'hepmc', 'lhe', 'slha'],
+    firmwareImage: ['ihex', 'hex', 'srec', 's19', 's28', 's37', 'titxt', 'uf2'],
+    fpgaConfig: ['bit', 'sof', 'pof', 'rbf', 'jed', 'svf', 'xsvf'],
+    hwDescription: ['svd', 'dts', 'dtsi', 'dtb'],
+    automotive: ['dbc', 'arxml', 'a2l', 'blf', 'trc', 'asc', 'fmu'],
+    robotModel: ['urdf', 'xacro', 'sdf', 'mjcf'],
+    flightLog: ['ulg', 'tlog'],
     // Touchstone S-parameters: `.sNp` for N ports. Not `.s5p`, which is a
     // Synthesizer V project in `vocaloid` above.
     touchstone: ['s1p', 's2p', 's3p', 's4p', 's6p', 's7p', 's8p', 'snp'],
@@ -457,6 +465,10 @@ export const FILE_NAME_KINDS: Readonly<Record<string, readonly FileKind[]>> = {
     'serialized_exported_program.json': ['model', 'text'],
     // P17: no extension (`known_hosts`), and `.dat` belongs to text/binary.
     'known_hosts': ['secureData'],
+    // P5: VASP's extension-less structure files are plain text, so `molecule` alone
+    'poscar': ['molecule'],
+    'contcar': ['molecule'],
+    'xdatcar': ['molecule'],
     'winmail.dat': ['healthMessage'],
 };
 
