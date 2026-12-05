@@ -162,6 +162,7 @@ describe('viewer registry index', () => {
             "gbs: gerber-layer > fm-music",
             "gdf: network-graph > edf",
             "gml: network-graph > geomap",
+            "key: embedded-image > certificate",
             "lbr: eda-ecad > eda-xschem",
             "lib: eda-ecad > eda-xschem",
             "mdl: source-asset > vensim",

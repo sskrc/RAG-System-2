@@ -97,3 +97,9 @@ export const looksLikeResinCtb = (head: Uint8Array): boolean => head.length > 0 
 
 /** TrackVis tractography (`.trk`): `TRACK` and the 1000-byte header. Other track files are text. */
 export const looksLikeTrackVis = (head: Uint8Array): boolean => head.length >= 1000 && magic(head, 'TRACK');
+
+/** A zip (`PK\x03\x04`): Keynote's `.key` package. A PEM private key under the same extension is text. */
+export const looksLikeZipPackage = (head: Uint8Array): boolean => magic(head, 'PK\x03\x04');
+
+/** PEM text (`.key`): a `-----BEGIN ...-----` line in the head, and no NUL byte (a DER key is binary). */
+export const looksLikePemText = (head: Uint8Array): boolean => !hasNul(head) && /-----BEGIN [A-Z0-9 ]+-----/.test(textOf(head));

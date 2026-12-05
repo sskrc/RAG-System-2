@@ -26,7 +26,8 @@ import { looksLikePgpArmor } from './Specialized/secureData/pgp';
 import {
     looksLikeCanDbc, looksLikeClinicalDocument, looksLikeFreeMind, looksLikeGCodeText, looksLikeKeePass1,
     looksLikeMagicaVoxel, looksLikeMavlinkLog, looksLikeMelcoEmbroidery, looksLikeMusicMml, looksLikeOpenIoc,
-    looksLikePacketCapture, looksLikePdbText, looksLikeResinCtb, looksLikeTrackerModule, looksLikeTrackVis,
+    looksLikePacketCapture, looksLikePdbText, looksLikePemText, looksLikeResinCtb, looksLikeTrackerModule, looksLikeTrackVis,
+    looksLikeZipPackage,
 } from './Specialized/headSniff';
 import { MODEL3D_SHARED_EXTENSIONS, sniffModel3d } from './Specialized/model3d/sniff';
 import { sniffLcov } from './Specialized/devArtifact/coverage';
@@ -550,6 +551,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'embedded-image',
         extensions: fromKinds('embeddedPreview'),
         test: (name) => utils.isEmbeddedPreviewFile(name),
+        // `.key` is Keynote's zip, and also a PEM private key (the certificate row below, which sniffs the other way)
+        sniff: { extensions: ['key'], test: looksLikeZipPackage },
         component: EmbeddedImagePreview,
     }),
     defineViewer({
@@ -748,8 +751,10 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     }),
     defineViewer({
         id: 'certificate',
-        extensions: fromKinds('certificate'),
-        test: (name) => utils.isCertificateFile(name),
+        extensions: [...fromKinds('certificate'), 'key'],
+        // `.key` is taken only for PEM text (a private key, listed without its contents); Keynote's zip is the embedded-image row's
+        test: (name) => utils.isCertificateFile(name) || /\.key$/i.test(name),
+        sniff: { extensions: ['key'], test: looksLikePemText },
         component: CertificatePreview,
     }),
     defineViewer({

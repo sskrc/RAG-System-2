@@ -8,7 +8,7 @@ import MediaInfoSheet from './MediaInfoSheet';
 import type { PhotoAssetDetail, PhotoFace } from '../Photos/photoTypes';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
-import { chooseViewer } from './Viewers/Registry';
+import { chooseViewer, type ViewerDefinition } from './Viewers/Registry';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
 import { toFiniteNumber } from './utils/ocrRegions';
 import ErrorBoundary from '../common/ErrorBoundary';
@@ -36,7 +36,7 @@ import { usePreviewText } from './Preview/usePreviewText';
 import { useUnsavedCloseGuard } from './Preview/useUnsavedCloseGuard';
 import { useInlineMediaPage } from './Preview/useInlineMediaPage';
 import { useSwipeNavigation } from './Preview/useSwipeNavigation';
-import { planPreviewBody } from './Preview/planPreviewBody';
+import { planPreviewBody, type PreviewBodyPlan } from './Preview/planPreviewBody';
 import PreviewHeader from './Preview/PreviewHeader';
 import RemoveBackgroundAction from './Preview/RemoveBackgroundAction';
 import PreviewNavButton from './Preview/PreviewNavButton';
@@ -165,10 +165,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         bytesOnly,
     };
     const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null, { bytesOnly, served }), head: 'unread' });
+    // How the file opened before it had a viewer of its own: the text editor is this body.
+    const legacyUnreadPlan = planPreviewBody({ ...bodyInput, viewer: { kind: 'none' }, head: 'unread' });
     const headRead = usePreviewHead({
         contentKey,
         contentUrl: resolveUrl('content'),
-        wanted: canRead && unreadPlan.kind === 'needs-head',
+        // A viewer's file is also asked whether it is text, for "open as text".
+        wanted: canRead && (unreadPlan.kind === 'needs-head' || (unreadPlan.kind === 'viewer' && legacyUnreadPlan.kind === 'needs-head')),
     });
     const headBytes = headRead.head?.bytes ?? null;
     // useMemo keeps the viewer's identity across renders.
@@ -176,11 +179,17 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         () => chooseViewer(actualFilename, richMetadata, headBytes, { bytesOnly, served }),
         [actualFilename, richMetadata, headBytes, bytesOnly, served]
     );
-    const plan = planPreviewBody({
-        ...bodyInput,
-        viewer: viewerChoice,
-        head: headRead.failed ? 'failed' : (headBytes ?? 'unread'),
-    });
+    const headState = headRead.failed ? 'failed' : (headBytes ?? 'unread');
+    const viewerPlan = planPreviewBody({ ...bodyInput, viewer: viewerChoice, head: headState });
+    // "Open as text" is offered on a file with a viewer of its own that the
+    // text editor used to open (`planPreviewBody` without the viewer says
+    // `text`: not an archive, a ROM, a picture or video, a binary or audio
+    // format, nor a head that looks binary). It is not remembered.
+    const canOpenAsText = viewerPlan.kind === 'viewer'
+        && planPreviewBody({ ...bodyInput, viewer: { kind: 'none' }, head: headState }).kind === 'text';
+    const [asTextFor, setAsTextFor] = useState<string | null>(null);
+    const openedAsText = canOpenAsText && asTextFor === contentKey;
+    const plan: PreviewBodyPlan<ViewerDefinition> = openedAsText ? { kind: 'text' } : viewerPlan;
     const hasInlineMediaPage = plan.kind === 'inline-media';
     const showsAsVideo = hasInlineMediaPage && isVideoFile(actualFilename);
     const [actionPhotoDetail, setActionPhotoDetail] = useState<{
@@ -236,6 +245,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         onClose,
         persistent: hideCloseButton,
     });
+    const handleToggleAsText = () => {
+        if (!guard.confirmLeave()) return;
+        text.setIsDirty(false);
+        setAsTextFor(openedAsText ? null : contentKey);
+    };
     const mediaPage = useInlineMediaPage(hasInlineMediaPage, contentKey);
     const { scrollPageRef, mediaSectionRef, infoSectionRef } = mediaPage;
 
@@ -663,6 +677,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             save={text.canSave
                                 ? { loading: textWrite.saving, dirty: isDirty, onSave: handleSaveWrapper }
                                 : null}
+                            asText={canOpenAsText ? { active: openedAsText, onToggle: handleToggleAsText } : null}
                             info={hasInlineMediaPage ? { showing: mediaPage.section, onToggle: mediaPage.toggle } : null}
                             download={canDownloadContent ? { url: resolveUrl('content'), prominent: isShareMode } : null}
                             onClose={hideCloseButton ? null : handleClose}

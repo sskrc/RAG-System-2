@@ -14,8 +14,12 @@ describe('routeArchive: one decision for what a container opens as (AR-86)', () 
     }
     for (const extension of FILE_KIND_EXTENSIONS.embeddedPreview) {
       expect(route(`art.${extension}`).route).toBe('embedded-preview');
-      expect(chooseViewer(`art.${extension}`, null, null)).toMatchObject({ kind: 'viewer', viewer: { id: 'embedded-image' } });
+      // `.key` is also a PEM private key: Keynote's zip is told by its head.
+      const head = extension === 'key' ? new TextEncoder().encode('PK\x03\x04') : null;
+      expect(chooseViewer(`art.${extension}`, null, head)).toMatchObject({ kind: 'viewer', viewer: { id: 'embedded-image' } });
     }
+    expect(chooseViewer('art.key', null, new TextEncoder().encode('-----BEGIN PRIVATE KEY-----\nAAAA\n'))).toMatchObject({ kind: 'viewer', viewer: { id: 'certificate' } });
+    expect(chooseViewer('art.key', null, new TextEncoder().encode('plain text'))).toEqual({ kind: 'none' });
   });
 
   it('takes a Gerber set by what the server found, and never runs it as a ROM', () => {

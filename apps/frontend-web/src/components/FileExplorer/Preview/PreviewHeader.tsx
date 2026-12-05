@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { Clock, Download, Image as ImageIcon, Info, Save, X } from 'lucide-react';
+import { Clock, Download, FileText, Image as ImageIcon, Info, Save, X } from 'lucide-react';
 import { FileIcon } from '../Components/FileIcon';
 import type { Inode } from '../../../types';
 import styles from './PreviewHeader.module.css';
@@ -14,6 +14,8 @@ interface PreviewHeaderProps {
   mime: string;
   /** The save button, for a file the caller saves; null for none. */
   save: { loading: boolean; dirty: boolean; onSave: () => void } | null;
+  /** "Open as text": a file with a viewer of its own that the text editor can open; null for any other. */
+  asText: { active: boolean; onToggle: () => void } | null;
   /** The photo page's picture / information switch; null when there is no page. */
   info: { showing: 'media' | 'info'; onToggle: () => void } | null;
   /** The download link; `prominent` on a shared file's page, where it is the main action. */
@@ -25,7 +27,7 @@ interface PreviewHeaderProps {
 }
 
 /** The file's name, size and type, and what can be done with it. */
-const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel, mime, save, info, download, onClose, actions }) => {
+const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel, mime, save, asText, info, download, onClose, actions }) => {
   const { t } = useTranslation();
   const downloadLabel = t('common.download') || 'Download';
   const infoLabel = info?.showing === 'info' ? t('preview.mediaInfo.backToImage') : t('preview.mediaInfo.title');
@@ -53,6 +55,21 @@ const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel
           </button>
         )}
         {actions}
+        {asText && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              asText.onToggle();
+            }}
+            title={t('preview.openAsText')}
+            aria-label={t('preview.openAsText')}
+            aria-pressed={asText.active}
+            className={`ui-secondary-action ${styles.mediaInfoToggle}`}
+          >
+            <FileText size={18} />
+          </button>
+        )}
         {info && (
           <button
             type="button"

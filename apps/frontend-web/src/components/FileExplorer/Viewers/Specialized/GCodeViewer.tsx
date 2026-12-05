@@ -37,6 +37,8 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
     const [totalLayers, setTotalLayers] = useState(0);
     const [visibleLayer, setVisibleLayer] = useState(0);
     const [showTravel, setShowTravel] = useState(false);
+    // A file that never extrudes is a mill's: its feed moves are drawn, its rapids shown from the start, and its steps are not layers.
+    const [isCut, setIsCut] = useState(false);
 
     const applyVisibility = useCallback((maxLayer: number, travel: boolean) => {
         const layer = layersRef.current[Math.min(maxLayer, layersRef.current.length - 1)];
@@ -102,9 +104,9 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
             .then(text => {
                 if (cancelled) return;
 
-                const { extrusion, travel, layers, bounds } = parseGCode(text);
+                const { extrusion, travel, layers, bounds, kind } = parseGCode(text);
                 if (layers.length === 0 || !bounds) {
-                    setError(t('preview.specialized.gcodeNoLayers'));
+                    setError(t(kind === 'cut' ? 'preview.specialized.gcodeNoCuts' : 'preview.specialized.gcodeNoLayers'));
                     setLoading(false);
                     return;
                 }
@@ -166,13 +168,16 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
                 // shape stays the figure and the travel moves the ground.
                 const travelGeometry = new THREE.BufferGeometry();
                 travelGeometry.setAttribute('position', new THREE.BufferAttribute(travel, 3));
+                // A cut's rapids are a different thing from a print's travel
+                // (the tool is not working, but nothing is hidden): amber, and
+                // brighter, so they read apart from the cuts' ramp.
                 const travelLines = new THREE.LineSegments(travelGeometry, new THREE.LineBasicMaterial({
-                    color: 0x444466,
+                    color: kind === 'cut' ? 0xf59e0b : 0x444466,
                     transparent: true,
-                    opacity: 0.3,
+                    opacity: kind === 'cut' ? 0.55 : 0.3,
                 }));
                 travelLines.position.set(-centerX, 0, -centerZ);
-                travelLines.visible = false;
+                travelLines.visible = kind === 'cut';
                 scene.add(travelLines);
 
                 extrusionLinesRef.current = extrusionLines;
@@ -189,6 +194,8 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
                 controls.target.set(0, sizeY * 0.4, 0);
                 controls.update();
 
+                setIsCut(kind === 'cut');
+                setShowTravel(kind === 'cut');
                 setTotalLayers(layers.length);
                 setVisibleLayer(layers.length - 1);
                 setLoading(false);
@@ -255,7 +262,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
                     >
                         <div className={styles.layerLabel}>
                             <Layers size={14} />
-                            <span>{t('preview.specialized.layer')} {visibleLayer + 1} / {totalLayers}</span>
+                            <span>{t(isCut ? 'preview.specialized.cutStep' : 'preview.specialized.layer')} {visibleLayer + 1} / {totalLayers}</span>
                         </div>
 
                         <input
@@ -277,13 +284,13 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
                                 onChange={e => setShowTravel(e.target.checked)}
                                 className={styles.travelCheckbox}
                             />
-                            {t('preview.specialized.showTravelMoves')}
+                            {t(isCut ? 'preview.specialized.showRapidMoves' : 'preview.specialized.showTravelMoves')}
                         </label>
                     </div>
 
                     {/* Info badge */}
                     <div className="vw-plate vw-plate--bottom-left vw-plate-dim">
-                        <span>🖨️ {t('preview.specialized.layerCount', { count: totalLayers })}</span>
+                        <span>🖨️ {t(isCut ? 'preview.specialized.cutStepCount' : 'preview.specialized.layerCount', { count: totalLayers })}</span>
                     </div>
 
                     {/* Hint */}

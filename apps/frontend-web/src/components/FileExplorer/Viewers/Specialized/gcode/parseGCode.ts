@@ -17,6 +17,9 @@
  * layer's. Hops travel without extruding, so they stay in their layer.
  */
 
+import { FloatGrow } from './floatGrow';
+import { parseCutGCode } from './parseCutGCode';
+
 export interface GCodeLayer {
     /** Z of the layer's first extruding move (null while it has none). */
     z: number | null;
@@ -27,46 +30,26 @@ export interface GCodeLayer {
 }
 
 export interface ParsedGCode {
+    /** A print's extruding moves; a cutting file's feed moves (G1, G2, G3). */
     extrusion: Float32Array;
+    /** A print's travel moves; a cutting file's rapids (G0). */
     travel: Float32Array;
     layers: GCodeLayer[];
     /** Box of the move end points, in the same axes as the vertices; null without moves. */
     bounds: { min: [number, number, number]; max: [number, number, number] } | null;
-    layersFrom: 'comments' | 'extrusion-z';
+    layersFrom: 'comments' | 'extrusion-z' | 'toolpath';
+    /** `cut`: a milling or routing file (no extrusion anywhere), drawn as a toolpath whose "layers" are steps along it. */
+    kind: 'print' | 'cut';
 }
+
+/** Some move of the file extrudes (an `E` word before any comment on its line). */
+const EXTRUDES = /^[^;(\n]*?(?:[\s\d.]|^)E[-+]?\.?\d/m;
 
 /** Extruding moves closer than this in Z are the same layer (float noise in slicer output). */
 const SAME_LAYER_Z = 1e-4;
 
 const LAYER_COMMENT = /^\s*(?:LAYER:|LAYER_CHANGE\b|CHANGE_LAYER\b|layer \d+,)/;
 const LAYER_COMMENT_LINE = /^[ \t]*;[ \t]*(?:LAYER:|LAYER_CHANGE\b|CHANGE_LAYER\b|layer \d+,)/m;
-
-class FloatGrow {
-    private buf = new Float32Array(4096);
-    length = 0;
-
-    push6(a: number, b: number, c: number, d: number, e: number, f: number) {
-        if (this.length + 6 > this.buf.length) {
-            const next = new Float32Array(this.buf.length * 2);
-            next.set(this.buf);
-            this.buf = next;
-        }
-        const buf = this.buf;
-        const i = this.length;
-        buf[i] = a; buf[i + 1] = b; buf[i + 2] = c;
-        buf[i + 3] = d; buf[i + 4] = e; buf[i + 5] = f;
-        this.length = i + 6;
-    }
-
-    /** Vertex count (three floats per vertex). */
-    get vertices() {
-        return this.length / 3;
-    }
-
-    finish() {
-        return this.buf.slice(0, this.length);
-    }
-}
 
 const param = (line: string, letter: string): number | null => {
     const m = line.match(new RegExp(`${letter}([-\\d.]+)`, 'i'));
@@ -76,6 +59,9 @@ const param = (line: string, letter: string): number | null => {
 };
 
 export function parseGCode(text: string): ParsedGCode {
+    // A file that never extrudes is a mill's or a router's (`.nc`, `.ngc`): its
+    // moves are the cuts, not the travel the print path hides.
+    if (!EXTRUDES.test(text)) return parseCutGCode(text);
     const byComments = LAYER_COMMENT_LINE.test(text);
     const extrusion = new FloatGrow();
     const travel = new FloatGrow();
@@ -121,7 +107,8 @@ export function parseGCode(text: string): ParsedGCode {
             if (reset !== null) e = reset;
             continue;
         }
-        if (!line.startsWith('G0') && !line.startsWith('G1')) continue;
+        // G0 / G1 / G00 / G01, not G04 (dwell), G10 (offsets) or G17 (plane).
+        if (!/^G0*[01](?![\d.])/.test(line)) continue;
 
         const nx = param(line, 'X');
         const ny = param(line, 'Y');
@@ -165,5 +152,6 @@ export function parseGCode(text: string): ParsedGCode {
         layers,
         bounds: Number.isFinite(min[0]) ? { min, max } : null,
         layersFrom: byComments ? 'comments' : 'extrusion-z',
+        kind: 'print',
     };
 }
