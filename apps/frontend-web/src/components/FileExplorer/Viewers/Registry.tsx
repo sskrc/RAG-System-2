@@ -25,6 +25,9 @@ import { looksLikeHobbyData } from './Specialized/hobbyData/sniff';
 import { looksLikeSwatchFile } from './Specialized/palette/sniff';
 import { looksLikeNesPalette } from './Specialized/tile/sniff';
 import { looksLikeCubeLut } from './Specialized/lut/parse';
+import { isGerberLayer } from './Specialized/circuitFab/gerberSniff';
+import { isCircuitDoc } from './Specialized/circuitFab/open';
+import { isLogicCapture } from './Specialized/circuitFab/sigrok';
 import { chooseFmEngine, enginesFor, sharedFmExtensions } from './Audio/FmMusic/fmEngines';
 
 /**
@@ -271,6 +274,13 @@ const VcdPreview = React.lazy(() => import('./Specialized/VcdPreview'));
 const FitsPreview = React.lazy(() => import('./Specialized/FitsPreview'));
 const TouchstonePreview = React.lazy(() => import('./Specialized/TouchstonePreview'));
 const NiftiPreview = React.lazy(() => import('./Specialized/NiftiPreview'));
+const TractographyPreview = React.lazy(() => import('./Specialized/TractographyPreview'));
+const ProjectTimelinePreview = React.lazy(() => import('./Specialized/ProjectTimelinePreview'));
+const NukePreview = React.lazy(() => import('./Specialized/NukePreview'));
+const CdlPreview = React.lazy(() => import('./Specialized/CdlPreview'));
+const GerberLayerPreview = React.lazy(() => import('./Specialized/GerberLayerPreview'));
+const CircuitDocPreview = React.lazy(() => import('./Specialized/CircuitDocPreview'));
+const LogicCapturePreview = React.lazy(() => import('./Specialized/LogicCapturePreview'));
 const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
 const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
 const RetroImagePreview = React.lazy(() => import('./Image/RetroImagePreview'));
@@ -493,6 +503,31 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isSwfFile(name),
         component: SwfPreview,
     }),
+    // the next three go before every row that shares one of their extensions (fm-music `.gbs`, molecule `.sdf`, testReport `.tap`, demgrid and secureData `.asc`, and the media `.raw` / `.sr`): a sniff that says no falls through to those
+    defineViewer({
+        id: 'gerber-layer',
+        extensions: fromKinds('gerberLayer'),
+        test: (name) => utils.isGerberLayerFile(name),
+        // `.gbr` is also a GIMP brush and `.gbs` a Game Boy sound file: only Gerber text is this viewer's
+        sniff: { extensions: ['gbr', 'gbs'], test: (head, name) => isGerberLayer(head, name) },
+        component: GerberLayerPreview,
+    }),
+    defineViewer({
+        id: 'circuit-doc',
+        extensions: fromKinds('circuitDoc'),
+        test: (name) => utils.isCircuitDocFile(name),
+        // `.asc` (PGP / ASCII grid / CAN), `.raw` (audio), `.def` (module definition), `.sdf` (molecules), `.tap` (TAP reports), `.plt` (gnuplot), `.epro` (zsh headers), `.eprj`: only the circuit formats are this viewer's
+        sniff: { extensions: ['asc', 'raw', 'def', 'sdf', 'tap', 'plt', 'epro', 'eprj'], test: (head, name) => isCircuitDoc(head, name) },
+        component: CircuitDocPreview,
+    }),
+    defineViewer({
+        id: 'logic-capture',
+        extensions: fromKinds('logicCapture'),
+        test: (name) => utils.isLogicCaptureFile(name),
+        // `.sr` is also an image / media extension: only a zip with sigrok's `metadata` entry is a capture
+        sniff: { extensions: ['sr'], test: (head, name) => isLogicCapture(head, name) },
+        component: LogicCapturePreview,
+    }),
     // before fm-music: a GRAMS `.spc` is this viewer's by its head, and an SNES-SPC700 `.spc` goes on to the FM-music row
     defineViewer({
         id: 'signalPlot',
@@ -607,6 +642,30 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('nifti'),
         test: (name) => utils.isNiftiFile(name),
         component: NiftiPreview,
+    }),
+    defineViewer({
+        id: 'tractography',
+        extensions: fromKinds('tractography'),
+        test: (name) => utils.isTractographyFile(name),
+        component: TractographyPreview,
+    }),
+    defineViewer({
+        id: 'project-timeline',
+        extensions: fromKinds('projectTimeline'),
+        test: (name) => utils.isProjectTimelineFile(name),
+        component: ProjectTimelinePreview,
+    }),
+    defineViewer({
+        id: 'nuke-script',
+        extensions: fromKinds('nukeScript'),
+        test: (name) => utils.isNukeScriptFile(name),
+        component: NukePreview,
+    }),
+    defineViewer({
+        id: 'cdl',
+        extensions: fromKinds('colorDecisionList'),
+        test: (name) => utils.isColorDecisionListFile(name),
+        component: CdlPreview,
     }),
     defineViewer({
         id: 'edf',

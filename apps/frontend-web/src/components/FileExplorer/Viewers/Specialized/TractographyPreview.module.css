@@ -1,0 +1,22 @@
+.mainArea {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.canvasHost {
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  overflow: hidden;
+}
+
+.statsPlate {
+  pointer-events: none;
+}
+
+.slider {
+  width: 100%;
+  accent-color: var(--accent-solid);
+}

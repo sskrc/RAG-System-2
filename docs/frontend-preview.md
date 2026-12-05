@@ -245,6 +245,21 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 開発 | 試験結果 | `junit` `trx` `tap` | スイート/ケースの木、成功/失敗/スキップの数、失敗のメッセージとスタック。`.tap` は TAP の中身のとき (NC 加工データと共有) |
 | 開発 | SBOM / Source Map / API スキーマ / Terraform / イベントログ / バイトコード / ヒープ | `spdx` `cdx.json` `sbom` `js.map` `css.map` `sourcemap` `openapi` `swagger` `asyncapi` `graphql` `gql` `tfstate` `evtx` `pyc` `pyo` `luac` `beam` `heapsnapshot` | 部品・依存・ライセンスの表、Source Map の対応表、API の操作と型の表、tfstate のリソース (秘密の値は伏せる)、evtx のレコード、pyc/luac/beam の構造 (pyc 3.11〜3.13 は逆アセンブル)、V8 ヒープのコンストラクタ別件数
 | 脳画像 | NIfTI-1 / NIfTI-2 | `nii` `nii.gz` | 軸位・冠状・矢状の 3 断面を連動カーソルで表示。sform / qform から向きを合わせ、窓調整・カラーマップ・4D の時間送り・ヘッダ情報 |
+| 医用ボリューム (NIfTI と同じ 3 断面ビューア) | NRRD / MetaImage | `nrrd` `nhdr` `mha` `mhd` | `.nhdr`/`.mhd` は `data file:` / `ElementDataFile` の兄弟ファイルを読む。NRRD は raw・gzip・ascii・hex (bzip2 は未対応)、MetaImage は非圧縮・zlib。向きは space directions / TransformMatrix から |
+| 脳画像 | 線維束 | `trk` `tck` | three.js で流線を表示、局所の向きで RGB に色付け。多いときは間引き (スライダーで増減) |
+| 映像・音楽・合成 | プロジェクトのタイムライン | `prproj` `fcpxml` `fcpxmld` `edl` `ale` `otio` `otioz` `ymmp` `kdenlive` `mlt` `osp` `als` `alc` `adg` `rpp` `dawproject` | 形式ごとのパーサが共通のモデルに直し、横がタイム・縦がトラックのタイムライン (ズーム・クリックで詳細・マーカー・MIDI はピアノロール) と、表 (EDL の行・ALE の列・ymmp の台詞・DAW のデバイスの連なり)・素材の一覧・メタデータ・元のテキストを出す。ALE は clip の記録なので一列に並べて見せる。Premiere は ObjectRef をたどれる範囲でシーケンスを出し、たどれなければ素材と要素の数だけ。`.veg` `.vep` は未対応 |
+| 映像・音楽・合成 | Nuke スクリプト | `nk` | スクリプトのノードを Graphviz で図にし (入力は辺・Group は別の図)、ノードを選ぶとパラメータ。ノードの表と元のテキストの切り替え |
+| 映像・音楽・合成 | ASC CDL | `cdl` `ccc` | ColorCorrection ごとの Slope / Offset / Power / Saturation の表と、テストカード (グレーのランプ・色相・カラーバー) を補正の前と後で並べた canvas。`.cc` は対象外 |
+| 回路・製造 | Gerber / Excellon の単体層 | `gbr` `gtl` `gbl` `gts` `gbs` `gto` `gbo` `gtp` `gbp` `gm1` `gko` `drl` `xln` | gerber-to-svg で 1 層を層の役割の色で描画 (拡大縮小・移動)。`.gbr`・`.gbs` は中身がガーバーのテキストのときだけ |
+| 回路・製造 | HP-GL | `hpgl` `plt` `hpg` | PU/PD/PA/PR/CI/AA/AR/EA/ER/LB を canvas に。ペンごとの層 (色・表示切替)・ペンと命令の表。`.plt` は先頭が HP-GL のときだけ (gnuplot と区別) |
+| 回路・製造 | NC 加工 | `apt` `cnc` `tap` | APT の GOTO と G-code (G0〜G3・G20/21・G90/91) を上から見た経路に。切削は深さ別 6 色・早送りは破線。`.tap` は G-code らしいときだけ (TAP のテスト報告と区別) |
+| 回路・製造 | LTspice | `asc` `asy` `raw` | `.asc` は WIRE/SYMBOL/FLAG/TEXT を描画 (素子はシンボル名の箱)・部品/ネット/指示の表。`.asy` は線・円・弧・ピンを描画。`.raw` は波形 (過渡は実数、AC は dB と位相、バイナリは LTspice の float 混在と ngspice の double を長さで判別、ASCII の Values も)。`asc`/`raw` は先頭を見て取る |
+| 回路・製造 | SPICE ネットリスト | `cir` `sp` `spice` `spi` | 素子・ノード・.model・.subckt・解析の表と、素子とノードの接続図 (@viz-js/viz、先頭 250 素子)。`.control` の台本は読み飛ばす |
+| 回路・製造 | LEF / DEF | `lef` `def` | LEF はマクロごとの形 (層ごとの色・ピン・障害物)・層/マクロ/サイトの表。DEF はダイ・セル・配線 (層ごと)・ビア・ピンを canvas に、セルの種類・配線層・ネットの表。`.def` は `VERSION`/`DESIGN`/`DIEAREA` のとき (Windows のモジュール定義と区別) |
+| 回路・製造 | Liberty / SPEF / SDF | `liberty` `spef` `sdf` | Liberty はセル・動作条件の表と、セルごとのピン・タイミングの弧・遅延表 (index_1 × index_2)。SPEF は寄生の表 (ネットごとの容量・抵抗)。SDF は IOPATH・INTERCONNECT・TIMINGCHECK の遅延表。`.sdf` は `(DELAYFILE` のとき (分子と区別) |
+| 回路・製造 | Fritzing | `fzz` `fzpz` `fzp` | `.fzz` はブレッドボード・回路図・基板のビューごとに配線 (実際の位置) と部品 (箱)・部品とネットの表。`.fzpz`/`.fzp` は部品の定義 (コネクタの表) と部品の SVG |
+| 回路・製造 | EasyEDA Pro | `epro` `eprj` | zip の中身の一覧・project.json のデバイスの表・レコードの数。`.eprj` は SQLite の表名。図面は描画しない |
+| デジタル回路 | ロジックアナライザ | `sr` `sal` | sigrok `.sr` (metadata と logic-N-M) と Saleae `.sal` (digital-N.bin) を VCD にして VCD の波形ビューアで表示。`.sr` は zip の `metadata` があるときだけ |
 | RF・高周波 | Touchstone | `s1p` 〜 `s8p` (`s5p` を除く) `snp` | \|S\| dB・位相・群遅延・安定係数のグラフ、スミスチャート (Z = R + jX / VSWR の読み取り)、表 |
 | ネットワーク | pcap / pcapng | `pcap` `pcapng` `cap` | Wireshark 風のパケット一覧 (表示フィルタ・プロトコル色)、プロトコルツリーと HEX の相互ハイライト、プロトコル階層・会話の統計 |
 | 生体信号 | EDF / EDF+ / BDF | `edf` `bdf` | EEG / ECG / PSG の多チャネル波形。時間窓・振幅倍率・自動スケール、表示フィルタ (HPF / LPF / ノッチ)、EDF+ の注釈、ヘッダ表 |

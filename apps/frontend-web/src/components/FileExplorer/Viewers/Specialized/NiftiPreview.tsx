@@ -20,7 +20,8 @@ import { formatValue, renderColor, renderScalar, volumeStats } from './nifti/ren
 import { COLORMAPS, CROSSHAIR, LABEL_HALO, LABEL_INK, buildLut, lutGradient, type ColormapName } from './nifti/palette';
 import styles from './NiftiPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
-import { useContentUrl } from '../Common/ShareContext';
+import { useContentUrl, useFileUrls } from '../Common/ShareContext';
+import { medVolumeReader } from './nifti/medVolume';
 
 // NIfTI-1 / NIfTI-2 (.nii, .nii.gz) neuroimaging viewer: three orthogonal
 // slices in the standard orientation, linked crosshair, window/level, 4D.
@@ -37,6 +38,8 @@ interface Loaded {
     source: AffineSource;
     orient: Orientation;
     spacing: [number, number, number];
+    /** Read by the NRRD / MetaImage readers: the format's name and header fields (no qform / sform to show). */
+    med?: { format: string; info: [string, string][] };
 }
 
 type Phase = { kind: 'fetch' } | { kind: 'inflate'; mb: number } | { kind: 'parse' };
@@ -256,6 +259,7 @@ const SlicePane: React.FC<PaneProps> = ({
 
 const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const contentUrl = useContentUrl(fileUuid, { shareToken });
+    const urls = useFileUrls({ shareToken });
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
@@ -290,21 +294,36 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
         let cancelled = false;
         (async () => {
             try {
-                // Streamed, inflated on the way, and read only as far as the
-                // header says the volume reaches (fetchNifti.ts).
-                const bytes = await fetchNiftiBytes(contentUrl, {
-                    isCancelled: () => cancelled,
-                    onInflate: n => { if (!cancelled) setPhase({ kind: 'inflate', mb: Math.round(n / 1048576) }); },
-                });
-                if (cancelled) return;
-                setPhase({ kind: 'parse' });
-                await new Promise(r => setTimeout(r, 0));
-                if (cancelled) return;
-                const vol = loadNifti(bytes);
+                // NRRD and MetaImage bring their own readers for the same volume model.
+                const medReader = medVolumeReader(filename);
+                let med: Loaded['med'];
+                let vol: NiftiVolume;
+                if (medReader) {
+                    const opened = await medReader({
+                        filename, contentUrl,
+                        siblingUrl: path => urls.relativeAssetUrl(fileUuid, path),
+                        isCancelled: () => cancelled,
+                    });
+                    if (cancelled) return;
+                    vol = opened.vol;
+                    med = { format: opened.format, info: opened.info };
+                } else {
+                    // Streamed, inflated on the way, and read only as far as the
+                    // header says the volume reaches (fetchNifti.ts).
+                    const bytes = await fetchNiftiBytes(contentUrl, {
+                        isCancelled: () => cancelled,
+                        onInflate: n => { if (!cancelled) setPhase({ kind: 'inflate', mb: Math.round(n / 1048576) }); },
+                    });
+                    if (cancelled) return;
+                    setPhase({ kind: 'parse' });
+                    await new Promise(r => setTimeout(r, 0));
+                    if (cancelled) return;
+                    vol = loadNifti(bytes);
+                }
                 const { affine, source } = voxelToWorld(vol.header);
                 const orient = orientationOf(affine);
                 const spacing = voxelSpacing(affine);
-                setLoaded({ vol, affine, source, orient, spacing });
+                setLoaded({ vol, affine, source, orient, spacing, med });
                 setPos([vol.nx >> 1, vol.ny >> 1, vol.nz >> 1]);
                 setTime(0);
                 const h = vol.header;
@@ -317,7 +336,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
             }
         })();
         return () => { cancelled = true; };
-    }, [contentUrl]);
+    }, [contentUrl, urls, fileUuid, filename]);
 
     const vol = loaded?.vol ?? null;
     const scalar = vol ? vol.components === 1 : true;
@@ -402,6 +421,9 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
             case 'UNSUPPORTED_DTYPE': return t('preview.nifti.errDtype', { code: e.detail ?? '?' });
             case 'BAD_DIMS': return t('preview.nifti.errDims', { detail: e.detail ?? '' });
             case 'TRUNCATED': return t('preview.nifti.errTruncated');
+            case 'BAD_HEADER': return t('preview.nifti.errHeader', { detail: e.detail ?? '' });
+            case 'UNSUPPORTED_ENCODING': return t('preview.nifti.errEncoding', { detail: e.detail ?? '' });
+            case 'MISSING_DATA': return t('preview.nifti.errMissingData', { name: e.detail ?? '' });
             case 'TOO_LARGE': return t('preview.nifti.errTooLarge', { limit: Math.round(MAX_INFLATED_BYTES / 1048576) });
             default: return t('preview.nifti.errGeneric', { message: e.detail ?? '' });
         }
@@ -600,7 +622,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                             <div className="vw-section">{t('preview.nifti.header')}</div>
                             <div className="vw-kv">
                                 <span className="vw-kv-key">{t('preview.nifti.format')}</span>
-                                <span className="vw-kv-value">NIfTI-{h.version} · {h.littleEndian ? t('preview.nifti.littleEndian') : t('preview.nifti.bigEndian')}</span>
+                                <span className="vw-kv-value">{loaded.med ? loaded.med.format : `NIfTI-${h.version}`} · {h.littleEndian ? t('preview.nifti.littleEndian') : t('preview.nifti.bigEndian')}</span>
                                 <span className="vw-kv-key">{t('preview.nifti.dims')}</span>
                                 <span className="vw-kv-value">{dimText}</span>
                                 <span className="vw-kv-key">{t('preview.nifti.voxelSize')}</span>
@@ -621,13 +643,19 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                                         <span className="vw-kv-value">{fmtNum(h.calMin)} / {fmtNum(h.calMax)}</span>
                                     </>
                                 )}
-                                <span className="vw-kv-key">qform</span>
-                                <span className="vw-kv-value">{h.qformCode} {XFORM_NAMES[h.qformCode] ?? ''}</span>
-                                <span className="vw-kv-key">sform</span>
-                                <span className="vw-kv-value">{h.sformCode} {XFORM_NAMES[h.sformCode] ?? ''}</span>
+                                {loaded.med ? loaded.med.info.map(([k, v]) => (
+                                    <React.Fragment key={k}><span className="vw-kv-key">{k}</span><span className="vw-kv-value">{v}</span></React.Fragment>
+                                )) : (
+                                    <>
+                                        <span className="vw-kv-key">qform</span>
+                                        <span className="vw-kv-value">{h.qformCode} {XFORM_NAMES[h.qformCode] ?? ''}</span>
+                                        <span className="vw-kv-key">sform</span>
+                                        <span className="vw-kv-value">{h.sformCode} {XFORM_NAMES[h.sformCode] ?? ''}</span>
+                                    </>
+                                )}
                                 <span className="vw-kv-key">{t('preview.nifti.orientation')}</span>
                                 <span className="vw-kv-value">
-                                    {loaded.orient.code} · {loaded.source === 'sform' ? 'sform' : loaded.source === 'qform' ? 'qform' : t('preview.nifti.sourcePixdim')}
+                                    {loaded.orient.code} · {loaded.source === 'sform' ? (loaded.med ? t('preview.nifti.sourceHeader') : 'sform') : loaded.source === 'qform' ? 'qform' : t('preview.nifti.sourcePixdim')}
                                 </span>
                                 {h.intentCode !== 0 && (
                                     <>

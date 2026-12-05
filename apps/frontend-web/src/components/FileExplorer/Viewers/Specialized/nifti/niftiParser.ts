@@ -10,7 +10,10 @@ export type NiftiErrorCode =
     | 'UNSUPPORTED_DTYPE'
     | 'BAD_DIMS'
     | 'TRUNCATED'
-    | 'TOO_LARGE';
+    | 'TOO_LARGE'
+    | 'BAD_HEADER'
+    | 'UNSUPPORTED_ENCODING'
+    | 'MISSING_DATA';
 
 export class NiftiError extends Error {
     readonly code: NiftiErrorCode;

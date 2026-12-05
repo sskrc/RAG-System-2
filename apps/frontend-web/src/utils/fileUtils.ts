@@ -308,6 +308,13 @@ export const isBioSequenceFile = (name: string) => hasKind(name, 'bioSequence');
 export const isFitsFile = (name: string) => hasKind(name, 'fits');
 
 export const isNiftiFile = (name: string) => hasKind(name, 'nifti');
+export const isTractographyFile = (name: string) => hasKind(name, 'tractography');
+export const isProjectTimelineFile = (name: string) => hasKind(name, 'projectTimeline');
+export const isNukeScriptFile = (name: string) => hasKind(name, 'nukeScript');
+export const isColorDecisionListFile = (name: string) => hasKind(name, 'colorDecisionList');
+export const isGerberLayerFile = (name: string) => hasKind(name, 'gerberLayer');
+export const isCircuitDocFile = (name: string) => hasKind(name, 'circuitDoc');
+export const isLogicCaptureFile = (name: string) => hasKind(name, 'logicCapture');
 
 export const isTouchstoneFile = (name: string) => hasKind(name, 'touchstone');
 

@@ -152,19 +152,22 @@ describe('viewer registry index', () => {
         expect(shared).toMatchInlineSnapshot(`
           [
             "amf: amf3d > tracker",
-            "asc: demgrid > secureData",
+            "asc: circuit-doc > demgrid > secureData",
             "ase: retro-image > palette",
             "brd: eda-ecad > eda-xschem",
             "bw: genomics-track > retro-image",
             "ccs: cevioTalk > vocaloid",
             "dmf: fm-music > tracker",
+            "gbs: gerber-layer > fm-music",
             "lbr: eda-ecad > eda-xschem",
             "lib: eda-ecad > eda-xschem",
             "net: eda-ecad > eda-xschem",
             "pal: palette > tile-graphics",
             "sch: eda-ecad > eda-xschem",
+            "sdf: circuit-doc > molecule",
             "spc: signalPlot > fm-music",
             "sym: eda-ecad > eda-xschem",
+            "tap: circuit-doc > testReport",
             "x3d: x3d > 3d",
           ]
         `);
@@ -278,8 +281,8 @@ describe('FM music extensions', () => {
         const claimed: string[] = [];
         for (const extension of [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared]) {
             for (const viewer of viewerCandidates(`song.${extension}`)) {
-                // `.spc` is also GRAMS' spectrum: signalPlot takes it only when its sniff says so, and an SNES file goes on to fm-music
-                if (viewer.id !== 'fm-music' && !(extension === 'dmf' && viewer.id === 'tracker') && !(extension === 'spc' && viewer.id === 'signalPlot')) claimed.push(`${extension}:${viewer.id}`);
+                // `.spc` is also GRAMS' spectrum: signalPlot takes it only when its sniff says so, and an SNES file goes on to fm-music; `.gbs` likewise for gerber-layer (Gerber text only)
+                if (viewer.id !== 'fm-music' && !(extension === 'dmf' && viewer.id === 'tracker') && !(extension === 'spc' && viewer.id === 'signalPlot') && !(extension === 'gbs' && viewer.id === 'gerber-layer')) claimed.push(`${extension}:${viewer.id}`);
             }
         }
         expect(claimed).toEqual([]);

@@ -38,7 +38,7 @@
 | 束 | 中身 (一覧の行) | 種類 | 波 | 状態 | 見本 |
 | --- | --- | --- | --- | --- | --- |
 | P1 生体信号 | BrainVision・GDF・XDF・WFDB・ISHNE | EDF ビューアに読み手を足す | 1 | 取り込み済み (12-05)。WFDB 形式 8/310/311・複数セグメント・BrainVision ASCII・GDF のビット詰めは未対応 | 本物: BrainVision・GDF・XDF・WFDB / 自作のみ: ISHNE |
-| P2 医用ボリューム | NRRD・MetaImage・GIFTI・TrackVis/MRtrix | NIfTI ビューアに足す・3D | 3 | 未 | — |
+| P2 医用ボリューム | NRRD・MetaImage・GIFTI・TrackVis/MRtrix | NIfTI ビューアに足す・3D | 3 | 取り込み済み (12-05)。GIFTI は P7a で。NRRD の bzip2・複数ファイル、RGB の軸の色表示は無し | 本物: NRRD・.trk・.tck / 自作のみ: .nhdr・NRRD gzip/ascii・MetaImage (.mha・.mhd+.raw) |
 | P3 ゲノム | VCF.gz/BCF・BED/WIG/bigWig・GFF/GTF・系統樹・アライメント | 新 | 2 | 取り込み済み (12-05) | 本物: VCF.gz・BCF・bigWig・bigBed・BED・bedGraph・WIG・GFF3・GTF・Newick・PhyloXML・NEXUS・Clustal・Stockholm・MSF・MAF / 自作のみ: NHX |
 | P4 スペクトル・波形 | AB1/SCF・FCS・JCAMP・GRAMS SPC・地震波形・検層 LAS | 新 | 2 | 取り込み済み (12-05)。DLIS・miniSEED 3・SEG-Y の可変長トレースは無し | 本物: AB1・FCS・JCAMP・SPC・miniSEED・SAC・SEG-Y・LAS / 自作のみ: SCF |
 | P5 化学・物理 | VASP/XSF/QE・化学構造式 (CDXML/MRV/RXN/SMILES)・SBML・VOTable・HepMC/LHE/SLHA | 分子ビューアに足す・新 | 3 | 未 | — |
@@ -47,9 +47,9 @@
 | P7b 3D その他 | BVH/AMC/C3D・Gaussian Splatting・IGES/BRep/FCStd (occt) | 新・STEP ビューアに足す | 4 | 未 | — |
 | P8a 画像の復号 | QOI・PCX/SGI/RAS/IFF/PICT・日本のレトロ PC 画像・farbfeld/PFM/DPX/CIN・Aseprite・Pyxel/Piskel | 新 | 1 | 取り込み済み (12-05)。Q0/Q4・MAGIC の .pic・GAL・EDGE は復号しない | 本物: QOI・PCX・SGI・RAS・DPX・farbfeld・PICT 24bit・IFF ILBM・Aseprite・CIN・PFM / 自作のみ: MAG・MAKI・Pi・Piskel・Pyxel・PICT の索引色と JPEG・IFF PBM/EHB |
 | P8b 画像の周り | WMF/EMF・パレット・ICC・MPO/JPS・Live/Motion Photo・CHR/NAM・3D LUT・光造形のスライス | 新 | 3 | 取り込み済み (12-05)。.clr・.pwmo・.goo は無し・EMF+ は一覧だけ・CTB v4 以降と暗号化版は情報だけ | 本物: WMF/EMF (描画の見た目は未確認)・ASE・GPL・ICC・MPO・Motion Photo・.cube・.csp・.cbddlp・.sl1s・.bgcode / 自作のみ: ACO・ACT・JASC-PAL・.3dl・.livp・NES タイル / 見本なし: RIFF PAL・.emz・.look・.ctb・JPS/PNS |
-| P9a 回路・製造 | Gerber 単体・HP-GL・SPICE/LTspice・LEF/DEF・Liberty/SPEF・sigrok/Saleae・NC/APT・Fritzing | 既存に足す・新 | 4 | 未 | — |
+| P9a 回路・製造 | Gerber 単体・HP-GL・SPICE/LTspice・LEF/DEF・Liberty/SPEF・sigrok/Saleae・NC/APT・Fritzing | 既存に足す・新 | 4 | 取り込み済み (12-05)。.logicdata・EasyEDA の図・Fritzing の部品の絵・LTspice のシンボルの形は無し。既存の G-code ビューアは押し出しの無い切削を描かない (nc/ngc が空に見える) ので .cnc/.tap は回路のビューアへ。G-code ビューアの直しは後の段 | 本物: Gerber・HP-GL・APT・LTspice asc/asy/raw・SPICE・LEF/DEF・Liberty・Fritzing・sigrok / 自作のみ: Excellon・G-code・SPEF・SDF・fzp/fzpz・EasyEDA・Saleae .sal |
 | P9b 組み込み・車載 | FPGA ビットストリーム・Intel HEX/S-rec・UF2・SVD・Device Tree・DBC/ARXML・BLF・A2L・URDF・ULog・FMU | 新 | 4 | 未 | — |
-| P10 編集・DAW のプロジェクト | Premiere・FCPXML・EDL/OTIO・YMM4・Kdenlive/MLT・Nuke・CDL・Ableton・REAPER・DAWproject | 新 (タイムライン) | 4 | 未 | — |
+| P10 編集・DAW のプロジェクト | Premiere・FCPXML・EDL/OTIO・YMM4・Kdenlive/MLT・Nuke・CDL・Ableton・REAPER・DAWproject | 新 (タイムライン) | 4 | 取り込み済み (12-05)。Vegas は無し | 本物: EDL・ALE・OTIO・FCPXML・ymmp・Kdenlive・OpenShot・REAPER・DAWproject・Nuke / 自作のみ: Ableton のクリップ・CDL / 見本なし: Premiere・.alc・.adg |
 | P11 音声の復号 | SF2/SFZ/DLS・IR・BRSTM/ADX/HCA ほか・SPHERE/IRCAM ほか・TextGrid/ELAN | 新 | 5 | 未 | — |
 | P12 譜面・字幕 | ChordPro・BMS・StepMania・TJA・SUS・Chart・Kern・KAR/CD+G・MML・放送字幕 | 新 | 5 | 未 | — |
 | P13 文書 | RST・Org・Wiki/man・Texinfo/DocBook・文献・ENEX・Obsidian Canvas・OPML/マインドマップ・AbiWord・XPS・HWPX | 新 | 5 | 未 | — |

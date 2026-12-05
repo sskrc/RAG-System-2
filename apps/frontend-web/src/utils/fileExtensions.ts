@@ -265,8 +265,30 @@ export const FILE_KIND_EXTENSIONS = {
     ],
     // Astronomy images and tables. Not `.fit`, which is Garmin FIT above.
     fits: ['fits', 'fts'],
-    // NIfTI brain volumes, also gzipped (the viewer inflates them itself).
-    nifti: ['nii', 'nii.gz'],
+    // NIfTI brain volumes, also gzipped (the viewer inflates them itself), and
+    // NRRD / MetaImage volumes, which the same three-plane viewer reads.
+    nifti: ['nii', 'nii.gz', 'nrrd', 'nhdr', 'mha', 'mhd'],
+    // Diffusion-MRI streamlines (TrackVis / MRtrix).
+    tractography: ['trk', 'tck'],
+    // Video / audio editing and compositing projects, as a timeline.
+    projectTimeline: [
+        'prproj', 'fcpxml', 'fcpxmld', 'edl', 'ale', 'otio', 'otioz', 'ymmp', 'kdenlive', 'mlt', 'osp',
+        'als', 'alc', 'adg', 'rpp', 'dawproject',
+    ],
+    nukeScript: ['nk'],
+    colorDecisionList: ['cdl', 'ccc'],
+    // Single Gerber / Excellon layers. `.gbr` (GIMP brush) and `.gbs` (Game Boy
+    // sound) are shared: the viewer's sniff takes only Gerber text.
+    gerberLayer: ['gbr', 'gtl', 'gbl', 'gts', 'gbs', 'gto', 'gbo', 'gtp', 'gbp', 'gm1', 'gko', 'drl', 'xln'],
+    // Circuit and chip-design documents. `asc`, `raw`, `def`, `sdf`, `tap`, `plt`,
+    // `epro`, `eprj` are shared with other formats: the sniff decides.
+    circuitDoc: [
+        'hpgl', 'plt', 'hpg', 'apt', 'cnc', 'tap', 'asc', 'asy', 'raw',
+        'cir', 'sp', 'spice', 'spi', 'lef', 'def', 'liberty', 'spef', 'sdf',
+        'fzz', 'fzpz', 'fzp', 'epro', 'eprj',
+    ],
+    // Logic-analyzer captures (sigrok, Saleae). `.sr` is shared with the media table.
+    logicCapture: ['sr', 'sal'],
     // Touchstone S-parameters: `.sNp` for N ports. Not `.s5p`, which is a
     // Synthesizer V project in `vocaloid` above.
     touchstone: ['s1p', 's2p', 's3p', 's4p', 's6p', 's7p', 's8p', 'snp'],

@@ -1,0 +1,90 @@
+.body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+}
+
+.bodyNarrow {
+  flex-direction: column;
+}
+
+/* Graphviz draws its own white page; the pane around it is the mat. */
+.graphPane {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+  padding: var(--space-5);
+}
+
+.graphHost {
+  display: block;
+}
+
+.drawing {
+  padding: var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.panel {
+  flex: 0 0 auto;
+  overflow: auto;
+  padding: var(--space-5);
+}
+
+.nodeTitle {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.nodeClass {
+  margin-bottom: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.knobGrid {
+  margin-bottom: var(--space-4);
+}
+
+.knobValue {
+  font-family: var(--font-mono);
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.listPane {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-5);
+}
+
+.rootGrid {
+  margin-top: var(--space-6);
+}
+
+.linkButton {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent-primary);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.source {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  white-space: pre;
+}
