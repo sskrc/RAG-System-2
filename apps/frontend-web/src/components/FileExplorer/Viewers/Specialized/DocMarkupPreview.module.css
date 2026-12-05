@@ -1,0 +1,32 @@
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.toc {
+  flex: 0 0 min(260px, 32%);
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-3) var(--space-6);
+  border-right: 1px solid var(--border-color);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-6) var(--space-8);
+}
+
+.source {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin-bottom: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}

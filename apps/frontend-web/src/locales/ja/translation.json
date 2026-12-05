@@ -4224,6 +4224,175 @@
                     "ditaa": "Ditaa"
                 }
             }
+        },
+        "docMarkup": {
+            "expand": "節を開く",
+            "collapse": "節を閉じる",
+            "expandAll": "すべて開く",
+            "collapseAll": "すべて閉じる",
+            "rowsCut": "残り {{n}} 行は表示していません",
+            "image": "画像",
+            "sections": "{{n}} 節",
+            "formatted": "整形",
+            "source": "元のテキスト",
+            "contents": "目次",
+            "sourceCut": "先頭 {{n}} 文字を表示",
+            "empty": "内容なし",
+            "zoomIn": "拡大",
+            "zoomOut": "縮小",
+            "fit": "全体を表示",
+            "admonition": {
+                "note": "注",
+                "warning": "警告",
+                "tip": "ヒント",
+                "important": "重要",
+                "caution": "注意",
+                "danger": "危険",
+                "attention": "注意",
+                "hint": "ヒント",
+                "error": "エラー",
+                "seealso": "関連",
+                "versionadded": "追加された版",
+                "versionchanged": "変更された版",
+                "deprecated": "非推奨"
+            },
+            "bib": {
+                "style": "引用様式",
+                "info": "様式",
+                "entries": "文献",
+                "count": "{{total}} 件中 {{shown}} 件",
+                "search": "題名・著者・誌名・DOI で検索",
+                "typeFilter": "種類で絞り込み",
+                "allTypes": "すべての種類",
+                "yearFilter": "年で絞り込み",
+                "allYears": "すべての年",
+                "sort": "並べ替え",
+                "sortBy": {
+                    "file": "ファイルの順",
+                    "yearDesc": "新しい順",
+                    "yearAsc": "古い順",
+                    "author": "著者",
+                    "title": "題名"
+                },
+                "more": "ほか {{n}} 件は表示していません。検索で絞り込んでください",
+                "noMatch": "一致する文献なし",
+                "key": "キー",
+                "type": {
+                    "article": "論文",
+                    "book": "書籍",
+                    "inbook": "書籍の一部",
+                    "incollection": "論集の一編",
+                    "inproceedings": "会議論文",
+                    "conference": "会議論文",
+                    "proceedings": "会議録",
+                    "phdthesis": "博士論文",
+                    "mastersthesis": "修士論文",
+                    "thesis": "学位論文",
+                    "techreport": "報告書",
+                    "report": "報告書",
+                    "misc": "その他",
+                    "online": "オンライン",
+                    "webpage": "ウェブページ",
+                    "chapter": "章",
+                    "unpublished": "未刊行",
+                    "manual": "マニュアル",
+                    "patent": "特許",
+                    "dataset": "データセット",
+                    "software": "ソフトウェア",
+                    "magazine": "雑誌",
+                    "newspaper": "新聞",
+                    "set": "セット"
+                },
+                "field": {
+                    "volume": "巻",
+                    "issue": "号",
+                    "number": "番号",
+                    "pages": "頁",
+                    "publisher": "出版社",
+                    "issn": "ISSN",
+                    "isbn": "ISBN",
+                    "keywords": "キーワード",
+                    "editor": "編者",
+                    "note": "注記",
+                    "language": "言語",
+                    "address": "所在地",
+                    "edition": "版",
+                    "series": "叢書",
+                    "month": "月",
+                    "location": "所在地",
+                    "crossref": "相互参照",
+                    "annotation": "注釈",
+                    "accession": "登録番号",
+                    "database": "データベース",
+                    "label": "ラベル"
+                }
+            },
+            "canvas": {
+                "view": "キャンバス",
+                "stage": "キャンバス。ドラッグで移動、ホイールで拡大縮小",
+                "stats": "カード {{nodes}} 枚・線 {{edges}} 本",
+                "link": "リンク"
+            },
+            "mind": {
+                "map": "マップ",
+                "outline": "アウトライン",
+                "feeds": "購読一覧",
+                "stage": "マインドマップ。ドラッグで移動、ホイールで拡大縮小",
+                "nodes": "{{n}} ノード",
+                "sheet": "シート",
+                "sheetN": "シート {{n}}",
+                "title": "題名",
+                "group": "グループ",
+                "feedUrl": "フィードの URL"
+            },
+            "xps": {
+                "stage": "ページ。ドラッグで移動、ホイールで拡大縮小",
+                "prev": "前のページ",
+                "next": "次のページ",
+                "pageOf": "{{n}} / {{total}} ページ"
+            }
+        },
+        "model3dExtra": {
+            "loading": "読み込み中...",
+            "readFailed": "読み込めない: {{detail}}",
+            "play": "再生",
+            "pause": "一時停止",
+            "position": "再生位置",
+            "skeletonMissing": "骨格 (.asf) が同じフォルダに無い - 関節角のみ表示",
+            "frameOf": "フレーム {{frame}} / {{count}}",
+            "joint": "関節",
+            "valuesDegrees": "値 (度)",
+            "valuesRadians": "値 (ラジアン)",
+            "info": {
+                "joints": "関節",
+                "root": "ルート",
+                "frames": "フレーム",
+                "rate": "レート",
+                "duration": "長さ",
+                "markers": "マーカー",
+                "dataFormat": "データ形式",
+                "units": "単位",
+                "analog": "アナログ",
+                "labels": "ラベル",
+                "skeleton": "骨格ファイル"
+            },
+            "note": {
+                "truncated": "先頭の一部のみ表示"
+            },
+            "splat": {
+                "mode": {
+                    "gaussian": "ガウス",
+                    "points": "点群"
+                },
+                "simple": "簡易表示 (点群)",
+                "count": "{{shown}} / {{total}} 点",
+                "truncated": "ファイルの先頭のみ"
+            },
+            "fcstd": {
+                "objects": "オブジェクト {{count}} 件",
+                "noShape": "形なし",
+                "noShapes": "形 (brp) が無いので木のみ"
+            }
         }
     },
     "photos": {

@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, RotateCcw } from 'lucide-react';
 import { importStep, type StepMesh } from './stepImport';
+import { occtFormatOf } from './model3dExtra/occtFormat';
+import { readFcstd, type FcstdNode } from './model3dExtra/fcstd';
+import FcstdTree from './model3dExtra/FcstdTree';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { createThreeHost } from '../Common/threeHost';
 import StatusPane from '../../../common/StatusPane';
@@ -147,6 +150,8 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToke
     const [status, setStatus] = useState('Downloading STEP file...');
     const [error, setError] = useState<string | null>(null);
     const [stats, setStats] = useState<MeshStats | null>(null);
+    // A FreeCAD document's object tree (the other formats have none).
+    const [fcstdNodes, setFcstdNodes] = useState<FcstdNode[] | null>(null);
 
     const resolveUrl = useCallback(() => contentUrl, [contentUrl]);
 
@@ -248,9 +253,29 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToke
 
                 // The CAD kernel itself loads in the worker, with the first file.
                 setStatus('Meshing STEP geometry...');
-                const meshes = await importStep(buffer);
+                // IGES and B-rep files go through the same kernel; a FreeCAD file is a zip of B-rep shapes.
+                const format = occtFormatOf(filename);
+                let meshes: StepMesh[];
+                let treeOnly = false;
+                if (format === 'fcstd') {
+                    const document = readFcstd(new Uint8Array(buffer));
+                    setFcstdNodes(document.nodes);
+                    meshes = [];
+                    for (const shape of document.shapes) {
+                        meshes.push(...await importStep(shape.slice().buffer, 'brep'));
+                        if (disposed) return;
+                    }
+                    treeOnly = meshes.length === 0;
+                } else {
+                    setFcstdNodes(null);
+                    meshes = await importStep(buffer, format);
+                }
                 if (disposed) return;
 
+                if (treeOnly) {
+                    setLoading(false);
+                    return;
+                }
                 if (meshes.length === 0) {
                     throw new Error('STEP import did not produce mesh geometry.');
                 }
@@ -331,6 +356,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToke
 
             {!loading && !error && (
                 <>
+                    {fcstdNodes && <FcstdTree nodes={fcstdNodes} drawn={stats !== null} />}
                     {/* A plate around the button rather than the button alone: an
                         unfilled control disappears against an arbitrarily lit
                         render, which is the fill the hand-written version had. */}

@@ -192,6 +192,14 @@ export const isVectorFile = (name: string) => hasKind(name, 'vector');
 export const isVolumeFile = (name: string) => hasKind(name, 'volume');
 
 export const isCadFile = (name: string) => hasKind(name, 'cad');
+export const isMotionCaptureFile = (name: string) => hasKind(name, 'motionCapture');
+export const isSplatFile = (name: string) => hasKind(name, 'splat');
+export const isDocMarkupFile = (name: string) => hasKind(name, 'docMarkup');
+export const isManSectionFile = (name: string) => hasKind(name, 'manSection');
+export const isBibliographyFile = (name: string) => hasKind(name, 'bibliography');
+export const isJsonCanvasFile = (name: string) => hasKind(name, 'jsonCanvas');
+export const isMindMapFile = (name: string) => hasKind(name, 'mindMap');
+export const isXpsFile = (name: string) => hasKind(name, 'xps');
 
 export const isUIFile = (name: string) => hasKind(name, 'ui');
 

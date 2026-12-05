@@ -4224,6 +4224,175 @@
                     "ditaa": "Ditaa"
                 }
             }
+        },
+        "docMarkup": {
+            "expand": "Expand section",
+            "collapse": "Collapse section",
+            "expandAll": "Expand all",
+            "collapseAll": "Collapse all",
+            "rowsCut": "{{n}} more rows not shown",
+            "image": "Image",
+            "sections": "{{n}} sections",
+            "formatted": "Formatted",
+            "source": "Source",
+            "contents": "Contents",
+            "sourceCut": "Showing the first {{n}} characters",
+            "empty": "No content",
+            "zoomIn": "Zoom in",
+            "zoomOut": "Zoom out",
+            "fit": "Fit to view",
+            "admonition": {
+                "note": "Note",
+                "warning": "Warning",
+                "tip": "Tip",
+                "important": "Important",
+                "caution": "Caution",
+                "danger": "Danger",
+                "attention": "Attention",
+                "hint": "Hint",
+                "error": "Error",
+                "seealso": "See also",
+                "versionadded": "Added in version",
+                "versionchanged": "Changed in version",
+                "deprecated": "Deprecated"
+            },
+            "bib": {
+                "style": "Citation style",
+                "info": "Style",
+                "entries": "References",
+                "count": "{{shown}} of {{total}} references",
+                "search": "Search title, author, journal, DOI",
+                "typeFilter": "Filter by type",
+                "allTypes": "All types",
+                "yearFilter": "Filter by year",
+                "allYears": "All years",
+                "sort": "Sort",
+                "sortBy": {
+                    "file": "File order",
+                    "yearDesc": "Newest first",
+                    "yearAsc": "Oldest first",
+                    "author": "Author",
+                    "title": "Title"
+                },
+                "more": "{{n}} more not shown. Narrow the search.",
+                "noMatch": "No matching references",
+                "key": "Key",
+                "type": {
+                    "article": "Article",
+                    "book": "Book",
+                    "inbook": "Book section",
+                    "incollection": "Collection item",
+                    "inproceedings": "Conference paper",
+                    "conference": "Conference paper",
+                    "proceedings": "Proceedings",
+                    "phdthesis": "PhD thesis",
+                    "mastersthesis": "Master's thesis",
+                    "thesis": "Thesis",
+                    "techreport": "Report",
+                    "report": "Report",
+                    "misc": "Other",
+                    "online": "Online",
+                    "webpage": "Web page",
+                    "chapter": "Chapter",
+                    "unpublished": "Unpublished",
+                    "manual": "Manual",
+                    "patent": "Patent",
+                    "dataset": "Dataset",
+                    "software": "Software",
+                    "magazine": "Magazine",
+                    "newspaper": "Newspaper",
+                    "set": "Set"
+                },
+                "field": {
+                    "volume": "Volume",
+                    "issue": "Issue",
+                    "number": "Number",
+                    "pages": "Pages",
+                    "publisher": "Publisher",
+                    "issn": "ISSN",
+                    "isbn": "ISBN",
+                    "keywords": "Keywords",
+                    "editor": "Editor",
+                    "note": "Note",
+                    "language": "Language",
+                    "address": "Address",
+                    "edition": "Edition",
+                    "series": "Series",
+                    "month": "Month",
+                    "location": "Location",
+                    "crossref": "Cross-reference",
+                    "annotation": "Annotation",
+                    "accession": "Accession",
+                    "database": "Database",
+                    "label": "Label"
+                }
+            },
+            "canvas": {
+                "view": "Canvas",
+                "stage": "Canvas, drag to pan, scroll to zoom",
+                "stats": "{{nodes}} cards, {{edges}} lines",
+                "link": "Link"
+            },
+            "mind": {
+                "map": "Map",
+                "outline": "Outline",
+                "feeds": "Feeds",
+                "stage": "Mind map, drag to pan, scroll to zoom",
+                "nodes": "{{n}} nodes",
+                "sheet": "Sheet",
+                "sheetN": "Sheet {{n}}",
+                "title": "Title",
+                "group": "Group",
+                "feedUrl": "Feed address"
+            },
+            "xps": {
+                "stage": "Page, drag to pan, scroll to zoom",
+                "prev": "Previous page",
+                "next": "Next page",
+                "pageOf": "Page {{n}} of {{total}}"
+            }
+        },
+        "model3dExtra": {
+            "loading": "Loading...",
+            "readFailed": "Could not read the file: {{detail}}",
+            "play": "Play",
+            "pause": "Pause",
+            "position": "Playback position",
+            "skeletonMissing": "No skeleton (.asf) next to this file - showing joint angles only",
+            "frameOf": "Frame {{frame}} / {{count}}",
+            "joint": "Joint",
+            "valuesDegrees": "Values (degrees)",
+            "valuesRadians": "Values (radians)",
+            "info": {
+                "joints": "Joints",
+                "root": "Root",
+                "frames": "Frames",
+                "rate": "Rate",
+                "duration": "Duration",
+                "markers": "Markers",
+                "dataFormat": "Data format",
+                "units": "Units",
+                "analog": "Analog",
+                "labels": "Labels",
+                "skeleton": "Skeleton file"
+            },
+            "note": {
+                "truncated": "Only the first part is shown"
+            },
+            "splat": {
+                "mode": {
+                    "gaussian": "Gaussian",
+                    "points": "Points"
+                },
+                "simple": "Simple view (points)",
+                "count": "{{shown}} / {{total}} splats",
+                "truncated": "Head of the file only"
+            },
+            "fcstd": {
+                "objects": "{{count}} objects",
+                "noShape": "no shape",
+                "noShapes": "No shape (brp) in the file - tree only"
+            }
         }
     },
     "photos": {

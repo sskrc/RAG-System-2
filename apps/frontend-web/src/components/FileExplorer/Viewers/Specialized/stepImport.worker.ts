@@ -27,11 +27,15 @@ const loadOcct = () => {
 };
 
 self.onmessage = async (event: MessageEvent<StepImportRequest>) => {
-    const { id, buffer } = event.data;
+    const { id, buffer, format } = event.data;
     let response: StepImportResponse;
     const transfer: ArrayBuffer[] = [];
     try {
-        const result = (await loadOcct()).ReadStepFile(new Uint8Array(buffer), null);
+        const kernel = await loadOcct();
+        const content = new Uint8Array(buffer);
+        const result = format === 'iges' ? kernel.ReadIgesFile(content, null)
+            : format === 'brep' ? kernel.ReadBrepFile(content, null)
+                : kernel.ReadStepFile(content, null);
         const meshes: StepMesh[] = (result.success ? result.meshes ?? [] : []).map((mesh) => {
             const position = Float32Array.from(mesh.attributes.position.array);
             const normal = mesh.attributes.normal ? Float32Array.from(mesh.attributes.normal.array) : null;

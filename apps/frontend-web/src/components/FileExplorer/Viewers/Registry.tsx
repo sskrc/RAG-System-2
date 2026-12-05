@@ -21,6 +21,7 @@ import { looksLikePgpArmor } from './Specialized/secureData/pgp';
 import { MODEL3D_SHARED_EXTENSIONS, sniffModel3d } from './Specialized/model3d/sniff';
 import { sniffLcov } from './Specialized/devArtifact/coverage';
 import { sniffTap } from './Specialized/devArtifact/testReport';
+import { looksLikeManPage } from './Specialized/docMarkup/roff';
 import { looksLikeHobbyData } from './Specialized/hobbyData/sniff';
 import { looksLikeSwatchFile } from './Specialized/palette/sniff';
 import { looksLikeNesPalette } from './Specialized/tile/sniff';
@@ -218,6 +219,13 @@ const VoiceProjectPreview = React.lazy(() => import('./Audio/VoiceProjectPreview
 const UrlPreview = React.lazy(() => import('./Specialized/UrlPreview'));
 const X3dPreview = React.lazy(() => import('./Specialized/X3dPreview'));
 const StepPreview = React.lazy(() => import('./Specialized/StepPreview'));
+const MotionCapturePreview = React.lazy(() => import('./Specialized/MotionCapturePreview'));
+const SplatPreview = React.lazy(() => import('./Specialized/SplatPreview'));
+const DocMarkupPreview = React.lazy(() => import('./Specialized/DocMarkupPreview'));
+const BibliographyPreview = React.lazy(() => import('./Specialized/BibliographyPreview'));
+const JsonCanvasPreview = React.lazy(() => import('./Specialized/JsonCanvasPreview'));
+const MindMapPreview = React.lazy(() => import('./Specialized/MindMapPreview'));
+const XpsPreview = React.lazy(() => import('./Specialized/XpsPreview'));
 const XbmPreview = React.lazy(() => import('./Image/XbmPreview'));
 const XpmPreview = React.lazy(() => import('./Image/XpmPreview'));
 const NetpbmPreview = React.lazy(() => import('./Image/NetpbmPreview'));
@@ -1019,6 +1027,49 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isCadFile(name),
         fromBytes: true,
         component: StepPreview,
+    }),
+    defineViewer({
+        id: 'motionCapture',
+        extensions: fromKinds('motionCapture'),
+        test: (name) => utils.isMotionCaptureFile(name),
+        component: MotionCapturePreview,
+    }),
+    defineViewer({
+        id: 'splat',
+        extensions: fromKinds('splat'),
+        test: (name) => utils.isSplatFile(name),
+        component: SplatPreview,
+    }),
+    defineViewer({
+        id: 'docMarkup',
+        extensions: fromKinds('docMarkup', 'manSection'),
+        test: (name) => utils.isDocMarkupFile(name) || utils.isManSectionFile(name),
+        sniff: { extensions: fromKinds('manSection'), test: (head) => looksLikeManPage(head) },
+        component: DocMarkupPreview,
+    }),
+    defineViewer({
+        id: 'bibliography',
+        extensions: fromKinds('bibliography'),
+        test: (name) => utils.isBibliographyFile(name),
+        component: BibliographyPreview,
+    }),
+    defineViewer({
+        id: 'jsonCanvas',
+        extensions: fromKinds('jsonCanvas'),
+        test: (name) => utils.isJsonCanvasFile(name),
+        component: JsonCanvasPreview,
+    }),
+    defineViewer({
+        id: 'mindMap',
+        extensions: fromKinds('mindMap'),
+        test: (name) => utils.isMindMapFile(name),
+        component: MindMapPreview,
+    }),
+    defineViewer({
+        id: 'xps',
+        extensions: fromKinds('xps'),
+        test: (name) => utils.isXpsFile(name),
+        component: XpsPreview,
     }),
     defineViewer({
         id: '3d',

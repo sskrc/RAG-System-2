@@ -1,0 +1,22 @@
+.tree {
+  max-width: 320px;
+  max-height: 50%;
+  overflow-y: auto;
+}
+
+.title {
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-2);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--space-1);
+}

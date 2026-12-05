@@ -1,5 +1,6 @@
 import type { OcctMeshFace } from 'occt-import-js';
 import StepImportWorker from './stepImport.worker?worker';
+import type { OcctFormat } from './model3dExtra/occtFormat';
 
 /**
  * STEP files are meshed in a worker (stepImport.worker.ts says why). One
@@ -21,6 +22,8 @@ export interface StepMesh {
 export interface StepImportRequest {
     id: number;
     buffer: ArrayBuffer;
+    /** STEP unless the file is IGES or a B-rep. */
+    format: OcctFormat;
 }
 
 export type StepImportResponse = { id: number; meshes: StepMesh[] } | { id: number; error: string };
@@ -62,12 +65,12 @@ const getWorker = (): Worker => {
     return worker;
 };
 
-/** The meshes of a STEP file. `buffer` is handed to the worker (detached here). */
-export function importStep(buffer: ArrayBuffer): Promise<StepMesh[]> {
+/** The meshes of a STEP (or IGES, or B-rep) file. `buffer` is handed to the worker (detached here). */
+export function importStep(buffer: ArrayBuffer, format: OcctFormat = 'step'): Promise<StepMesh[]> {
     window.clearTimeout(idleTimer);
     return new Promise((resolve, reject) => {
         const id = ++nextId;
         pending.set(id, { resolve, reject });
-        getWorker().postMessage({ id, buffer } satisfies StepImportRequest, [buffer]);
+        getWorker().postMessage({ id, buffer, format } satisfies StepImportRequest, [buffer]);
     });
 }

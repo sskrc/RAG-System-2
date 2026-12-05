@@ -194,6 +194,14 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 配光 | `ies` `ldt` | 配光ビューア (極座標の C0-C180 / C90-C270 断面、ビーム角・照射角、光度表、元のテキスト) |
 | X3D | `x3d` | x3dom による表示 |
 | CAD (STEP) | `stp` `step` | OpenCASCADE (WebAssembly) でメッシュ化して 3D 表示。メッシュ化は Web Worker の中で行う (ページのスレッドを止めないため。また、CAD カーネルを読み込むコードが eval を使うので、ページの CSP の外に置くため) |
+| CAD の B-rep | `iges` `igs` `brep` `brp` `fcstd` | STEP と同じ occt-import-js の経路 (ReadIgesFile / ReadBrepFile)。FCStd は zip の Document.xml のオブジェクトの木と `*.brp` の形を一緒に表示 (最大 64 形) |
+| モーションキャプチャ | `bvh` `amc` `c3d` | 3D で骨格 (BVH、ASF+AMC) またはマーカーの点 (C3D) を再生・一時停止・位置スライダーで動かす。AMC は同じフォルダの `.asf` を読み、無ければ関節角の表。C3D は Intel/DEC/MIPS・int16/float32。アナログのグラフは未実装 (チャンネル名のみ) |
+| 3D Gaussian Splatting | `splat` `ksplat` `spz` | three.js で奥から手前に並べ替えた異方性ガウスの描画 (カメラが動いたときだけ並べ替え、40 万点まで間引く)。「点群」ボタンで簡易表示に切り替え。`.ksplat` は圧縮レベル 0 のみ、`.spz` は版 2/3 |
+| 文書のマークアップ | `rst` `rest` `org` `wiki` `mediawiki` `textile` `creole` `pod` `man` `1`-`9` `texi` `texinfo` `docbook` `dbk` `enex` `abw` `zabw` `hwpx` | 整形した本文 + 目次 + 元のテキスト。Org は見出しを折りたため、todo/タグ付き。HTML 文字列は作らず React の木で描く (ENEX の ENML も同じ。DOMPurify は不要)。`.1`-`.9` は他の用途と重なるので、先頭に man のマクロ (`.TH` `.SH` `.PP` `.TP` など) があるときだけ開く。`.hwp` は非対応 |
+| 文献 | `bib` `ris` `enw` `nbib` `csl` | 一覧 (著者・年・題名・誌名・DOI リンク)、検索・種類・年で絞り込み、並べ替え、1 件の詳細。BibTeX の @string と LaTeX アクセント解決。`.csl` は引用様式の情報 (CSL-JSON も可) |
+| Obsidian Canvas | `canvas` | カードと線を座標どおりに配置、パン・ズーム、text カードは簡易 Markdown |
+| アウトライン・マインドマップ | `opml` `mm` `xmind` `smmx` `mmap` | 中心から左右に広がる SVG とアウトライン、OPML の購読一覧は表 |
+| OpenXPS | `xps` `oxps` | ページ送り・パン・ズームで Path / Glyphs / 画像を SVG に描く (フォント実体は読まず近い総称ファミリー) |
 | CAD (DXF) | `dxf` | 2D 図面ビューア (LINE / POLYLINE / 円弧 / 楕円 / スプライン / 文字 / ブロック参照など)。パン・ズーム、レイヤー色対応 |
 | MagicaVoxel | `vox` | ボクセルモデルを 3D 表示 (パレット色・複数モデル対応、自動回転) |
 | MMD | `pmx` `pmd` | MMD モデル表示。開いたモデルに `vmd` (モーション)・`vpd` (ポーズ)・音声をドロップすると、VMD モーションを再生し音声と同期する。物理演算トグル |
