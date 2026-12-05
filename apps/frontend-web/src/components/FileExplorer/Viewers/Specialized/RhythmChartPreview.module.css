@@ -1,0 +1,46 @@
+.stage {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.stage:active {
+  cursor: grabbing;
+}
+
+.stageHorizontal {
+  flex: 0 0 auto;
+  height: calc(var(--space-12) * 3);
+}
+
+.canvas {
+  display: block;
+}
+
+.position {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent-primary);
+}
+
+.info {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: var(--space-5);
+}
+
+.chartList {
+  margin-top: var(--space-5);
+}
+
+.source {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  white-space: pre;
+}

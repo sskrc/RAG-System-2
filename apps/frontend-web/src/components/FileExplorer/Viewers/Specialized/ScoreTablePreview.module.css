@@ -1,0 +1,90 @@
+.tableScroll {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: var(--space-4);
+}
+
+.references {
+  margin-bottom: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.refKey {
+  color: var(--text-secondary);
+  font-weight: var(--weight-semibold);
+}
+
+.cell {
+  font-family: var(--font-mono, monospace);
+  white-space: pre;
+}
+
+.cellBar {
+  color: var(--accent-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.cellInterp {
+  color: var(--text-muted);
+}
+
+.cellComment {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.more {
+  padding: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.directives {
+  margin-bottom: var(--space-4);
+}
+
+.channelName {
+  text-align: left;
+}
+
+.mml {
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.rollScroll {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.rollCanvas {
+  display: block;
+}
+
+.empty {
+  padding: var(--space-6);
+  color: var(--text-muted);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-2);
+}
+
+.source {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  white-space: pre;
+}

@@ -418,6 +418,17 @@ export const FILE_KIND_EXTENSIONS = {
         'dlc', 'om', 'xmodel', 'kmodel', 'armnn',
         'mar',                                         // MXNet Model Archive
     ],
+    // P12: chord sheets, rhythm-game charts, score tables, CD+G and captions. `.sm .sus .usc .chart` and `.smi .sub .idx .sup` are shared (the viewer sniffs).
+    chordPro: ['chordpro', 'cho', 'crd'],
+    rhythmChart: ['bms', 'bme', 'bml', 'pms', 'bmson', 'ssc', 'tja'],
+    rhythmChartShared: ['sm', 'sus', 'usc', 'chart'],
+    scoreTable: ['krn', 'mml'],
+    cdg: ['cdg'],
+    caption: ['scc', 'mcc', 'ttml', 'dfxp', 'sbv', 'kar'],
+    captionShared: ['smi', 'sub', 'idx', 'sup'],
+    // P14: network graphs and text diagrams. `.gml` and `.gdf` are shared (the viewer sniffs).
+    networkGraph: ['graphml', 'gexf', 'gml', 'gdf', 'paj', 'pajek', 'cys', 'cyjs', 'yed'],
+    textDiagram: ['dia', 'wavedrom', 'wd', 'ditaa'],
     // `.tar.gz` is an archive, not a single gzipped file.
     archive: ['zip', 'tar', 'tgz', 'tar.gz', 'ace', 'lzh', 'lha', 'rar', '7z', 'cab', 'tbz2', 'bz2', 'osz'],
     // A single gzipped file (`.svgz` too); a compound suffix with a kind of its

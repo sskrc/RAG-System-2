@@ -342,6 +342,15 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | NES タイル | `.chr` `.nam` `.pal` (192/1536 B) | タイルシート (パレット切替)・ネームテーブル (隣の .chr/.pal で描く)・システムパレット |
 | 3D LUT | `.cube` (LUT_*_SIZE) `.3dl` `.csp` `.look` | 色相環とランプに当てた前後・グレー軸の曲線 |
 | 光造形スライス | `.sl1` `.sl1s` `.ctb` `.cbddlp` `.bgcode` | 層スライダー (RLE 復号)・プレビュー・設定。bgcode はサムネイルとメタデータ (G-code 本体は描かない) |
+| ChordPro | `.chordpro` `.cho` `.crd` | 歌詞の上にコードを載せた整形表示、{title} {key} {comment} {start_of_chorus} などの指示、移調 (半音ずつ、シャープ/フラット切替)、元のテキスト |
+| 音ゲー譜面 | `.bms` `.bme` `.bml` `.pms` `.bmson` `.sm` `.ssc` `.tja` `.sus` `.usc` `.chart` | レーンにノーツを描いた譜面 (縦スクロール。TJA は横の太鼓の譜面)。譜面 (難易度) の選択、ノーツ数・ロング・地雷・BPM 変化・長さ、ヘッダの表。音は鳴らさない。`.sm` `.sus` `.usc` `.chart` は先頭で判定 |
+| 楽譜の表 | `.krn` `.mml` | Humdrum kern は spine を列にした格子、MML はチャンネルごとの表。どちらも音符をピアノロールにする (楽譜の描画はしない) |
+| CD+G | `.cdg` | 24 バイトのパケットを解いた 300x216 の画面を 300 パケット/秒で再生。同名の .mp3 .ogg .wav .flac .m4a .opus が兄弟にあれば同時に再生 |
+| 字幕 | `.scc` `.mcc` `.ttml` `.dfxp` `.smi` `.sbv` `.sub` `.idx` `.sup` `.kar` | テキストの字幕は SRT にして既存の字幕ビューアで表示。`.kar` は歌詞を時刻つきで並べる。`.idx` は時刻と位置の表、`.sup` (PGS) は画像の字幕を時刻ごとに描く。`.smi` `.sub` `.idx` `.sup` は先頭で判定 |
+| ネットワークグラフ | `.graphml` `.gexf` `.gml` `.gdf` `.paj` `.pajek` `.cys` `.cyjs` `.yed` | canvas にノードと辺。ファイルの座標・色 (yEd の y:ShapeNode、GEXF の viz、GML graphics、GDF、Cytoscape.js の position) があれば使い、無ければ力学的配置 (5000 ノード超は円形)。パン・ズーム・ノード選択 (属性・隣接)・検索・次数順の表・元のテキスト。`.gml` / `.gdf` は先頭 (`graph [` / `nodedef>`) の sniff。`.cys` は zip 内の XGMML / CX |
+| GNOME Dia | `.dia` | gzip / 素の XML から SVG。Standard の箱・楕円・線・折れ線・多角形・文字、Flowchart、UML クラスと UML の線。ほかのオブジェクトは座標があれば箱 |
+| WaveDrom | `.wavedrom` `.wd` | JSON5 のタイミング図を SVG に (p n P N h l 0 1 x z = 2-9 u d | . 、data、group、node/edge、head/foot の tick と text、hscale) |
+| Ditaa | `.ditaa` | ASCII の箱 (`+` `/` `\` の角、`cRED` 等の色タグ)・線 (`-` `=` `|` `:`)・矢印 (`<` `>` `^` `v`)・文字を SVG に |
 
 ![GPX表示](./assets/GPX.png)
 

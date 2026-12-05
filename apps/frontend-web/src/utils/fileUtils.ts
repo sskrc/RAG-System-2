@@ -366,3 +366,17 @@ export const isBinaryJsonFile = (name: string) => hasKind(name, 'binaryJson');
 export const isTableauFile = (name: string) => hasKind(name, 'tableau');
 
 export const isBoardGameFile = (name: string) => hasKind(name, 'boardGame');
+
+export const isChordProFile = (name: string) => hasKind(name, 'chordPro');
+
+export const isRhythmChartFile = (name: string) => hasAnyKind(name, ['rhythmChart', 'rhythmChartShared']);
+
+export const isScoreTableFile = (name: string) => hasKind(name, 'scoreTable');
+
+export const isCdgFile = (name: string) => hasKind(name, 'cdg');
+
+export const isCaptionFile = (name: string) => hasAnyKind(name, ['caption', 'captionShared']);
+
+export const isNetworkGraphFile = (name: string) => hasKind(name, 'networkGraph');
+
+export const isTextDiagramFile = (name: string) => hasKind(name, 'textDiagram');

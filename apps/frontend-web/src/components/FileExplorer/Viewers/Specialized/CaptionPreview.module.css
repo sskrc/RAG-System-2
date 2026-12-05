@@ -1,0 +1,74 @@
+.cues {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+}
+
+.pgs {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+
+.list {
+  flex: 0 0 calc(var(--space-12) * 4);
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+  border-right: 1px solid var(--border-hairline);
+}
+
+.more {
+  padding: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.picture {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+}
+
+.canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border: 1px solid var(--border-hairline);
+}
+
+.table {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: var(--space-5);
+}
+
+.palette {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.track {
+  margin-top: var(--space-5);
+}
+
+.trackTitle {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.source {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  white-space: pre;
+}

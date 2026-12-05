@@ -1,0 +1,121 @@
+.sheet {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: var(--space-6);
+}
+
+.column {
+  max-width: calc(var(--space-12) * 14);
+  margin: 0 auto;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-5);
+  font-weight: var(--weight-bold);
+}
+
+.subtitle {
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+}
+
+.credits {
+  margin: var(--space-3) 0 var(--space-6);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.block {
+  margin-bottom: var(--space-3);
+}
+
+.chorus {
+  padding-left: var(--space-5);
+  border-left: 3px solid var(--accent-primary);
+}
+
+.verse {
+  padding-left: var(--space-5);
+}
+
+.bridge {
+  padding-left: var(--space-5);
+  border-left: 3px dashed var(--border-hairline);
+}
+
+.sectionLabel {
+  margin-bottom: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  line-height: var(--leading-tight);
+}
+
+.segment {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.chord {
+  color: var(--accent-primary);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  white-space: pre;
+  padding-right: var(--space-2);
+}
+
+.lyric {
+  white-space: pre-wrap;
+  font-size: var(--text-4);
+}
+
+.gap {
+  height: var(--space-5);
+}
+
+.comment {
+  margin: var(--space-2) 0;
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+}
+
+.italic {
+  font-style: italic;
+}
+
+.box {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-2);
+}
+
+.raw {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-3);
+}
+
+.offset {
+  min-width: var(--space-8);
+  text-align: center;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+}
+
+.source {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  white-space: pre;
+}

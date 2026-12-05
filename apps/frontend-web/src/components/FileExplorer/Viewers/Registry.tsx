@@ -26,6 +26,8 @@ import { looksLikeSwatchFile } from './Specialized/palette/sniff';
 import { looksLikeNesPalette } from './Specialized/tile/sniff';
 import { looksLikeCubeLut } from './Specialized/lut/parse';
 import { looksLikeSmiles } from './Specialized/chemDraw/sniff';
+import { sniffCaption, sniffRhythmChart } from './Specialized/chartScore/sniff';
+import { looksLikeGraphText } from './Specialized/graphDiagram/textGraphs';
 import { looksLikeIntelHex } from './Specialized/embedded/memoryImage';
 import { looksLikeDeviceTree } from './Specialized/embedded/deviceTree';
 import { looksLikePeakTrace, looksLikeVectorAsc } from './Specialized/embedded/canLog';
@@ -303,6 +305,13 @@ const TableauPreview = React.lazy(() => import('./Specialized/TableauPreview'));
 const BoardGamePreview = React.lazy(() => import('./Specialized/BoardGamePreview'));
 const PcapPreview = React.lazy(() => import('./Specialized/PcapPreview'));
 const SequencePreview = React.lazy(() => import('./Specialized/SequencePreview'));
+const ChordProPreview = React.lazy(() => import('./Specialized/ChordProPreview'));
+const RhythmChartPreview = React.lazy(() => import('./Specialized/RhythmChartPreview'));
+const ScoreTablePreview = React.lazy(() => import('./Specialized/ScoreTablePreview'));
+const CdgPreview = React.lazy(() => import('./Specialized/CdgPreview'));
+const CaptionPreview = React.lazy(() => import('./Specialized/CaptionPreview'));
+const NetworkGraphPreview = React.lazy(() => import('./Specialized/NetworkGraphPreview'));
+const DiagramPreview = React.lazy(() => import('./Specialized/DiagramPreview'));
 
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
@@ -593,6 +602,54 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         // `.smi` is also SAMI, a subtitle format: only a file that reads as SMILES is this viewer's
         sniff: { extensions: ['smi'], test: (head) => looksLikeSmiles(head) },
         component: ChemDrawingPreview,
+    }),
+    defineViewer({
+        id: 'chordpro',
+        extensions: fromKinds('chordPro'),
+        test: (name) => utils.isChordProFile(name),
+        component: ChordProPreview,
+    }),
+    defineViewer({
+        id: 'rhythm-chart',
+        extensions: fromKinds('rhythmChart', 'rhythmChartShared'),
+        test: (name) => utils.isRhythmChartFile(name),
+        // `.sm` `.sus` `.usc` `.chart` have other uses, so the head decides; the rest are taken by name
+        sniff: { extensions: ['sm', 'sus', 'usc', 'chart'], test: sniffRhythmChart },
+        component: RhythmChartPreview,
+    }),
+    defineViewer({
+        id: 'score-table',
+        extensions: fromKinds('scoreTable'),
+        test: (name) => utils.isScoreTableFile(name),
+        component: ScoreTablePreview,
+    }),
+    defineViewer({
+        id: 'cdg',
+        extensions: fromKinds('cdg'),
+        test: (name) => utils.isCdgFile(name),
+        component: CdgPreview,
+    }),
+    defineViewer({
+        id: 'caption',
+        extensions: fromKinds('caption', 'captionShared'),
+        test: (name) => utils.isCaptionFile(name),
+        // `.smi` is SMILES too (chemDrawing, which sniffs the other way), `.sub` is a CD image / VobSub, `.idx` and `.sup` are generic: the head decides
+        sniff: { extensions: ['smi', 'sub', 'idx', 'sup'], test: sniffCaption },
+        component: CaptionPreview,
+    }),
+    defineViewer({
+        id: 'network-graph',
+        extensions: fromKinds('networkGraph'),
+        test: (name) => utils.isNetworkGraphFile(name),
+        // `.gml` is also CityGML (geomap) and `.gdf` BioSig (edf); the sniffs are exclusive (`graph [` / `nodedef>` only)
+        sniff: { extensions: ['gml', 'gdf'], test: looksLikeGraphText },
+        component: NetworkGraphPreview,
+    }),
+    defineViewer({
+        id: 'text-diagram',
+        extensions: fromKinds('textDiagram'),
+        test: (name) => utils.isTextDiagramFile(name),
+        component: DiagramPreview,
     }),
     defineViewer({
         id: 'sciData',

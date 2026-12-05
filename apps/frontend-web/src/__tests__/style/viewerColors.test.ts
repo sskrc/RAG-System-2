@@ -101,6 +101,8 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/chemDraw/palette.ts']: 'structure-formula hetero-atom label colours (CPK as mid tones that read on both themes)',
     [VIEWERS + 'Specialized/sciData/palette.ts']: 'Graphviz fills for reaction boxes and event vertices',
     [VIEWERS + 'Specialized/embedded/palette.ts']: 'robot 3D scene: link-shape hues for links without a colour, and the selected-link glow (fixed, on STAGE.ground)',
+    [VIEWERS + 'Specialized/chartScore/palette.ts']: 'rhythm-chart lanes, notes, go-go bands, bar lines and piano-roll voice colours (drawn data on a fixed dark STAGE.ground)',
+    [VIEWERS + 'Specialized/graphDiagram/palette.ts']: 'graph canvas and diagram SVG paper / ink, default node and edge colours, selection colours, timing-diagram data and unknown fills, Ditaa colour tags (drawn data on a fixed white sheet)',
 
     // Images and volumes.
     [VIEWERS + 'Specialized/DwiPreview.tsx']: 'diffusion direction colormap',
