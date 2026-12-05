@@ -1,0 +1,60 @@
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-6);
+}
+
+.kv {
+  --kv-key: 130px;
+  margin-bottom: var(--space-4);
+}
+
+.tree {
+  font-size: var(--text-2);
+}
+
+.node {
+  margin: 0;
+}
+
+.summary {
+  cursor: pointer;
+}
+
+.children {
+  margin-left: var(--space-6);
+  border-left: 1px solid var(--border-color);
+  padding-left: var(--space-4);
+}
+
+.leaf {
+  padding-left: var(--space-6);
+}
+
+.nodeLabel {
+  font-weight: var(--weight-semibold);
+  margin-right: var(--space-4);
+}
+
+.nodeHint {
+  color: var(--text-muted);
+  margin-right: var(--space-4);
+}
+
+.nodeValue {
+  overflow-wrap: anywhere;
+}
+
+.text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cell {
+  overflow-wrap: anywhere;
+}

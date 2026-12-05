@@ -131,7 +131,12 @@ export const FILE_KIND_EXTENSIONS = {
     threeD: [
         'glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', '3ds', '3mf', 'usdz', 'x3d', 'dae', 'pcd',
         'xyz', 'vtk', 'wrl', 'vrm',
+        // P7a: `.amf` is a tracker module too (`trackerAudio`), so its 3D row is `amf3d` in the Registry; `.x`, `.off`, `.smf` and `.msh` are sniffed there.
+        'mqo', 'mqoz', 'x', 'md2', 'md3', 'md5mesh', 'iqm', 'b3d', 'ms3d', 'off', 'smf', 'msh',
+        'vtu', 'vtp', 'vti', 'vtr', 'vts', 'vtm', 'pvd', 'gii',
     ],
+    // P7a: photometric (luminous intensity) data.
+    photometric: ['ies', 'ldt'],
     ipynb: ['ipynb'],
     url: ['url'],
     x3d: ['x3d'],
@@ -312,6 +317,17 @@ export const FILE_KIND_EXTENSIONS = {
         'gml', 'sim', 'sima', 'apa', 'fgb', 'tle', '3le', 'omm', 'oem', 'rinex', 'rnx', 'obs', 'nav', 'sp3',
     ],
     demGrid: ['hgt', 'bil', 'flt', 'asc'],
+    // P17: keys, certificates, configs and rules; `.asc` is shared with demGrid (the viewer sniffs for a PGP armor), `.pub` is not taken.
+    secureData: [
+        'pfx', 'p12', 'jks', 'keystore', 'bks',
+        'crl', 'p7b', 'p7c', 'p7s', 'p7m', 'ocsp',
+        'gpg', 'pgp', 'kbx',
+        'ppk', 'jwt', 'kdbx', 'kdb', '1pux',
+        'ovpn', 'wg', 'lnk', 'desktop', 'webloc',
+        'yar', 'yara', 'sigma', 'stix', 'ioc', 'zone',
+    ],
+    httpCapture: ['saz', 'chls', 'chlsj', 'warc', 'warc.gz'],
+    healthMessage: ['hl7', 'cda', 'tnef'],
     // P16: development, build and profile artifacts. `.info` and `.tap` are shared; the viewer sniffs.
     profile: ['cpuprofile', 'heapprofile', 'pprof', 'pb.gz'],
     coverage: ['lcov', 'gcov', 'jacoco', 'info'],
@@ -417,6 +433,9 @@ export const SERVER_THUMBNAIL_EXTENSIONS: ReadonlySet<string> = new Set([
 export const FILE_NAME_KINDS: Readonly<Record<string, readonly FileKind[]>> = {
     'pytorch_model.bin': ['model', 'binary'],
     'serialized_exported_program.json': ['model', 'text'],
+    // P17: no extension (`known_hosts`), and `.dat` belongs to text/binary.
+    'known_hosts': ['secureData'],
+    'winmail.dat': ['healthMessage'],
 };
 
 /** Reverse index, built once: extension → every kind that claims it. */

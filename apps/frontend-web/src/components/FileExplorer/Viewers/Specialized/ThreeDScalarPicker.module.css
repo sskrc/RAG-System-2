@@ -1,0 +1,25 @@
+.picker {
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.ramp {
+  display: block;
+  flex: 1;
+  min-width: var(--space-12);
+  height: var(--space-3);
+  border-radius: var(--radius-1);
+}
+
+.value {
+  white-space: nowrap;
+}

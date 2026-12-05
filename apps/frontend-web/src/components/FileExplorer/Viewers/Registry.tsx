@@ -17,6 +17,8 @@ import { looksLikeBigTrack, looksLikeAlignmentFile } from './Specialized/genomic
 import { isGramsSpc, isLasWellLog } from './Specialized/signalPlot/sniff';
 import { sniffGeoExtra } from './Specialized/geo';
 import { looksLikeAsciiGrid } from './Specialized/geo/dem';
+import { looksLikePgpArmor } from './Specialized/secureData/pgp';
+import { MODEL3D_SHARED_EXTENSIONS, sniffModel3d } from './Specialized/model3d/sniff';
 import { sniffLcov } from './Specialized/devArtifact/coverage';
 import { sniffTap } from './Specialized/devArtifact/testReport';
 import { looksLikeHobbyData } from './Specialized/hobbyData/sniff';
@@ -184,6 +186,10 @@ const fileNamesOfKinds = (...kinds: FileKind[]): readonly string[] =>
 // Lazy-loaded components
 const DatabasePreview = React.lazy(() => import('./Code/DatabasePreview'));
 const ThreeDPreview = React.lazy(() => import('./Specialized/ThreeDPreview'));
+const PhotometricPreview = React.lazy(() => import('./Specialized/PhotometricPreview'));
+const SecureDataPreview = React.lazy(() => import('./Specialized/SecureDataPreview'));
+const CapturePreview = React.lazy(() => import('./Specialized/CapturePreview'));
+const MessagePreview = React.lazy(() => import('./Specialized/MessagePreview'));
 const GCodeViewer = React.lazy(() => import('./Specialized/GCodeViewer'));
 const PsdPreview = React.lazy(() => import('./Image/PsdPreview'));
 const MidiDAWPlayer = React.lazy(() => import('./Audio/MidiDAWPlayer'));
@@ -506,6 +512,16 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         component: FmMusicSource,
         props: fileSize,
     }),
+    // before the tracker player: `.amf` is a tracker module too, taken as 3D only when the head is the XML or a zip
+    defineViewer({
+        id: 'amf3d',
+        extensions: ['amf'],
+        test: (name) => name.toLowerCase().endsWith('.amf'),
+        sniff: { test: sniffModel3d },
+        component: ThreeDPreview,
+        takes: ['view'],
+        props: (c) => ({ view: c.openAt?.view, still: c.still }),
+    }),
     defineViewer({
         id: 'tracker',
         extensions: fromKinds('trackerAudio'),
@@ -768,6 +784,34 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         sniff: { extensions: ['asc'], test: (head) => looksLikeAsciiGrid(head) },
         component: DemPreview,
     }),
+    // after the demgrid row: both sniff `.asc` by its first line (`ncols`, `-----BEGIN PGP`)
+    defineViewer({
+        id: 'secureData',
+        extensions: [...fromKinds('secureData'), 'asc'],
+        fileNames: fileNamesOfKinds('secureData'),
+        test: (name) => utils.isSecureDataFile(name) || name.toLowerCase().endsWith('.asc'),
+        sniff: { extensions: ['asc'], test: (head) => looksLikePgpArmor(head) },
+        component: SecureDataPreview,
+    }),
+    defineViewer({
+        id: 'httpCapture',
+        extensions: fromKinds('httpCapture'),
+        test: (name) => utils.isHttpCaptureFile(name),
+        component: CapturePreview,
+    }),
+    defineViewer({
+        id: 'healthMessage',
+        extensions: fromKinds('healthMessage'),
+        fileNames: fileNamesOfKinds('healthMessage'),
+        test: (name) => utils.isHealthMessageFile(name),
+        component: MessagePreview,
+    }),
+    defineViewer({
+        id: 'photometric',
+        extensions: fromKinds('photometric'),
+        test: (name) => utils.isPhotometricFile(name),
+        component: PhotometricPreview,
+    }),
     defineViewer({
         id: 'url',
         extensions: fromKinds('url'),
@@ -791,6 +835,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: '3d',
         extensions: fromKinds('threeD'),
         test: (name) => utils.is3DFile(name),
+        // formats other things use too (`.x`, `.off`, `.smf`, `.msh`) are taken when the head is the 3D format's
+        sniff: { extensions: MODEL3D_SHARED_EXTENSIONS.filter((e) => e !== 'amf'), test: sniffModel3d },
         component: ThreeDPreview,
         takes: ['view'],
         props: (c) => ({ view: c.openAt?.view, still: c.still }),

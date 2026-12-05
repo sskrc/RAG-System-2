@@ -151,6 +151,8 @@ describe('viewer registry index', () => {
 
         expect(shared).toMatchInlineSnapshot(`
           [
+            "amf: amf3d > tracker",
+            "asc: demgrid > secureData",
             "ase: retro-image > palette",
             "brd: eda-ecad > eda-xschem",
             "bw: genomics-track > retro-image",

@@ -135,6 +135,14 @@ export const isXcfFile = (name: string) => hasKind(name, 'xcf');
 
 export const is3DFile = (name: string) => hasKind(name, 'threeD');
 
+export const isPhotometricFile = (name: string) => hasKind(name, 'photometric');
+
+export const isSecureDataFile = (name: string) => hasKind(name, 'secureData');
+
+export const isHttpCaptureFile = (name: string) => hasKind(name, 'httpCapture');
+
+export const isHealthMessageFile = (name: string) => hasKind(name, 'healthMessage');
+
 export const isIpynbFile = (name: string) => hasKind(name, 'ipynb');
 
 export const isUrlFile = (name: string) => hasKind(name, 'url');

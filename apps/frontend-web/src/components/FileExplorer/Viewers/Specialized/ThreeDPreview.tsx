@@ -12,6 +12,9 @@ import { assertNoReservedFbxNames } from './fbxReservedNames';
 import { importUsd } from './usdImport';
 import { assemble3mf, type Mf3Reference } from './threeMfAssembly';
 import { checkTdsChunkTree } from './tdsChunkTree';
+import { isModel3dExtension } from './model3d/sniff';
+import type { ScalarSet } from './model3d/scalars';
+import ThreeDScalarPicker from './ThreeDScalarPicker';
 import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeObject3D } from '../Common/disposeThreeScene';
@@ -78,6 +81,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
     const [fallbackMessage, setFallbackMessage] = useState<string>('USDZ preview fallback (thumbnail)');
     // A 3MF whose assembly hit the part limit: some components were left out.
     const [assemblyLimited, setAssemblyLimited] = useState(false);
+    // arrays to colour the model by (VTK, GIFTI) and the one chosen
+    const [scalars, setScalars] = useState<ScalarSet | null>(null);
+    const [scalarName, setScalarName] = useState('');
 
 
     // The WebGL scene below is torn down and rebuilt only when the file itself
@@ -262,9 +268,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
             }
         };
 
-        const onModelLoaded = (object: THREE.Object3D, animations?: THREE.AnimationClip[]) => {
+        const onModelLoaded = (object: THREE.Object3D, animations?: THREE.AnimationClip[], scalarSet?: ScalarSet) => {
             if (disposed) return;
             clearLoadedContent();
+            setScalars(scalarSet ?? null);
+            setScalarName(scalarSet?.initial ?? '');
 
             if (DEBUG_3D) console.log('[ThreeDPreview] onModelLoaded called with:', object);
             if (object.children) {
@@ -891,6 +899,28 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                         onModelLoaded(rootGroup);
                     })
                     .catch(onError);
+            } else if (isModel3dExtension(ext)) {
+                // The formats three.js has no loader for (model3d/index.ts); a
+                // `.vtm` or `.pvd` also reads the files it names next to it.
+                (async () => {
+                    try {
+                        const res = await apiFetch(url);
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        const buffer = await res.arrayBuffer();
+                        if (disposed) return;
+                        const { loadModel3d } = await import('./model3d');
+                        const loaded = await loadModel3d(ext, buffer, {
+                            readSibling: async (path) => {
+                                const sibling = await apiFetch(resolveAsset(path));
+                                if (!sibling.ok) throw new Error(`HTTP ${sibling.status}`);
+                                return sibling.arrayBuffer();
+                            },
+                        });
+                        onModelLoaded(loaded.object, loaded.animations, loaded.scalars);
+                    } catch (err) {
+                        onError(err);
+                    }
+                })();
             } else {
                 setError(`Unsupported format: .${ext}`);
                 setLoading(false);
@@ -985,6 +1015,14 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                             <RotateCcw size={14} /> {t('preview.specialized.resetView')}
                         </button>
                     </div>
+
+                    {scalars && (
+                        <ThreeDScalarPicker
+                            scalars={scalars}
+                            value={scalarName}
+                            onChange={(name) => { scalars.apply(name); setScalarName(name); }}
+                        />
+                    )}
 
                     {info && (
                         <div className="vw-plate vw-plate--bottom-left vw-plate-dim">

@@ -188,6 +188,10 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
 | 3D モデル | `glb` `gltf` `obj` `fbx` `stl` `ply` `3ds` `3mf` `usdz` `dae` `pcd` `xyz` `vtk` `wrl` `vrm` | Three.js による表示。回転/ズーム (OrbitControls)、自動回転、グリッド、同フォルダのテクスチャを自動で探す |
+| 3D モデル (追加) | `mqo` `mqoz` (Metasequoia)・`x` (DirectX テキスト形式)・`md2` (待機アニメ)・`md3` (フレーム 0)・`md5mesh` (束縛姿勢)・`iqm` `b3d` `ms3d` `off` (COFF・NOFF・色付き)・`smf` `msh` (Gmsh 2.2・4.0・4.1。ASCII・バイナリ。体積メッシュは外面、物理タグ・実体タグで色分け)・`amf` (XML か zip) | 既存の 3D ビューア (回す・拡大・頂点と面の数)。`.amf` は DSMI/ASYLUM のトラッカー音源と、`.x` `.off` `.smf` `.msh` は他の用途と重なるので、先頭の数バイトが 3D の形式のときだけ開く (`.amf` は `<?xml`・`<amf`・`PK`) |
+| VTK XML | `vtu` `vtp` `vti` `vtr` `vts` `vtm` `pvd` | 3D ビューア。ascii・base64・zlib・appended の DataArray、非構造格子は外面、vti は中央断面、vtr/vts は外面。点データとセルデータをカラーマップで色付け (配列の選択と凡例)。vtm・pvd は兄弟のファイルを読む (pvd は最初の時刻) |
+| GIFTI | `gii` | 3D ビューア。POINTSET + TRIANGLE の表面、それ以外の配列 (形・曲率など) は色付け。形の無いファイル (shape/func/label のみ) は説明付きのエラー |
+| 配光 | `ies` `ldt` | 配光ビューア (極座標の C0-C180 / C90-C270 断面、ビーム角・照射角、光度表、元のテキスト) |
 | X3D | `x3d` | x3dom による表示 |
 | CAD (STEP) | `stp` `step` | OpenCASCADE (WebAssembly) でメッシュ化して 3D 表示。メッシュ化は Web Worker の中で行う (ページのスレッドを止めないため。また、CAD カーネルを読み込むコードが eval を使うので、ページの CSP の外に置くため) |
 | CAD (DXF) | `dxf` | 2D 図面ビューア (LINE / POLYLINE / 円弧 / 楕円 / スプライン / 文字 / ブロック参照など)。パン・ズーム、レイヤー色対応 |
@@ -254,6 +258,18 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 将棋 | KIF / KI2 / CSA / JKF / SFEN / USI | `kif` `ki2` `csa` `jkf` `sfen` `usi` | SVG の将棋盤・持ち駒・成り・手順 (KIF は Shift_JIS を判定、KI2 は右左直上引で駒を特定) |
 | 麻雀 | 天鳳 mjlog / 天鳳 JSON / mjai | `mjlog` `tenhou` `mjson` | 局の一覧 → 4 家の手牌・副露・河・リーチ・点数を打牌ごとに。和了結果 (役・点) |
 | クロスワード | Across Lite / ipuz / JPZ | `puz` `ipuz` `jpz` | 盤面と鍵 (タテ・ヨコ)、答えの表示切り替え、鍵と盤の相互ハイライト。操作は ←/→ で手順を進める (`preview` スコープ) |
+| セキュリティ | PKCS#12 / JKS / BKS | `pfx` `p12` `jks` `keystore` `bks` | 証明書は指紋つきで全部、秘密鍵は種類とサイズだけ。PKCS#12 の PBES2 暗号はパスワード欄でブラウザ内復号 (パスワードは保存・送信しない。復号には secure context が要る)。旧 PBE (3DES/RC2) は名前だけ出して開かない。JKS/JCEKS/BKS は無暗号の部分 (別名・日付・証明書) を解く |
+| セキュリティ | CRL / PKCS#7 / OCSP | `crl` `p7b` `p7c` `p7s` `p7m` `ocsp` | 失効した番号と日付の表・証明書の束と署名者・OCSP の応答。署名の検証と復号はしない |
+| セキュリティ | OpenPGP | `gpg` `pgp` `kbx` と鎧の `asc` | 鍵 (主鍵・副鍵・ユーザー ID・指紋・期限)・署名・暗号文の受取人。復号も検証もしない。`.asc` は ESRI ASCII Grid などと重なるので、先頭が PGP の鎧のときだけ開く |
+| セキュリティ | SSH | `ppk` `known_hosts` | 鍵の種類・サイズ・SHA256 指紋 (自前の SHA-256)・コメント。秘密の部分は出さない。ハッシュ化されたホストはそう出す |
+| セキュリティ | JWT | `jwt` | ヘッダ・ペイロード・時刻の請求を日時に。署名は検証しない |
+| セキュリティ | KeePass / 1Password | `kdbx` `kdb` `1pux` | ヘッダ (版・暗号・KDF とその強さ) だけ。`.1pux` は保管庫の名前と項目の数だけ |
+| セキュリティ | VPN | `ovpn` `wg` | 設定の表。鍵のブロックと PrivateKey・PresharedKey は伏せる |
+| セキュリティ | ショートカット | `lnk` `desktop` `webloc` | リンク先・引数・作業フォルダ・アイコン・日時・作った機械の名前 |
+| セキュリティ | 検知ルール | `yar` `yara` `sigma` `stix` `ioc` | YARA のルール一覧と条件・文字列、Sigma の項目と detection、STIX のオブジェクト表、OpenIOC の指標。元のテキストへの切り替えあり |
+| セキュリティ | DNS ゾーン | `zone` | SOA とレコードの表 |
+| 通信文 | HTTP キャプチャ | `saz` `chls` `chlsj` `warc` `warc.gz` | 交換の表 (URL で絞り込み)・選んだ 1 件のヘッダと本文 (テキスト・画像だけ表示、HTML はソース、描画しない)。Charles の独自形式 (バイナリの `.chls`) は開かず、JSON か HAR での書き出しを案内する |
+| 通信文 | HL7 / CDA / TNEF | `hl7` `cda` `tnef` と `winmail.dat` | HL7 v2 はセグメント・フィールド・成分の木 (主なセグメントとフィールドに説明)、CDA は患者・文書の見出しと各セクションの本文、TNEF は件名・本文・添付の一覧 (保存ボタンつき) |
 
 `.xyz` (分子の座標にも使われる)、`.fit` (FITS にも使われる)、`.s5p` (5 ポートの Touchstone にも使われる) は、この表のビューアでは開きません。それぞれ点群として 3D ビューアで、Garmin FIT として地図で、Synthesizer V のプロジェクトとして歌声合成のビューアで開きます。`.gb` は中身で判別し、GenBank のテキストなら配列ビューア、Game Boy の ROM ならエミュレータで開きます。
 
