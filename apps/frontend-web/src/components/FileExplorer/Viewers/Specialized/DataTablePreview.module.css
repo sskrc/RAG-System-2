@@ -1,0 +1,83 @@
+.tableScroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  position: relative;
+}
+
+.dataTable {
+  min-width: 100%;
+}
+
+.rowNumberHeader {
+  text-align: right;
+}
+
+.rowNumberCell {
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.valueCell {
+  max-width: 360px;
+}
+
+.numberCell {
+  text-align: right;
+}
+
+.headName {
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.headType {
+  display: block;
+  font-weight: var(--weight-normal);
+  font-size: var(--text-1);
+  color: var(--text-muted);
+}
+
+.headLabel {
+  display: block;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--weight-normal);
+  font-size: var(--text-1);
+  color: var(--text-secondary);
+}
+
+.labelled {
+  color: var(--text-primary);
+}
+
+.toggle {
+  padding: 0 var(--space-3);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-2);
+}
+
+.pageButtonDisabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.pageButtonEnabled {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.info {
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--viewer-bar);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.warning {
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}

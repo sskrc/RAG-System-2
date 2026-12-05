@@ -1,0 +1,17 @@
+.noteBox {
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.warn {
+  color: var(--warning);
+  font-size: var(--text-2);
+}
+
+.captured {
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}

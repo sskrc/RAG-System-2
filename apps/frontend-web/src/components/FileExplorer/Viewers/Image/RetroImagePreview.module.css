@@ -1,0 +1,24 @@
+/* The stage takes what the bar under it leaves. */
+.stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+
+.slider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.range {
+  width: 140px;
+  accent-color: var(--accent-solid);
+  cursor: pointer;
+}
+
+.toggle {
+  padding: 0 var(--space-3);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-2);
+}

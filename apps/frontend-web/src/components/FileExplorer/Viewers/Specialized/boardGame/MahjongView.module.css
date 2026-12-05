@@ -1,0 +1,17 @@
+.captured {
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.resultBox {
+  font-size: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.yakuList {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--space-4);
+}

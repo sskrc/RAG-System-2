@@ -218,6 +218,16 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | RF・高周波 | Touchstone | `s1p` 〜 `s8p` (`s5p` を除く) `snp` | \|S\| dB・位相・群遅延・安定係数のグラフ、スミスチャート (Z = R + jX / VSWR の読み取り)、表 |
 | ネットワーク | pcap / pcapng | `pcap` `pcapng` `cap` | Wireshark 風のパケット一覧 (表示フィルタ・プロトコル色)、プロトコルツリーと HEX の相互ハイライト、プロトコル階層・会話の統計 |
 | 生体信号 | EDF / EDF+ / BDF | `edf` `bdf` | EEG / ECG / PSG の多チャネル波形。時間窓・振幅倍率・自動スケール、表示フィルタ (HPF / LPF / ノッチ)、EDF+ の注釈、ヘッダ表 |
+| 生体信号 (EDF と同じ波形ビューア) | BrainVision / GDF / XDF (LSL) / WFDB / ISHNE | `vhdr` `vmrk` `eeg` `gdf` `xdf` `hea` `atr` `ishne` | BrainVision はどれを開いても 3 つ (ヘッダ・マーカー・データ) を同じフォルダから探す。マーカーは注釈。`.gdf` は先頭 `GDF ` (GUESS のグラフと共有)、`.xdf` は先頭 `XDF:` (X68000 のディスクと共有)、`.atr` は語の並び (Atari のディスクと共有) で判定。WFDB は .hea が指す信号ファイルを読み、同名の .atr を注釈として重ねる |
+| 画像 (ブラウザが復号できない形式) | QOI / PCX / SGI / Sun raster / PICT / Amiga IFF / farbfeld / PC-98 系 (MAG・MAKI・Pi) / PFM / DPX / Cineon / Aseprite / Pyxel Edit / Piskel | `qoi` `pcx` `sgi` `rgb` `rgba` `bw` `ras` `sun` `pict` `pct` `iff` `farbfeld` `ff` `mag` `mki` `pi` `pic` `pfm` `dpx` `cin` `ase` `aseprite` `pyxel` `piskel` | ブラウザ内で復号し ImageStage に表示 (ドット絵はぼかさず拡大、幅×高さ・形式・色数のバッジ)。`.bw` は先頭 0x01DA (bigWig と共有)、`.ase` は offset 4 の 0xA5E0 (Adobe ASEF と共有) で判別。float / 対数の形式は露出スライダー + トーンマップ。Aseprite / Piskel はフレーム送り。`.q0` `.q4` `.gal` `.edge` は未対応 |
+| データ表 | Avro / dBase・FoxPro / SPSS / SAS / Stata / ARFF / 区切りテキスト | `avro` `dbf` `sav` `zsav` `por` `sas7bdat` `xpt` `dta` `arff` `tsv` `psv` `ssv` `fwf` | 列ヘッダに型・変数ラベル、値ラベルと値の切り替え、200 行ずつのページ (先頭 10 万行まで)、全体の行数・列数、ファイル情報。`.sav` は先頭 `$FL2` / `$FL3` を見て SPSS のものだけ取る (ゲームのセーブと共有) |
+| バイナリ JSON | MessagePack / CBOR / BSON / UBJSON | `msgpack` `cbor` `bson` `ubjson` `ubj` | 折りたためる木と JSON テキストの切り替え (バイト列・日付・大きい整数・タグ付き値はそのまま表示) |
+| BI | Tableau | `twb` `twbx` | データソース (接続・フィールド・計算式)・ワークシート・ダッシュボードの一覧 (描画はしない) |
+| チェス | PGN / FEN / EPD | `pgn` `fen` `epd` | 局の一覧 → SVG の盤と手順 (SAN を解いて盤を進める・コメントと変化手順は横に表示)。FEN / EPD は 1 行 1 局面 |
+| 囲碁 | SGF / NGF / GIB / UGF | `sgf` `ngf` `gib` `ugf` | SVG の碁盤。SGF は本譜を進め石を取る・手数表示・分岐の印。ngf / gib / ugf は本譜のみ |
+| 将棋 | KIF / KI2 / CSA / JKF / SFEN / USI | `kif` `ki2` `csa` `jkf` `sfen` `usi` | SVG の将棋盤・持ち駒・成り・手順 (KIF は Shift_JIS を判定、KI2 は右左直上引で駒を特定) |
+| 麻雀 | 天鳳 mjlog / 天鳳 JSON / mjai | `mjlog` `tenhou` `mjson` | 局の一覧 → 4 家の手牌・副露・河・リーチ・点数を打牌ごとに。和了結果 (役・点) |
+| クロスワード | Across Lite / ipuz / JPZ | `puz` `ipuz` `jpz` | 盤面と鍵 (タテ・ヨコ)、答えの表示切り替え、鍵と盤の相互ハイライト。操作は ←/→ で手順を進める (`preview` スコープ) |
 
 `.xyz` (分子の座標にも使われる)、`.fit` (FITS にも使われる)、`.s5p` (5 ポートの Touchstone にも使われる) は、この表のビューアでは開きません。それぞれ点群として 3D ビューアで、Garmin FIT として地図で、Synthesizer V のプロジェクトとして歌声合成のビューアで開きます。`.gb` は中身で判別し、GenBank のテキストなら配列ビューア、Game Boy の ROM ならエミュレータで開きます。
 

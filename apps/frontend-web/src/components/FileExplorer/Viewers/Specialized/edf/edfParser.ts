@@ -17,7 +17,10 @@
  * are fixed size, so a sample's byte offset is plain arithmetic.
  */
 
-export type EdfErrorCode = 'BDF_FONT' | 'NOT_EDF' | 'TRUNCATED_HEADER' | 'BAD_HEADER' | 'NO_DATA';
+export type EdfErrorCode =
+    | 'BDF_FONT' | 'NOT_EDF' | 'TRUNCATED_HEADER' | 'BAD_HEADER' | 'NO_DATA'
+    // The other biosignal formats (biosignal.ts): a companion file that is not next to it, a variant not read.
+    | 'MISSING_FILE' | 'UNSUPPORTED';
 
 export class EdfError extends Error {
     readonly code: EdfErrorCode;
@@ -27,7 +30,8 @@ export class EdfError extends Error {
     }
 }
 
-export type EdfFlavor = 'edf' | 'bdf';
+/** `edf` / `bdf` are read here; the rest are the readers of biosignal.ts, which fill the same model. */
+export type EdfFlavor = 'edf' | 'bdf' | 'brainvision' | 'gdf' | 'xdf' | 'wfdb' | 'ishne';
 
 export interface EdfSignal {
     index: number;
@@ -124,6 +128,11 @@ export interface EdfFile {
     duration: number;
     /** Signals that carry samples (annotation channels removed). */
     dataSignals: EdfSignal[];
+    /**
+     * A reader of another format (biosignal.ts) decodes its own window; an EDF
+     * leaves this out and `decodeWindow` does the record arithmetic.
+     */
+    read?: (sig: EdfSignal, tStart: number, tEnd: number) => Segment[];
 }
 
 const MAX_ANNOTATIONS = 50_000;
@@ -417,6 +426,7 @@ function firstRecordEndingAfter(starts: Float64Array, dur: number, t: number): n
  * records. A plain / EDF+C file gives a single segment; EDF+D gaps split it.
  */
 export function decodeWindow(file: EdfFile, sig: EdfSignal, tStart: number, tEnd: number): Segment[] {
+    if (file.read) return sig.isAnnotation || !(tEnd > tStart) ? [] : file.read(sig, tStart, tEnd);
     const h = file.header;
     const dur = h.recordDuration;
     const spr = sig.samplesPerRecord;

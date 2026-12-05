@@ -10,6 +10,9 @@ import { looksLikeEagle, looksLikeEagleBin, looksLikeXschem, sniffKicad } from '
 import { looksLikeCevioTalk } from './Audio/voiceProject';
 import { looksLikeVensimMdl } from './Specialized/vensim/mdlSniff';
 import { looksLikeAbcScore } from './Specialized/abcScore/abcSniff';
+import { BIOSIGNAL_SHARED_EXTENSIONS, sniffBiosignal } from './Specialized/edf/biosignalSniff';
+import { looksLikeRetroImage } from './Image/retro/sniff';
+import { looksLikeSpssSav } from './Specialized/dataTable/spssCommon';
 import { chooseFmEngine, enginesFor, sharedFmExtensions } from './Audio/FmMusic/fmEngines';
 
 /**
@@ -233,6 +236,11 @@ const TouchstonePreview = React.lazy(() => import('./Specialized/TouchstonePrevi
 const NiftiPreview = React.lazy(() => import('./Specialized/NiftiPreview'));
 const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
 const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
+const RetroImagePreview = React.lazy(() => import('./Image/RetroImagePreview'));
+const DataTablePreview = React.lazy(() => import('./Specialized/DataTablePreview'));
+const BinaryJsonPreview = React.lazy(() => import('./Specialized/BinaryJsonPreview'));
+const TableauPreview = React.lazy(() => import('./Specialized/TableauPreview'));
+const BoardGamePreview = React.lazy(() => import('./Specialized/BoardGamePreview'));
 const PcapPreview = React.lazy(() => import('./Specialized/PcapPreview'));
 const SequencePreview = React.lazy(() => import('./Specialized/SequencePreview'));
 
@@ -273,6 +281,43 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('tga'),
         test: (name) => utils.isTgaFile(name),
         component: TgaPreview,
+    }),
+    defineViewer({
+        id: 'retro-image',
+        extensions: fromKinds('retroImage'),
+        test: (name) => utils.isRetroImageFile(name),
+        // `.bw` is also bigWig and `.ase` Adobe's swatch file: only a file that decodes as an image is this viewer's
+        sniff: { extensions: ['bw', 'ase'], test: looksLikeRetroImage },
+        component: RetroImagePreview,
+    }),
+    defineViewer({
+        id: 'dataTable',
+        extensions: fromKinds('dataTable'),
+        test: (name) => utils.isDataTableFile(name),
+        // `.sav` is also a game's save file: only a file that starts `$FL2` / `$FL3` is SPSS's.
+        sniff: { extensions: ['sav'], test: (head) => looksLikeSpssSav(head) },
+        component: DataTablePreview,
+        props: fileSize,
+    }),
+    defineViewer({
+        id: 'binaryJson',
+        extensions: fromKinds('binaryJson'),
+        test: (name) => utils.isBinaryJsonFile(name),
+        component: BinaryJsonPreview,
+        props: fileSize,
+    }),
+    defineViewer({
+        id: 'tableau',
+        extensions: fromKinds('tableau'),
+        test: (name) => utils.isTableauFile(name),
+        component: TableauPreview,
+        props: fileSize,
+    }),
+    defineViewer({
+        id: 'boardGame',
+        extensions: fromKinds('boardGame'),
+        test: (name) => utils.isBoardGameFile(name),
+        component: BoardGamePreview,
     }),
     defineViewer({
         id: 'ani',
@@ -412,6 +457,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'edf',
         extensions: fromKinds('edf'),
         test: (name) => utils.isEdfFile(name),
+        // `.gdf` (GUESS graph), `.xdf` (X68000 disk), `.atr` (Atari disk): taken when the head carries the biosignal mark
+        sniff: { extensions: BIOSIGNAL_SHARED_EXTENSIONS, test: (head, name) => sniffBiosignal(head, name) },
         component: EdfPreview,
     }),
     defineViewer({

@@ -1,0 +1,123 @@
+.seats {
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-self: stretch;
+}
+
+.seat {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--viewer-bar);
+}
+
+.seatActive {
+  border-color: var(--accent-primary);
+}
+
+.seatHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: var(--text-2);
+  margin-bottom: var(--space-2);
+}
+
+.seatName {
+  font-weight: var(--weight-semibold);
+  min-width: 0;
+}
+
+.seatScore {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.riichiStick {
+  display: inline-block;
+  width: 28px;
+  height: 4px;
+  border-radius: var(--radius-1);
+  vertical-align: middle;
+}
+
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: flex-end;
+}
+
+.tilesRow {
+  margin-bottom: var(--space-2);
+}
+
+.meldGroup {
+  display: inline-flex;
+  gap: var(--space-1);
+  margin-left: var(--space-3);
+}
+
+.river {
+  display: grid;
+  grid-template-columns: repeat(6, max-content);
+  gap: var(--space-1);
+  justify-content: start;
+}
+
+.tile {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 32px;
+  border-radius: var(--radius-1);
+  line-height: var(--leading-none);
+  font-weight: var(--weight-bold);
+  box-sizing: border-box;
+}
+
+.tileSmall {
+  width: 20px;
+  height: 27px;
+}
+
+.tileMain {
+  font-size: var(--text-4);
+}
+
+.tileSmall .tileMain {
+  font-size: var(--text-2);
+}
+
+.tileSuit {
+  font-size: var(--text-1);
+}
+
+.tileSide {
+  transform: rotate(90deg);
+  margin: 0 var(--space-2);
+}
+
+.doraRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.tileDim {
+  opacity: 0.4;
+}
+
+.riverRiichi {
+  outline: 2px solid;
+  border-radius: var(--radius-1);
+}

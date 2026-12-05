@@ -306,3 +306,13 @@ export const isTouchstoneFile = (name: string) => hasKind(name, 'touchstone');
 export const isPcapFile = (name: string) => hasKind(name, 'pcap');
 
 export const isEdfFile = (name: string) => hasKind(name, 'edf');
+
+export const isRetroImageFile = (name: string) => hasKind(name, 'retroImage');
+
+export const isDataTableFile = (name: string) => hasKind(name, 'dataTable');
+
+export const isBinaryJsonFile = (name: string) => hasKind(name, 'binaryJson');
+
+export const isTableauFile = (name: string) => hasKind(name, 'tableau');
+
+export const isBoardGameFile = (name: string) => hasKind(name, 'boardGame');

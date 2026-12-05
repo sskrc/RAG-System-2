@@ -8,6 +8,8 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
+import { openBiosignal } from './edf/openBiosignal';
+import type { LoadedBytes } from './edf/biosignal';
 import {
     EdfError, formatClock, formatDate, gapsInWindow, openEdf, prettyUnit, startSecondOfDay,
     type EdfFile, type EdfSignal,
@@ -21,7 +23,7 @@ import { NO_FILTERS, filtersActive, type DisplayFilters } from './edf/filters';
 import { traceColor } from './edf/palette';
 import styles from './EdfPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
-import { useContentUrl } from '../Common/ShareContext';
+import { useFileUrls } from '../Common/ShareContext';
 
 // EDF / EDF+ / BDF biosignal viewer (EEG, ECG, PSG): stacked traces on a
 // canvas in the manner of EDFbrowser, a time window that pages through the
@@ -77,7 +79,8 @@ function computeScales(file: EdfFile, sigs: EdfSignal[], t0: number, span: numbe
 }
 
 const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
-    const contentUrl = useContentUrl(fileUuid, { shareToken });
+    const urls = useFileUrls({ shareToken });
+    const contentUrl = urls.contentUrl(fileUuid);
     const { t } = useTranslation();
     // One result per file; anything keyed to another file means "still loading".
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
@@ -113,11 +116,27 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
                 // shown. The whole file used to be read first (PA-211).
                 const head = await fetchHead(contentUrl, MAX_EDF_BYTES);
                 if (cancelled) return;
-                const file = openEdf(head.buffer);
+                // EDF / BDF open here; BrainVision, GDF, XDF, WFDB and ISHNE bring their own reader
+                // for the same model, and the first three look up files next to this one.
+                const opened = await openBiosignal({
+                    filename,
+                    main: { bytes: head.bytes, truncated: head.truncated },
+                    maxBytes: MAX_EDF_BYTES,
+                    sibling: async (path, limit): Promise<LoadedBytes | null> => {
+                        try {
+                            const r = await fetchHead(urls.relativeAssetUrl(fileUuid, path), limit);
+                            return { bytes: r.bytes, truncated: r.truncated };
+                        } catch {
+                            return null;
+                        }
+                    },
+                }, bytes => openEdf(bytes));
+                if (cancelled) return;
+                const file = opened.file;
                 const first = Math.min(10, file.duration || 10);
                 const scales = computeScales(file, file.dataSignals, file.recordStarts[0] ?? 0, first, NO_FILTERS);
                 if (cancelled) return;
-                setResult({ key: loadKey, loaded: { file, scales, headOnly: head.truncated } });
+                setResult({ key: loadKey, loaded: { file, scales, headOnly: opened.headOnly } });
                 setHidden(new Set(file.dataSignals.slice(DEFAULT_VISIBLE).map(s => s.index)));
                 setChanGain(new Map());
                 setGainExp(0);
@@ -132,7 +151,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
             }
         })();
         return () => { cancelled = true; };
-    }, [loadKey, contentUrl]);
+    }, [loadKey, contentUrl, filename, fileUuid, urls]);
 
     // ───────────────────────── canvas size ─────────────────────────
     useEffect(() => {
@@ -277,6 +296,8 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
             case 'NOT_EDF': return t('preview.edf.errNotEdf');
             case 'TRUNCATED_HEADER': return t('preview.edf.errTruncated');
             case 'BAD_HEADER': return t('preview.edf.errBadHeader', { detail: error.detail ?? '' });
+            case 'MISSING_FILE': return t('preview.edf.errMissingFile', { detail: (error.detail ?? '').replace(/^MISSING_FILE: /, '') });
+            case 'UNSUPPORTED': return t('preview.edf.errUnsupported', { detail: (error.detail ?? '').replace(/^UNSUPPORTED: /, '') });
             default: return t('preview.edf.errOther', { detail: error.detail ?? '' });
         }
     })();
@@ -516,7 +537,9 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
                         <KV k={t('preview.edf.version')} v={h.version} />
                         <KV k={t('preview.edf.startDate')} v={h.start ? `${formatDate(h.start)} ${formatClock(startClock ?? 0)}` : `${h.startDateRaw} ${h.startTimeRaw}`} />
                         <KV k={t('preview.edf.duration')} v={formatClock(duration, 0, false)} />
-                        <KV k={t('preview.edf.records')} v={`${h.numRecords}${h.numRecordsDeclared !== h.numRecords ? ` (${t('preview.edf.declared')} ${h.numRecordsDeclared})` : ''} × ${h.recordDuration} s`} />
+                        {(h.flavor === 'edf' || h.flavor === 'bdf') && (
+                            <KV k={t('preview.edf.records')} v={`${h.numRecords}${h.numRecordsDeclared !== h.numRecords ? ` (${t('preview.edf.declared')} ${h.numRecordsDeclared})` : ''} × ${h.recordDuration} s`} />
+                        )}
                         <KV k={t('preview.edf.signalCount')} v={`${h.ns} (${t('preview.edf.dataSignals', { count: file.dataSignals.length })})`} />
                         <KV k={t('preview.edf.annotations')} v={String(file.annotations.length)} />
                         <KV k={t('preview.edf.headerBytes')} v={String(h.headerBytes)} />

@@ -269,7 +269,22 @@ export const FILE_KIND_EXTENSIONS = {
     pcap: ['pcap', 'pcapng', 'cap'],
     // European Data Format biosignals. `.bdf` is also a bitmap font; the
     // viewer sniffs for that.
-    edf: ['edf', 'bdf'],
+    edf: ['edf', 'bdf', 'vhdr', 'vmrk', 'eeg', 'gdf', 'xdf', 'hea', 'atr', 'ishne'],
+    // Raster formats the browser cannot decode, read in the page (Image/retro).
+    // `.bw` (bigWig) and `.ase` (Adobe ASEF) are shared; the viewer sniffs.
+    retroImage: [
+        'qoi', 'pcx', 'sgi', 'rgb', 'rgba', 'bw', 'ras', 'sun', 'pict', 'pct', 'iff', 'pi', 'mag', 'mki',
+        'pic', 'farbfeld', 'ff', 'pfm', 'cin', 'dpx', 'ase', 'aseprite', 'pyxel', 'piskel',
+    ],
+    // Statistical / columnar data tables. `.sav` is also a game's save file; the viewer sniffs.
+    dataTable: ['avro', 'dbf', 'sav', 'zsav', 'por', 'sas7bdat', 'xpt', 'dta', 'arff', 'tsv', 'psv', 'ssv', 'fwf'],
+    binaryJson: ['msgpack', 'cbor', 'bson', 'ubjson', 'ubj'],
+    tableau: ['twb', 'twbx'],
+    // Board games and puzzles: chess, go, shogi, mahjong, crosswords.
+    boardGame: [
+        'pgn', 'fen', 'epd', 'sgf', 'ngf', 'gib', 'ugf', 'kif', 'ki2', 'csa', 'jkf', 'sfen', 'usi',
+        'mjlog', 'tenhou', 'mjson', 'puz', 'ipuz', 'jpz',
+    ],
     pdf: ['pdf'],
     office: [
         'doc', 'docx', 'docm', 'dotx', 'dotm',
