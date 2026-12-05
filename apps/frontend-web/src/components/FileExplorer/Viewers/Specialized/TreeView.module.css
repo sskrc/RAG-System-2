@@ -1,0 +1,41 @@
+.tree {
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  min-width: 0;
+}
+
+.node {
+  min-width: 0;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+  cursor: pointer;
+}
+
+.leaf {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+}
+
+.label {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}
+
+.tag {
+  color: var(--text-muted);
+}
+
+.value {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}

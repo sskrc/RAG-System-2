@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useElementSize } from '../Common/useElementWidth';
 import { useTranslation } from 'react-i18next';
 import { Image as ImageIcon, Map as MapIcon, Mountain } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
@@ -146,19 +147,9 @@ const DemOverMap: React.FC<{ grid: DemGrid; source: HTMLCanvasElement }> = ({ gr
     const tileTemplate = tileService.available ? tileService.url : null;
     const hostRef = useRef<HTMLDivElement>(null);
     const overlayRef = useRef<HTMLCanvasElement>(null);
-    const [size, setSize] = useState({ width: 0, height: 0 });
+    const size = useElementSize(hostRef);
     const [opacity, setOpacity] = useState(0.65);
     const ext = grid.extent!;
-
-    useEffect(() => {
-        const node = hostRef.current;
-        if (!node) return;
-        const update = () => setSize({ width: node.clientWidth, height: node.clientHeight });
-        update();
-        const observer = new ResizeObserver(update);
-        observer.observe(node);
-        return () => observer.disconnect();
-    }, []);
 
     const view = useMemo(() => (size.width > 0 && size.height > 0
         ? getFitView({ minLat: ext.south, maxLat: ext.north, minLon: ext.west, maxLon: ext.east }, size.width, size.height, 24)

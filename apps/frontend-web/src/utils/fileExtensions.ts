@@ -82,17 +82,19 @@ export const FILE_KIND_EXTENSIONS = {
         'hdr', 'heic', 'heif', 'hif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2', 'jpc', 'jpe', 'jpeg', 'jpg',
         'jxr', 'jxl', 'ktx', 'ktx2', 'nef', 'orf', 'pam', 'pbm', 'pgm', 'png', 'pnm', 'ppm',
         'psb', 'psd', 'raf', 'rw2', 'svg', 'tga', 'tif', 'tiff', 'wdp', 'webp', 'xbm', 'xcf', 'xpm',
+        // A PICO-8 cartridge is a PNG: `fantasyConsole` owns the suffix, so the name must also stay an image.
+        'p8.png',
     ],
     // Formats whose EXIF Orientation tag can be rewritten via exiftool — keep in sync
     // with the rows marked `rotate()` in apps/backend-rs/core/src/media_types.rs.
-    exifRotatableImage: ['jpg', 'jpeg', 'jpe', 'tif', 'tiff', 'webp', 'png', 'heic', 'heif', 'hif'],
+    exifRotatableImage: ['jpg', 'jpeg', 'jpe', 'tif', 'tiff', 'webp', 'png', 'p8.png', 'heic', 'heif', 'hif'],
     xbm: ['xbm'],
     xpm: ['xpm'],
     tga: ['tga'],
     // HEIF (`.hif` is Fujifilm's name for it).
     heic: ['heic', 'heif', 'hif'],
     ani: ['ani'],
-    browserViewableImage: ['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'gif', 'webp', 'bmp', 'svg'],
+    browserViewableImage: ['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'p8.png', 'gif', 'webp', 'bmp', 'svg'],
     audio: [
         'aa', 'aac', 'aax', 'ac3', 'aif', 'aifc', 'aiff', 'alac', 'amr', 'ape', 'au', 'caf',
         'dff', 'dsd', 'dsf', 'dts', 'dtshd', 'eac3', 'f32', 'f64', 'flac', 'gsm', 'it', 'm4a',
@@ -327,6 +329,20 @@ export const FILE_KIND_EXTENSIONS = {
         'cook', 'mmf', 'mx2', 'recipe', 'ofx', 'qfx', 'qif', 'mt940', 'camt', 'beancount', 'gnucash',
         'vcs', 'vnt', 'ldif', 'fold', 'cp', 'oxs',
     ],
+    // P11: sound banks, game / research audio, impulse responses, phonetic annotations.
+    // `.bnk` `.acb` `.awb` `.sph` `.avr` `.paf` `.adx` `.ir` `.ki` `.sdir` `.lab` are shared with other formats; the viewers sniff.
+    soundBank: ['sf2', 'sf3', 'sfz', 'dls', 'gig', 'nki', 'nkm', 'exs'],
+    gameAudio: ['brstm', 'bfstm', 'bcstm', 'adx', 'hca', 'acb', 'awb', 'wem', 'bnk', 'sph', 'nist', 'ircam', 'paf', 'pvf', 'htk', 'avr', 'sd2'],
+    impulseResponse: ['ir', 'sdir', 'ki'],
+    phoneticAnnotation: ['textgrid', 'eaf', 'lab'],
+    // P18: game assets, retro disks, virtual machines. `.mdl` is shared with vensimModel (source-asset sniffs `IDPO`),
+    // `.xdf` and `.atr` with edf (retro-archive sniffs a boot sector); `p8.png` is also listed under image.
+    gameReport: ['tscn', 'tres', 'godot', 'scn', 'vmt', 'ips', 'bps', 'ups', 'xdelta', 'vcdiff', 'ppf', 'fm2', 'bk2', 'smv', 'vbm', 'm64', 'lmp', 'ovf', 'ova', 'vmx', 'vbox', 'vhdx'],
+    tileMap: ['tmx', 'ldtk'],
+    retroArchive: ['wad', 'pk3', 'vpk', 'pck', 'd64', 't64', 'adf', 'st', 'msa', 'd88', 'fdi', 'hdm', 'dim', 'xdf', 'atr'],
+    voxelModel: ['nbt', 'schem', 'schematic', 'litematic', 'mca'],
+    sourceAsset: ['bsp', 'mdl', 'vtf'],
+    fantasyConsole: ['p8', 'p8.png', 'tic'],
     // P8b: pictures' neighbours. `.ase` and `.pal` (palette / NES tiles) and `.cube` (LUT / Gaussian cube) are shared; the viewers sniff.
     metafile: ['wmf', 'emf', 'emz'],
     palette: ['aco', 'gpl', 'act', 'ase', 'pal'],

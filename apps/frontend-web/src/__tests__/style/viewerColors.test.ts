@@ -81,6 +81,8 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/pcap/palette.ts']: 'Wireshark-style protocol colouring rule hues',
     [VIEWERS + 'Specialized/molecule/palette.ts']: 'CPK element, chain, residue-class and B-factor / charge ramp colours',
     [VIEWERS + 'Specialized/edf/palette.ts']: 'per-signal-type trace colours and the annotation / cursor / gap marks',
+    [VIEWERS + 'Specialized/audioExtra/palette.ts']: 'waveform, loop band, playhead, decay / frequency-response lines, annotation tier colours and the feature heat-map steps (drawn data)',
+    [VIEWERS + 'Specialized/gameAsset/palette.ts']: 'PICO-8 and TIC-80 16-colour palettes, Doom map line colours, input-strip colours, tile-map object / LDtk colours, tile and block colours from IDs, BSP / MDL wire colours (drawn data, theme-independent)',
     [VIEWERS + 'Specialized/nifti/palette.ts']: 'intensity colormaps and the crosshair / side-letter ink painted into the slices',
     [VIEWERS + 'Specialized/projectTimeline/palette.ts']: 'clip-kind fills and the ink on them (drawn data)',
     [VIEWERS + 'Specialized/nuke/palette.ts']: 'Nuke node-family fills, borders and edge colours (drawn on the white Graphviz paper)',

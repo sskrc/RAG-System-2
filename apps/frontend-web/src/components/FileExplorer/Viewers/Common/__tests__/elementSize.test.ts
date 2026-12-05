@@ -18,6 +18,7 @@ const OWN_OBSERVER: Record<string, string> = {
     'Specialized/VcdPreview.tsx': 'resizes and redraws the canvas, with its gestures',
     'Specialized/GeoMapPreview.tsx': 'measures through a callback ref and falls back to window resize',
     'Specialized/EdfPreview.tsx': 'the host mounts and unmounts with the tab, so the observer follows the tab',
+    'Specialized/RhythmChartPreview.tsx': 'the host mounts and unmounts with the tab and the chart, so the observer follows them',
     'Specialized/SequencePreview.tsx': 'measures the width of a character together with the size',
     'Audio/VocaloidPreview.tsx': 'redraws the canvases on resize',
     'Audio/AudioAnalysisPlayer.tsx': 'lays the analysis out for the new width',

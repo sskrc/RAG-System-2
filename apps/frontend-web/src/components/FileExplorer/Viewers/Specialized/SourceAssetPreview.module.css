@@ -1,0 +1,50 @@
+.main {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+
+.scene {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+.picture {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: var(--media-ground);
+}
+
+.texture {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: var(--checker-b);
+}
+
+.side {
+  flex: 0 0 calc(var(--space-12) * 5);
+  min-height: 0;
+  padding: var(--space-4);
+  overflow: auto;
+  border-left: 1px solid var(--border-hairline);
+}
+
+.note {
+  margin: var(--space-3) 0;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.value {
+  margin: 0;
+}

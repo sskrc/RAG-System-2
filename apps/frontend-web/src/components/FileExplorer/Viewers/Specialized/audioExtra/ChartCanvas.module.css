@@ -1,0 +1,28 @@
+.host {
+  position: relative;
+  width: 100%;
+  background: var(--media-ground);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.wave {
+  height: 120px;
+}
+
+.chart {
+  height: 220px;
+}
+
+.fill {
+  height: 100%;
+}
+
+.canvas {
+  display: block;
+  touch-action: none;
+}
+
+.seekable {
+  cursor: pointer;
+}

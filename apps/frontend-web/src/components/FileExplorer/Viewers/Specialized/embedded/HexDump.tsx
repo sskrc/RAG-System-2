@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useElementSize } from '../../Common/useElementWidth';
 import { useTranslation } from 'react-i18next';
 import { hex } from './format';
 import type { MemSegment } from './memoryImage';
@@ -22,7 +23,7 @@ const HexDump: React.FC<HexDumpProps> = ({ segments, jump = null }) => {
     const { t } = useTranslation();
     const scrollRef = useRef<HTMLDivElement>(null);
     const [scrollTop, setScrollTop] = useState(0);
-    const [height, setHeight] = useState(0);
+    const { height } = useElementSize(scrollRef);
     const [goto, setGoto] = useState('');
 
     // Row at which each range's header sits.
@@ -49,14 +50,6 @@ const HexDump: React.FC<HexDumpProps> = ({ segments, jump = null }) => {
     useEffect(() => {
         if (jump) scrollToAddr(jump.addr);
     }, [jump, scrollToAddr]);
-
-    useEffect(() => {
-        const el = scrollRef.current;
-        if (!el) return;
-        const ro = new ResizeObserver(() => setHeight(el.clientHeight));
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, []);
 
     const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
     const last = Math.min(layout.total, Math.ceil((scrollTop + (height || 600)) / ROW_HEIGHT) + OVERSCAN);

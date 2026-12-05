@@ -9,7 +9,7 @@ describe('the file icon rules', () => {
         const plain: string[] = [];
         for (const kind of FILE_KINDS) {
             // by design: an extension another format has too says nothing about what the file is, so it keeps the plain icon
-            if (kind === 'fmMusicShared') continue;
+            if (kind === 'fmMusicShared' || kind === 'rhythmChartShared' || kind === 'captionShared') continue;
             for (const extension of FILE_KIND_EXTENSIONS[kind]) {
                 if (!iconRuleFor(`sample.${extension}`)) plain.push(`${kind}:${extension}`);
             }

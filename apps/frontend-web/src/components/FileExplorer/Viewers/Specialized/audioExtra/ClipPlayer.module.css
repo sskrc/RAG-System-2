@@ -1,0 +1,28 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.time {
+  font-family: var(--font-mono);
+  font-size: var(--text-3);
+  color: var(--text-primary);
+}
+
+.meta {
+  font-size: var(--text-3);
+  color: var(--text-muted);
+}
+
+.error {
+  font-size: var(--text-3);
+  color: var(--danger);
+}

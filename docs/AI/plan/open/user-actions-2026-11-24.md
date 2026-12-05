@@ -31,6 +31,9 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U30 | Collabora のようこそ画面 (#24-5) をどうするか決める。この CODE の版には `welcome` の設定が無い。消せるのは `home_mode.enable=true` だけで、同時の接続が 20・開ける文書が 10 までになる。(a) 今のまま (1 つの版につきブラウザで 1 度出る) (b) `home_mode` を付ける。ツールバーの見出しの名前の重なりは Collabora の表示 | `github-issues-19-30-2026-12-04.md` (10)・`github-issues-chat-display-2026-12-04.md` (prs) | ✅ 2026-12-04 利用者「今のままでいい」。(a) に決めた。`home_mode` は付けない |
 | U31 | チャットの共有の窓 (#26): dev の実画面で会話のヘッダーの「共有」を押し、窓が崩れていないか (「リンクを作成」のボタンが縮まない・期限の選択が並ぶ)。狭い幅でボタンの文字が隠れるか | `github-issues-19-30-2026-12-04.md` (16)・`github-issues-chat-tools-2026-12-04.md` (prs) | |
 | U32 | 表計算を AI と編集する (ClaudeSheet): dev の実画面で xlsx を 1 つ Office で開き、横のチャットで「A 列の合計を最後の行に式で入れて、見出しを太字に」などと頼む。カードが出て、許すと開いている画面にその場で入るか。編集者の一覧に「AI (自分の名前)」が出るか。保存したファイルを開き直しても残るか。画面の「元に戻す」では AI の直しが戻らないこと (戻すのは写し) を受け入れられるか | `claude-sheet-collabora-2026-12-05.md` (prs)・`claude-sheet-collabora-2026-12-04.md` (plan) | |
+| U33 | 新しいプレビュー (12-05 の 21 束、約 70 のビューア) を dev の画面で目で見る。画面では一度も描いていない。特に描画の見た目を確かめていないもの: Gaussian Splatting のシェーダ・WMF/EMF・XPS・Graphviz の図 (Nuke・SBML・SPICE)・3D (MQO ほか・ロボット・線維束・ボクセル・BSP)・譜面の canvas・家系図とダイヤグラム・盤上のゲーム。ライトとダークの両方で読めるか、大きいファイルで固まらないか | `preview-format-candidates-2026-12-05.md` (plan の表) | |
+| U34 | 自作の見本でしか確かめていない形式を、本物のファイルで開く。一覧は plan の表の「見本」の欄 (自作のみ・見本なし)。主なもの: ISHNE・MAG/MAKI/Pi・KIF・SGF・GIB・ARFF・MessagePack・SCF・HGT・UBX・JaCoCo・TRX・TAP・ACO・.ctb・ANSEL の GEDCOM・VP3・SAZ・Premiere・Ableton のクリップ・Excellon・UF2・DTB・.kar・.cdg・.spz・XMind・XPS・Wwise・HCA・ディスクイメージ・VPK・NBT | 同じ | |
+| U35 | PKCS#12 (.p12/.pfx) を HTTPS の環境 (demo か本番) でパスワードを入れて開き、中の証明書が出るか (`crypto.subtle` が要るので平文 HTTP の dev では復号できない) | 同じ (P17) | |
 
 ## 声・音楽 (マイク・耳・ほかの機械)
 

@@ -154,6 +154,7 @@ describe('viewer registry index', () => {
             "amf: amf3d > tracker",
             "asc: circuit-doc > automotive > demgrid > secureData",
             "ase: retro-image > palette",
+            "atr: retro-archive > edf",
             "brd: eda-ecad > eda-xschem",
             "bw: genomics-track > retro-image",
             "ccs: cevioTalk > vocaloid",
@@ -163,6 +164,7 @@ describe('viewer registry index', () => {
             "gml: network-graph > geomap",
             "lbr: eda-ecad > eda-xschem",
             "lib: eda-ecad > eda-xschem",
+            "mdl: source-asset > vensim",
             "net: eda-ecad > eda-xschem",
             "pal: palette > tile-graphics",
             "sch: eda-ecad > eda-xschem",
@@ -172,6 +174,7 @@ describe('viewer registry index', () => {
             "sym: eda-ecad > eda-xschem",
             "tap: circuit-doc > testReport",
             "x3d: x3d > 3d",
+            "xdf: retro-archive > edf",
           ]
         `);
     });

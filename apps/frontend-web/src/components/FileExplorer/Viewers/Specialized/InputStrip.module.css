@@ -1,0 +1,26 @@
+.strip {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  font-size: var(--text-1);
+}
+
+.label {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.row {
+  display: block;
+  width: 100%;
+  height: var(--space-5);
+  image-rendering: pixelated;
+  border-radius: var(--radius-1);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+}

@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { useElementSize } from '../../Common/useElementWidth';
 import { attachCanvasGestures, type CanvasPoint } from '../../Common/canvasGestures';
 import styles from './PlotCanvas.module.css';
 
@@ -33,17 +34,10 @@ function useLayer(draw: ((ctx: CanvasRenderingContext2D, w: number, h: number) =
 
 const PlotCanvas: React.FC<PlotCanvasProps> = ({ ariaLabel, draw, drawOverlay, onPan, onZoom, onHover, onReset }) => {
     const hostRef = useRef<HTMLDivElement>(null);
-    const [size, setSize] = useState({ w: 0, h: 0 });
+    const box = useElementSize(hostRef);
+    const size = useMemo(() => ({ w: box.width, h: box.height }), [box.width, box.height]);
     const handlers = useRef({ onPan, onZoom, onHover, onReset });
     useEffect(() => { handlers.current = { onPan, onZoom, onHover, onReset }; });
-
-    useEffect(() => {
-        const el = hostRef.current;
-        if (!el) return;
-        const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, []);
 
     useEffect(() => {
         const el = hostRef.current;

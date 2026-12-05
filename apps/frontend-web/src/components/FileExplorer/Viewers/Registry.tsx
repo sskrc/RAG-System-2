@@ -9,6 +9,11 @@ import { looksLikeGameBoyRom } from './Specialized/sequence/gbSniff';
 import { looksLikeEagle, looksLikeEagleBin, looksLikeXschem, sniffKicad } from './Specialized/ic/ecadSniff';
 import { looksLikeCevioTalk } from './Audio/voiceProject';
 import { looksLikeVensimMdl } from './Specialized/vensim/mdlSniff';
+import { GAME_AUDIO_SHARED_EXTENSIONS, sniffGameAudio, IMPULSE_SHARED_EXTENSIONS, sniffImpulse, ANNOTATION_SHARED_EXTENSIONS, sniffAnnotation } from './Specialized/audioExtra/sniff';
+import {
+    FANTASY_SNIFF_EXTENSIONS, GAME_REPORT_SNIFF_EXTENSIONS, RETRO_ARCHIVE_SNIFF_EXTENSIONS, SOURCE_ASSET_SNIFF_EXTENSIONS,
+    sniffFantasyConsole, sniffGameReport, sniffRetroArchive, sniffSourceAsset,
+} from './Specialized/gameAsset/sniff';
 import { looksLikeAbcScore } from './Specialized/abcScore/abcSniff';
 import { BIOSIGNAL_SHARED_EXTENSIONS, sniffBiosignal } from './Specialized/edf/biosignalSniff';
 import { looksLikeRetroImage } from './Image/retro/sniff';
@@ -282,6 +287,16 @@ const PlistPreview = React.lazy(() => import('./Code/PlistPreview'));
 const HarPreview = React.lazy(() => import('./Code/HarPreview'));
 const MpegtsPlayer = React.lazy(() => import('./Video/MpegtsPlayer'));
 const VensimPreview = React.lazy(() => import('./Specialized/VensimPreview'));
+const SoundBankPreview = React.lazy(() => import('./Specialized/SoundBankPreview'));
+const GameAudioPreview = React.lazy(() => import('./Specialized/GameAudioPreview'));
+const ImpulseResponsePreview = React.lazy(() => import('./Specialized/ImpulseResponsePreview'));
+const AnnotationTierPreview = React.lazy(() => import('./Specialized/AnnotationTierPreview'));
+const GameReportPreview = React.lazy(() => import('./Specialized/GameReportPreview'));
+const TileMapPreview = React.lazy(() => import('./Specialized/TileMapPreview'));
+const RetroArchivePreview = React.lazy(() => import('./Specialized/RetroArchivePreview'));
+const VoxelPreview = React.lazy(() => import('./Specialized/VoxelPreview'));
+const SourceAssetPreview = React.lazy(() => import('./Specialized/SourceAssetPreview'));
+const FantasyConsolePreview = React.lazy(() => import('./Specialized/FantasyConsolePreview'));
 const IcLayoutPreview = React.lazy(() => import('./Specialized/IcLayoutPreview'));
 const EcadPreview = React.lazy(() => import('./Specialized/EcadPreview'));
 const XschemPreview = React.lazy(() => import('./Specialized/XschemPreview'));
@@ -738,6 +753,78 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('dxf'),
         test: (name) => utils.isDxfFile(name),
         component: DxfPreview,
+    }),
+    defineViewer({
+        id: 'soundBank',
+        extensions: fromKinds('soundBank'),
+        test: (name) => utils.isSoundBankFile(name),
+        component: SoundBankPreview,
+    }),
+    defineViewer({
+        id: 'gameAudio',
+        extensions: fromKinds('gameAudio'),
+        test: (name) => utils.isGameAudioFile(name),
+        // `.bnk` (FM voice bank), `.acb` (Adobe colour book), `.awb`, `.sph`, `.avr`, `.paf`, `.adx` (ECU definition): taken when the head carries the format's own mark
+        sniff: { extensions: GAME_AUDIO_SHARED_EXTENSIONS, test: (head, name) => sniffGameAudio(head, name) },
+        component: GameAudioPreview,
+    }),
+    defineViewer({
+        id: 'impulseResponse',
+        extensions: fromKinds('impulseResponse'),
+        test: (name) => utils.isImpulseResponseFile(name),
+        // `.ir` `.ki` `.sdir` carry vendor data too: taken only when the head is a WAVE or AIFF
+        sniff: { extensions: IMPULSE_SHARED_EXTENSIONS, test: (head) => sniffImpulse(head) },
+        component: ImpulseResponsePreview,
+    }),
+    defineViewer({
+        id: 'phoneticAnnotation',
+        extensions: fromKinds('phoneticAnnotation'),
+        test: (name) => utils.isPhoneticAnnotationFile(name),
+        // `.lab` is also plain text / a colour book: taken when the head is `start end label` lines
+        sniff: { extensions: ANNOTATION_SHARED_EXTENSIONS, test: (head) => sniffAnnotation(head) },
+        component: AnnotationTierPreview,
+    }),
+    defineViewer({
+        id: 'source-asset',
+        extensions: fromKinds('sourceAsset'),
+        test: (name) => utils.isSourceAssetFile(name),
+        // Before vensim: `.mdl` is taken here only for a Quake `IDPO` head
+        sniff: { extensions: [...SOURCE_ASSET_SNIFF_EXTENSIONS], test: sniffSourceAsset },
+        component: SourceAssetPreview,
+    }),
+    defineViewer({
+        id: 'game-report',
+        extensions: fromKinds('gameReport'),
+        test: (name) => utils.isGameReportFile(name),
+        sniff: { extensions: [...GAME_REPORT_SNIFF_EXTENSIONS], test: sniffGameReport },
+        component: GameReportPreview,
+    }),
+    defineViewer({
+        id: 'tile-map',
+        extensions: fromKinds('tileMap'),
+        test: (name) => utils.isTileMapFile(name),
+        component: TileMapPreview,
+    }),
+    defineViewer({
+        id: 'retro-archive',
+        extensions: fromKinds('retroArchive'),
+        test: (name) => utils.isRetroArchiveFile(name),
+        // `.xdf` and `.atr` are shared with edf: taken only for a disk's boot sector
+        sniff: { extensions: [...RETRO_ARCHIVE_SNIFF_EXTENSIONS], test: sniffRetroArchive },
+        component: RetroArchivePreview,
+    }),
+    defineViewer({
+        id: 'voxel-model',
+        extensions: fromKinds('voxelModel'),
+        test: (name) => utils.isVoxelModelFile(name),
+        component: VoxelPreview,
+    }),
+    defineViewer({
+        id: 'fantasy-console',
+        extensions: fromKinds('fantasyConsole'),
+        test: (name) => utils.isFantasyConsoleFile(name),
+        sniff: { extensions: [...FANTASY_SNIFF_EXTENSIONS], test: sniffFantasyConsole },
+        component: FantasyConsolePreview,
     }),
     defineViewer({
         id: 'vensim',
