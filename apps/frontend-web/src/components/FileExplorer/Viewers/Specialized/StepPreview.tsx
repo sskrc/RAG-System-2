@@ -29,7 +29,17 @@ interface MeshStats {
     edgesShown: boolean;
 }
 
-const buildMeshObject = (meshData: StepMesh, showEdges: boolean) => {
+/**
+ * The kernel gives an IGES shape that declares no colour (colour number 0, most files) pure black, on
+ * the shape and on every face, which is a solid black cube on this viewer's dark ground. For IGES a
+ * colour of exactly black is taken as not declared, and the grey below stands in for it.
+ */
+const declaredColor = (color: number[] | null | undefined, blackIsUnset: boolean): number[] | null => {
+    if (!color) return null;
+    return blackIsUnset && color[0] === 0 && color[1] === 0 && color[2] === 0 ? null : color;
+};
+
+const buildMeshObject = (meshData: StepMesh, showEdges: boolean, blackIsUnset: boolean) => {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(meshData.position, 3));
 
@@ -47,8 +57,9 @@ const buildMeshObject = (meshData: StepMesh, showEdges: boolean) => {
     // per BREP face, and 0xb8c4d8 is the machined-steel grey a shape that
     // declares none falls back to; the metalness/roughness pair is how the
     // solid is shaded. Drawing data, so none of it follows the app's theme.
-    const defaultColor = meshData.color
-        ? new THREE.Color(meshData.color[0], meshData.color[1], meshData.color[2])
+    const shapeColor = declaredColor(meshData.color, blackIsUnset);
+    const defaultColor = shapeColor
+        ? new THREE.Color(shapeColor[0], shapeColor[1], shapeColor[2])
         : new THREE.Color(0xb8c4d8);
 
     const materials: THREE.MeshStandardMaterial[] = [
@@ -63,9 +74,8 @@ const buildMeshObject = (meshData: StepMesh, showEdges: boolean) => {
     const faceColors = meshData.brepFaces;
     if (faceColors.length > 0) {
         for (const faceColor of faceColors) {
-            const color = faceColor.color
-                ? new THREE.Color(faceColor.color[0], faceColor.color[1], faceColor.color[2])
-                : defaultColor;
+            const declared = declaredColor(faceColor.color, blackIsUnset);
+            const color = declared ? new THREE.Color(declared[0], declared[1], declared[2]) : defaultColor;
             materials.push(new THREE.MeshStandardMaterial({
                 color,
                 metalness: 0.12,
@@ -289,7 +299,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToke
                 let vertices = 0;
                 for (const meshData of meshes) {
                     vertices += meshData.position.length / 3;
-                    root.add(buildMeshObject(meshData, showEdges));
+                    root.add(buildMeshObject(meshData, showEdges, format === 'iges'));
                 }
 
                 if (modelRef.current) {

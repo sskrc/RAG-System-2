@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { errorMessage } from '../../../../../lib/api';
 import { fetchHead } from '../../../../../lib/rangeBuffer';
 
@@ -27,7 +27,12 @@ export const useFileBytes = (url: string, maxBytes: number): BytesState => {
         })();
         return () => { alive = false; };
     }, [url, maxBytes]);
-    if (!settled || settled.url !== url) return { status: 'loading' };
-    if ('error' in settled) return { status: 'error', message: settled.error };
-    return { status: 'ready', bytes: settled.bytes, truncated: settled.truncated };
+    // One object per read: the viewers that decode `bytes` in a memo or an effect (blob URLs for the Live Photo's
+    // still and video) key it on this, and a new object each render re-ran it each render, revoking the URLs the
+    // picture had just been given.
+    return useMemo<BytesState>(() => {
+        if (!settled || settled.url !== url) return { status: 'loading' };
+        if ('error' in settled) return { status: 'error', message: settled.error };
+        return { status: 'ready', bytes: settled.bytes, truncated: settled.truncated };
+    }, [settled, url]);
 };

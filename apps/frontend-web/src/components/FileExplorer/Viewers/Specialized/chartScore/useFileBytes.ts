@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fetchHead } from '../../../../../lib/rangeBuffer';
 import { useContentUrl } from '../../Common/ShareContext';
 
@@ -30,10 +30,11 @@ export function useFileBytes(fileUuid: string, shareToken: string | undefined, m
         return () => { cancelled = true; };
     }, [url, maxBytes]);
     const current = result?.key === url ? result : null;
-    return {
+    // One object per read, so that a memo or an effect keyed on it does not run again each render.
+    return useMemo(() => ({
         loading: current === null,
         error: current?.error ?? null,
         bytes: current?.bytes ?? null,
         truncated: current?.truncated ?? false,
-    };
+    }), [current]);
 }

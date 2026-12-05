@@ -18,7 +18,7 @@ const RegistryViewerHost: React.FC<RegistryViewerHostProps> = ({ viewer, context
   const { t } = useTranslation();
   const ViewerComp = viewer.component;
   return (
-    <div className={styles.registryViewer}>
+    <div className={styles.registryViewer} data-viewer={viewer.id}>
       {/* Viewers parse arbitrary binaries; a throw here must not
           take down the overlay or the explorer behind it. */}
       <ErrorBoundary

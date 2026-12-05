@@ -15,6 +15,7 @@
 | `checks.mjs` | 台本を全部 (か名指しのものを) 順に流し、落ちたものを言う |
 | `scenarios/*.mjs` | 画面ごとの模擬の API と、そこまでの操作 (台本と画面の比較が共有する) |
 | `u4-probe.mjs` | ui-kit を解体したあとの実画面の確認 (同じ場面を明・暗で。コンソール・CSP・未定義の CSS 変数・ダイアログの Escape と焦点・`inert` の重なり・テーマの切り替え)。`APP` に dev の Vite を向けても使える |
+| `viewer-smoke.mjs` | 新しいビューアを 1 つずつ本番ビルドで描く。表 `viewer-smoke.samples.json` の 1 行 = 見本 1 つ。選ばれたビューアの id (`data-viewer`)・`pageerror`/`console.error`・CSP 違反・失敗した要求・エラー表示・「未対応」・何も描かれない、を拾う。PNG は `out/<名前>/<id>.png` |
 | `screens.mjs` | 画面を開き、全要素の計算されたスタイルと PNG を書き出す |
 | `compare.mjs` | 2 回の `screens.mjs` の結果を、要素ごとに比べる |
 | `serve.mjs` | ビルドしたアプリを静的に配る |
@@ -45,6 +46,13 @@ APP=http://127.0.0.1:28899 THEMES=dark node e2e/screens.mjs after explorer photo
 node e2e/compare.mjs before after      # 差が無ければ TOTAL 0
 ```
 
+```sh
+# 4. ビューアを 1 つずつ開いて、描けるかを見る (見本は ~/preview-samples-2026-12-05/ の下。リポジトリには入れない)
+ONLY=phylogeny,edf node e2e/viewer-smoke.mjs        # 絞る (ビューアの id か表示名)。無ければ全部。落ちた行があれば終了コード 1
+```
+
+- 表の行は `{ viewer, file, path, with? }`。`with` は隣に置く兄弟のファイル (BrainVision の `.eeg`・WFDB の `.dat` など)。見本が無い行は「見本なし」で飛ばす。新しいビューアを足したら 1 行足す。
+- 1 行ごとに Chrome を起こし直すので、1 行 30 秒ほどかかる (全部で 1 時間弱)。
 - `APP` は配っているアプリの URL (既定は `http://127.0.0.1:28899`)。
 - `THEMES` は撮るテーマ (既定は `dark,light`)。
 - `node e2e/screens.mjs --list` で場面の名前 (255) が出る。全部を両方のテーマで撮ると数 GB になるので、比べ終えたら `out/` の PNG を消す。

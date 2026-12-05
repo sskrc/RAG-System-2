@@ -1,0 +1,515 @@
+[
+ {
+  "viewer": "genomics-track",
+  "file": "test.bw",
+  "path": "~/preview-samples-2026-12-05/P3/samples/test.bw"
+ },
+ {
+  "viewer": "genomics-track",
+  "file": "basic.bed",
+  "path": "~/preview-samples-2026-12-05/P3/samples/basic.bed"
+ },
+ {
+  "viewer": "phylogeny",
+  "file": "test.nwk",
+  "path": "~/preview-samples-2026-12-05/P3/samples/test.nwk"
+ },
+ {
+  "viewer": "msa-alignment",
+  "file": "hedgehog.aln",
+  "path": "~/preview-samples-2026-12-05/P3/samples/hedgehog.aln"
+ },
+ {
+  "viewer": "retro-image",
+  "file": "k.pcx",
+  "path": "~/preview-samples-2026-12-05/P8a/samples/k.pcx"
+ },
+ {
+  "viewer": "genealogy",
+  "file": "jp.ged",
+  "path": "~/preview-samples-2026-12-05/P19b/samples/jp.ged"
+ },
+ {
+  "viewer": "timetable",
+  "file": "sample.oud2",
+  "path": "~/preview-samples-2026-12-05/P19b/samples/sample.oud2"
+ },
+ {
+  "viewer": "embroidery",
+  "file": "Star.DST",
+  "path": "~/preview-samples-2026-12-05/P19b/samples/emb/Star.DST"
+ },
+ {
+  "viewer": "hobbyData",
+  "file": "bank.qif",
+  "path": "~/preview-samples-2026-12-05/P19b/samples/bank.qif"
+ },
+ {
+  "viewer": "metafile",
+  "file": "TestDrawLine.emf",
+  "path": "~/preview-samples-2026-12-05/P8b/dl/TestDrawLine.emf"
+ },
+ {
+  "viewer": "palette",
+  "file": "Tango.gpl",
+  "path": "~/preview-samples-2026-12-05/P8b/dl/Tango.gpl"
+ },
+ {
+  "viewer": "icc-profile",
+  "file": "DisplayP3-v4.icc",
+  "path": "~/preview-samples-2026-12-05/P8b/dl/DisplayP3-v4.icc"
+ },
+ {
+  "viewer": "stereo-photo",
+  "file": "pil.mpo",
+  "path": "~/preview-samples-2026-12-05/P8b/dl/pil.mpo"
+ },
+ {
+  "viewer": "live-photo",
+  "file": "x.livp",
+  "path": "~/preview-samples-2026-12-05/P8b/dl/x.livp"
+ },
+ {
+  "viewer": "tile-graphics",
+  "file": "t.chr",
+  "path": "~/preview-samples-2026-12-05/r7-self/t.chr"
+ },
+ {
+  "viewer": "lut",
+  "file": "Colour_Correct.cube",
+  "path": "~/preview-samples-2026-12-05/P8b/dl/Colour_Correct.cube"
+ },
+ {
+  "viewer": "slice-file",
+  "file": "bunny.cbddlp",
+  "path": "~/preview-samples-2026-12-05/P8b/dl/bunny.cbddlp"
+ },
+ {
+  "viewer": "dataTable",
+  "file": "people.dbf",
+  "path": "~/preview-samples-2026-12-05/P15/samples/people.dbf"
+ },
+ {
+  "viewer": "binaryJson",
+  "file": "a.cbor",
+  "path": "~/preview-samples-2026-12-05/P15/samples/a.cbor"
+ },
+ {
+  "viewer": "tableau",
+  "file": "t.twb",
+  "path": "~/preview-samples-2026-12-05/r7-self/t.twb"
+ },
+ {
+  "viewer": "boardGame",
+  "file": "example.sgf",
+  "path": "~/preview-samples-2026-12-05/P19a/samples/example.sgf"
+ },
+ {
+  "viewer": "gerber-layer",
+  "file": "mixtape.gtl",
+  "path": "~/preview-samples-2026-12-05/P9a/samples/mixtape.gtl"
+ },
+ {
+  "viewer": "circuit-doc",
+  "file": "ro.cir",
+  "path": "~/preview-samples-2026-12-05/P9a/samples/ro.cir"
+ },
+ {
+  "viewer": "logic-capture",
+  "file": "ac97.sr",
+  "path": "~/preview-samples-2026-12-05/P9a/samples/ac97.sr"
+ },
+ {
+  "viewer": "firmware",
+  "file": "test.hex",
+  "path": "~/preview-samples-2026-12-05/P9b/samples/test.hex"
+ },
+ {
+  "viewer": "fpga",
+  "file": "test.jed",
+  "path": "~/preview-samples-2026-12-05/P9b/samples/test.jed"
+ },
+ {
+  "viewer": "hwDescription",
+  "file": "stm32.svd",
+  "path": "~/preview-samples-2026-12-05/P9b/samples/stm32.svd"
+ },
+ {
+  "viewer": "automotive",
+  "file": "motohawk.dbc",
+  "path": "~/preview-samples-2026-12-05/P9b/samples/motohawk.dbc"
+ },
+ {
+  "viewer": "robotModel",
+  "file": "visual.urdf",
+  "path": "~/preview-samples-2026-12-05/P9b/samples/visual.urdf"
+ },
+ {
+  "viewer": "flightLog",
+  "file": "sample.ulg",
+  "path": "~/preview-samples-2026-12-05/P9b/samples/sample.ulg"
+ },
+ {
+  "viewer": "chemDrawing",
+  "file": "indigo.cdxml",
+  "path": "~/preview-samples-2026-12-05/P5/samples/indigo.cdxml"
+ },
+ {
+  "viewer": "chordpro",
+  "file": "long.chordpro",
+  "path": "~/preview-samples-2026-12-05/P12/samples/long.chordpro"
+ },
+ {
+  "viewer": "rhythm-chart",
+  "file": "demo.tja",
+  "path": "~/preview-samples-2026-12-05/P12/samples/demo.tja"
+ },
+ {
+  "viewer": "score-table",
+  "file": "letitbe.mml",
+  "path": "~/preview-samples-2026-12-05/P12/samples/letitbe.mml"
+ },
+ {
+  "viewer": "cdg",
+  "file": "t.cdg",
+  "path": "~/preview-samples-2026-12-05/r7-self/t.cdg"
+ },
+ {
+  "viewer": "caption",
+  "file": "example.scc",
+  "path": "~/preview-samples-2026-12-05/P12/samples/example.scc"
+ },
+ {
+  "viewer": "network-graph",
+  "file": "karate.gml",
+  "path": "~/preview-samples-2026-12-05/P14/samples/karate.gml"
+ },
+ {
+  "viewer": "text-diagram",
+  "file": "arcs.wavedrom",
+  "path": "~/preview-samples-2026-12-05/P14/samples/arcs.wavedrom"
+ },
+ {
+  "viewer": "sciData",
+  "file": "sbml1.sbml",
+  "path": "~/preview-samples-2026-12-05/P5/samples/sbml1.sbml"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "310.ab1",
+  "path": "~/preview-samples-2026-12-05/P4/samples/310.ab1"
+ },
+ {
+  "viewer": "amf3d",
+  "file": "test_with_mat.amf",
+  "path": "~/preview-samples-2026-12-05/P7a/data/test_with_mat.amf"
+ },
+ {
+  "viewer": "soundBank",
+  "file": "vd.sf2",
+  "path": "~/preview-samples-2026-12-05/P11/dl/vd.sf2"
+ },
+ {
+  "viewer": "gameAudio",
+  "file": "tone.wem",
+  "path": "~/preview-samples-2026-12-05/r7-self/tone.wem"
+ },
+ {
+  "viewer": "impulseResponse",
+  "file": "x.ir",
+  "path": "~/preview-samples-2026-12-05/r7-self/x.ir"
+ },
+ {
+  "viewer": "phoneticAnnotation",
+  "file": "mary.TextGrid",
+  "path": "~/preview-samples-2026-12-05/P11/dl/mary.TextGrid"
+ },
+ {
+  "viewer": "source-asset",
+  "file": "t.vtf",
+  "path": "~/preview-samples-2026-12-05/P18/gen/t.vtf"
+ },
+ {
+  "viewer": "game-report",
+  "file": "t.fm2",
+  "path": "~/preview-samples-2026-12-05/P18/gen/t.fm2"
+ },
+ {
+  "viewer": "tile-map",
+  "file": "ortho.tmx",
+  "path": "~/preview-samples-2026-12-05/P18/samples/ortho.tmx"
+ },
+ {
+  "viewer": "retro-archive",
+  "file": "freedoom1.wad",
+  "path": "~/preview-samples-2026-12-05/P18/fd/freedoom1.wad"
+ },
+ {
+  "viewer": "voxel-model",
+  "file": "t.schem",
+  "path": "~/preview-samples-2026-12-05/P18/gen/t.schem"
+ },
+ {
+  "viewer": "fantasy-console",
+  "file": "test_cart.p8",
+  "path": "~/preview-samples-2026-12-05/P18/samples/test_cart.p8"
+ },
+ {
+  "viewer": "tractography",
+  "file": "simple.trk",
+  "path": "~/preview-samples-2026-12-05/P2/samples/simple.trk"
+ },
+ {
+  "viewer": "project-timeline",
+  "file": "screening_example.edl",
+  "path": "~/preview-samples-2026-12-05/P10/edl/screening_example.edl"
+ },
+ {
+  "viewer": "nuke-script",
+  "file": "cmd.nk",
+  "path": "~/preview-samples-2026-12-05/P10/nk/cmd.nk"
+ },
+ {
+  "viewer": "cdl",
+  "file": "test.ccc",
+  "path": "~/preview-samples-2026-12-05/P10/cdl/test.ccc"
+ },
+ {
+  "viewer": "profile",
+  "file": "node.cpuprofile",
+  "path": "~/preview-samples-2026-12-05/P16/dl/node.cpuprofile"
+ },
+ {
+  "viewer": "coverage",
+  "file": "sonar.lcov",
+  "path": "~/preview-samples-2026-12-05/P16/dl/sonar.lcov"
+ },
+ {
+  "viewer": "testReport",
+  "file": "a.trx",
+  "path": "~/preview-samples-2026-12-05/P16/dl/a.trx"
+ },
+ {
+  "viewer": "devArtifact",
+  "file": "demo.beam",
+  "path": "~/preview-samples-2026-12-05/P16/dl/demo.beam"
+ },
+ {
+  "viewer": "demgrid",
+  "file": "N35E139.hgt",
+  "path": "~/preview-samples-2026-12-05/P6/samples/N35E139.hgt"
+ },
+ {
+  "viewer": "secureData",
+  "file": "sym.gpg",
+  "path": "~/preview-samples-2026-12-05/P17/s/sym.gpg"
+ },
+ {
+  "viewer": "httpCapture",
+  "file": "sample.chlsj",
+  "path": "~/preview-samples-2026-12-05/P17/s/sample.chlsj"
+ },
+ {
+  "viewer": "healthMessage",
+  "file": "adt.hl7",
+  "path": "~/preview-samples-2026-12-05/P17/s/adt.hl7"
+ },
+ {
+  "viewer": "photometric",
+  "file": "pear.ies",
+  "path": "~/preview-samples-2026-12-05/P7a/data/ies/pear.ies"
+ },
+ {
+  "viewer": "motionCapture",
+  "file": "pirouette.bvh",
+  "path": "~/preview-samples-2026-12-05/P7b/samples/pirouette.bvh"
+ },
+ {
+  "viewer": "splat",
+  "file": "plush.splat",
+  "path": "~/preview-samples-2026-12-05/P7b/samples/plush.splat"
+ },
+ {
+  "viewer": "docMarkup",
+  "file": "creole.creole",
+  "path": "~/preview-samples-2026-12-05/P13/samples/creole.creole"
+ },
+ {
+  "viewer": "bibliography",
+  "file": "sample.bib",
+  "path": "~/preview-samples-2026-12-05/P13/samples/sample.bib"
+ },
+ {
+  "viewer": "jsonCanvas",
+  "file": "t.canvas",
+  "path": "~/preview-samples-2026-12-05/P13/samples/t.canvas"
+ },
+ {
+  "viewer": "mindMap",
+  "file": "t.xmind",
+  "path": "~/preview-samples-2026-12-05/P13/samples/t.xmind"
+ },
+ {
+  "viewer": "xps",
+  "file": "t.xps",
+  "path": "~/preview-samples-2026-12-05/P13/samples/t.xps"
+ },
+ {
+  "viewer": "edf",
+  "file": "test_NO.vhdr",
+  "path": "~/preview-samples-2026-12-05/P1/dl/test_NO.vhdr",
+  "with": [
+   "~/preview-samples-2026-12-05/P1/dl/test_NO.eeg",
+   "~/preview-samples-2026-12-05/P1/dl/test_NO.vmrk"
+  ]
+ },
+ {
+  "viewer": "edf",
+  "file": "test_gdf_1.25.gdf",
+  "path": "~/preview-samples-2026-12-05/P1/dl/test_gdf_1.25.gdf"
+ },
+ {
+  "viewer": "edf",
+  "file": "minimal.xdf",
+  "path": "~/preview-samples-2026-12-05/P1/dl/minimal.xdf"
+ },
+ {
+  "viewer": "edf",
+  "file": "100.hea",
+  "path": "~/preview-samples-2026-12-05/P1/dl/100.hea",
+  "with": [
+   "~/preview-samples-2026-12-05/P1/dl/100.dat",
+   "~/preview-samples-2026-12-05/P1/dl/100.atr"
+  ]
+ },
+ {
+  "viewer": "edf",
+  "file": "self.ishne",
+  "path": "~/preview-samples-2026-12-05/P1/dl/self.ishne"
+ },
+ {
+  "viewer": "nifti",
+  "file": "BallBinary30x30x30.nrrd",
+  "path": "~/preview-samples-2026-12-05/P2/samples/BallBinary30x30x30.nrrd"
+ },
+ {
+  "viewer": "nifti",
+  "file": "self.mha",
+  "path": "~/preview-samples-2026-12-05/P2/self.mha"
+ },
+ {
+  "viewer": "geomap",
+  "file": "20180427.igc",
+  "path": "~/preview-samples-2026-12-05/P6/samples/20180427.igc"
+ },
+ {
+  "viewer": "geomap",
+  "file": "kona.tcx",
+  "path": "~/preview-samples-2026-12-05/P6/samples/kona.tcx"
+ },
+ {
+  "viewer": "geomap",
+  "file": "trimble.nmea",
+  "path": "~/preview-samples-2026-12-05/P6/samples/trimble.nmea"
+ },
+ {
+  "viewer": "geomap",
+  "file": "gatehouse.ais",
+  "path": "~/preview-samples-2026-12-05/P6/samples/gatehouse.ais"
+ },
+ {
+  "viewer": "geomap",
+  "file": "t.wkt",
+  "path": "~/preview-samples-2026-12-05/P6/samples/t.wkt"
+ },
+ {
+  "viewer": "geomap",
+  "file": "dh.city.json",
+  "path": "~/preview-samples-2026-12-05/P6/samples/dh.city.json"
+ },
+ {
+  "viewer": "geomap",
+  "file": "all.fgb",
+  "path": "~/preview-samples-2026-12-05/P6/samples/all.fgb"
+ },
+ {
+  "viewer": "geomap",
+  "file": "iss.tle",
+  "path": "~/preview-samples-2026-12-05/P6/samples/iss.tle"
+ },
+ {
+  "viewer": "geomap",
+  "file": "t.obs",
+  "path": "~/preview-samples-2026-12-05/P6/samples/t.obs"
+ },
+ {
+  "viewer": "3d",
+  "file": "cube.mqo",
+  "path": "~/preview-samples-2026-12-05/P7a/data/mqo/cube.mqo"
+ },
+ {
+  "viewer": "3d",
+  "file": "test_cube_text.x",
+  "path": "~/preview-samples-2026-12-05/P7a/data/test_cube_text.x"
+ },
+ {
+  "viewer": "3d",
+  "file": "faerie.md2",
+  "path": "~/preview-samples-2026-12-05/P7a/data/faerie.md2"
+ },
+ {
+  "viewer": "3d",
+  "file": "Wuson.ms3d",
+  "path": "~/preview-samples-2026-12-05/P7a/data/Wuson.ms3d"
+ },
+ {
+  "viewer": "3d",
+  "file": "Cube.off",
+  "path": "~/preview-samples-2026-12-05/P7a/data/Cube.off"
+ },
+ {
+  "viewer": "3d",
+  "file": "cube.msh",
+  "path": "~/preview-samples-2026-12-05/P7a/data/msh/cube.msh"
+ },
+ {
+  "viewer": "3d",
+  "file": "Tetrahedron.vtu",
+  "path": "~/preview-samples-2026-12-05/P7a/data/vtk/Tetrahedron.vtu"
+ },
+ {
+  "viewer": "3d",
+  "file": "ascii.gii",
+  "path": "~/preview-samples-2026-12-05/P7a/data/gii/ascii.gii"
+ },
+ {
+  "viewer": "molecule",
+  "file": "POSCAR",
+  "path": "~/preview-samples-2026-12-05/P5/samples/POSCAR"
+ },
+ {
+  "viewer": "molecule",
+  "file": "al.axsf",
+  "path": "~/preview-samples-2026-12-05/P5/samples/al.axsf"
+ },
+ {
+  "viewer": "molecule",
+  "file": "scf.pw",
+  "path": "~/preview-samples-2026-12-05/P5/samples/scf.in"
+ },
+ {
+  "viewer": "step",
+  "file": "cube.igs",
+  "path": "~/preview-samples-2026-12-05/r7-self/cube.igs"
+ },
+ {
+  "viewer": "step",
+  "file": "part.brep",
+  "path": "~/preview-samples-2026-12-05/r7-self/part.brep"
+ },
+ {
+  "viewer": "step",
+  "file": "cube.FCStd",
+  "path": "~/preview-samples-2026-12-05/r7-self/cube.FCStd"
+ }
+]
