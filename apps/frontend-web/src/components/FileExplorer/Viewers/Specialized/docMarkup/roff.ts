@@ -1,3 +1,4 @@
+import { parseMdoc } from './mdoc';
 import { inlineText, text, type Block, type Doc, type Inline, type InlineNode } from './types';
 
 // man pages (roff `man` macros): .TH .SH .SS .PP .B .I .BR .TP .IP .nf/.fi
@@ -7,7 +8,7 @@ import { inlineText, text, type Block, type Doc, type Inline, type InlineNode } 
 export function looksLikeManPage(head: Uint8Array): boolean {
     let s = '';
     for (let i = 0; i < Math.min(head.length, 4096); i++) s += String.fromCharCode(head[i]);
-    return /^(?:\.\\"|'\\"|\.TH |\.SH |\.Dd |\.so )/m.test(s) && /^\.(?:TH|SH|SS|PP|TP|IP|LP|B|I)\b/m.test(s);
+    return /^(?:\.\\"|'\\"|\.TH |\.SH |\.Dd |\.so )/m.test(s) && /^\.(?:TH|SH|SS|PP|TP|IP|LP|B|I|Sh|Nm|Dt)\b/m.test(s);
 }
 
 const SPECIAL: Record<string, string> = {
@@ -23,7 +24,7 @@ function macroArgs(rest: string): string[] {
 }
 
 /** Text with `\fB`..`\fR` font escapes as inline nodes. */
-function fonts(s: string): Inline {
+export function fonts(s: string): Inline {
     const out: InlineNode[] = [];
     let font: 'R' | 'B' | 'I' | 'C' = 'R';
     let prev: 'R' | 'B' | 'I' | 'C' = 'R';
@@ -97,8 +98,8 @@ function alternate(macro: string, args: string[]): Inline {
 const ONE_FONT: Record<string, 'strong' | 'em' | null> = { B: 'strong', I: 'em', SM: null, SB: 'strong' };
 
 export function parseMan(source: string): Doc {
-    // BSD mdoc pages (.Dd/.Sh/.Nm) use another macro set; they are not read.
-    if (/^\.Dd\b/m.test(source)) throw new Error('format');
+    // BSD mdoc pages (.Dd/.Sh/.Nm) use another macro set.
+    if (/^\.Dd\b/m.test(source)) return parseMdoc(source);
     const lines = source.replace(/\r\n?/g, '\n').split('\n');
     const out: Block[] = [];
     let para: Inline = [];

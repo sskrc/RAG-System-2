@@ -1,0 +1,78 @@
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+}
+
+.search {
+  min-width: 0;
+  flex: 1 1 var(--space-12);
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rulerCanvas {
+  display: block;
+  flex: none;
+}
+
+.laneScroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.canvas {
+  display: block;
+  cursor: grab;
+}
+
+.tip {
+  position: absolute;
+  pointer-events: none;
+  max-width: 100%;
+  z-index: 2;
+}
+
+.tipName {
+  font-weight: var(--weight-semibold);
+  word-break: break-all;
+}
+
+.tableScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.selected {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}

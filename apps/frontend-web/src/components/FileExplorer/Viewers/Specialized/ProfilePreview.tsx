@@ -6,10 +6,16 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useElementWidth } from '../Common/useElementWidth';
 import { useContentUrl } from '../Common/ShareContext';
 import { FormatError } from './devArtifact/model';
-import { MAX_PROFILE_BYTES, functionStats, parseProfile, type FNode, type Profile } from './devArtifact/profile';
+import { MAX_PROFILE_BYTES, functionStats, type FNode, type Profile } from './devArtifact/profile';
+import { parseProfileFile } from './devArtifact/profileExtra';
 import { ROW_H, boxAt, drawFlame, flameDepth, formatValue } from './devArtifact/flame';
 import { useArtifact } from './devArtifact/useArtifact';
 import styles from './ProfilePreview.module.css';
+
+// A JFR recording with no stack trace in it, or one past the flame graph's limit, has no flame graph to draw:
+// it is read as the forensic summary (the header and the count of each event type) instead of an empty graph.
+const DevForensicPreview = React.lazy(() => import('./DevForensicPreview'));
+const JFR_SUMMARY_FALLBACK = new Set(['jfrNoStacks', 'tooBig']);
 
 // Profiles (.cpuprofile .heapprofile .pprof .pb.gz): a flame graph drawn as an
 // icicle (click a box to zoom to it) and a table of functions by self and total.
@@ -28,8 +34,8 @@ const ProfilePreview: React.FC<ProfilePreviewProps> = ({ fileUuid, filename, sha
     const contentUrl = useContentUrl(fileUuid, { shareToken });
     const state = useArtifact(contentUrl, MAX_PROFILE_BYTES, useCallback((bytes: Uint8Array, truncated: boolean) => {
         if (truncated) throw new FormatError('tooBig');
-        return parseProfile(bytes);
-    }, []));
+        return parseProfileFile(bytes, filename);
+    }, [filename]));
     const [tab, setTab] = useState<Tab>('flame');
     const [picked, setPicked] = useState<number | null>(null);
     const [query, setQuery] = useState('');
@@ -81,6 +87,13 @@ const ProfilePreview: React.FC<ProfilePreviewProps> = ({ fileUuid, filename, sha
 
     if (state.status === 'loading') return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     if (state.status === 'error') {
+        if (/\.jfr$/i.test(filename) && JFR_SUMMARY_FALLBACK.has(state.code)) {
+            return (
+                <React.Suspense fallback={<StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>}>
+                    <DevForensicPreview fileUuid={fileUuid} filename={filename} shareToken={shareToken} />
+                </React.Suspense>
+            );
+        }
         return <StatusPane tone="error">{t(`preview.devArtifact.err.${state.code}`, { defaultValue: state.detail ?? state.code })}</StatusPane>;
     }
     if (!set || !profile || !root) return null;

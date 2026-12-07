@@ -151,6 +151,7 @@ describe('viewer registry index', () => {
 
         expect(shared).toMatchInlineSnapshot(`
           [
+            "3ds: game-data > 3d",
             "abc: abc-score > dcc",
             "amf: amf3d > tracker",
             "asc: circuit-doc > automotive > demgrid > secureData",
@@ -161,6 +162,7 @@ describe('viewer registry index', () => {
             "bw: genomics-track > retro-image",
             "ccs: cevioTalk > vocaloid",
             "dmf: fm-music > tracker",
+            "dmp: devForensic > fm-music",
             "gbr: brush-tip > gerber-layer",
             "gbs: gerber-layer > fm-music",
             "gdf: edf > network-graph",
@@ -179,11 +181,12 @@ describe('viewer registry index', () => {
             "net: eda-ecad > eda-xschem",
             "nex: edf > phylogeny",
             "pal: palette > tile-graphics",
-            "pdb: doc-format > molecule",
+            "pdb: devForensic > doc-format > molecule",
             "pmd: pmd-song > mmd",
             "pts: audio-project > earthSci",
             "ptx: audio-project > earthSci",
             "rst: cae2d > docMarkup",
+            "sav: dataTable > game-data",
             "sch: eda-ecad > eda-xschem",
             "sdf: circuit-doc > robotModel > molecule",
             "smi: chemDrawing > caption",
@@ -196,6 +199,7 @@ describe('viewer registry index', () => {
             "x3d: x3d > 3d",
             "xdf: edf > retro-archive",
             "xml: geomap > musicxml",
+            "xtc: game-data > molecule-sim",
           ]
         `);
     });
@@ -308,8 +312,8 @@ describe('FM music extensions', () => {
         const claimed: string[] = [];
         for (const extension of [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared]) {
             for (const viewer of viewerCandidates(`song.${extension}`)) {
-                // `.spc` is also GRAMS' spectrum: signalPlot takes it only when its sniff says so, and an SNES file goes on to fm-music; `.gbs` likewise for gerber-layer (Gerber text only)
-                if (viewer.id !== 'fm-music' && !(extension === 'dmf' && viewer.id === 'tracker') && !(extension === 'spc' && viewer.id === 'signalPlot') && !(extension === 'gbs' && viewer.id === 'gerber-layer')) claimed.push(`${extension}:${viewer.id}`);
+                // `.spc` is also GRAMS' spectrum: signalPlot takes it only when its sniff says so, and an SNES file goes on to fm-music; `.gbs` likewise for gerber-layer (Gerber text only); `.dmp` is devForensic's when the head is a minidump (Q13)
+                if (viewer.id !== 'fm-music' && !(extension === 'dmf' && viewer.id === 'tracker') && !(extension === 'spc' && viewer.id === 'signalPlot') && !(extension === 'gbs' && viewer.id === 'gerber-layer') && !(extension === 'dmp' && viewer.id === 'devForensic')) claimed.push(`${extension}:${viewer.id}`);
             }
         }
         expect(claimed).toEqual([]);

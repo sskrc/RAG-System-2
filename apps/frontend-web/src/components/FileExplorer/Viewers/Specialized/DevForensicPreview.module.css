@@ -1,0 +1,52 @@
+.summary {
+  padding: var(--space-3) var(--space-4);
+}
+
+.tableScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.detailCell {
+  padding: var(--space-3) var(--space-6);
+  background: var(--bg-inset);
+}
+
+.detailText {
+  margin: 0;
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre;
+}
+
+.search {
+  min-width: 0;
+  flex: 1 1 var(--space-12);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+}
+
+.raw {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

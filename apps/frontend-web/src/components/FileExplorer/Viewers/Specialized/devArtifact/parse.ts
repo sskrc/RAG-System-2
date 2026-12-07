@@ -5,6 +5,9 @@ import { parseSourceMap } from './sourceMap';
 import { parseGraphql, parseOpenApiLike } from './apiSchema';
 import { parseTfstate } from './tfstate';
 import { parseEvtx } from './evtx';
+import { parseGcda } from './gcda';
+import { parseEvt } from './evt';
+import { parseTfplan } from './tfplan';
 import { parseBytecode } from './bytecode';
 import { parseHeapSnapshot } from './heapSnapshot';
 
@@ -15,6 +18,9 @@ export const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 export function parseDevArtifact(bytes: Uint8Array, filename: string, truncated: boolean): DocModel {
     const name = filename.toLowerCase();
     if (name.endsWith('.evtx')) return parseEvtx(bytes);
+    if (name.endsWith('.evt')) return parseEvt(bytes);
+    if (name.endsWith('.tfplan')) return parseTfplan(bytes);
+    if (name.endsWith('.gcda')) return parseGcda(bytes);
     if (/\.(pyc|pyo|luac|beam)$/.test(name)) return parseBytecode(bytes, name);
     // A JSON text cut off in the middle cannot be read.
     if (truncated) throw new FormatError('tooBig');

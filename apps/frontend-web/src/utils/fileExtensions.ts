@@ -419,8 +419,8 @@ export const FILE_KIND_EXTENSIONS = {
     signalFcs: ['fcs', 'lmd'],
     signalJcamp: ['jdx', 'dx', 'jcamp'],
     signalSpc: ['spc'],
-    signalSeismic: ['mseed', 'miniseed', 'seed', 'sac', 'segy', 'sgy'],
-    signalWellLog: ['las'],
+    signalSeismic: ['mseed', 'mseed3', 'miniseed', 'seed', 'sac', 'segy', 'sgy'],
+    signalWellLog: ['las', 'dlis'],
     // P6: maps and tracks beyond GPX/KML. `.gml`, `.obs`, `.nav`, `.sim`, `.crs`, `.apa` and `.asc` are shared; the viewer sniffs.
     geoExtra: [
         'igc', 'tcx', 'crs', 'pwx', 'hrm', 'nmea', 'nmea0183', 'ubx', 'ais', 'wkt', 'wkb', 'ewkb', 'city.json', 'citygml',
@@ -446,15 +446,16 @@ export const FILE_KIND_EXTENSIONS = {
     httpCapture: ['saz', 'chls', 'chlsj', 'warc', 'warc.gz'],
     healthMessage: ['hl7', 'cda', 'tnef'],
     // P16: development, build and profile artifacts. `.info` and `.tap` are shared; the viewer sniffs.
-    profile: ['cpuprofile', 'heapprofile', 'pprof', 'pb.gz'],
+    // Q13/V2b: `.jfr` is a flame graph when it carries stacks (a recording without any falls back to the forensic summary in ProfilePreview); `perf.data` is a whole name (FILE_NAME_KINDS).
+    profile: ['cpuprofile', 'heapprofile', 'pprof', 'pb.gz', 'folded', 'speedscope.json', 'perf.data', 'jfr'],
     coverage: ['lcov', 'gcov', 'jacoco', 'info'],
     testReport: ['junit', 'trx', 'tap'],
     devArtifact: [
         'spdx', 'cdx.json', 'sbom', 'js.map', 'css.map', 'sourcemap', 'openapi', 'swagger', 'asyncapi', 'graphql', 'gql',
-        'tfstate', 'evtx', 'pyc', 'pyo', 'luac', 'beam', 'heapsnapshot',
+        'tfstate', 'evtx', 'pyc', 'pyo', 'luac', 'beam', 'heapsnapshot', 'tfplan', 'gcda', 'evt',
     ],
     // Statistical / columnar data tables. `.sav` is also a game's save file; the viewer sniffs.
-    dataTable: ['avro', 'dbf', 'sav', 'zsav', 'por', 'sas7bdat', 'xpt', 'dta', 'arff', 'tsv', 'psv', 'ssv', 'fwf'],
+    dataTable: ['avro', 'orc', 'dbf', 'sav', 'zsav', 'por', 'sas7bdat', 'xpt', 'dta', 'arff', 'tsv', 'psv', 'ssv', 'fwf'],
     binaryJson: ['msgpack', 'cbor', 'bson', 'ubjson', 'ubj'],
     tableau: ['twb', 'twbx'],
     // Board games and puzzles: chess, go, shogi, mahjong, crosswords.
@@ -530,6 +531,25 @@ export const FILE_KIND_EXTENSIONS = {
     ],
     // Q15: extensions an archive shares with other formats (`.arc` and `.pak` are also game or tool files, `.mdf` is a measurement file, `.iso` and `.img` boot in the emulator): the registry's sniff tells an archive by its head, and the listing reads it on the server.
     sniffedArchive: ['arc', 'pak', 'mdf', 'img', 'iso'],
+    // Q12: diagrams, UML, key-value stores, R / MATLAB data, Power BI and Qlik. `.mat` is also Unity's material and plain text, `.uml` PlantUML source and `.lmdb` often a text list: the registry sniff takes them by their head. `data.mdb` (LMDB's file) is a registry file name, not a kind, because `.mdb` is Access.
+    dataModel: ['tldr', 'xmi', 'uml', 'mdj', 'lmdb', 'rdata', 'rds', 'rda', 'mat', 'pbix', 'pbit', 'qvd'],
+    // Q13: developer / forensic files. `.dmp` `.pdb` `.class` `.map` `.core` `.reg` `.pf` `.asl` are shared; the viewer sniffs. (`.jfr` is in `profile`.)
+    devForensic: [
+        'dmp', 'mdmp', 'core',
+        'pdb', 'map',
+        'class', 'dex', 'odex', 'vdex',
+        'journal', 'asl',
+        'pf', 'reg', 'hive', 'hve', 'mft', 'usn', 'e01',
+    ],
+    perfetto: ['pftrace', 'perfetto-trace', 'perfetto'],
+    // Q14: game data. `.3ds` is also 3D Studio, `.sav` SPSS, `.xtc` GROMACS, `.vb` Visual Basic: the registry sniff takes them by their head.
+    gameData: [
+        'uasset', 'umap', 'uproject', 'uplugin', 'unitypackage', 'unity3d', 'assets', 'bundle', 'ab',
+        'rpgmvp', 'png_', 'rvdata2', 'rvdata', 'rxdata', 'lmu', 'ldb', 'lmt',
+        'xp3', 'ks', 'tjs', 'rpa', 'rpy', 'nsa', 'sar',
+        'nds', '3ds', 'cci', 'cia', 'nsp', 'xci', 'gcm', 'wbfs', 'rvz', 'vb',
+        'mcr', 'mcd', 'gci', 'vmp', 'ps2', 'srm', 'sram', 'sav', 'xtc',
+    ],
     // Q15: Outlook data files and Outlook for Mac's export; the server reads the folders and messages.
     mailArchive: ['pst', 'ost', 'olm'],
     // A single gzipped file (`.svgz` too); a compound suffix with a kind of its
@@ -588,6 +608,13 @@ export const FILE_NAME_KINDS: Readonly<Record<string, readonly FileKind[]>> = {
     'winmail.dat': ['healthMessage'],
     // ODB++ layer file (the registry sniffs it: a file merely named `features` is taken only when its head is ODB++)
     'features': ['cae2d'],
+    // Q13: Windows forensics files named whole; `perf.data` is Linux perf's recording (its suffix `data` is not a kind)
+    'ntuser.dat': ['devForensic'],
+    'usrclass.dat': ['devForensic'],
+    '$mft': ['devForensic'],
+    '$j': ['devForensic'],
+    '$usnjrnl': ['devForensic'],
+    'perf.data': ['profile'],
 };
 
 /** Reverse index, built once: extension → every kind that claims it. */

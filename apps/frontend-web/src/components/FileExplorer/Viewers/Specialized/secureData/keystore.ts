@@ -1,11 +1,13 @@
 import { bitLength, fmtDate, hex, table, utf8, type Doc, type Section, type Val, FormatError } from './doc';
+import { decryptLegacyPbe, isLegacyPbe } from './pbeLegacy';
 import { algName, asn1js, certSection, dnText, parseAsn1, parseCertificate, pkijs } from './pki';
 
 // Key stores: PKCS#12 (.pfx .p12), Java KeyStore (.jks, JCEKS) and Bouncy
 // Castle (.bks). Certificates are shown in full; a private key only as its
 // type and size, never its bytes. The password lives in this call and is not
-// kept: PKCS#12 decryption runs in the browser (PBES2 only; the legacy
-// PBE-SHA1-3DES/RC2 of old OpenSSL and Windows exports is named, not opened).
+// kept: PKCS#12 decryption runs in the browser (PBES2 through WebCrypto; the
+// legacy PBE-SHA1-3DES/RC2/RC4 of old OpenSSL and Windows exports through the
+// self-contained ciphers of pbeLegacy.ts, which need no secure context).
 
 const OID_DATA = '1.2.840.113549.1.7.1';
 const OID_ENCRYPTED_DATA = '1.2.840.113549.1.7.6';
@@ -209,6 +211,53 @@ const passwordBytes = (password: string): ArrayBuffer => {
     return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 };
 
+/** Salt and iteration count of a legacy PBE `pkcs-12PbeParams` (SEQUENCE { salt, iterations }). */
+const legacyParams = (p: unknown): { salt: Uint8Array; iterations: number } | null => {
+    try {
+        const seq = p as asn1js.Sequence;
+        const salt = seq.valueBlock.value[0] as asn1js.OctetString;
+        const it = seq.valueBlock.value[1] as asn1js.Integer;
+        return { salt: new Uint8Array(salt.getValue()), iterations: it.valueBlock.valueDec };
+    } catch {
+        return null;
+    }
+};
+
+/** The bytes of an encrypted-content element, which is primitive or (in BER) a list of pieces. */
+const contentBytes = (el: asn1js.BaseBlock): ArrayBuffer => {
+    const block = el.valueBlock as unknown as { valueHexView?: Uint8Array; value?: asn1js.BaseBlock[] };
+    if (el.idBlock.isConstructed && Array.isArray(block.value)) {
+        const parts = block.value.map((p) => new Uint8Array(contentBytes(p)));
+        const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const p of parts) { out.set(p, at); at += p.length; }
+        return out.buffer;
+    }
+    const v = block.valueHexView ?? new Uint8Array(0);
+    return v.slice().buffer;
+};
+
+/** Decrypt with a legacy PBE; `accept` says whether the plaintext parses as what it should be. */
+const legacyDecrypt = (alg: pkijs.AlgorithmIdentifier, data: ArrayBuffer, password: string, accept: (plain: Uint8Array) => boolean): Uint8Array | null => {
+    const params = legacyParams(alg.algorithmParams);
+    if (!params) return null;
+    return decryptLegacyPbe(alg.algorithmId, params.salt, params.iterations, new Uint8Array(data), password, accept);
+};
+
+const parsesAs = (parse: (b: Uint8Array) => unknown) => (plain: Uint8Array): boolean => {
+    try { parse(plain); return true; } catch { return false; }
+};
+const asSafeContents = (plain: Uint8Array): pkijs.SafeContents => {
+    const sc = new pkijs.SafeContents({ schema: parseAsn1(plain) });
+    if (sc.safeBags.length === 0 && plain.length > 4) throw new Error('empty');
+    return sc;
+};
+const asPrivateKeyInfo = (plain: Uint8Array): pkijs.PrivateKeyInfo => {
+    const pki = pkijs.PrivateKeyInfo.fromBER(plain.slice());
+    if (!pki.privateKeyAlgorithm.algorithmId) throw new Error('not a key');
+    return pki;
+};
+
 const parsePkcs12 = async (b: Uint8Array, password: string | null): Promise<Doc> => {
     let pfx: pkijs.PFX;
     try {
@@ -249,7 +298,10 @@ const parsePkcs12 = async (b: Uint8Array, password: string | null): Promise<Doc>
             const shroud = bag.bagValue as pkijs.PKCS8ShroudedKeyBag;
             const alg = algName(shroud.encryptionAlgorithm.algorithmId);
             detail = alg;
-            if (password !== null && canDecrypt() && shroud.encryptionAlgorithm.algorithmId === '1.2.840.113549.1.5.13') {
+            if (password !== null && isLegacyPbe(shroud.encryptionAlgorithm.algorithmId)) {
+                const plain = legacyDecrypt(shroud.encryptionAlgorithm, contentBytes(shroud.encryptedData), password, parsesAs(asPrivateKeyInfo));
+                if (plain) detail = `${privateKeyText(asPrivateKeyInfo(plain))} (${alg})`;
+            } else if (password !== null && canDecrypt() && shroud.encryptionAlgorithm.algorithmId === '1.2.840.113549.1.5.13') {
                 try {
                     const holder = new pkijs.EncryptedData({
                         encryptedContentInfo: new pkijs.EncryptedContentInfo({
@@ -274,6 +326,15 @@ const parsePkcs12 = async (b: Uint8Array, password: string | null): Promise<Doc>
             encryptedSafes++;
             const enc = new pkijs.EncryptedData({ schema: ci.content });
             const algId = enc.encryptedContentInfo.contentEncryptionAlgorithm.algorithmId;
+            if (isLegacyPbe(algId)) {
+                if (password === null) { locked = true; continue; }
+                const content = enc.encryptedContentInfo.encryptedContent;
+                const plain = content ? legacyDecrypt(enc.encryptedContentInfo.contentEncryptionAlgorithm, contentBytes(content), password, parsesAs(asSafeContents)) : null;
+                if (!plain) { locked = true; notes.push({ i18n: 'wrongPassword' }); continue; }
+                bags = asSafeContents(plain).safeBags;
+                for (const bag of bags) await describeBag(bag);
+                continue;
+            }
             if (algId !== '1.2.840.113549.1.5.13') {
                 notes.push({ i18n: 'pkcs12LegacyPbe', params: { name: algName(algId) } });
                 continue;

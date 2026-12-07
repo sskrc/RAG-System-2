@@ -1,0 +1,86 @@
+.content {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.title {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.tabs {
+  margin-left: auto;
+}
+
+.tree {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--text-2);
+}
+
+.node {
+  margin: 0;
+}
+
+.nested {
+  margin-left: var(--space-5);
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--border-hairline);
+}
+
+.summary {
+  cursor: pointer;
+  padding: var(--space-1) 0;
+}
+
+.leaf {
+  padding: var(--space-1) 0;
+}
+
+.key {
+  font-weight: var(--weight-semibold);
+}
+
+.type {
+  margin-left: var(--space-3);
+  color: var(--text-muted);
+}
+
+.value {
+  margin-left: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.text {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  padding: var(--space-3) var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}

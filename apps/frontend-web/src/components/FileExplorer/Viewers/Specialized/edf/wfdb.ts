@@ -6,10 +6,11 @@
  *         `file format[xN][:skew][+offset] gain[(baseline)][/units] adcres adczero init checksum block description`,
  *         then `#` comment lines (often who the patient is).
  *   .dat  samples of every signal that names it, frame after frame. Formats read:
- *         16 and 61 (little / big endian), 24, 32, 80, 160, 212.
+ *         8 (first differences, from the header's initial value), 16 and 61 (little / big endian), 24, 32, 80, 160,
+ *         212, 310 and 311 (three 10-bit samples in four bytes).
  *   .atr  annotations: 16-bit little-endian words, the top 6 bits an annotation code, the low 10 a time step;
  *         codes 59-63 are SKIP / NUM / SUB / CHN / AUX.
- * Formats 8 (first differences), 310, 311 and multi-segment records are not read.
+ * Multi-segment records are not read.
  * https://physionet.org/physiotools/wag/header-5.htm , annot-5.htm
  *
  * Opening a `.hea` also looks for a `.atr` of the same name; opening a `.atr`
@@ -103,6 +104,8 @@ export interface WfdbSignal {
     baseline: number;
     units: string;
     adcRes: number;
+    /** The header's initial value: where a first-difference (format 8) signal starts. */
+    init: number;
     description: string;
 }
 
@@ -159,7 +162,7 @@ function parseWfdbHeader(text: string): WfdbHeader {
             byteOffset: fm[4] ? Number(fm[4]) : 0,
             gain: gainRaw > 0 ? gainRaw : 200,
             baseline: gm && gm[2] !== undefined ? Number(gm[2]) : adcZero,
-            units: gm?.[3] || 'mV', adcRes, description: t.slice(8).join(' '),
+            units: gm?.[3] || 'mV', adcRes, init: Number(t[5]) || 0, description: t.slice(8).join(' '),
         });
     }
     return { record, nsig, fs, nsamples, start: parseTimeDate(rec[4], rec[5] ?? undefined), signals, comments };
@@ -167,17 +170,30 @@ function parseWfdbHeader(text: string): WfdbHeader {
 
 // ───────────────────────── samples ─────────────────────────
 
-const SUPPORTED = new Set([16, 61, 24, 32, 80, 160, 212]);
+const SUPPORTED = new Set([8, 16, 61, 24, 32, 80, 160, 212, 310, 311]);
 
 /** Frames (one sample of each signal) a signal file of `bytes` holds, `nsf` signals wide. */
 function framesIn(format: number, bytes: number, nsf: number): number {
     switch (format) {
         case 212: return Math.floor((bytes * 2) / 3 / nsf);
+        case 310: case 311: return Math.floor((bytes >> 2) * 3 / nsf);
+        case 8: return Math.floor(bytes / nsf);
         case 80: case 160: return Math.floor(bytes / (format === 80 ? 1 : 2) / nsf);
         case 24: return Math.floor(bytes / 3 / nsf);
         case 32: return Math.floor(bytes / 4 / nsf);
         default: return Math.floor(bytes / 2 / nsf);
     }
+}
+
+/** A format 8 signal: signed byte differences, summed from the initial value. */
+function integrateDifferences(view: DataView, base: number, nsf: number, slot: number, count: number, init: number): Int32Array {
+    const out = new Int32Array(count);
+    let acc = init;
+    for (let i = 0; i < count; i++) {
+        acc += view.getInt8(base + i * nsf + slot);
+        out[i] = acc;
+    }
+    return out;
 }
 
 /** The raw (ADC) value of signal `slot` of `nsf` in a file, at frame `i`. */
@@ -190,6 +206,15 @@ function rawSample(view: DataView, base: number, format: number, nsf: number, sl
         case 160: return view.getUint16(base + g * 2, true) - 32768;
         case 24: { const p = base + g * 3; return ((view.getUint8(p) | (view.getUint8(p + 1) << 8) | (view.getUint8(p + 2) << 16)) << 8) >> 8; }
         case 32: return view.getInt32(base + g * 4, true);
+        case 310: case 311: { // three 10-bit samples in four bytes (two's complement)
+            const p = base + (Math.floor(g / 3) << 2);
+            const b0 = view.getUint8(p), b1 = view.getUint8(p + 1), b2 = view.getUint8(p + 2), b3 = view.getUint8(p + 3);
+            const k = g % 3;
+            let v: number;
+            if (format === 311) v = k === 0 ? b0 | ((b1 & 0x03) << 8) : k === 1 ? (b1 >> 2) | ((b2 & 0x0f) << 6) : (b2 >> 4) | ((b3 & 0x3f) << 4);
+            else v = k === 0 ? (b0 >> 1) | ((b1 & 0x07) << 7) : k === 1 ? (b2 >> 1) | ((b3 & 0x07) << 7) : (b1 >> 3) | ((b3 & 0xf8) << 2);
+            return v > 511 ? v - 1024 : v;
+        }
         default: { // 212: two 12-bit samples in three bytes
             const p = base + (g >> 1) * 3;
             const b0 = view.getUint8(p), b1 = view.getUint8(p + 1), b2 = view.getUint8(p + 2);
@@ -238,12 +263,19 @@ export async function openWfdb(ctx: OpenContext): Promise<OpenedBiosignal> {
         const gain = 1 / s.gain;
         const offset = -s.baseline / s.gain;
         const half = 2 ** (s.adcRes - 1);
+        const total = n + s.skew;
+        let summed: Int32Array | null = null;
+        const rawAt = (k: number): number => {
+            if (s.format !== 8) return rawSample(view, s.byteOffset, s.format, nsf, slot, k);
+            summed ??= integrateDifferences(view, s.byteOffset, nsf, slot, total, s.init);
+            return summed[k];
+        };
         return {
             label: s.description || `Signal ${i + 1}`, unit: s.units, transducer: s.file,
             fs: h.fs, n, gain, offset, digMin: -half, digMax: half - 1,
             samples: (i0, i1) => {
                 const out = new Float32Array(i1 - i0);
-                for (let k = i0, j = 0; k < i1; k++, j++) out[j] = rawSample(view, s.byteOffset, s.format, nsf, slot, k + s.skew) * gain + offset;
+                for (let k = i0, j = 0; k < i1; k++, j++) out[j] = rawAt(k + s.skew) * gain + offset;
                 return out;
             },
         };

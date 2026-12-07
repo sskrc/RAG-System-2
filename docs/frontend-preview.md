@@ -195,14 +195,14 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | X3D | `x3d` | x3dom による表示 |
 | CAD (STEP) | `stp` `step` | OpenCASCADE (WebAssembly) でメッシュ化して 3D 表示。メッシュ化は Web Worker の中で行う (ページのスレッドを止めないため。また、CAD カーネルを読み込むコードが eval を使うので、ページの CSP の外に置くため) |
 | CAD の B-rep | `iges` `igs` `brep` `brp` `fcstd` | STEP と同じ occt-import-js の経路 (ReadIgesFile / ReadBrepFile)。FCStd は zip の Document.xml のオブジェクトの木と `*.brp` の形を一緒に表示 (最大 64 形) |
-| モーションキャプチャ | `bvh` `amc` `c3d` | 3D で骨格 (BVH、ASF+AMC) またはマーカーの点 (C3D) を再生・一時停止・位置スライダーで動かす。AMC は同じフォルダの `.asf` を読み、無ければ関節角の表。C3D は Intel/DEC/MIPS・int16/float32。アナログのグラフは未実装 (チャンネル名のみ) |
+| モーションキャプチャ | `bvh` `amc` `c3d` | 3D で骨格 (BVH、ASF+AMC) またはマーカーの点 (C3D) を再生・一時停止・位置スライダーで動かす。AMC は同じフォルダの `.asf` を読み、無ければ関節角の表。C3D は Intel/DEC/MIPS・int16/float32。アナログのチャンネル (力板・筋電) は「マーカー / アナログ」の切り替えで曲線に (ANALOG:OFFSET / SCALE / GEN_SCALE を適用) |
 | モーションキャプチャ (OpenSim) | OpenSim TRC / MOT / STO / OSIM | `trc` `mot` `sto` `osim` | `.trc` はマーカーの点群、`.mot`/`.sto` は列を選んで曲線を重ね描き、`.osim` はモデルの剛体と関節の木。`.trc` は Vector CAN トレース、`.sto` は Stockholm 整列と共有で、OpenSim のヘッダのときだけ |
 | 3D Gaussian Splatting | `splat` `ksplat` `spz` | three.js で奥から手前に並べ替えた異方性ガウスの描画 (カメラが動いたときだけ並べ替え、40 万点まで間引く)。「点群」ボタンで簡易表示に切り替え。`.ksplat` は圧縮レベル 0 のみ、`.spz` は版 2/3 |
-| 文書のマークアップ | `rst` `rest` `org` `wiki` `mediawiki` `textile` `creole` `pod` `man` `1`-`9` `texi` `texinfo` `docbook` `dbk` `enex` `abw` `zabw` `hwpx` | 整形した本文 + 目次 + 元のテキスト。Org は見出しを折りたため、todo/タグ付き。HTML 文字列は作らず React の木で描く (ENEX の ENML も同じ。DOMPurify は不要)。`.1`-`.9` は他の用途と重なるので、先頭に man のマクロ (`.TH` `.SH` `.PP` `.TP` など) があるときだけ開く。`.hwp` は非対応 |
+| 文書のマークアップ | `rst` `rest` `org` `wiki` `mediawiki` `textile` `creole` `pod` `man` `1`-`9` (BSD の mdoc も) `texi` `texinfo` `docbook` `dbk` `enex` `abw` `zabw` `hwpx` | 整形した本文 + 目次 + 元のテキスト。Org は見出しを折りたため、todo/タグ付き。HTML 文字列は作らず React の木で描く (ENEX の ENML も同じ。DOMPurify は不要)。`.1`-`.9` は他の用途と重なるので、先頭に man のマクロ (`.TH` `.SH` `.PP` `.TP` など) があるときだけ開く。`.hwp` は非対応 |
 | 文献 | `bib` `ris` `enw` `nbib` `csl` | 一覧 (著者・年・題名・誌名・DOI リンク)、検索・種類・年で絞り込み、並べ替え、1 件の詳細。BibTeX の @string と LaTeX アクセント解決。`.csl` は引用様式の情報 (CSL-JSON も可) |
 | Obsidian Canvas | `canvas` | カードと線を座標どおりに配置、パン・ズーム、text カードは簡易 Markdown |
 | アウトライン・マインドマップ | `opml` `mm` `xmind` `smmx` `mmap` | 中心から左右に広がる SVG とアウトライン、OPML の購読一覧は表 |
-| OpenXPS | `xps` `oxps` | ページ送り・パン・ズームで Path / Glyphs / 画像を SVG に描く (フォント実体は読まず近い総称ファミリー) |
+| OpenXPS | `xps` `oxps` | ページ送り・パン・ズームで Path / Glyphs / 画像を SVG に描く (埋め込みの `.odttf` フォントは GUID で戻して登録し、文字に使う。無いフォントは近い総称ファミリー) |
 | CAD (DXF) | `dxf` | 2D 図面ビューア (LINE / POLYLINE / 円弧 / 楕円 / スプライン / 文字 / ブロック参照など)。パン・ズーム、レイヤー色対応 |
 | MagicaVoxel | `vox` | ボクセルモデルを 3D 表示 (パレット色・複数モデル対応、自動回転) |
 | MMD | `pmx` `pmd` | MMD モデル表示。開いたモデルに `vmd` (モーション)・`vpd` (ポーズ)・音声をドロップすると、VMD モーションを再生し音声と同期する。物理演算トグル |
@@ -253,8 +253,8 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 計測波形 | フローサイトメトリー | `fcs` `lmd` | FCS 2.0/3.x。パラメータ選択・1D ヒストグラム・2D 密度散布・対数/線形 |
 | 計測波形 | JCAMP-DX | `jdx` `dx` `jcamp` | XYDATA (SQZ/DIF/DUP/PAC)・XYPOINTS・PEAK TABLE・NTUPLES。ズーム。元テキスト切替 |
 | 計測波形 | GRAMS SPC | `spc` | 新 (0x4B/0x4C)・旧 (0x4D) 形式。複数サブファイルは選択。SNES の `.spc` とは中身で分け、そちらは FM 音源のビューアで開く |
-| 計測波形 | 地震波形 | `mseed` `miniseed` `seed` `sac` `segy` `sgy` | miniSEED (Steim1/2 ほか) はチャンネル選択、SAC (バイナリ/ASCII)、SEG-Y は EBCDIC ヘッダ + 濃淡/ウィグル |
-| 計測波形 | 物理検層 | `las` | LAS 1.2/2.0/3.0。曲線を並べた検層図 (深度が縦)。LiDAR の `.las` とは先頭 `~V` で分ける |
+| 計測波形 | 地震波形 | `mseed` `mseed3` `miniseed` `seed` `sac` `segy` `sgy` | miniSEED 2 と 3 (Steim1/2・int・float) はチャンネル選択、SAC (バイナリ/ASCII)、SEG-Y は EBCDIC ヘッダ + 濃淡/ウィグル |
+| 計測波形 | 物理検層 | `las` `dlis` | LAS 1.2/2.0/3.0。曲線を並べた検層図 (深度が縦)。LiDAR の `.las` とは先頭 `~V` で分ける。DLIS (RP66) は最大のフレームを検層図に (深さ/時間 × 曲線。配列の曲線は要素 8 つまで)、原点 (井戸・フィールド・会社・実行) とパラメータは情報表、全部の集合は元のテキストの表示。TIF 付きの形と暗号化は未確認 |
 | 地図・軌跡 | IGC | `igc` | B レコードの軌跡 + GPS/気圧高度のグラフ + 課題の旋回点 (C レコード) |
 | 地図・軌跡 | スポーツログ | `tcx` `crs` `pwx` `hrm` | 軌跡 + 高度・心拍・パワー・ケイデンス・速度のグラフ + ラップ表。`.hrm` は位置が無いので心拍 (または R-R 間隔) のグラフだけ |
 | 地図・軌跡 | GPS 生ログ | `nmea` `nmea0183` `ubx` | GGA/RMC・NAV-PVT/POSLLH から軌跡 + 高度・衛星数・速度 + メッセージ表 |
@@ -276,12 +276,21 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 地図・軌跡 | FlatGeobuf | `fgb` | 自前の FlatBuffers 読みで地図に + 属性表 |
 | 地図・軌跡 | 衛星軌道 | `tle` `3le` `omm` `oem` | TLE/OMM は二体運動 + J2 の近似 (SGP4 ではない。画面に明記) で今から ±1 周回の地上軌跡。OEM は状態ベクトルから地上軌跡 |
 | 地図・軌跡 | RINEX / SP3 | `rinex` `rnx` `obs` `nav` `sp3` | ヘッダ + 衛星ごとのエポック数の表、観測局の位置、SP3 は先頭 12 機の地上軌跡。`.obs` `.nav` は中身で判定 |
-| 開発 | プロファイル | `cpuprofile` `heapprofile` `pprof` `pb.gz` | V8 / pprof のフレームグラフ (icicle、箱のクリックで拡大、検索で強調) と関数ごとの self/total の表。pprof は sample_type を選べる |
+| 開発 | プロファイル | `cpuprofile` `heapprofile` `pprof` `pb.gz` `folded` `speedscope.json` `perf.data` `jfr` | V8 / pprof のフレームグラフ (icicle、箱のクリックで拡大、検索で強調) と関数ごとの self/total の表。pprof は sample_type を選べる。folded・speedscope・perf.data (callchain 付き。module+offset で出し、シンボルはファイルに無い) も読む。JFR はイベントの種類ごとに 1 つのプロファイル (ExecutionSample は標本数、ObjectAllocationSample は割り当てバイト、JavaMonitorEnter/Wait などは時間)。スタックを持つイベントが無い JFR は、フォレンジックの要約 (ヘッダとイベントの種類ごとの件数) に切り替わる |
 | 開発 | カバレッジ | `lcov` `gcov` `jacoco` `info` | ファイルごとの行・関数・分岐の率の表と行ごとの当たり。`.info` は先頭が `TN:` か `SF:` のとき (lcov) |
 | 開発 | 試験結果 | `junit` `trx` `tap` | スイート/ケースの木、成功/失敗/スキップの数、失敗のメッセージとスタック。`.tap` は TAP の中身のとき (NC 加工データと共有) |
-| 開発 | SBOM / Source Map / API スキーマ / Terraform / イベントログ / バイトコード / ヒープ | `spdx` `cdx.json` `sbom` `js.map` `css.map` `sourcemap` `openapi` `swagger` `asyncapi` `graphql` `gql` `tfstate` `evtx` `pyc` `pyo` `luac` `beam` `heapsnapshot` | 部品・依存・ライセンスの表、Source Map の対応表、API の操作と型の表、tfstate のリソース (秘密の値は伏せる)、evtx のレコード、pyc/luac/beam の構造 (pyc 3.11〜3.13 は逆アセンブル)、V8 ヒープのコンストラクタ別件数
+| 開発 | SBOM / Source Map / API スキーマ / Terraform / イベントログ / バイトコード / ヒープ | `spdx` `cdx.json` `sbom` `js.map` `css.map` `sourcemap` `openapi` `swagger` `asyncapi` `graphql` `gql` `tfstate` `tfplan` `evtx` `evt` `gcda` `pyc` `pyo` `luac` `beam` `heapsnapshot` | 部品・依存・ライセンスの表、Source Map の対応表、API の操作と型の表、tfstate のリソース (秘密の値は伏せる)、evtx のレコード、pyc/luac/beam の構造 (pyc 3.11〜3.13 は逆アセンブル)、V8 ヒープのコンストラクタ別件。tfplan は変更ごとの差分 (`+ ~ -`)・出力・変数 (sensitive と秘密らしい名前は伏せる)。gcda は関数ごとのカウンタ数・実行済み・最大回数 (行番号は .gcno が要るので出さない)。`.evt` は旧 Windows イベントログ (`LfLe` のとき) のイベントの表と ID 別の集計 |
+| 開発 | Perfetto トレース | `pftrace` `perfetto-trace` `perfetto` | トラックとスライスのタイムライン (ホイールで拡大・ドラッグで移動・クリックで詳細)・スライスの集計・カウンタ・パケットの種類。ftrace などは数えるだけ |
+| 開発・フォレンジック | クラッシュダンプ | `dmp` `mdmp` (MDMP) / `core` (ELF CORE) | 例外・スレッド・モジュール・ストリームの表 / シグナル・コマンド・マップされたファイル・セグメント。`.dmp` は FM 音源、`.core` はテキストと共有なので頭で判定 |
+| 開発・フォレンジック | MSVC PDB | `pdb` (MSF 7.00 の頭だけ) | GUID・Age・モジュール (DBI)・ストリームの表。分子・PalmDoc の `.pdb` は今までどおり |
+| 開発・フォレンジック | リンカの map | `map` (テキスト) | MSVC / GNU ld / LLD のセクションと公開シンボルの表 + 元のテキスト。ソースマップの JSON は対象外 |
+| 開発・フォレンジック | JVM / Android のバイトコード | `class` `dex` `odex` `vdex` | 定数プール・メソッド・フィールド / クラス・メソッド (コード長)・文字列。逆アセンブルはしない。vdex/odex は中の dex を探す。`.class` は CAFEBABE + 版 45〜99 のとき |
+| 開発・フォレンジック | systemd journal / Apple System Log | `journal` `asl` | 時刻・優先度・ユニット・メッセージの表 (行を開くと全フィールド。journal の ZSTD の値は展開、XZ/LZ4 は印のみ)。ASL は時刻・レベル・送信元・ファシリティ・メッセージ |
+| 開発・フォレンジック | Windows Prefetch / レジストリ | `pf` `reg` `hive` `hve` `NTUSER.DAT` `UsrClass.dat` | Prefetch はプログラム名・実行回数・最後の実行時刻・触れたファイル・ボリューム (Win10 の MAM 圧縮も展開)。レジストリはキーの表 (行を開くと値)。`.pf` と `.reg` は頭で判定 |
+| 開発・フォレンジック | NTFS / EnCase | `$MFT` `mft` / `$J` `usn` / `e01` | ファイルの表 (パス・サイズ・時刻) / 変更の記録の表 / 取得情報・ジオメトリ・ハッシュ・パーティション (MBR/GPT。先頭のチャンクから) |
+| 開発・フォレンジック | アプリのパッケージ (アーカイブの一覧の上) | `apk` `aab` `ipa` | アイコン・名前・版・識別子・SDK・権限 (APK は AXML + resources.arsc、AAB は protobuf、IPA は Info.plist。iOS のアイコンは CgBI の PNG でブラウザが描けないため出さない) |
 | 脳画像 | NIfTI-1 / NIfTI-2 | `nii` `nii.gz` | 軸位・冠状・矢状の 3 断面を連動カーソルで表示。sform / qform から向きを合わせ、窓調整・カラーマップ・4D の時間送り・ヘッダ情報 |
-| 医用ボリューム (NIfTI と同じ 3 断面ビューア) | NRRD / MetaImage | `nrrd` `nhdr` `mha` `mhd` | `.nhdr`/`.mhd` は `data file:` / `ElementDataFile` の兄弟ファイルを読む。NRRD は raw・gzip・ascii・hex (bzip2 は未対応)、MetaImage は非圧縮・zlib。向きは space directions / TransformMatrix から |
+| 医用ボリューム (NIfTI と同じ 3 断面ビューア) | NRRD / MetaImage | `nrrd` `nhdr` `mha` `mhd` | `.nhdr`/`.mhd` は `data file:` / `ElementDataFile` の兄弟ファイルを読む。NRRD は raw・gzip・ascii・hex (bzip2 は `dataModel/bzip2.ts` で解く)、MetaImage は非圧縮・zlib。向きは space directions / TransformMatrix から |
 | 脳画像 | 線維束 | `trk` `tck` | three.js で流線を表示、局所の向きで RGB に色付け。多いときは間引き (スライダーで増減) |
 | 医用ボリューム (NIfTI と同じ 3 断面ビューア) | FreeSurfer MGH / MGZ | `mgh` `mgz` | 284 バイトの頭 (大きさ・型・向き) と体積 (gzip は頭が示す所まで展開)。向きは頭の方向余弦と中心から RAS に。FreeSurfer 既定の LIA を向きが無いときに仮定 |
 | 脳表 (3D ビューア) | FreeSurfer の面 / 曲率 / 注釈 | `pial` `inflated` `smoothwm` `sphere` `curv` `annot` | 三角形の面を 3D で。同じ場所の `lh.curv`・`thickness`・`sulc` と `../label/lh.aparc.annot` があれば色付けの選択肢に (値の色 / 領域の色)。`curv`・`annot` だけを開いたときは隣の面 (`pial` など、`../surf` も) に載せ、無ければ説明付きのエラー。`annot`・`curv` は先頭で他の形式と分ける |
@@ -310,7 +319,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 音声 | ゲーム・研究の音声 | `brstm` `bfstm` `bcstm` `adx` `hca` `acb` `awb` `wem` `bnk` `sph` `nist` `ircam` `paf` `pvf` `htk` `avr` `sd2` | PCM に復号して波形と再生 (BRSTM 系はループ点つき・DSP-ADPCM / PCM8 / PCM16)。`.hca` はヘッダのみ。`.acb` `.awb` `.bnk` は中の波形の一覧 (ADX / PCM の wem は再生)。`.htk` の特徴量はヒートマップ。`.bnk` `.acb` `.awb` `.sph` `.avr` `.paf` `.adx` は他の形式と共有で、先頭の印で判定 |
 | 音声 | インパルス応答 | `ir` `sdir` `ki` | 中身が WAVE / AIFF のとき、波形・Schroeder 減衰曲線・RT60 (T20 / T30 / EDT)・周波数特性 |
 | 音声 | 音声学の注釈 | `textgrid` `eaf` `lab` | 層ごとの時間軸表示。同名の音声が隣にあれば波形と再生、再生位置の注釈を強調。`.lab` は `start end label` の行のときだけ取る |
-| ゲーム | Godot | `tscn` `tres` `godot` `scn` | シーンはノードの木 (型・プロパティ・instance) と ext_resource / sub_resource / connection の表、`.tres` は [resource] の表、`.godot` (project.godot) は節ごとの表、元のテキストに切り替え。`.scn` (バイナリ) はヘッダ (版・ルートの型) だけ |
+| ゲーム | Godot | `tscn` `tres` `godot` `scn` | シーンはノードの木 (型・プロパティ・instance) と ext_resource / sub_resource / connection の表、`.tres` は [resource] の表、`.godot` (project.godot) は節ごとの表、元のテキストに切り替え。`.scn` (バイナリ) は RSCC (zstd / zlib / gzip / FastLZ) を展開して、ノードの木・ext/sub resource・接続を (`.res` と バイナリの `.tres` も同じ読み手で読めるが、拡張子 `res` は共有なので足していない) |
 | ゲーム | タイルマップ | `tmx` `ldtk` | Tiled: 層 (CSV / base64 / gzip / zlib。無限マップ対応) を canvas に描く。タイルセットは同じフォルダの `.tsx` と画像を兄弟ファイルとして読み、無ければ ID ごとの単色。LDtk: レベルを選び IntGrid・Tiles・AutoLayer・Entities を描く (別ファイルの .ldtkl は読まない) |
 | ゲーム | Doom WAD・アーカイブ・Godot パック | `wad` `pk3` `vpk` `pck` | WAD はランプの一覧とマップの見取り図・PLAYPAL・パッチ・平面 (Quake / Half-Life の WAD2 / WAD3 は一覧だけ)。`.pk3` は zip の中身、`.vpk` は Valve VPK v1・v2 のディレクトリ、`.pck` は中のファイルの一覧 (暗号化されたディレクトリは一覧なし) と絞り込み |
 | ゲーム | Source / Quake | `bsp` `mdl` `vtf` | BSP (Quake 29・Half-Life 30・Source VBSP) は辺を three.js のワイヤーフレームで、エンティティの一覧。Quake 3 (IBSP) は頂点の点群。`.mdl` は先頭が `IDPO` の Quake モデルだけ (Vensim と共有、vensim の行より前で判定)。VTF は主な形式を復号して最大のミップを表示 |
@@ -318,8 +327,22 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | ゲーム | Minecraft | `nbt` `schem` `schematic` `litematic` `mca` | NBT の木 (gzip / zlib)。schem・schematic・litematic はブロックを three.js の箱で、色は名前から。`.mca` は 32x32 のチャンクの格子から選び、そのチャンクの NBT の木 |
 | ゲーム | ファンタジーコンソール | `p8` `p8.png` `tic` | PICO-8: コード・スプライトシート・マップ・ラベル。`.p8.png` は画像と下位 2bit から取り出したコード (画像の種類にも入れてあり、サムネイルは画像のまま)。TIC-80: チャンクの一覧・コード・タイルとスプライトのシート・マップ・パレット |
 | ゲーム | レトロのディスク・テープ | `d64` `t64` `adf` `st` `msa` `d88` `fdi` `hdm` `dim` `xdf` `atr` | ディレクトリの一覧: C64・Amiga OFS/FFS・Atari ST / MSA / PC-98 / X68000 は FAT12 / Human68k・Atari 8bit は Atari DOS 2。`.xdf` `.atr` は生体信号 (edf) と共有で、ブートセクタの印で判定 |
+| ゲーム | Unreal Engine | `uasset` `umap` `uproject` `uplugin` | パッケージ: 概要 (エンジンの版・フラグ)・エディタが埋めたサムネイル (クック済みには無い)・エクスポートとインポートの表・名前の表。プロジェクトとプラグイン: モジュールとプラグインの表 |
+| ゲーム | Unity | `unitypackage` `unity3d` `assets` `bundle` `ab` | パッケージ: gzip + tar をストリームで読み、`pathname` と `preview.png` だけ取ってパスの一覧とプレビュー画像 (先頭 192 MiB まで)。UnityFS: ファイルとブロックの一覧 (一覧の圧縮は無圧縮・LZ4・LZMA)。シリアライズ済みファイル: ヘッダ (版・プラットフォーム) |
+| ゲーム | RPG ツクール | `rpgmvp` `png_` `rvdata2` `rvdata` `rxdata` `ldb` `lmt` `lmu` | MV の暗号化 PNG: PNG の頭 16 バイトから鍵を求めて復号して表示。VX/VX Ace/XP: Ruby Marshal を折りたたみのツリーで (Table は寸法)。2000/2003: データベースの一覧・マップツリー・マップの下層をタイル番号の色で |
+| ゲーム | ノベルゲーム | `xp3` `rpa` `nsa` `sar` `ks` `tjs` `rpy` | アーカイブは索引から名前・大きさ・保護の印の一覧 (取り出さない)。スクリプトはラベル・定義・使用タグの表と元のテキスト |
+| ゲーム | ゲーム機の ROM・ディスク | `nds` `3ds` `cci` `cia` `nsp` `xci` `gcm` `wbfs` `rvz` `vb` | ヘッダの題名・ID・地域・大きさ。DS と 3DS は本物のアイコンと言語別の題名 (暗号化された 3DS はヘッダだけ)。NSP/XCI はファイルの一覧。`.3ds` は 0x100 に `NCSD` があるときだけ (3D Studio と共有)。EmulatorJS のコアがある形式は今までどおりエミュレータ |
+| ゲーム | セーブ | `mcr` `mcd` `vmp` `gci` `ps2` `srm` `sram` `sav` | PlayStation / GameCube のメモリーカード: セーブごとの題名と、PS はアイコン・GC はバナー。PS2 のカード: ディレクトリと icon.sys の題名 (アイコンは 3D のため描かない)。電池バックアップ (`.srm` など): 統計と 16 進。`.sav` は SPSS (`$FL`) でないバイナリのときだけ |
+| ゲーム | XTrackCAD | `xtc` | 線路の配線図 (直線・曲線は端点と中心から、分岐器は端点を結ぶ線)・要素とレイヤーの表・元のテキスト。`.xtc` は GROMACS と共有 (`#XTrkCad` などの印で判定) |
 | 画像 (ブラウザが復号できない形式) | QOI / PCX / SGI / Sun raster / PICT / Amiga IFF / farbfeld / PC-98 系 (MAG・MAKI・Pi) / PFM / DPX / Cineon / Aseprite / Pyxel Edit / Piskel | `qoi` `pcx` `sgi` `rgb` `rgba` `bw` `ras` `sun` `pict` `pct` `iff` `farbfeld` `ff` `mag` `mki` `pi` `pic` `pfm` `dpx` `cin` `ase` `aseprite` `pyxel` `piskel` | ブラウザ内で復号し ImageStage に表示 (ドット絵はぼかさず拡大、幅×高さ・形式・色数のバッジ)。`.bw` は先頭 0x01DA (bigWig と共有)、`.ase` は offset 4 の 0xA5E0 (Adobe ASEF と共有) で判別。float / 対数の形式は露出スライダー + トーンマップ。Aseprite / Piskel はフレーム送り。`.q0` `.q4` `.gal` `.edge` は未対応 |
-| データ表 | Avro / dBase・FoxPro / SPSS / SAS / Stata / ARFF / 区切りテキスト | `avro` `dbf` `sav` `zsav` `por` `sas7bdat` `xpt` `dta` `arff` `tsv` `psv` `ssv` `fwf` | 列ヘッダに型・変数ラベル、値ラベルと値の切り替え、200 行ずつのページ (先頭 10 万行まで)、全体の行数・列数、ファイル情報。`.sav` は先頭 `$FL2` / `$FL3` を見て SPSS のものだけ取る (ゲームのセーブと共有) |
+| データ表 | Avro / ORC / dBase・FoxPro / SPSS / SAS / Stata / ARFF / 区切りテキスト | `avro` `orc` `dbf` `sav` `zsav` `por` `sas7bdat` `xpt` `dta` `arff` `tsv` `psv` `ssv` `fwf` | 列ヘッダに型・変数ラベル、値ラベルと値の切り替え、200 行ずつのページ (先頭 10 万行まで)、全体の行数・列数、ファイル情報。`.sav` は先頭 `$FL2` / `$FL3` を見て SPSS のものだけ取る (ゲームのセーブと共有) ORC は根の struct の直下の列 (boolean・整数・float・string・binary・date・timestamp・decimal、RLE v1/v2、none/zlib/snappy/lz4/zstd。入れ子の列は未復号) |
+| データモデル | tldraw | `tldr` | JSON の records を SVG に (geo・矢印は結び付きで端を決める・文字・付箋・枠・手書き・画像)。v1 の `document.pages` の古い形も同じ画面で。ページの切り替え・拡大縮小。元のテキスト |
+| データモデル | UML | `xmi` `uml` `mdj` | XMI 1.x (Umbrello・ArgoUML)・2.x (Eclipse UML2・Papyrus・EA・StarUML)・StarUML の JSON のクラス・属性・操作・継承・実現・関連・依存を Graphviz のクラス図に (パッケージごとに絞れる)。モデルの木。元のテキスト。ファイルの中の配置は使わない。`.uml` は PlantUML と共有なので頭で判定 |
+| データモデル | LMDB | `lmdb` (と `data.mdb`) | メタページから B+木をたどり、名前付き DB の一覧とキー・値の表 (オーバーフローページ・テキストか 16 進)。`data.mdb` は LMDB の頭のときだけ (`.mdb` は Access) |
+| データモデル | R | `rdata` `rds` `rda` | gzip・bzip2・xz・無圧縮の XDR/native 直列化と ASCII 形式 (版 2・3、ALTREP・バイトコードは読み飛ばす)。data.frame・行列・因子・日付を表に、リスト・環境を木に |
+| データモデル | MATLAB | `mat` | Level 5 (`matFile/matV5.ts`) と Level 4 の変数の一覧・数値の表・折れ線か熱地図・文字・cell/struct の木。v7.3 (HDF5) は「まだ読めない」と出す。Unity のマテリアル・テキストは頭で判定して今までどおり |
+| データモデル | Power BI | `pbix` `pbit` | `Report/Layout` (UTF-16) と `Report/definition/` の頁と視覚エフェクトの配置を SVG に (種類・題・フィールド)、`.pbit` の DataModelSchema のテーブル・列・メジャー (DAX)・リレーション。`DataModel` (データ本体) は読まない |
+| データモデル | Qlik | `qvd` | XML の頭・記号表・ビット詰めの行を読み、フィールドの一覧と表 (必要な行だけ復号) |
 | バイナリ JSON | MessagePack / CBOR / BSON / UBJSON | `msgpack` `cbor` `bson` `ubjson` `ubj` | 折りたためる木と JSON テキストの切り替え (バイト列・日付・大きい整数・タグ付き値はそのまま表示) |
 | BI | Tableau | `twb` `twbx` | データソース (接続・フィールド・計算式)・ワークシート・ダッシュボードの一覧 (描画はしない) |
 | チェス | PGN / FEN / EPD | `pgn` `fen` `epd` | 局の一覧 → SVG の盤と手順 (SAN を解いて盤を進める・コメントと変化手順は横に表示)。FEN / EPD は 1 行 1 局面 |
@@ -327,7 +350,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 将棋 | KIF / KI2 / CSA / JKF / SFEN / USI | `kif` `ki2` `csa` `jkf` `sfen` `usi` | SVG の将棋盤・持ち駒・成り・手順 (KIF は Shift_JIS を判定、KI2 は右左直上引で駒を特定) |
 | 麻雀 | 天鳳 mjlog / 天鳳 JSON / mjai | `mjlog` `tenhou` `mjson` | 局の一覧 → 4 家の手牌・副露・河・リーチ・点数を打牌ごとに。和了結果 (役・点) |
 | クロスワード | Across Lite / ipuz / JPZ | `puz` `ipuz` `jpz` | 盤面と鍵 (タテ・ヨコ)、答えの表示切り替え、鍵と盤の相互ハイライト。操作は ←/→ で手順を進める (`preview` スコープ) |
-| セキュリティ | PKCS#12 / JKS / BKS | `pfx` `p12` `jks` `keystore` `bks` | 証明書は指紋つきで全部、秘密鍵は種類とサイズだけ。PKCS#12 の PBES2 暗号はパスワード欄でブラウザ内復号 (パスワードは保存・送信しない。復号には secure context が要る)。旧 PBE (3DES/RC2) は名前だけ出して開かない。JKS/JCEKS/BKS は無暗号の部分 (別名・日付・証明書) を解く |
+| セキュリティ | PKCS#12 / JKS / BKS | `pfx` `p12` `jks` `keystore` `bks` | 証明書は指紋つきで全部、秘密鍵は種類とサイズだけ。PKCS#12 の PBES2 暗号はパスワード欄でブラウザ内復号 (パスワードは保存・送信しない。復号には secure context が要る)。旧 PBE (3DES / 2DES / RC2-40 / RC2-128 / RC4) もパスワード欄でブラウザ内復号する (自前の SHA-1・DES・RC2・RC4・PKCS#12 の鍵導出で、WebCrypto 不要。平文 HTTP でも動く)。JKS/JCEKS/BKS は無暗号の部分 (別名・日付・証明書) を解く |
 | セキュリティ | CRL / PKCS#7 / OCSP | `crl` `p7b` `p7c` `p7s` `p7m` `ocsp` | 失効した番号と日付の表・証明書の束と署名者・OCSP の応答。署名の検証と復号はしない |
 | セキュリティ | OpenPGP | `gpg` `pgp` `kbx` と鎧の `asc` | 鍵 (主鍵・副鍵・ユーザー ID・指紋・期限)・署名・暗号文の受取人。復号も検証もしない。`.asc` は ESRI ASCII Grid などと重なるので、先頭が PGP の鎧のときだけ開く |
 | セキュリティ | SSH | `ppk` `known_hosts` | 鍵の種類・サイズ・SHA256 指紋 (自前の SHA-256)・コメント。秘密の部分は出さない。ハッシュ化されたホストはそう出す |
@@ -419,7 +442,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 字幕 | `.scc` `.mcc` `.ttml` `.dfxp` `.smi` `.sbv` `.sub` `.idx` `.sup` `.kar` | テキストの字幕は SRT にして既存の字幕ビューアで表示。`.kar` は歌詞を時刻つきで並べる。`.idx` は時刻と位置の表、`.sup` (PGS) は画像の字幕を時刻ごとに描く。`.smi` `.sub` `.idx` `.sup` は先頭で判定 |
 | ネットワークグラフ | `.graphml` `.gexf` `.gml` `.gdf` `.paj` `.pajek` `.cys` `.cyjs` `.yed` | canvas にノードと辺。ファイルの座標・色 (yEd の y:ShapeNode、GEXF の viz、GML graphics、GDF、Cytoscape.js の position) があれば使い、無ければ力学的配置 (5000 ノード超は円形)。パン・ズーム・ノード選択 (属性・隣接)・検索・次数順の表・元のテキスト。`.gml` / `.gdf` は先頭 (`graph [` / `nodedef>`) の sniff。`.cys` は zip 内の XGMML / CX |
 | GNOME Dia | `.dia` | gzip / 素の XML から SVG。Standard の箱・楕円・線・折れ線・多角形・文字、Flowchart、UML クラスと UML の線。ほかのオブジェクトは座標があれば箱 |
-| WaveDrom | `.wavedrom` `.wd` | JSON5 のタイミング図を SVG に (p n P N h l 0 1 x z = 2-9 u d | . 、data、group、node/edge、head/foot の tick と text、hscale) |
+| WaveDrom | `.wavedrom` `.wd` | JSON5 のタイミング図と `{reg: [...]}` のビットフィールド図を SVG に (p n P N h l 0 1 x z = 2-9 u d | . 、data、group、node/edge、head/foot の tick と text、hscale) |
 | Ditaa | `.ditaa` | ASCII の箱 (`+` `/` `\` の角、`cRED` 等の色タグ)・線 (`-` `=` `|` `:`)・矢印 (`<` `>` `^` `v`)・文字を SVG に |
 
 ![GPX表示](./assets/GPX.png)

@@ -111,6 +111,9 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/embedded/palette.ts']: 'robot 3D scene: link-shape hues for links without a colour, and the selected-link glow (fixed, on STAGE.ground)',
     [VIEWERS + 'Specialized/chartScore/palette.ts']: 'rhythm-chart lanes, notes, go-go bands, bar lines and piano-roll voice colours (drawn data on a fixed dark STAGE.ground)',
     [VIEWERS + 'Specialized/graphDiagram/palette.ts']: 'graph canvas and diagram SVG paper / ink, default node and edge colours, selection colours, timing-diagram data and unknown fills, Ditaa colour tags (drawn data on a fixed white sheet)',
+    [VIEWERS + 'Specialized/dataModel/palette.ts']: 'tldraw colour names (the drawing is the ink) and paper, UML class-diagram line and header colours (fixed colours handed to Graphviz), MAT plot series and heat-map gradient',
+    [VIEWERS + 'Specialized/devForensic/palette.ts']: 'Perfetto timeline: slice hues, ground, text and selection frame (drawn data on a fixed STAGE.ground)',
+    [VIEWERS + 'Specialized/gameData/palette.ts']: 'XTrackCAD wiring diagram line colours (on a fixed dark ground) and the RPG Maker 2000 map tile-number colours (computed from HSL)',
 
     // Images and volumes.
     [VIEWERS + 'Specialized/DwiPreview.tsx']: 'diffusion direction colormap',

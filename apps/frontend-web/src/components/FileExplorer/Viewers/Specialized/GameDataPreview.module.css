@@ -1,0 +1,96 @@
+.body {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  overflow: auto;
+}
+
+.section {
+  min-width: 0;
+}
+
+.value {
+  margin: 0;
+}
+
+.cell {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.more,
+.note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.text {
+  margin: 0;
+  white-space: pre;
+  overflow: auto;
+}
+
+.source {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  white-space: pre;
+}
+
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.tile {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-2);
+  background: var(--media-ground);
+}
+
+.icon {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.stored {
+  display: block;
+  max-width: 100%;
+  max-height: calc(var(--space-12) * 5);
+  object-fit: contain;
+}
+
+.caption {
+  max-width: calc(var(--space-12) * 4);
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.plan {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-2);
+}
+
+.grid {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  border-radius: var(--radius-2);
+}

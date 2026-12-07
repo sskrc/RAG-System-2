@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, FileText, Maximize, Minus, Plus } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
@@ -113,6 +113,16 @@ const XpsPreview: React.FC<XpsPreviewProps> = (props) => {
     const state = useParsedFile(props, parse);
     const [index, setIndex] = useState(0);
     const doc = state.status === 'ready' ? state.data : null;
+    // Fonts the package embeds, registered for the page's text and removed with the document.
+    useEffect(() => {
+        if (!doc || doc.fonts.length === 0 || typeof FontFace === 'undefined') return undefined;
+        const faces = doc.fonts.map((f) => new FontFace(f.family, f.data.slice().buffer));
+        for (const face of faces) {
+            document.fonts.add(face);
+            face.load().catch(() => undefined);
+        }
+        return () => { for (const face of faces) document.fonts.delete(face); };
+    }, [doc]);
     const current = Math.min(index, (doc?.pageCount ?? 1) - 1);
     const page = useMemo(() => {
         if (!doc) return null;

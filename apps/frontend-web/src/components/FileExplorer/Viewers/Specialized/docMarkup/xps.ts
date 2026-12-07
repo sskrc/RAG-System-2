@@ -3,8 +3,10 @@ import { kids, kidsNamed, parseXml } from './xml';
 
 // XPS and OpenXPS (.xps, .oxps): a zip of FixedPage XAML. The pages are read
 // into a small scene (paths, glyph runs, pictures) that the viewer draws as
-// SVG. Fonts are not read: text uses a close generic family, placed by the
-// advance widths the page gives. Gradients take their first colour; a picture
+// SVG. Text uses the embedded font, else a close generic family, placed by the
+// advance widths the page gives, unless the package embeds the font: an
+// obfuscated TrueType part (.odttf, its first 32 bytes XORed with the GUID in
+// its name) is undone and handed to the viewer to register. Gradients take their first colour; a picture
 // brush's crop (Viewbox) and tiling are ignored.
 
 interface XpsPaint {
@@ -48,13 +50,22 @@ export interface XpsPage {
     nodes: XpsNode[];
 }
 
+export interface XpsFont {
+    /** The CSS family the text nodes name. */
+    family: string;
+    data: Uint8Array;
+}
+
 export interface XpsDocument {
     pageCount: number;
+    fonts: XpsFont[];
     page: (index: number) => XpsPage;
 }
 
 const MAX_PART = 48 * 1024 * 1024;
 const MAX_NODES = 60000;
+const MAX_FONT = 16 * 1024 * 1024;
+let fontSeq = 0;
 const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 
 const norm = (p: string): string => p.replace(/^\/+/, '').toLowerCase();
@@ -113,6 +124,22 @@ const local = (el: Element, prop: string, child: string): Element | undefined =>
     return holder ? kids(holder).find((c) => c.localName === child) : undefined;
 };
 
+const SFNT_HEADS = ['00010000', '4f54544f', '74727565', '74746366'];
+
+/** An obfuscated font part back to plain TrueType, or null when the GUID in its name does not undo it. */
+function unobfuscate(part: string, data: Uint8Array): Uint8Array | null {
+    const guid = /([0-9a-f]{8})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{12})/i.exec(part)?.slice(1).join('');
+    if (!guid || data.length < 32) return null;
+    const bytes = Array.from({ length: 16 }, (_, i) => parseInt(guid.slice(i * 2, i * 2 + 2), 16));
+    for (const key of [bytes.slice().reverse(), bytes]) {
+        const out = data.slice();
+        for (let i = 0; i < 32; i++) out[i] ^= key[i % 16];
+        const head = Array.from(out.subarray(0, 4), (b) => b.toString(16).padStart(2, '0')).join('');
+        if (SFNT_HEADS.includes(head)) return out;
+    }
+    return null;
+}
+
 function fontFamily(uri: string): string {
     const name = uri.split('/').pop() ?? '';
     if (/mono|courier|consol|menlo/i.test(name)) return 'monospace';
@@ -138,9 +165,22 @@ function glyphXs(indices: string | null, text: string, origin: number, em: numbe
 }
 
 export function readXps(bytes: Uint8Array): XpsDocument {
-    const entries = unzipSync(bytes, { filter: (f) => !/\.(?:odttf|ttf|otf|ttc)$/i.test(f.name) && f.originalSize < MAX_PART });
+    const entries = unzipSync(bytes, { filter: (f) => (/\.(?:odttf|ttf|otf)$/i.test(f.name) ? f.originalSize < MAX_FONT : !/\.ttc$/i.test(f.name) && f.originalSize < MAX_PART) });
     const files = new Map<string, Uint8Array>();
-    for (const [name, data] of Object.entries(entries)) files.set(norm(name), data);
+    const embedded = new Map<string, string>();
+    const fonts: XpsFont[] = [];
+    for (const [name, data] of Object.entries(entries)) {
+        if (/\.(?:odttf|ttf|otf)$/i.test(name)) {
+            const plain = /\.odttf$/i.test(name) ? unobfuscate(name, data) : data;
+            if (plain) {
+                const family = `xps-font-${++fontSeq}`;
+                embedded.set(norm(name), family);
+                fonts.push({ family, data: plain });
+            }
+            continue;
+        }
+        files.set(norm(name), data);
+    }
     const xml = (key: string): Element | null => {
         const data = files.get(key);
         return data ? parseXml(strFromU8(data)).documentElement : null;
@@ -191,6 +231,10 @@ export function readXps(bytes: Uint8Array): XpsDocument {
             const stop = descendantsOf(b).find((s) => s.localName === 'GradientStop');
             return { paint: paint(stop?.getAttribute('Color')) };
         };
+        const familyOf = (uri: string): string => {
+            const own = embedded.get(resolve(`/${key}`, uri));
+            return own ? `${own}, ${fontFamily(uri)}` : fontFamily(uri);
+        };
         const opacityOf = (el: Element): number | undefined => {
             const o = el.getAttribute('Opacity');
             return o !== null && Number(o) < 1 ? Number(o) : undefined;
@@ -227,7 +271,7 @@ export function readXps(bytes: Uint8Array): XpsDocument {
                     const sim = el.getAttribute('StyleSimulations') ?? '';
                     out.push({
                         k: 'text', x, y: Number(el.getAttribute('OriginY') ?? 0), xs: glyphXs(el.getAttribute('Indices'), content, x, em), size: em,
-                        family: fontFamily(el.getAttribute('FontUri') ?? ''), bold: /bold/i.test(sim), italic: /italic/i.test(sim),
+                        family: familyOf(el.getAttribute('FontUri') ?? ''), bold: /bold/i.test(sim), italic: /italic/i.test(sim),
                         fill: brush(el, 'Fill').paint, content, transform: transformOf(el), clip: clipOf(el), opacity: opacityOf(el),
                     });
                 }
@@ -236,7 +280,7 @@ export function readXps(bytes: Uint8Array): XpsDocument {
         };
         return { width: Number(root.getAttribute('Width')) || 816, height: Number(root.getAttribute('Height')) || 1056, nodes: walk(root, 0) };
     };
-    return { pageCount: pages.length, page: readPage };
+    return { pageCount: pages.length, fonts, page: readPage };
 }
 
 function descendantsOf(el: Element): Element[] {

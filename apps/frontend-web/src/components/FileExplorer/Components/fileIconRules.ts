@@ -180,6 +180,10 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: Workflow, tint: 'drawio', kinds: ['textDiagram', 'mindMap', 'jsonCanvas'] },
     { icon: FileSpreadsheet, tint: 'spreadsheet', kinds: ['dataTable', 'tableau'] },
     { icon: FileJson, tint: 'config', kinds: ['binaryJson', 'devArtifact', 'coverage', 'profile', 'testReport'] },
+    // Q12-Q14: after the rows that own the extensions they share (`.mat` `.sav` `.3ds` `.pdb` `.class` keep theirs).
+    { icon: Database, tint: 'database', kinds: ['dataModel'] },
+    { icon: FileJson, tint: 'config', kinds: ['devForensic', 'perfetto'] },
+    { icon: Gamepad2, tint: 'rom', kinds: ['gameData'] },
     { icon: Atom, tint: 'molecule', kinds: ['chemDrawing'] },
     { icon: Stethoscope, tint: 'dicom', kinds: ['healthMessage'] },
     { icon: ShieldCheck, tint: 'certificate', kinds: ['secureData'] },

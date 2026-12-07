@@ -1539,5 +1539,400 @@
   "viewer": "font",
   "file": "lato.eot",
   "path": "/home/riichi/preview-samples-2026-12-05/Q11/src/lato.eot"
+ },
+ {
+  "viewer": "data-model",
+  "file": "paper-muncher.tldr",
+  "path": "~/preview-samples-2026-12-05/Q12/dl/paper-muncher.tldr"
+ },
+ {
+  "viewer": "data-model",
+  "file": "MinskySchema.xmi",
+  "path": "~/preview-samples-2026-12-05/Q12/dl/MinskySchema.xmi"
+ },
+ {
+  "viewer": "data-model",
+  "file": "mqtt-spy.uml",
+  "path": "~/preview-samples-2026-12-05/Q12/dl/mqtt-spy.uml"
+ },
+ {
+  "viewer": "data-model",
+  "file": "shop.uml",
+  "path": "~/preview-samples-2026-12-05/Q12/src/shop.uml"
+ },
+ {
+  "viewer": "data-model",
+  "file": "AlgaFood.mdj",
+  "path": "~/preview-samples-2026-12-05/Q12/dl/AlgaFood.mdj"
+ },
+ {
+  "viewer": "data-model",
+  "file": "mnist.lmdb",
+  "path": "~/preview-samples-2026-12-05/Q12/src/mnist.lmdb"
+ },
+ {
+  "viewer": "data-model",
+  "file": "all.RData",
+  "path": "~/preview-samples-2026-12-05/Q12/src/all.RData"
+ },
+ {
+  "viewer": "data-model",
+  "file": "mtcars_bzip2.rds",
+  "path": "~/preview-samples-2026-12-05/Q12/src/mtcars_bzip2.rds"
+ },
+ {
+  "viewer": "data-model",
+  "file": "all_bz2.rda",
+  "path": "~/preview-samples-2026-12-05/Q12/src/all_bz2.rda"
+ },
+ {
+  "viewer": "data-model",
+  "file": "testmatrix_7.4_GLNX86.mat",
+  "path": "~/preview-samples-2026-12-05/Q12/dl/matrix74.mat"
+ },
+ {
+  "viewer": "data-model",
+  "file": "testmulti_4.2c_SOL2.mat",
+  "path": "~/preview-samples-2026-12-05/Q12/dl/multi4.mat"
+ },
+ {
+  "viewer": "data-model",
+  "file": "ViennaBNB.pbit",
+  "path": "~/preview-samples-2026-12-05/Q12/dl/vienna.pbit"
+ },
+ {
+  "viewer": "data-model",
+  "file": "Sales.pbix",
+  "path": "~/preview-samples-2026-12-05/Q12/dl/Sales.pbix"
+ },
+ {
+  "viewer": "data-model",
+  "file": "products.qvd",
+  "path": "~/preview-samples-2026-12-05/Q12/dl/products.qvd"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "minidump2.dmp",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/minidump2.dmp"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "linux_divide_by_zero.dmp",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/linux_divide_by_zero.dmp"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "sample.core",
+  "path": "~/preview-samples-2026-12-05/Q13/src/sample.core"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "empty.pdb",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/llvm-empty.pdb"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "gnu.map",
+  "path": "~/preview-samples-2026-12-05/Q13/src/gnu.map"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "Hello.class",
+  "path": "~/preview-samples-2026-12-05/Q13/src/Hello.class"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "classes.dex",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/apk/classes.dex"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "user-1000.journal",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/systemd-test-user-1000.journal"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "2019.09.26.asl",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/2019.09.26.asl"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "7Z.EXE-A137ACD8.pf",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/7Z.EXE-A137ACD8.pf"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "NTUSER.DAT",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/NTUSER.DAT"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "Amcache.hve",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/Amcache.hve"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "sample.reg",
+  "path": "~/preview-samples-2026-12-05/Q13/src/sample.reg"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "$MFT",
+  "path": "~/preview-samples-2026-12-05/Q13/src/$MFT"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "sample.usn",
+  "path": "~/preview-samples-2026-12-05/Q13/src/sample.usn"
+ },
+ {
+  "viewer": "devForensic",
+  "file": "image-split.E01",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/image-split.E01"
+ },
+ {
+  "viewer": "perfetto",
+  "file": "sample.pftrace",
+  "path": "~/preview-samples-2026-12-05/Q13/src/sample.pftrace"
+ },
+ {
+  "viewer": "profile",
+  "file": "sample.folded",
+  "path": "~/preview-samples-2026-12-05/Q13/src/sample.folded"
+ },
+ {
+  "viewer": "profile",
+  "file": "simple.speedscope.json",
+  "path": "~/preview-samples-2026-12-05/Q13/dl/simple.speedscope.json"
+ },
+ {
+  "viewer": "profile",
+  "file": "perf.data",
+  "path": "~/preview-samples-2026-12-05/Q13/src/perf.data"
+ },
+ {
+  "viewer": "profile",
+  "file": "nostack.jfr",
+  "path": "~/preview-samples-2026-12-05/V1a/nostack.jfr"
+ },
+ {
+  "viewer": "game-data",
+  "file": "UnitBP.uasset",
+  "path": "~/preview-samples-2026-12-05/Q14/dl/unitbp.uasset"
+ },
+ {
+  "viewer": "game-data",
+  "file": "BP_Crowd.uasset",
+  "path": "~/preview-samples-2026-12-05/Q14/dl/bp_crowd.uasset"
+ },
+ {
+  "viewer": "game-data",
+  "file": "01.rpgmvp",
+  "path": "~/preview-samples-2026-12-05/Q14/dl/01.rpgmvp"
+ },
+ {
+  "viewer": "game-data",
+  "file": "Map0057.lmu",
+  "path": "~/preview-samples-2026-12-05/Q14/dl/Map0057.lmu"
+ },
+ {
+  "viewer": "game-data",
+  "file": "Blocks.xtc",
+  "path": "~/preview-samples-2026-12-05/Q14/dl/blocks.xtc"
+ },
+ {
+  "viewer": "game-data",
+  "file": "PecoH0.xtc",
+  "path": "~/preview-samples-2026-12-05/Q14/dl/pecoh0.xtc"
+ },
+ {
+  "viewer": "game-data",
+  "file": "UnityMaterialBalls.unitypackage",
+  "path": "~/preview-samples-2026-12-05/Q14/dl/UnityMaterialBalls.unitypackage"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.rvdata2",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.rvdata2"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.rpa",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.rpa"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.xp3",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.xp3"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.nsa",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.nsa"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.nds",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.nds"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.3ds",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.3ds"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.cia",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.cia"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.nsp",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.nsp"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.xci",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.xci"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.gcm",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.gcm"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.vb",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.vb"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.mcr",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.mcr"
+ },
+ {
+  "viewer": "game-data",
+  "file": "gc_card.mcr",
+  "path": "~/preview-samples-2026-12-05/Q14/src/gc_card.mcr"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.gci",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.gci"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.ps2",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.ps2"
+ },
+ {
+  "viewer": "game-data",
+  "file": "bundle_lzma.bundle",
+  "path": "~/preview-samples-2026-12-05/Q14/src/bundle_lzma.bundle"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.ldb",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.ldb"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.ks",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.ks"
+ },
+ {
+  "viewer": "game-data",
+  "file": "sample.sav",
+  "path": "~/preview-samples-2026-12-05/Q14/src/sample.sav"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "206_05a-_3_DWL_DWL_WIRE_258276498.DLIS",
+  "path": "~/preview-samples-2026-12-05/V2b/dl/206_05a-_3_DWL_DWL_WIRE_258276498.DLIS"
+ },
+ {
+  "viewer": "profile",
+  "file": "alloc.jfr",
+  "path": "~/preview-samples-2026-12-05/V2b/src/alloc.jfr"
+ },
+ {
+  "viewer": "profile",
+  "file": "busy.jfr",
+  "path": "~/preview-samples-2026-12-05/V2b/src/busy.jfr"
+ },
+ {
+  "viewer": "game-report",
+  "file": "grid_map.scn",
+  "path": "~/preview-samples-2026-12-05/V2b/dl/demo_grid_map.scn"
+ },
+ {
+  "viewer": "game-report",
+  "file": "human.scn",
+  "path": "~/preview-samples-2026-12-05/V2b/dl/bench_human.scn"
+ },
+ {
+  "viewer": "data-model",
+  "file": "Example.tldr",
+  "path": "~/preview-samples-2026-12-05/V2b/dl/tldraw-v1-Example.tldr"
+ },
+ {
+  "viewer": "data-model",
+  "file": "df_xz.rds",
+  "path": "~/preview-samples-2026-12-05/V2b/src/df_xz.rds"
+ },
+ {
+  "viewer": "data-model",
+  "file": "iris_a.rds",
+  "path": "~/preview-samples-2026-12-05/V2b/src/iris_a.rds"
+ },
+ {
+  "viewer": "secureData",
+  "file": "l3des.p12",
+  "path": "~/preview-samples-2026-12-05/V2b/src/l3des.p12"
+ },
+ {
+  "viewer": "dataTable",
+  "file": "TestOrcFile.test1.orc",
+  "path": "~/preview-samples-2026-12-05/V1a/TestOrcFile.test1.orc"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "reference-testdata-steim2.mseed3",
+  "path": "~/preview-samples-2026-12-05/V1a/reference-testdata-steim2.mseed3"
+ },
+ {
+  "viewer": "devArtifact",
+  "file": "SysEvent.Evt",
+  "path": "~/preview-samples-2026-12-05/V1a/SysEvent.Evt"
+ },
+ {
+  "viewer": "devArtifact",
+  "file": "t.gcda",
+  "path": "~/preview-samples-2026-12-05/P16/dl/gc/t.gcda"
+ },
+ {
+  "viewer": "devArtifact",
+  "file": "self.tfplan",
+  "path": "~/preview-samples-2026-12-05/V1a/self.tfplan"
+ },
+ {
+  "viewer": "motionCapture",
+  "file": "Eb015pi.c3d",
+  "path": "~/preview-samples-2026-12-05/P7b/samples/c3d01/Eb015pi.c3d"
+ },
+ {
+  "viewer": "docMarkup",
+  "file": "cat.1",
+  "path": "~/preview-samples-2026-12-05/V1a/cat.1"
+ },
+ {
+  "viewer": "text-diagram",
+  "file": "reg.wavedrom",
+  "path": "~/preview-samples-2026-12-05/V1a/reg.wavedrom"
+ },
+ {
+  "viewer": "xps",
+  "file": "f.xps",
+  "path": "~/preview-samples-2026-12-05/V1a/f.xps"
  }
 ]

@@ -10,6 +10,7 @@
  */
 import { boundedCount } from '../../Common/parseLimits';
 import { MotionError, formatSeconds, type InfoRow, type MotionData } from './motion';
+import type { MotionTable } from './opensim';
 
 const BLOCK = 512;
 const MAX_POINTS = 4096;
@@ -111,6 +112,8 @@ function strings(r: Reader, p: Param | undefined): string[] {
 export interface C3dFile {
     motion: MotionData;
     analogLabels: string[];
+    /** The analog channels (force plates, EMG) as curves over time, or null when the file has none. */
+    analog: MotionTable | null;
 }
 
 export function parseC3d(bytes: Uint8Array): C3dFile {
@@ -172,6 +175,32 @@ export function parseC3d(bytes: Uint8Array): C3dFile {
         }
     }
 
+    // Analog samples follow the points in each frame: per analog sample, one value for every channel.
+    let analog: MotionTable | null = null;
+    if (perFrame > 0) {
+        const rows = frames * perFrame;
+        const offsets = numbers(r, params.get('ANALOG', 'OFFSET'));
+        const scales = numbers(r, params.get('ANALOG', 'SCALE'));
+        const genScale = numbers(r, params.get('ANALOG', 'GEN_SCALE'))[0] ?? 1;
+        const channels = Math.min(analogChannels, Math.max(1, Math.floor(MAX_VALUES / Math.max(rows, 1))));
+        const data = Array.from({ length: channels }, () => new Float32Array(rows));
+        for (let f = 0; f < frames; f++) {
+            const base = dataStart + (f * frameWords + pointCount * 4) * wordBytes;
+            for (let s = 0; s < perFrame; s++) {
+                for (let c = 0; c < channels; c++) {
+                    const raw = word(base + (s * analogChannels + c) * wordBytes);
+                    data[c][f * perFrame + s] = (raw - (offsets[c] ?? 0)) * (scales[c] ?? 1) * genScale;
+                }
+            }
+        }
+        const time = new Float64Array(rows);
+        for (let i = 0; i < rows; i++) time[i] = i / analogRate;
+        analog = {
+            name: '', inDegrees: null, time, timeLabel: 's', names: Array.from({ length: channels }, (_, c) => analogLabels[c] || `ch${c + 1}`),
+            data, rows, skipped: 0, cappedRows: false, cappedColumns: channels < analogChannels,
+        };
+    }
+
     const info: InfoRow[] = [
         ['markers', String(pointCount)],
         ['frames', String(frames)],
@@ -185,6 +214,7 @@ export function parseC3d(bytes: Uint8Array): C3dFile {
 
     return {
         analogLabels,
+        analog,
         motion: {
             format: 'C3D',
             up: 'z',

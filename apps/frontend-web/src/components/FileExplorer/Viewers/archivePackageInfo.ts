@@ -13,6 +13,13 @@ export interface PackageInfo {
     name?: string;
     version?: string;
     description?: string;
+    /** An app's identifier (an APK's package, an IPA's bundle id). */
+    identifier?: string;
+    /** An app's minimum and target platform version. */
+    sdk?: string;
+    permissions?: string[];
+    /** An app's icon, as the file holds it (`devForensic/mobilePackage.ts` reads it). */
+    icon?: { bytes: Uint8Array; mime: string };
 }
 
 /** A larger file than this is not fetched for its name. */

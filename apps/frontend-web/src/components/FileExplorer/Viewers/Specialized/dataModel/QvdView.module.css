@@ -1,0 +1,9 @@
+.facts {
+  margin-bottom: var(--space-5);
+}
+
+.detail {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}

@@ -183,7 +183,8 @@ describe('the FM music kinds', () => {
             const own = kinds.filter((kind) => kind !== 'fmMusic' && kind !== 'fmMusicShared');
             // `.dmf` is X-Tracker's module too (the tracker kind): told by the mark of its unpacked head (furnaceSniff.ts)
             // `.gbs` is a Gerber layer too and `.spc` a spectrum (signalSpc): the registry rows sniff those two (registry.test.ts)
-            const ownedBy = ({ dmf: 'trackerAudio', gbs: 'gerberLayer', spc: 'signalSpc' } as Record<string, string>)[extension];
+            // `.dmp` is a Windows minidump too (devForensic, Q13): its row sniffs the head
+            const ownedBy = ({ dmf: 'trackerAudio', dmp: 'devForensic', gbs: 'gerberLayer', spc: 'signalSpc' } as Record<string, string>)[extension];
             if (ownedBy ? own.join() !== ownedBy : own.length > 0 || kinds.length !== 1) owners.push(`${extension}:${kinds.join(',')}`);
         }
         expect(owners).toEqual([]);

@@ -269,6 +269,14 @@ export const isMsgFile = (name: string) => hasKind(name, 'msg');
 
 // Single-file gzip payloads: a `.tar.gz` is an archive and a `.nii.gz` a
 // NIfTI volume (their compound suffixes are kinds of their own).
+export const isDataModelFile = (name: string) => hasKind(name, 'dataModel');
+
+export const isDevForensicFile = (name: string) => hasKind(name, 'devForensic');
+
+export const isPerfettoFile = (name: string) => hasKind(name, 'perfetto');
+
+export const isGameDataFile = (name: string) => hasKind(name, 'gameData');
+
 export const isGzipFile = (name: string) => hasKind(name, 'gzip');
 
 // E-book formats handled by foliate-js (EPUB has its own viewer)

@@ -1,0 +1,109 @@
+.content {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.meta {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.canvas {
+  flex: 0 0 auto;
+  padding: var(--space-5);
+}
+
+.page {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  border: 1px solid var(--border-color);
+  background: var(--surface-color);
+}
+
+.visual {
+  fill: var(--surface-hover);
+  stroke: var(--border-color);
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+
+.visualText {
+  fill: var(--text-primary);
+  pointer-events: none;
+}
+
+.visualSub {
+  fill: var(--text-muted);
+  pointer-events: none;
+}
+
+.visualGroup:focus-visible .visual,
+.selected .visual {
+  stroke: var(--accent-primary);
+  stroke-width: 3;
+}
+
+.hidden .visual {
+  stroke-dasharray: 6 4;
+  opacity: 0.6;
+}
+
+.details {
+  flex: 0 0 auto;
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--border-hairline);
+  font-size: var(--text-2);
+}
+
+.fieldList {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+
+.text {
+  margin: var(--space-2) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dax {
+  margin: var(--space-1) 0 var(--space-4);
+  padding: var(--space-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-1);
+  background: var(--surface-hover);
+  font-size: var(--text-1);
+}
+
+.measure {
+  font-weight: var(--weight-semibold);
+}
+
+.scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4) var(--space-5);
+}

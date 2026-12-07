@@ -1,7 +1,8 @@
 // The report viewer's dispatch: which parser reads which extension.
 
 import { fail, readAll, utf8, type Io } from './binary';
-import { parseGodotBinary, parseGodotProject, parseGodotScene } from './godot';
+import { parseGodotProject, parseGodotScene } from './godot';
+import { parseGodotBinary } from './godotBinary';
 import { describePatch } from './patch';
 import { describeReplay } from './replay';
 import type { Report } from './report';
@@ -16,7 +17,7 @@ export async function describeGameFile(io: Io, filename: string): Promise<Report
     switch (ext) {
         case 'tscn': case 'tres': return parseGodotScene(utf8(await readAll(io, MAX_TEXT)));
         case 'godot': return parseGodotProject(utf8(await readAll(io, MAX_TEXT)));
-        case 'scn': return parseGodotBinary(await io.read(0, 4096));
+        case 'scn': return parseGodotBinary(await readAll(io, MAX_BINARY));
         case 'vmt': {
             const text = utf8(await readAll(io, MAX_TEXT));
             return { summary: 'VMT', sections: [{ kind: 'text', text: formatVmt(text) }], source: text };

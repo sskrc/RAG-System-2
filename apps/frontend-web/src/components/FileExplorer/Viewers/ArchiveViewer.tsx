@@ -6,6 +6,7 @@ import { apiFetch, apiFetchOptional, isApiError, errorMessage } from '../../../l
 import StatusPane from '../../common/StatusPane';
 import { useFileUrls } from './Common/ShareContext';
 import { packageInfoEntry, parsePackageInfo, type PackageInfo } from './archivePackageInfo';
+import { isMobilePackage, readMobilePackage } from './Specialized/devForensic/mobilePackage';
 import styles from './ArchiveViewer.module.css';
 
 // Opens one file of the archive as the explorer opens a file of its own: the
@@ -49,25 +50,37 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
     const fileUuid = source?.fileUuid;
     const { archiveExtractUrl } = useFileUrls({ shareToken: source?.shareToken });
     const infoEntry = useMemo(() => (filename ? packageInfoEntry(filename, entries) : null), [filename, entries]);
-    const infoKey = infoEntry && fileUuid ? `${fileUuid}\n${infoEntry}` : null;
-    const [loadedInfo, setLoadedInfo] = useState<{ key: string; info: PackageInfo | null } | null>(null);
+    // An APK, AAB or IPA names itself in a binary manifest, read as bytes (with its icon).
+    const mobile = filename ? isMobilePackage(filename) : false;
+    const infoKey: string | null = fileUuid ? (mobile ? `${fileUuid}\nmobile` : infoEntry ? `${fileUuid}\n${infoEntry}` : null) : null;
+    const [loadedInfo, setLoadedInfo] = useState<{ key: string; info: PackageInfo | null; iconUrl?: string } | null>(null);
     useEffect(() => {
-        if (!infoKey || !infoEntry || !filename) return;
+        if (!infoKey || !filename || (!infoEntry && !mobile)) return;
         let cancelled = false;
+        let iconUrl: string | undefined;
         void (async () => {
-            let text = '';
+            let info: PackageInfo | null = null;
             try {
-                const res = await apiFetchOptional(archiveExtractUrl(fileUuid, infoEntry));
-                text = res ? await res.text() : '';
+                if (mobile) {
+                    info = await readMobilePackage(filename, entries, async (name) => {
+                        const res = await apiFetchOptional(archiveExtractUrl(fileUuid, name));
+                        return res ? new Uint8Array(await res.arrayBuffer()) : null;
+                    });
+                    if (info?.icon && !cancelled) iconUrl = URL.createObjectURL(new Blob([info.icon.bytes as BlobPart], { type: info.icon.mime }));
+                } else if (infoEntry) {
+                    const res = await apiFetchOptional(archiveExtractUrl(fileUuid, infoEntry));
+                    info = parsePackageInfo(filename, res ? await res.text() : '');
+                }
             } catch {
                 // The listing is what was asked for; a package that does not name itself is shown without.
             }
-            if (!cancelled) setLoadedInfo({ key: infoKey, info: parsePackageInfo(filename, text) });
+            if (!cancelled) setLoadedInfo({ key: infoKey, info, iconUrl });
         })();
         return () => {
             cancelled = true;
+            if (iconUrl) URL.revokeObjectURL(iconUrl);
         };
-    }, [infoKey, infoEntry, filename, fileUuid, archiveExtractUrl]);
+    }, [infoKey, infoEntry, mobile, entries, filename, fileUuid, archiveExtractUrl]);
     const packageInfo = loadedInfo?.key === infoKey ? loadedInfo.info : null;
 
     // The entry's bytes are asked for once and held as a blob the preview reads:
@@ -242,9 +255,18 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
 
                 {packageInfo && (
                     <div className={styles.packageInfo} role="group" aria-label={t('preview.archive.package')}>
+                        {loadedInfo?.iconUrl && <img className={styles.packageIcon} src={loadedInfo.iconUrl} alt="" />}
                         <span className={styles.packageName}>{packageInfo.name}</span>
                         {packageInfo.version && <span className={styles.packageVersion}>{packageInfo.version}</span>}
                         {packageInfo.description && <p className={styles.packageDescription}>{packageInfo.description}</p>}
+                        {packageInfo.identifier && <span className={styles.packageMeta}>{t('preview.devForensic.pkg.identifier')}: {packageInfo.identifier}</span>}
+                        {packageInfo.sdk && <span className={styles.packageMeta}>{t('preview.devForensic.pkg.sdk')}: {packageInfo.sdk}</span>}
+                        {packageInfo.permissions && packageInfo.permissions.length > 0 && (
+                            <details className={styles.packagePermissions}>
+                                <summary>{t('preview.devForensic.pkg.permissions', { count: packageInfo.permissions.length })}</summary>
+                                <ul className={styles.packagePermissionList}>{packageInfo.permissions.map((p) => <li key={p}>{p}</li>)}</ul>
+                            </details>
+                        )}
                     </div>
                 )}
 

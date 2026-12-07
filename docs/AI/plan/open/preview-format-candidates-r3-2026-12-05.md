@@ -28,13 +28,13 @@
 | Q9 | 画像・DTP・映像: mdp・cgm・abr/gbr/gih・idml/sla・JBIG/FAX・aep/aepx・drp・aup/exo・ari・xfl/dir/dcr・mng/jng・ivf | ✅ 12-05 (prs `preview-format-candidates-q8-q11-2026-12-05.md`)。`.aup`・`.ari` は仕様も見本も無く行っていない |
 | Q10 | 音楽・音声: flp・Studio One song・Pro Tools ptx/ptf・プリセット (fxp/fxb/vstpreset/aupreset/vital/h2p)・ACID の WAV・AAF/OMF・ADM/AMB・PSF のタグ・rcp/r36/g36 (MIDI へ)・mub/pmd | ✅ 12-05 (prs `preview-format-candidates-q8-q11-2026-12-05.md`)。PSF と mub の再生は無い |
 | Q11 | 文書・フォント: 一太郎・DVI/XDV・OneNote・WinHelp・lit/lrf/PalmDoc/prc/pml・フォント (eot・pfb/pfa・afm・BDF・pcf・fnt・glyphs・sfd) | ✅ 12-05 (prs `preview-format-candidates-q8-q11-2026-12-05.md`)。一部は自作の見本だけ |
-| Q12 | 図・UML・DB・データ: tldr・xmi/uml/mdj・lmdb・rdata/rds/rda・mat・pbix/pbit・qvd | 未 |
-| Q13 | 開発・フォレンジック: folded/speedscope/perf.data/jfr・Perfetto・ミニダンプ/core・MSVC pdb/map・class/dex/odex/vdex/apk/aab/ipa・journal・asl・Prefetch/reg/hive/NTUSER.DAT/$MFT/usn・E01 の頭 | 未 |
-| Q14 | ゲーム: uasset/umap・uproject/uplugin・unitypackage・UnityFS・rpgmvp・rvdata2/rxdata・lmu/ldb/lmt・xp3/ks/tjs/rpa/rpy/nsa/sar・ROM (EmulatorJS のコアがあるものは ROM の道、無いものは頭の情報)・セーブとメモリーカード・XTrackCAD | 未 |
+| Q12 | 図・UML・DB・データ: tldr・xmi/uml/mdj・lmdb・rdata/rds/rda・mat・pbix/pbit・qvd | ✅ 12-07 (prs `preview-format-candidates-q12-q14-2026-12-07.md`) |
+| Q13 | 開発・フォレンジック: folded/speedscope/perf.data/jfr・Perfetto・ミニダンプ/core・MSVC pdb/map・class/dex/odex/vdex/apk/aab/ipa・journal・asl・Prefetch/reg/hive/NTUSER.DAT/$MFT/usn・E01 の頭 | ✅ 12-07 (prs `preview-format-candidates-q12-q14-2026-12-07.md`) |
+| Q14 | ゲーム: uasset/umap・uproject/uplugin・unitypackage・UnityFS・rpgmvp・rvdata2/rxdata・lmu/ldb/lmt・xp3/ks/tjs/rpa/rpy/nsa/sar・ROM (EmulatorJS のコアがあるものは ROM の道、無いものは頭の情報)・セーブとメモリーカード・XTrackCAD | ✅ 12-07 (prs `preview-format-candidates-q12-q14-2026-12-07.md`)。Unreal の pak・MV の音声は行っていない |
 | Q15 | サーバーのアーカイブの追い (R2 の続き): shar・hqx・arc・zoo・arj・sit・pak・ISO 9660 の光ディスク (mdf/nrg/cdi/ccd)・msi・pkg (xar)・pst/ost/olm | 12-05 実装・コミット (prs `preview-format-candidates-q15-2026-12-05.md`)。画面の台本では未確認。StuffIt の方式 3/13・SIT5・PST の ANSI と cyclic が残り |
 | D1 | 依存の取り込み (R1 と B の行): 許すライセンスのものを 1 つずつ入れ、`pnpm audit` 0・本番の CSP・別のチャンクを確かめる | ✅ 12-05 (prs `preview-format-candidates-d1-2026-12-05.md`)。DuckDB と Typst の付きものを Release の資産にするのは user-actions の U37 |
 | D2 | 依存を使うビューア: Lottie/Rive/SVGA・alphaTab・DuckDB・Arrow/Feather・Access (+ eap)・jsroot・PMTiles/MBTiles/MVT/GeoTIFF/GeoPackage・IFC・3DM・Vega・Typst・HWP・CHM (自前の LZX)・SGP4 (R6)・HDF5 の行 (nwb・snirf・h5ad・loom・fast5・NetCDF-4・cgns・MAT v7.3・ims)・WSI と lsm (geotiff)・LAZ・mcap/pod5 (fzstd) | 未 |
-| V1 | 束の中で省いた変種 (R5) | 未 |
+| V1 | 束の中で省いた変種 (R5) | 12-07: V1a・V2b (oif を除く) はコミット (prs `preview-format-candidates-q12-q14-2026-12-07.md`)。V1b・V2a・V3a・oif は取り込み中 |
 | S1 | サーバーの行 (記号 S): カメラ RAW の派生・WPS/Works を Office で・Bink を ffmpeg で・PostScript・ディスクイメージ・フォルダの形式 (R2 の Zarr の調べ次第) | 未 |
 
 ## 利用者の判断を待つもの

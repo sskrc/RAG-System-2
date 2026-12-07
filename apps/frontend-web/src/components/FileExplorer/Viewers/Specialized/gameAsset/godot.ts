@@ -1,6 +1,6 @@
 // Godot: the text scene / resource formats (.tscn .tres), the project file
-// (.godot / project.godot), the binary scene header (.scn) and the pack
-// (.pck: the list of files inside).
+// (.godot / project.godot) and the pack (.pck: the list of files inside).
+// The binary scene (.scn) is godotBinary.ts.
 // https://docs.godotengine.org/en/stable/contributing/development/file_formats/tscn.html
 
 import { cstr, fail, hasMagic, view, type Io } from './binary';
@@ -156,27 +156,6 @@ export function parseGodotProject(text: string): Report {
     if (!keys) fail('no project settings found');
     const name = /^config\/name="(.*)"$/m.exec(text)?.[1];
     return { summary: `${name ?? 'project.godot'} / ${keys} settings`, sections, source: text };
-}
-
-/** Headers of the binary resource (.scn / .res): the magic, the Godot version, the root class. */
-export function parseGodotBinary(b: Uint8Array): Report {
-    const compressed = hasMagic(b, 'RSCC');
-    if (!compressed && !hasMagic(b, 'RSRC')) fail('not a Godot binary resource (no RSRC / RSCC)');
-    if (compressed) {
-        return { summary: 'RSCC', sections: [kv(undefined, [['magic', 'RSCC'], ['compressed', 'yes']])] };
-    }
-    const v = view(b);
-    if (b.length < 28) fail('truncated header');
-    const be = v.getUint32(4, true) !== 0;
-    const u = (o: number) => v.getUint32(o, true);
-    const len = u(24);
-    return {
-        summary: `RSRC / Godot ${u(12)}.${u(16)}`,
-        sections: [kv(undefined, [
-            ['magic', 'RSRC'], ['big endian', be ? 'yes' : 'no'], ['64-bit reals', u(8) ? 'yes' : 'no'],
-            ['Godot', `${u(12)}.${u(16)}`], ['format', u(20)], ['resource type', cstr(b, 28, Math.min(len, 128))],
-        ])],
-    };
 }
 
 export interface PackEntry { path: string; offset: number; size: number }

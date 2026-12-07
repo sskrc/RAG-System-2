@@ -1,4 +1,4 @@
-// Seismic waveforms: miniSEED 2 (.mseed .miniseed .seed), SAC (.sac) and
+// Seismic waveforms: miniSEED 2 and 3 (.mseed .miniseed .seed .mseed3), SAC (.sac) and
 // SEG-Y (.segy .sgy). miniSEED decodes Steim-1 / Steim-2 (and plain int16,
 // int32, float32, float64) per channel; SEG-Y keeps IBM floats and the
 // EBCDIC text header.
@@ -9,6 +9,9 @@ import { SignalError, cstr, fmt, latin1, type InfoRow, type Series, type SegyDoc
 /* ───────────────────────── miniSEED ───────────────────────── */
 
 const MAX_MSEED_SAMPLES = 6_000_000;
+
+/** miniSEED 3 starts `MS` 3. */
+const isMiniSeed3 = (head: Uint8Array): boolean => head.length >= 40 && head[0] === 0x4d && head[1] === 0x53 && head[2] === 3;
 
 function looksLikeMiniSeed(head: Uint8Array): boolean {
     if (head.length < 48) return false;
@@ -85,6 +88,7 @@ interface Chan {
 }
 
 export function parseMiniSeed(b: Uint8Array, filename: string): SeriesDoc {
+    if (isMiniSeed3(b)) return parseMiniSeed3(b, filename);
     if (!looksLikeMiniSeed(b)) throw new SignalError('FORMAT', 'not miniSEED');
     const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
     const chans = new Map<string, Chan>();
@@ -160,14 +164,21 @@ export function parseMiniSeed(b: Uint8Array, filename: string): SeriesDoc {
         }
         pos += recLen;
     }
+    if (skipped) notes.push(`skipped blocks: ${skipped}`);
+    return miniSeedDoc(chans, { filename, version: 2, nrec, unsupported, total, notes });
+}
+
+function miniSeedDoc(
+    chans: Map<string, Chan>, o: { filename: string; version: 2 | 3; nrec: number; unsupported: number; total: number; notes: string[] },
+): SeriesDoc {
+    const { filename, nrec, unsupported, total, notes } = o;
     if (!chans.size) throw new SignalError(unsupported ? 'UNSUPPORTED' : 'EMPTY', unsupported ? 'encoding' : 'no data records');
     if (unsupported) notes.push(`records with an unsupported encoding: ${unsupported}`);
-    if (skipped) notes.push(`skipped blocks: ${skipped}`);
     if (total >= MAX_MSEED_SAMPLES) notes.push('sample limit reached');
 
     const list = [...chans.values()];
     const series: Series[] = list.map((c, i) => ({ name: c.id, colorIndex: i, x: c.t, y: c.v }));
-    const info: InfoRow[] = [['Format', 'miniSEED 2'], ['Channels', String(list.length)], ['Records', String(nrec)]];
+    const info: InfoRow[] = [['Format', `miniSEED ${o.version}`], ['Channels', String(list.length)], ['Records', String(nrec)]];
     for (const c of list) {
         const t0 = new Date(c.start * 1000).toISOString().replace('T', ' ').replace('Z', ' UTC');
         info.push([c.id, `${t0} · ${fmt(c.rate)} Hz · ${c.v.filter(x => !Number.isNaN(x)).length} samples · ${encodingName(c.encoding)}`]);
@@ -175,6 +186,53 @@ export function parseMiniSeed(b: Uint8Array, filename: string): SeriesDoc {
     return {
         kind: 'series', format: 'miniSEED', title: filename, series, select: 'single', xLabel: 'time (s)', yLabel: 'counts', info, notes,
     };
+}
+
+/** miniSEED 3: a 40-byte little-endian header, the source id, JSON extra headers, then the payload (Steim words are big-endian). */
+function parseMiniSeed3(b: Uint8Array, filename: string): SeriesDoc {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const chans = new Map<string, Chan>();
+    const notes: string[] = [];
+    let pos = 0, total = 0, unsupported = 0, nrec = 0;
+    while (pos + 40 <= b.length && total < MAX_MSEED_SAMPLES && nrec < 400_000) {
+        if (b[pos] !== 0x4d || b[pos + 1] !== 0x53 || b[pos + 2] !== 3) { notes.push('stopped at a block that is not a record'); break; }
+        const nsec = dv.getUint32(pos + 4, true), year = dv.getUint16(pos + 8, true), doy = dv.getUint16(pos + 10, true);
+        const encoding = b[pos + 15];
+        const rateField = dv.getFloat64(pos + 16, true);
+        const nsamp = dv.getUint32(pos + 24, true);
+        const sidLen = b[pos + 33], extraLen = dv.getUint16(pos + 34, true), dataLen = dv.getUint32(pos + 36, true);
+        const dataAt = pos + 40 + sidLen + extraLen;
+        if (dataAt + dataLen > b.length) { notes.push('cut short'); break; }
+        const id = new TextDecoder().decode(b.subarray(pos + 40, pos + 40 + sidLen)).replace(/^FDSN:/, '');
+        const rate = rateField >= 0 ? rateField : rateField === 0 ? 0 : -1 / rateField;
+        const startT = (Date.UTC(year, 0, 1) / 86400000 + (doy - 1)) * 86400 + b[pos + 12] * 3600 + b[pos + 13] * 60 + b[pos + 14] + nsec / 1e9;
+        nrec++;
+        const n = Math.min(nsamp, MAX_MSEED_SAMPLES - total);
+        let vals: number[] | null = null;
+        try {
+            const end = dataAt + dataLen;
+            if (encoding === 10 || encoding === 11) vals = steimDecode(dv, dataAt, end, encoding === 10 ? 1 : 2, false, n);
+            else if (encoding === 1) { vals = []; for (let i = 0; i < n && dataAt + 2 * i + 2 <= end; i++) vals.push(dv.getInt16(dataAt + 2 * i, true)); }
+            else if (encoding === 3) { vals = []; for (let i = 0; i < n && dataAt + 4 * i + 4 <= end; i++) vals.push(dv.getInt32(dataAt + 4 * i, true)); }
+            else if (encoding === 4) { vals = []; for (let i = 0; i < n && dataAt + 4 * i + 4 <= end; i++) vals.push(dv.getFloat32(dataAt + 4 * i, true)); }
+            else if (encoding === 5) { vals = []; for (let i = 0; i < n && dataAt + 8 * i + 8 <= end; i++) vals.push(dv.getFloat64(dataAt + 8 * i, true)); }
+        } catch { vals = null; }
+        if (nsamp > 0 && encoding !== 0) {
+            if (!vals) unsupported++;
+            else {
+                let c = chans.get(id);
+                if (!c) { c = { id, rate, start: startT, t: [], v: [], records: 0, encoding, lastEnd: startT }; chans.set(id, c); }
+                const dt = rate > 0 ? 1 / rate : 1;
+                if (c.records > 0 && Math.abs(startT - c.lastEnd) > dt * 1.5) { c.t.push((startT - dt / 2) - c.start); c.v.push(NaN); }
+                for (let i = 0; i < vals.length; i++) { c.t.push(startT - c.start + i * dt); c.v.push(vals[i]); }
+                c.lastEnd = startT + vals.length * dt;
+                c.records++;
+                total += vals.length;
+            }
+        }
+        pos = dataAt + dataLen;
+    }
+    return miniSeedDoc(chans, { filename, version: 3, nrec, unsupported, total, notes });
 }
 
 function encodingName(e: number): string {

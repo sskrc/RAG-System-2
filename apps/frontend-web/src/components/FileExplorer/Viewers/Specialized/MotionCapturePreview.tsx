@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { Pause, Play } from 'lucide-react';
+import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { useFileUrls } from '../Common/ShareContext';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
@@ -30,7 +31,7 @@ const SAMPLE_FRAMES_FOR_EXTENT = 150;
 const TABLE_ROWS = 400;
 
 type Loaded =
-    | { kind: 'scene'; motion: MotionData; skeleton: string | null }
+    | { kind: 'scene'; motion: MotionData; skeleton: string | null; analog?: MotionTable | null }
     | { kind: 'angles'; amc: AmcMotion }
     | { kind: 'curves'; table: MotionTable }
     | { kind: 'model'; report: Report };
@@ -58,7 +59,10 @@ async function readSkeleton(urlOf: (name: string) => string, filename: string): 
 async function load(url: string, urlOf: (name: string) => string, filename: string, label: (key: string) => string): Promise<Loaded> {
     const ext = (filename.split('.').pop() ?? '').toLowerCase();
     const head = await fetchHead(url, MAX_BYTES);
-    if (ext === 'c3d') return { kind: 'scene', motion: parseC3d(head.bytes).motion, skeleton: null };
+    if (ext === 'c3d') {
+        const c3d = parseC3d(head.bytes);
+        return { kind: 'scene', motion: c3d.motion, skeleton: null, analog: c3d.analog };
+    }
     if ((ext === 'trc' || ext === 'sto') && !sniffOpenSim(head.bytes, filename)) throw new Error('not an OpenSim file');
     if (ext === 'trc') return { kind: 'scene', motion: parseTrc(decode(head.bytes)), skeleton: null };
     if (ext === 'mot' || ext === 'sto') return { kind: 'curves', table: parseMotionTable(decode(head.bytes)) };
@@ -132,6 +136,12 @@ const MotionScene: React.FC<{ motion: MotionData; skeleton: string | null }> = (
         const lineObject = new THREE.LineSegments(lineGeometry, new THREE.LineBasicMaterial({ color: MOTION_COLORS.bone }));
         lineObject.frustumCulled = false;
         host.scene.add(lineObject);
+
+        // A clip with missing markers has NaN positions, and three would compute a NaN bounding sphere from them (and log it) when it sorts the draw:
+        // the objects are never culled, so give them the clip's extent.
+        const bounds = new THREE.Sphere(center.clone(), extent * 2);
+        pointGeometry.boundingSphere = bounds;
+        lineGeometry.boundingSphere = bounds.clone();
 
         const grid = new THREE.GridHelper(extent * 3, 20, hexToInt(STAGE.gridMajor), hexToInt(STAGE.gridMinor));
         if (motion.up === 'z') {
@@ -286,6 +296,26 @@ const AngleTable: React.FC<{ amc: AmcMotion }> = ({ amc }) => {
     );
 };
 
+/** A C3D with analog channels: the markers, or the force plates and EMG as curves. */
+const MarkersAndAnalog: React.FC<{ motion: MotionData; table: MotionTable }> = ({ motion, table }) => {
+    const { t } = useTranslation();
+    const [tab, setTab] = useState<'markers' | 'analog'>('markers');
+    return (
+        <div className={styles.tabbed}>
+            <div className={styles.tabBar}>
+                <ViewModeTabs<'markers' | 'analog'>
+                    active={tab}
+                    items={[{ key: 'markers', label: t('preview.model3dExtra.tabMarkers') }, { key: 'analog', label: t('preview.model3dExtra.tabAnalog', { count: table.names.length }) }]}
+                    onChange={setTab}
+                />
+            </div>
+            <div className={styles.tabBody}>
+                {tab === 'markers' ? <MotionScene motion={motion} skeleton={null} /> : <OpenSimCurves table={table} />}
+            </div>
+        </div>
+    );
+};
+
 const MotionCapturePreview: React.FC<MotionCapturePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const urls = useFileUrls({ shareToken });
@@ -306,7 +336,9 @@ const MotionCapturePreview: React.FC<MotionCapturePreviewProps> = ({ fileUuid, f
         return <StatusPane tone="error">{t('preview.model3dExtra.readFailed', { detail: result.error ?? '' })}</StatusPane>;
     }
     const loaded = result.loaded;
-    if (loaded.kind === 'scene') return <MotionScene motion={loaded.motion} skeleton={loaded.skeleton} />;
+    if (loaded.kind === 'scene') {
+        return loaded.analog ? <MarkersAndAnalog motion={loaded.motion} table={loaded.analog} /> : <MotionScene motion={loaded.motion} skeleton={loaded.skeleton} />;
+    }
     if (loaded.kind === 'curves') return <OpenSimCurves table={loaded.table} />;
     if (loaded.kind === 'model') return <ReportView filename={filename} report={loaded.report} />;
     return <AngleTable amc={loaded.amc} />;

@@ -1,8 +1,9 @@
 import JSON5 from 'json5';
 import { INK, INK_DIM, WAVE_DATA, WAVE_MARK, WAVE_UNKNOWN } from './palette';
 import { arrowHead, type Scene, type SceneItem } from './scene';
+import { parseBitField } from './wavedromReg';
 
-// WaveDrom: a JSON5 timing diagram. Each signal's `wave` string has one
+// WaveDrom: a JSON5 timing diagram (or, with `reg`, a bit-field diagram: wavedromReg.ts). Each signal's `wave` string has one
 // character per period (p n P N clocks, 0 1 h l levels, x unknown, z high-Z,
 // = and 2-9 data, u d pulled levels, | a gap, . repeats the one before);
 // `data` names the data boxes, `node` marks points that `edge` connects.
@@ -136,6 +137,7 @@ export function parseWaveDrom(src: string): Scene {
     // WaveDrom files are sometimes written as `{signal: [...]}` after a variable, e.g. `var a = {...}`.
     const body = src.replace(/^\s*(?:var|let|const)\s+\w+\s*=\s*/, '').replace(/;\s*$/, '');
     const doc: unknown = JSON5.parse(body);
+    if (isRecord(doc) && Array.isArray(doc.reg)) return parseBitField(doc);
     if (!isRecord(doc) || !Array.isArray(doc.signal)) throw new Error('format');
     const lanes: Lane[] = [];
     const groups: Group[] = [];

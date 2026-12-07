@@ -23,6 +23,10 @@ import { isGramsSpc, isLasWellLog } from './Specialized/signalPlot/sniff';
 import { sniffGeoExtra } from './Specialized/geo';
 import { sniffOpenSim } from './Specialized/model3dExtra/opensim';
 import { sniffMicroscopy } from './Specialized/microscopy/sniff';
+import { DATA_MODEL_SHARED_EXTENSIONS, sniffDataModel } from './Specialized/dataModel/sniff';
+import { DEV_FORENSIC_SHARED_EXTENSIONS, sniffDevForensic } from './Specialized/devForensic/sniff';
+import { sniffEvt } from './Specialized/devArtifact/evt';
+import { GAME_DATA_SNIFF_EXTENSIONS, sniffGameData } from './Specialized/gameData/sniff';
 import { sniffEarthSci } from './Specialized/earthSci/sniff';
 import { ARCHIVE_SNIFF_EXTENSIONS, sniffArchive } from './Specialized/archiveSniff/sniff';
 import { looksLikeAsciiGrid } from './Specialized/geo/dem';
@@ -277,6 +281,10 @@ const ProfilePreview = React.lazy(() => import('./Specialized/ProfilePreview'));
 const CoveragePreview = React.lazy(() => import('./Specialized/CoveragePreview'));
 const TestReportPreview = React.lazy(() => import('./Specialized/TestReportPreview'));
 const DevArtifactPreview = React.lazy(() => import('./Specialized/DevArtifactPreview'));
+const DataModelPreview = React.lazy(() => import('./Specialized/DataModelPreview'));
+const DevForensicPreview = React.lazy(() => import('./Specialized/DevForensicPreview'));
+const PerfettoPreview = React.lazy(() => import('./Specialized/PerfettoPreview'));
+const GameDataPreview = React.lazy(() => import('./Specialized/GameDataPreview'));
 const ComicViewer = React.lazy(() => import('./Specialized/ComicViewer'));
 const EmbeddedImagePreview = React.lazy(() => import('./Image/EmbeddedImagePreview'));
 const EmbeddedThumbPreview = React.lazy(() => import('./Specialized/EmbeddedThumbPreview'));
@@ -426,6 +434,16 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         sniff: { extensions: ['bw', 'bb'], test: (head) => looksLikeBigTrack(head) },
         component: GenomicsTrackPreview,
     }),
+    // Q13: before 'doc-format', 'fm-music' and 'molecule' (`.dmp` is also an FM voice, `.pdb` a molecule or PalmDoc, `.class` a Mach-O fat binary, `.map` a source map): the head decides, and a file this sniff refuses goes on to those rows or to text
+    defineViewer({ id: 'perfetto', extensions: fromKinds('perfetto'), test: (name) => utils.isPerfettoFile(name), component: PerfettoPreview }),
+    defineViewer({
+        id: 'devForensic',
+        extensions: fromKinds('devForensic'),
+        fileNames: fileNamesOfKinds('devForensic'),
+        test: (name) => utils.isDevForensicFile(name),
+        sniff: { extensions: DEV_FORENSIC_SHARED_EXTENSIONS, test: sniffDevForensic },
+        component: DevForensicPreview,
+    }),
     // Q11: before 'molecule' (`.pdb`: a PalmDoc / eReader database goes here, a text PDB falls through) and before every row that shares hlp / one / lit / dvi
     defineViewer({
         id: 'doc-format',
@@ -572,6 +590,16 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         sniff: { extensions: ['sav'], test: (head) => looksLikeSpssSav(head) },
         component: DataTablePreview,
         props: fileSize,
+    }),
+    defineViewer({
+        id: 'data-model',
+        extensions: fromKinds('dataModel'),
+        // `data.mdb` is LMDB's file; `.mdb` alone is Access
+        fileNames: ['data.mdb'],
+        test: (name) => utils.isDataModelFile(name) || basenameOf(name) === 'data.mdb',
+        // `.mat` is also a Unity material and plain text, `.uml` PlantUML source, `.lmdb` often a text list: taken when the head is this family's
+        sniff: { extensions: DATA_MODEL_SHARED_EXTENSIONS, test: sniffDataModel },
+        component: DataModelPreview,
     }),
     defineViewer({
         id: 'binaryJson',
@@ -1152,6 +1180,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     defineViewer({
         id: 'profile',
         extensions: fromKinds('profile'),
+        // `perf.data` is a whole name: its suffix `data` is nobody's kind
+        fileNames: fileNamesOfKinds('profile'),
         test: (name) => utils.isProfileFile(name),
         component: ProfilePreview,
     }),
@@ -1175,6 +1205,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'devArtifact',
         extensions: fromKinds('devArtifact'),
         test: (name) => utils.isDevArtifactFile(name),
+        // `.evt` is also used by other formats: only the old Windows event log (`LfLe`) is this viewer's
+        sniff: { extensions: ['evt'], test: (head) => sniffEvt(head) },
         component: DevArtifactPreview,
     }),
     defineViewer({
@@ -1350,6 +1382,14 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('xps'),
         test: (name) => utils.isXpsFile(name),
         component: XpsPreview,
+    }),
+    // before the 3d row: `.3ds` is a Nintendo 3DS cartridge only when `NCSD` stands at 0x100; the sniff refuses 3D Studio files, which go on to 3d
+    defineViewer({
+        id: 'game-data',
+        extensions: fromKinds('gameData'),
+        test: (name) => utils.isGameDataFile(name),
+        sniff: { extensions: [...GAME_DATA_SNIFF_EXTENSIONS], test: sniffGameData },
+        component: GameDataPreview,
     }),
     defineViewer({
         id: '3d',

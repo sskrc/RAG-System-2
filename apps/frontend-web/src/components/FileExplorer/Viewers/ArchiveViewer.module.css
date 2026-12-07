@@ -61,6 +61,34 @@
   font-size: var(--text-3);
 }
 
+.packageIcon {
+  align-self: center;
+  width: var(--space-12);
+  height: var(--space-12);
+  border-radius: var(--radius-2);
+  object-fit: contain;
+}
+
+.packageMeta {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.packagePermissions {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.packagePermissionList {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-6);
+  max-height: 40vh;
+  overflow: auto;
+  font-family: var(--font-mono);
+}
+
 .packageDescription {
   flex-basis: 100%;
   margin: 0;

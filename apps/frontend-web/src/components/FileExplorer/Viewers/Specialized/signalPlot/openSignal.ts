@@ -1,5 +1,6 @@
 // One entry point: the file's name picks the parser.
 
+import { parseDlis } from './dlis';
 import { parseFcs } from './fcs';
 import { parseJcamp } from './jcamp';
 import { parseLas } from './las';
@@ -9,7 +10,7 @@ import { parseSpc } from './spc';
 import { openInstrumentSignal } from './industrial';
 import { SignalError, type SignalDoc } from './types';
 
-export type SignalFormat = 'abif' | 'scf' | 'fcs' | 'jcamp' | 'spc' | 'mseed' | 'sac' | 'segy' | 'las';
+export type SignalFormat = 'abif' | 'scf' | 'fcs' | 'jcamp' | 'spc' | 'mseed' | 'sac' | 'segy' | 'las' | 'dlis';
 
 const EXT: Record<string, SignalFormat> = {
     ab1: 'abif', abi: 'abif', fsa: 'abif', scf: 'scf',
@@ -20,6 +21,7 @@ const EXT: Record<string, SignalFormat> = {
     sac: 'sac',
     segy: 'segy', sgy: 'segy',
     las: 'las',
+    dlis: 'dlis',
 };
 
 const signalFormatOf = (filename: string): SignalFormat | null => EXT[(filename.split('.').pop() ?? '').toLowerCase()] ?? null;
@@ -40,6 +42,7 @@ export function openSignal(filename: string, bytes: Uint8Array): SignalDoc {
         case 'sac': return parseSac(bytes, filename);
         case 'segy': return parseSegy(bytes, filename);
         case 'las': return parseLas(decode(bytes), filename);
+        case 'dlis': return parseDlis(bytes, filename);
         default: throw new SignalError('FORMAT', 'unknown extension');
     }
 }

@@ -41,6 +41,7 @@ describe('the file icon rules', () => {
             expect(iconRuleFor(name)?.icon, name).not.toBe(iconRuleFor('song.mp3')?.icon);
         }
         // the plain file icon: no rule at all
-        for (const name of ['plot.m', 'Greeter.m', 'ring.m2', 'a.mz', 'bank.syx', 'a.opm', 'crash.dmp']) expect(iconRuleFor(name), name).toBeNull();
+        for (const name of ['plot.m', 'Greeter.m', 'ring.m2', 'a.mz', 'bank.syx', 'a.opm']) expect(iconRuleFor(name), name).toBeNull();
+        // `.dmp` is a Windows minidump too (Q13): the developer / forensic kind gives it the config icon, not the sound one
     });
 });

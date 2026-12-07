@@ -1,8 +1,9 @@
 // NRRD (.nrrd, with the data in the file) and its detached header (.nhdr,
 // `data file:` names a file next to it). http://teem.sourceforge.net/nrrd/format.html
 //
-// Encodings: raw, gzip, ascii, hex. bzip2 is refused by name.
+// Encodings: raw, gzip, bzip2, ascii, hex.
 
+import { bunzip2 } from '../dataModel/bzip2';
 import { AbortedError, gunzipCapped } from './gzip';
 import { NiftiError } from './niftiParser';
 import {
@@ -124,6 +125,13 @@ async function decodeRegion(f: Map<string, string>, spec: RawSpec, region: Uint8
             break;
         case 'gzip': case 'gz':
             body = await gunzipCapped(body, { limit: need, isCancelled: ctx.isCancelled });
+            break;
+        case 'bzip2': case 'bz2':
+            try {
+                body = bunzip2(body, need);
+            } catch (e) {
+                throw new NiftiError('UNSUPPORTED_ENCODING', e instanceof Error ? e.message : 'bzip2');
+            }
             break;
         case 'ascii': case 'txt': case 'text': {
             const data = parseAsciiSamples(headerText(body), count);
