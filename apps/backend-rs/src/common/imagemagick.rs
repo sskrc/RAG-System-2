@@ -161,6 +161,21 @@ pub fn coder_for_extension(extension: &str) -> Option<&'static str> {
         "orf" => "orf",
         "raf" => "raf",
         "rw2" => "rw2",
+        "pef" => "pef",
+        "srw" => "srw",
+        "rwl" => "rwl",
+        "3fr" => "3fr",
+        "fff" => "fff",
+        "iiq" => "iiq",
+        "mrw" => "mrw",
+        "erf" => "erf",
+        "kdc" => "kdc",
+        "dcr" => "dcr",
+        "mef" => "mef",
+        "mos" => "mos",
+        "nrw" => "nrw",
+        "sr2" => "sr2",
+        "srf" => "srf",
         // No PostScript: ImageMagick reads it by running Ghostscript, and
         // a file put in a folder would run it as the backend
         // (security-review-2026-10-06.md SR-29).
@@ -170,10 +185,16 @@ pub fn coder_for_extension(extension: &str) -> Option<&'static str> {
 
 /// The coders that open the file by its name: OpenEXR's library opens and
 /// seeks a named file, so `exr:fd:N` reads nothing ("Unable to open file").
+/// The camera-RAW coders (LibRaw, ImageMagick's `dng` module) are the same:
+/// `nef:fd:N` fails with "Input/output error `fd:N`" at `dng.c`
+/// (ImageMagick 7.1.2-18, LibRaw 0.21.5), a named copy decodes.
 /// Such a file goes in as a copy in the converter's workspace, as the
 /// path-only decoders' do (`thumbnail::decode_jxr_primary_png`; SR-44), never
 /// as `/dev/fd/N`, which the converter user may not open again.
-const READ_BY_NAME: &[&str] = &["exr"];
+const READ_BY_NAME: &[&str] = &[
+    "exr", "dng", "arw", "cr2", "cr3", "nef", "orf", "raf", "rw2", "pef", "srw", "rwl", "3fr", "fff", "iiq", "mrw", "erf", "kdc", "dcr", "mef",
+    "mos", "nrw", "sr2", "srf",
+];
 
 /// For a coder of [`READ_BY_NAME`]: the name of the copy in the workspace,
 /// and the input naming it.

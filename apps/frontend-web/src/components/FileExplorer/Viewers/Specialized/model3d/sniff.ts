@@ -4,7 +4,7 @@
 import { CAE_MESH_SHARED_EXTENSIONS, sniffCaeMesh } from './caeSniff';
 
 const EXTENSIONS = [
-    'mqo', 'mqoz', 'x', 'md2', 'md3', 'md5mesh', 'iqm', 'b3d', 'ms3d', 'off', 'smf', 'msh', 'amf',
+    'mqo', 'mqoz', 'x', 'md2', 'md3', 'md5mesh', 'md5anim', 'iqm', 'b3d', 'ms3d', 'off', 'smf', 'msh', 'amf',
     'vtu', 'vtp', 'vti', 'vtr', 'vts', 'vtm', 'pvd', 'gii',
     'pial', 'inflated', 'smoothwm', 'sphere', 'annot', 'curv',
     'cas', 'unv', 'inp', 'bdf',

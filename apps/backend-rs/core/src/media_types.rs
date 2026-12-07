@@ -211,6 +211,7 @@ pub const FORMATS: &[ExtInfo] = &[
     video("264").convert(),
     video("265").convert(),
     model("3ds"),
+    image("3fr").photo().magick(),
     video("3g2").photo().convert(),
     video("3gp").photo().convert(),
     video("3gpp").photo().convert(),
@@ -273,6 +274,7 @@ pub const FORMATS: &[ExtInfo] = &[
     video("dv").convert(),
     video("dvr-ms").convert(),
     audio("eac3").convert(),
+    image("erf").photo().magick(),
     video("evo").convert(),
     executable("exe"),
     image("exr").photo().convert().magick().upscale().full_png(),
@@ -282,6 +284,7 @@ pub const FORMATS: &[ExtInfo] = &[
     image("farbfeld").convert(),
     model("fbx"),
     image("ff").convert(),
+    image("fff").photo().magick(),
     text("fish"),
     audio("flac").convert(),
     video("flc").convert(),
@@ -310,6 +313,7 @@ pub const FORMATS: &[ExtInfo] = &[
     text("html"),
     image("icns").photo().convert(),
     image("ico").photo().convert().browser(),
+    image("iiq").photo().magick(),
     text("ini"),
     audio("it").convert(),
     image("j2c").photo().convert().magick(),
@@ -329,6 +333,7 @@ pub const FORMATS: &[ExtInfo] = &[
     // Read by ffmpeg's libjxl: the distribution's ImageMagick has no JPEG XL coder.
     image("jxl").photo().convert().upscale().full_png(),
     image("jxr").photo().convert().upscale().full_png(),
+    image("kdc").photo().magick(),
     song("kss"),
     image("ktx").photo().convert().magick(),
     image("ktx2").photo().convert().magick(),
@@ -346,6 +351,7 @@ pub const FORMATS: &[ExtInfo] = &[
     text("markdown"),
     song("mbm"),
     text("md"),
+    image("mef").photo().magick(),
     song("mgs"),
     video("mjpeg").convert(),
     video("mjpg").convert(),
@@ -356,6 +362,7 @@ pub const FORMATS: &[ExtInfo] = &[
     song("mnd"),
     image("mng").convert(),
     audio("mod").convert(),
+    image("mos").photo().magick(),
     video("mov").photo().convert(),
     audio("mp1").convert(),
     audio("mp2").convert(),
@@ -368,10 +375,12 @@ pub const FORMATS: &[ExtInfo] = &[
     video("mpg").convert(),
     song("mpk"),
     video("mpv").convert(),
+    image("mrw").photo().magick(),
     video("mts").photo().convert(),
     video("mxf").convert(),
     image("nef").photo().convert().magick(),
     song("nrd"),
+    image("nrw").photo().magick(),
     song("nsf"),
     song("nsfe"),
     video("nsv").convert(),
@@ -396,6 +405,7 @@ pub const FORMATS: &[ExtInfo] = &[
     image("pbm").photo().convert().magick(),
     image("pcx").convert(),
     document("pdf"),
+    image("pef").photo().magick(),
     image("pfm").convert(),
     image("pgm").photo().convert().magick(),
     text("php"),
@@ -429,6 +439,7 @@ pub const FORMATS: &[ExtInfo] = &[
     text("rst"),
     document("rtf"),
     image("rw2").photo().magick(),
+    image("rwl").photo().magick(),
     audio("s3m").convert(),
     song("s98"),
     song("sap"),
@@ -442,6 +453,9 @@ pub const FORMATS: &[ExtInfo] = &[
     audio("spx").convert(),
     text("sql"),
     image("sr").convert(),
+    image("sr2").photo().magick(),
+    image("srf").photo().magick(),
+    image("srw").photo().magick(),
     model("stl"),
     image("svg").photo().convert().magick().text(),
     video("swf").convert(),
@@ -540,6 +554,9 @@ pub struct SharedExt {
 ///   is the voice when it has the format's length and every field in the range
 ///   the format gives it (`song_text::looks_like_dmp` and its three, the page's
 ///   `voiceFileSniff.ts`, fm-music-viewer-f11-2026-11-20.md).
+/// - `.dcr` is a Kodak camera RAW (a TIFF) or a Director protected movie
+///   (RIFX/XFIR; the page's viewer reads it, the server has no row for it): a photo
+///   when the file begins as a TIFF, nothing by its name.
 pub const SHARED: &[SharedExt] = &[
     SharedExt { ext: "abc", head: ABC_SNIFF_BYTES, sniff: is_abc_head, row: text("abc") },
     SharedExt { ext: "m", head: crate::song_text::PMD_HEAD_BYTES, sniff: crate::song_text::looks_like_pmd, row: song("m") },
@@ -556,7 +573,14 @@ pub const SHARED: &[SharedExt] = &[
     SharedExt { ext: "dmp", head: crate::song_text::DMP_HEAD_BYTES, sniff: crate::song_text::looks_like_dmp, row: song("dmp") },
     SharedExt { ext: "y12", head: crate::song_text::Y12_HEAD_BYTES, sniff: crate::song_text::looks_like_y12, row: song("y12") },
     SharedExt { ext: "ts", head: MPEG_TS_SNIFF_BYTES, sniff: is_mpeg_ts_head, row: video("ts").convert() },
+    SharedExt { ext: "dcr", head: 4, sniff: is_tiff_head, row: image("dcr").photo().magick() },
 ];
+
+/// A TIFF's first four bytes (`II*\0` or `MM\0*`): what a Kodak `.dcr` camera
+/// RAW is, which Director's protected movie (`.dcr`, RIFX or XFIR) is not.
+fn is_tiff_head(head: &[u8]) -> bool {
+    head.starts_with(b"II*\0") || head.starts_with(b"MM\0*")
+}
 
 /// As much as the explorer reads to choose a viewer (`PREVIEW_SNIFF_BYTES`).
 /// A score made here is headed by the request that made it (`% rag-music`

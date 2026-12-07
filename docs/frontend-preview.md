@@ -37,7 +37,7 @@
 
 対応拡張子:
 `png` `jpg` `jpeg` `jpe` `jfif` `gif` `apng` `webp` `avif` `bmp` `svg` `ico` `cur` `ani` `icns` `tif` `tiff` `heic` `heif` `jxr` `jxl` `jp2` `j2k` `j2c` `jpc` `exr` `hdr` `dds` `tga` `ktx` `ktx2` `pam` `pbm` `pgm` `pnm` `ppm` `xbm` `xpm` `psd` `psb` `xcf` `eps`
-および RAW 形式: `arw` (Sony) `cr2` `cr3` (Canon) `dng` `nef` (Nikon) `orf` (Olympus) `raf` (Fuji) `rw2` (Panasonic)
+および RAW 形式: `arw` (Sony) `cr2` `cr3` (Canon) `dng` `nef` (Nikon) `orf` (Olympus) `raf` (Fuji) `rw2` (Panasonic) `pef` (Pentax) `srw` (Samsung) `rwl` (Leica) `3fr` (Hasselblad) `fff` (Imacon) `iiq` (Phase One) `mrw` (Minolta) `erf` (Epson) `kdc` `dcr` (Kodak) `mef` (Mamiya) `mos` (Leaf) `nrw` (Nikon) `sr2` `srf` (Sony)。サーバーが ImageMagick (LibRaw) で復号して WebP/JPEG の派生を作る。`.dcr` は先頭が TIFF のときだけ (Director の `.dcr` は別のビューア)。`.x3f` (Sigma) と `.gpr` (GoPro) は ImageMagick 7.1.2 + LibRaw 0.21.5 が復号できず対象外
 
 ![画像プレビューと EXIF 表示](./assets/EXIF.gif)
 
@@ -118,7 +118,9 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 ## Office 文書・PDF
 
 Office 文書の拡張子:
-`doc` `docx` `docm` `dotx` `dotm` `xls` `xlsx` `xlsm` `xltx` `xltm` `xlsb` `ppt` `pptx` `pptm` `potx` `potm` `ppsx` `pps` `odt` `ods` `odp` `odf` `odg` `ott` `ots` `otp` `fodt` `fods` `fodp` `vsd` `vsdx` `wpd` `rtf` `csv`
+`doc` `docx` `docm` `dotx` `dotm` `xls` `xlsx` `xlsm` `xltx` `xltm` `xlsb` `ppt` `pptx` `pptm` `potx` `potm` `ppsx` `pps` `odt` `ods` `odp` `odf` `odg` `ott` `ots` `otp` `fodt` `fods` `fodp` `vsd` `vsdx` `wpd` `rtf` `csv` `wps` `wpt` `et` `ett` `dps` `dpt`
+
+WPS Office (`wps` `wpt` `et` `ett` `dps` `dpt`) も Collabora (LibreOffice) で開きます。WPS Office が書く旧式のバイナリ (Word/Excel/PowerPoint 97 互換) と Microsoft Works の `.wps` を読めます。Kingsoft 独自の旧形式 (WPS Office 2005 以前の `.wps`) は読めない場合があります。
 
 Office 文書は Collabora Online (WOPI) で開き、表示だけでなくブラウザの中で編集もできます。共有リンクから開いたときは読み取り専用です。
 
@@ -188,7 +190,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
 | 3D モデル | `glb` `gltf` `obj` `fbx` `stl` `ply` `3ds` `3mf` `usdz` `dae` `pcd` `xyz` `vtk` `wrl` `vrm` | Three.js による表示。回転/ズーム (OrbitControls)、自動回転、グリッド、同フォルダのテクスチャを自動で探す |
-| 3D モデル (追加) | `mqo` `mqoz` (Metasequoia)・`x` (DirectX テキスト形式)・`md2` (待機アニメ)・`md3` (フレーム 0)・`md5mesh` (束縛姿勢)・`iqm` `b3d` `ms3d` `off` (COFF・NOFF・色付き)・`smf` `msh` (Gmsh 2.2・4.0・4.1。ASCII・バイナリ。体積メッシュは外面、物理タグ・実体タグで色分け)・`amf` (XML か zip) | 既存の 3D ビューア (回す・拡大・頂点と面の数)。`.amf` は DSMI/ASYLUM のトラッカー音源と、`.x` `.off` `.smf` `.msh` は他の用途と重なるので、先頭の数バイトが 3D の形式のときだけ開く (`.amf` は `<?xml`・`<amf`・`PK`) |
+| 3D モデル (追加) | `mqo` `mqoz` (Metasequoia)・`x` (DirectX テキスト形式と、バイナリの `bin ` 形式。tzip/bzip の圧縮形は未対応)・`md2` (待機アニメ)・`md3` (フレーム 0)・`md5mesh` (束縛姿勢)・`md5anim` (骨組みの線を関節から親へ、フレームごとに動かして再生。面は無い。md5mesh とは別に開く)・`iqm` `b3d` `ms3d` `off` (COFF・NOFF・色付き)・`smf` `msh` (Gmsh 2.2・4.0・4.1。ASCII・バイナリ。体積メッシュは外面、物理タグ・実体タグで色分け)・`amf` (XML か zip) | 既存の 3D ビューア (回す・拡大・頂点と面の数)。`.amf` は DSMI/ASYLUM のトラッカー音源と、`.x` `.off` `.smf` `.msh` は他の用途と重なるので、先頭の数バイトが 3D の形式のときだけ開く (`.amf` は `<?xml`・`<amf`・`PK`) |
 | VTK XML | `vtu` `vtp` `vti` `vtr` `vts` `vtm` `pvd` | 3D ビューア。ascii・base64・zlib・appended の DataArray、非構造格子は外面、vti は中央断面、vtr/vts は外面。点データとセルデータをカラーマップで色付け (配列の選択と凡例)。vtm・pvd は兄弟のファイルを読む (pvd は最初の時刻) |
 | GIFTI | `gii` | 3D ビューア。POINTSET + TRIANGLE の表面、それ以外の配列 (形・曲率など) は色付け。形の無いファイル (shape/func/label のみ) は説明付きのエラー |
 | 配光 | `ies` `ldt` | 配光ビューア (極座標の C0-C180 / C90-C270 断面、ビーム角・照射角、光度表、元のテキスト) |
@@ -197,7 +199,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | CAD の B-rep | `iges` `igs` `brep` `brp` `fcstd` | STEP と同じ occt-import-js の経路 (ReadIgesFile / ReadBrepFile)。FCStd は zip の Document.xml のオブジェクトの木と `*.brp` の形を一緒に表示 (最大 64 形) |
 | モーションキャプチャ | `bvh` `amc` `c3d` | 3D で骨格 (BVH、ASF+AMC) またはマーカーの点 (C3D) を再生・一時停止・位置スライダーで動かす。AMC は同じフォルダの `.asf` を読み、無ければ関節角の表。C3D は Intel/DEC/MIPS・int16/float32。アナログのチャンネル (力板・筋電) は「マーカー / アナログ」の切り替えで曲線に (ANALOG:OFFSET / SCALE / GEN_SCALE を適用) |
 | モーションキャプチャ (OpenSim) | OpenSim TRC / MOT / STO / OSIM | `trc` `mot` `sto` `osim` | `.trc` はマーカーの点群、`.mot`/`.sto` は列を選んで曲線を重ね描き、`.osim` はモデルの剛体と関節の木。`.trc` は Vector CAN トレース、`.sto` は Stockholm 整列と共有で、OpenSim のヘッダのときだけ |
-| 3D Gaussian Splatting | `splat` `ksplat` `spz` | three.js で奥から手前に並べ替えた異方性ガウスの描画 (カメラが動いたときだけ並べ替え、40 万点まで間引く)。「点群」ボタンで簡易表示に切り替え。`.ksplat` は圧縮レベル 0 のみ、`.spz` は版 2/3 |
+| 3D Gaussian Splatting | `splat` `ksplat` `spz` | three.js で奥から手前に並べ替えた異方性ガウスの描画 (カメラが動いたときだけ並べ替え、40 万点まで間引く)。「点群」ボタンで簡易表示に切り替え。`.ksplat` は圧縮レベル 0・1・2 (バケット + 半精度。球面調和は読まない)、`.spz` は版 2/3 |
 | 文書のマークアップ | `rst` `rest` `org` `wiki` `mediawiki` `textile` `creole` `pod` `man` `1`-`9` (BSD の mdoc も) `texi` `texinfo` `docbook` `dbk` `enex` `abw` `zabw` `hwpx` | 整形した本文 + 目次 + 元のテキスト。Org は見出しを折りたため、todo/タグ付き。HTML 文字列は作らず React の木で描く (ENEX の ENML も同じ。DOMPurify は不要)。`.1`-`.9` は他の用途と重なるので、先頭に man のマクロ (`.TH` `.SH` `.PP` `.TP` など) があるときだけ開く。`.hwp` は非対応 |
 | 文献 | `bib` `ris` `enw` `nbib` `csl` | 一覧 (著者・年・題名・誌名・DOI リンク)、検索・種類・年で絞り込み、並べ替え、1 件の詳細。BibTeX の @string と LaTeX アクセント解決。`.csl` は引用様式の情報 (CSL-JSON も可) |
 | Obsidian Canvas | `canvas` | カードと線を座標どおりに配置、パン・ズーム、text カードは簡易 Markdown |
@@ -240,7 +242,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 
 | 分野 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- | --- |
-| デジタル回路 | VCD (Value Change Dump) | `vcd` | iverilog / Verilator / GHDL などの波形。スコープ別の信号ツリー、バスの値表示 (16 / 2 / 10 進・符号付き)、x / z の色分け、時間軸ズーム・パン、カーソル位置の値一覧 |
+| デジタル回路 | VCD (Value Change Dump) | `vcd` `fst` `ghw` | iverilog / Verilator / GHDL などの波形。スコープ別の信号ツリー、バスの値表示 (16 / 2 / 10 進・符号付き)、x / z の色分け、時間軸ズーム・パン、カーソル位置の値一覧。FST (GTKWave。zlib・LZ4・fastlz・二重 LZ4・gzip の包み、エイリアスの表 1・2) と GHW (GHDL。型の表・レコード・配列・列挙の名前・整数・実数) も同じ画面で開く。1 ビットは線、バスは値の帯、列挙と文字列は名前、実数は数値 |
 | 化学・構造生物 | PDB / mmCIF / 小分子 CIF / SDF / MOL / MOL2 / PQR / GRO | `pdb` `ent` `cif` `mmcif` `sdf` `mol` `mol2` `pqr` `gro` | 分子を 3D 表示 (球棒 / 空間充填 / スティック / 線)。元素・鎖・残基・B 因子の色分け、結合の自動推定、モデル / SDF レコード切替と SDF の属性、原子クリックで情報、結晶は単位格子を表示 |
 | 生命情報 | FASTA / FASTQ / GenBank | `fasta` `fa` `fna` `faa` `ffn` `frn` `fas` `fastq` `fq` `gb` `gbk` `genbank` | レコード一覧と統計 (N50 / GC / 組成 / 長さ分布)、塩基着色の配列表示、相補鎖・6 フレーム翻訳、IUPAC モチーフ検索、FASTQ の位置別品質、GenBank の特徴マップと表 |
 | 天文 | FITS | `fits` `fts` | 画像 (zscale / パーセンタイル切り、linear / log / sqrt / asinh / 平坦化、カラーマップ、キューブの面送り)、TAN の WCS で赤経・赤緯を表示、ヘッダ表、BINTABLE / TABLE |
@@ -315,8 +317,8 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 生体信号 | EDF / EDF+ / BDF | `edf` `bdf` | EEG / ECG / PSG の多チャネル波形。時間窓・振幅倍率・自動スケール、表示フィルタ (HPF / LPF / ノッチ)、EDF+ の注釈、ヘッダ表 |
 | 生体信号 (EDF と同じ波形ビューア) | BrainVision / GDF / XDF (LSL) / WFDB / ISHNE | `vhdr` `vmrk` `eeg` `gdf` `xdf` `hea` `atr` `ishne` | BrainVision はどれを開いても 3 つ (ヘッダ・マーカー・データ) を同じフォルダから探す。マーカーは注釈。`.gdf` は先頭 `GDF ` (GUESS のグラフと共有)、`.xdf` は先頭 `XDF:` (X68000 のディスクと共有)、`.atr` は語の並び (Atari のディスクと共有) で判定。WFDB は .hea が指す信号ファイルを読み、同名の .atr を注釈として重ねる |
 | 生体信号 (EDF と同じ波形ビューア) | MNE FIF / Neuroscan CNT / Axon ABF / Spike2 SMR / AcqKnowledge / Plexon PLX / NeuroExplorer NEX / EEGLAB SET+FDT / Homer NIRS / SCP-ECG / MFER / WIN | `fif` `cnt` `abf` `smr` `acq` `plx` `nex` `nex5` `set` `fdt` `nirs` `scp` `mfer` `mwf` `win` `win32` | 波形をチャンネルごとに描く。`.nex` は NEXUS の系統樹と共有で、NeuroExplorer の頭 (`NEX1`/`NEX5`) のときだけ。`.set` は MATLAB v5 (圧縮・構造体・セル込み) で、データが `.fdt` にあれば同じフォルダから読む。MAT v7.3 (HDF5) の `.set` と Spike2 64bit の `.smrx` は未対応 |
-| 音声 | サウンドバンク | `sf2` `sf3` `sfz` `dls` `gig` `nki` `nkm` `exs` | プリセット/楽器/リージョンの木・サンプル表・サンプルの波形と再生 (ループ点つき)。sf3 の Ogg は decodeAudioData。sfz は兄弟の wav を読む。`.gig` は一覧のみ。`.nki` `.nkm` `.exs` は署名と読める文字列 (サンプルのパス) |
-| 音声 | ゲーム・研究の音声 | `brstm` `bfstm` `bcstm` `adx` `hca` `acb` `awb` `wem` `bnk` `sph` `nist` `ircam` `paf` `pvf` `htk` `avr` `sd2` | PCM に復号して波形と再生 (BRSTM 系はループ点つき・DSP-ADPCM / PCM8 / PCM16)。`.hca` はヘッダのみ。`.acb` `.awb` `.bnk` は中の波形の一覧 (ADX / PCM の wem は再生)。`.htk` の特徴量はヒートマップ。`.bnk` `.acb` `.awb` `.sph` `.avr` `.paf` `.adx` は他の形式と共有で、先頭の印で判定 |
+| 音声 | サウンドバンク | `sf2` `sf3` `sfz` `dls` `gig` `nki` `nkm` `exs` | プリセット/楽器/リージョンの木・サンプル表・サンプルの波形と再生 (ループ点つき)。sf3 の Ogg は decodeAudioData。sfz は兄弟の wav を読む。`.gig` は楽器・領域・次元領域の木で、無圧縮と圧縮 (eWAV) の再生と鍵盤 (ベロシティは等分の次元だけ。エンベロープ・フィルターは反映しない)。`.nki` `.nkm` `.exs` は署名と読める文字列 (サンプルのパス) |
+| 音声 | ゲーム・研究の音声 | `brstm` `bfstm` `bcstm` `adx` `hca` `acb` `awb` `wem` `bnk` `sph` `nist` `ircam` `paf` `pvf` `htk` `avr` `sd2` | PCM に復号して波形と再生 (BRSTM 系はループ点つき・DSP-ADPCM / PCM8 / PCM16)。`.hca` は CRI HCA を復号 (鍵なし・型 1。型 56 は鍵の欄。可変ビットレートは拒否)。`.wem` の Wwise Vorbis は Ogg Vorbis に組み直して再生。`.acb` `.awb` `.bnk` は中の波形の一覧 (ADX / PCM の wem は再生)。`.htk` の特徴量はヒートマップ。`.bnk` `.acb` `.awb` `.sph` `.avr` `.paf` `.adx` は他の形式と共有で、先頭の印で判定 |
 | 音声 | インパルス応答 | `ir` `sdir` `ki` | 中身が WAVE / AIFF のとき、波形・Schroeder 減衰曲線・RT60 (T20 / T30 / EDT)・周波数特性 |
 | 音声 | 音声学の注釈 | `textgrid` `eaf` `lab` | 層ごとの時間軸表示。同名の音声が隣にあれば波形と再生、再生位置の注釈を強調。`.lab` は `start end label` の行のときだけ取る |
 | ゲーム | Godot | `tscn` `tres` `godot` `scn` | シーンはノードの木 (型・プロパティ・instance) と ext_resource / sub_resource / connection の表、`.tres` は [resource] の表、`.godot` (project.godot) は節ごとの表、元のテキストに切り替え。`.scn` (バイナリ) は RSCC (zstd / zlib / gzip / FastLZ) を展開して、ノードの木・ext/sub resource・接続を (`.res` と バイナリの `.tres` も同じ読み手で読めるが、拡張子 `res` は共有なので足していない) |
@@ -325,7 +327,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | ゲーム | Source / Quake | `bsp` `mdl` `vtf` | BSP (Quake 29・Half-Life 30・Source VBSP) は辺を three.js のワイヤーフレームで、エンティティの一覧。Quake 3 (IBSP) は頂点の点群。`.mdl` は先頭が `IDPO` の Quake モデルだけ (Vensim と共有、vensim の行より前で判定)。VTF は主な形式を復号して最大のミップを表示 |
 | ゲーム | Valve マテリアル・ROM パッチ・TAS / デモ・仮想マシン | `vmt` `ips` `bps` `ups` `xdelta` `vcdiff` `ppf` `fm2` `bk2` `smv` `vbm` `m64` `lmp` `ovf` `ova` `vmx` `vbox` `vhdx` | VMT は KeyValues の整形。パッチは記録の表・CRC32 (適用はしない)。TAS は 1 番目のコントローラーのボタンの押下を時系列の帯で。`.lmp` は Doom デモのヘッダ。OVF / OVA / VMX / VirtualBox はハード・ディスク・NIC の表、VHDX はヘッダとメタデータだけ |
 | ゲーム | Minecraft | `nbt` `schem` `schematic` `litematic` `mca` | NBT の木 (gzip / zlib)。schem・schematic・litematic はブロックを three.js の箱で、色は名前から。`.mca` は 32x32 のチャンクの格子から選び、そのチャンクの NBT の木 |
-| ゲーム | ファンタジーコンソール | `p8` `p8.png` `tic` | PICO-8: コード・スプライトシート・マップ・ラベル。`.p8.png` は画像と下位 2bit から取り出したコード (画像の種類にも入れてあり、サムネイルは画像のまま)。TIC-80: チャンクの一覧・コード・タイルとスプライトのシート・マップ・パレット |
+| ゲーム | ファンタジーコンソール | `p8` `p8.png` `tic` | PICO-8: コード・スプライトシート・マップ・ラベル。`.p8.png` は画像と下位 2bit から取り出したコード (新しい圧縮 pxa も展開) (画像の種類にも入れてあり、サムネイルは画像のまま)。TIC-80: チャンクの一覧・コード・タイルとスプライトのシート・マップ・パレット |
 | ゲーム | レトロのディスク・テープ | `d64` `t64` `adf` `st` `msa` `d88` `fdi` `hdm` `dim` `xdf` `atr` | ディレクトリの一覧: C64・Amiga OFS/FFS・Atari ST / MSA / PC-98 / X68000 は FAT12 / Human68k・Atari 8bit は Atari DOS 2。`.xdf` `.atr` は生体信号 (edf) と共有で、ブートセクタの印で判定 |
 | ゲーム | Unreal Engine | `uasset` `umap` `uproject` `uplugin` | パッケージ: 概要 (エンジンの版・フラグ)・エディタが埋めたサムネイル (クック済みには無い)・エクスポートとインポートの表・名前の表。プロジェクトとプラグイン: モジュールとプラグインの表 |
 | ゲーム | Unity | `unitypackage` `unity3d` `assets` `bundle` `ab` | パッケージ: gzip + tar をストリームで読み、`pathname` と `preview.png` だけ取ってパスの一覧とプレビュー画像 (先頭 192 MiB まで)。UnityFS: ファイルとブロックの一覧 (一覧の圧縮は無圧縮・LZ4・LZMA)。シリアライズ済みファイル: ヘッダ (版・プラットフォーム) |
@@ -421,7 +423,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | トレース | `traceevents` | トレースイベント (Chrome の trace JSON) の先頭 100 件を、時刻順のフローで表示 |
 | GEDCOM | `.ged` `.gedcom` `.gedx` | 人物の一覧と検索・詳細 (出来事の日付と場所・出典・メモ・家族)・選んだ人の祖先と子孫の家系図 (SVG)。UTF-8/UTF-16/ANSEL (主要な文字)/Shift_JIS。`.gedx` は zip 内の XML (GEDCOM X) |
 | OuDia | `.oud` `.oud2` | 駅・列車種別・ダイヤごとの下り/上りの時刻表 (30 本ずつのページ)、ダイヤグラム (横が時刻・縦が駅、種別ごとにファイルの線の色・線種・太さ)。oud は Shift_JIS、oud2 は UTF-8 |
-| 刺繍 | `.dst` `.exp` `.jef` `.sew` `.xxx` `.pes` `.pec` `.vp3` | 針目を糸の色で canvas に描く、縫い進みのスライダー、針数・色替え・ジャンプ・糸切り・寸法 |
+| 刺繍 | `.dst` `.exp` `.jef` `.sew` `.xxx` `.pes` `.pec` `.vp3` `.hus` `.vip` | 針目を糸の色で canvas に描く、縫い進みのスライダー、針数・色替え・ジャンプ・糸切り・寸法。`.hus` `.vip` (Husqvarna Viking) は 3 本の LZH 圧縮ストリーム (VIP は色表を鍵で戻す) |
 | レシピ | `.cook` `.mmf` `.mx2` `.recipe` | 材料 (倍率で量が変わる)・手順・道具・メタデータ。`.mmf` は Meal-Master と読めるときだけ、`.recipe` は schema.org Recipe の JSON だけ |
 | 会計 | `.ofx` `.qfx` `.qif` `.mt940` `.camt` `.beancount` `.gnucash` | 取引の表 (日付・相手・摘要・金額・残高)、残高の推移の折れ線、月ごとの入出金 |
 | 旧予定表・LDIF | `.vcs` `.vnt` `.ldif` | vCalendar 1.0 の予定・ToDo・メモ (quoted-printable と文字コードを解く)。LDIF は DN の木と属性の表 |
@@ -434,9 +436,9 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | Live / Motion Photo | `.livp` `.mvimg` | 静止画と動画の切り替え (HEIC はブラウザ次第) |
 | NES タイル | `.chr` `.nam` `.pal` (192/1536 B) | タイルシート (パレット切替)・ネームテーブル (隣の .chr/.pal で描く)・システムパレット |
 | 3D LUT | `.cube` (LUT_*_SIZE) `.3dl` `.csp` `.look` | 色相環とランプに当てた前後・グレー軸の曲線 |
-| 光造形スライス | `.sl1` `.sl1s` `.ctb` `.cbddlp` `.bgcode` | 層スライダー (RLE 復号)・プレビュー・設定。bgcode はサムネイルとメタデータ (G-code 本体は描かない) |
+| 光造形スライス | `.sl1` `.sl1s` `.ctb` `.cbddlp` `.bgcode` `.goo` `.pwmo` `.pwmx` `.pwms` `.pwma` `.pwmb` | 層スライダー (RLE 復号)・プレビュー・設定。bgcode はサムネイルとメタデータ (G-code 本体は描かない)。`.goo` (Elegoo/Anycubic) は 2 枚のプレビューとヘッダ。`.ctb` は暗号鍵がヘッダにある v3 以降も復号 (AES の 0x12fd0107 は情報だけ)。Anycubic `.pwm*` は版 1〜518 の層 (pw0)。pws 形式の層は情報のみ |
 | ChordPro | `.chordpro` `.cho` `.crd` | 歌詞の上にコードを載せた整形表示、{title} {key} {comment} {start_of_chorus} などの指示、移調 (半音ずつ、シャープ/フラット切替)、元のテキスト |
-| 音ゲー譜面 | `.bms` `.bme` `.bml` `.pms` `.bmson` `.sm` `.ssc` `.tja` `.sus` `.usc` `.chart` | レーンにノーツを描いた譜面 (縦スクロール。TJA は横の太鼓の譜面)。譜面 (難易度) の選択、ノーツ数・ロング・地雷・BPM 変化・長さ、ヘッダの表。音は鳴らさない。`.sm` `.sus` `.usc` `.chart` は先頭で判定 |
+| 音ゲー譜面 | `.bms` `.bme` `.bml` `.pms` `.bmson` `.sm` `.ssc` `.tja` `.sus` `.usc` `.chart` | レーンにノーツを描いた譜面 (縦スクロール。TJA は横の太鼓の譜面)。譜面 (難易度) の選択、ノーツ数・ロング・地雷・BPM 変化・長さ、ヘッダの表。音は鳴らさない。`.sm` `.sus` `.usc` `.chart` は先頭で判定。BMS の `#RANDOM`/`#IF`/`#ELSEIF`/`#ELSE`/`#ENDIF` の入れ子を扱い、分岐の目 (1..n) を選べる |
 | 楽譜の表 | `.krn` `.mml` | Humdrum kern は spine を列にした格子、MML はチャンネルごとの表。どちらも音符をピアノロールにする (楽譜の描画はしない) |
 | CD+G | `.cdg` | 24 バイトのパケットを解いた 300x216 の画面を 300 パケット/秒で再生。同名の .mp3 .ogg .wav .flac .m4a .opus が兄弟にあれば同時に再生 |
 | 字幕 | `.scc` `.mcc` `.ttml` `.dfxp` `.smi` `.sbv` `.sub` `.idx` `.sup` `.kar` | テキストの字幕は SRT にして既存の字幕ビューアで表示。`.kar` は歌詞を時刻つきで並べる。`.idx` は時刻と位置の表、`.sup` (PGS) は画像の字幕を時刻ごとに描く。`.smi` `.sub` `.idx` `.sup` は先頭で判定 |
@@ -488,7 +490,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | ロボットのプログラム | `.jbi` `.src` `.mod` `.ls` | 命令の一覧と教示点の表、直交座標の点があれば軌跡を XY・XZ の図で (Yaskawa INFORM・KUKA KRL・ABB RAPID・FANUC TP) |
 | ROS bag | `.bag` | ROS 1 (形式 2.0) の索引だけを読み、トピック・型・件数・頻度・時間幅・メッセージの定義 (チャンクは読まない) |
 | XTCE | `.xtce` `.ccsds` | パラメータ・型・パケットのコンテナ・コマンドの表 (`.ccsds` は根が SpaceSystem のときだけ) |
-| オシロスコープ | `.isf` `.trc` `.bin` | Tektronix ISF・LeCroy `.trc`・Keysight/Agilent `.bin` の波形を SignalPlot の折れ線で (`.trc` は CAN・OpenSim、`.bin` は ROM と、頭の印で分ける) |
+| オシロスコープ | `.isf` `.trc` `.bin` `.wfm` | Tektronix ISF・LeCroy `.trc`・Keysight/Agilent `.bin` の波形を SignalPlot の折れ線で (`.trc` は CAN・OpenSim、`.bin` は ROM と、頭の印で分ける)。Tektronix `.wfm` (WFM#001〜003、FastFrame は枠ごと、IQ は I と Q、デジタルは線ごと) と Rigol DS1000D/E/Z の `.wfm` (DS2000 以降・DHO は頭の印が合わず断る) |
 | MDF | `.mf4` `.mdf` `.dat` | ASAM MDF 4 (DT・DZ・DL、合成チャンネル、未完了の `UnFinMF`) と MDF 3 のチャンネルを時間軸の折れ線で (SignalPlot) |
 | MediBang Paint | `.mdp` | 層の一覧 (表示切り替え) と合成した絵。zlib/Snappy/FastLZ のタイル |
 | JBIG1・CCITT FAX | `.jbg` `.jbig` `.bie` `.g3` `.g4` `.fax` | 画像に復号して表示 (JBIG は全解像度の段、FAX は幅と方式を自動判定) |

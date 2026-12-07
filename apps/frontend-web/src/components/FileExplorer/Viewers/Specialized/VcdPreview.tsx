@@ -10,6 +10,8 @@ import {
     VcdError, VcdParser, countVars, varPath,
     type VcdFile, type VcdScope, type VcdVar,
 } from './vcd/vcdParser';
+import { parseFst, looksLikeFst } from './vcd/fst';
+import { parseGhw, looksLikeGhw } from './vcd/ghw';
 import { formatTime, formatTimescale, rowValues, rowWindow, type Radix } from './vcd/vcdFormat';
 import { ROW_H, RULER_H, drawWaves, snapTime, type DrawRow } from './vcd/vcdDraw';
 import styles from './VcdPreview.module.css';
@@ -30,6 +32,8 @@ interface VcdPreviewProps {
 
 /** Bytes of text decoded at most; the rest of a bigger dump is dropped with a note. */
 const MAX_BYTES = 128 * 1024 * 1024;
+/** Largest binary dump (FST, GHW) read whole; a dump this big is already past what a tab can hold. */
+const MAX_BINARY_BYTES = 768 * 1024 * 1024;
 const DEFAULT_SIGNALS = 20;
 const MAX_VISIBLE = 1000;
 const MAX_TREE_VARS = 500;
@@ -103,18 +107,27 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                     return;
                 }
                 if (cancelled) return;
-                // Binary content under a .vcd name (a disc image, say) is not a dump.
+                // Binary content under a .vcd name (a disc image, say) is not a dump; an FST or GHW file is one.
                 const head = bytes.subarray(0, 4096);
-                if (head.includes(0)) throw new VcdError('NOT_VCD');
-                const cut = bytes.byteLength > MAX_BYTES;
-                const text = new TextDecoder().decode(cut ? bytes.subarray(0, MAX_BYTES) : bytes);
-                const parser = new VcdParser(text);
-                while (!parser.step()) {
-                    setProgress(parser.progress);
+                const binary = looksLikeFst(head) ? parseFst : looksLikeGhw(head) ? parseGhw : null;
+                if (!binary && head.includes(0)) throw new VcdError('NOT_VCD');
+                if (binary && bytes.byteLength > MAX_BINARY_BYTES) throw new VcdError('BAD_HEADER', 'file too large');
+                const cut = !binary && bytes.byteLength > MAX_BYTES;
+                let f: VcdFile;
+                if (binary) {
                     await nextFrame();
                     if (cancelled) return;
+                    f = binary(bytes);
+                } else {
+                    const text = new TextDecoder().decode(cut ? bytes.subarray(0, MAX_BYTES) : bytes);
+                    const parser = new VcdParser(text);
+                    while (!parser.step()) {
+                        setProgress(parser.progress);
+                        await nextFrame();
+                        if (cancelled) return;
+                    }
+                    f = parser.file;
                 }
-                const f = parser.file;
                 setFile(f);
                 setBytesCut(cut);
                 setVisible(f.vars.slice(0, DEFAULT_SIGNALS).map(v => v.index));
@@ -124,7 +137,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                 setLoading(false);
             } catch (e) {
                 if (cancelled) return;
-                if (e instanceof VcdError) setError({ code: e.code === 'NO_SIGNALS' ? 'NO_SIGNALS' : 'NOT_VCD' });
+                if (e instanceof VcdError) setError(e.code === 'NO_SIGNALS' ? { code: 'NO_SIGNALS' } : e.code === 'BAD_HEADER' ? { code: 'PARSE', detail: e.message } : { code: 'NOT_VCD' });
                 else setError({ code: 'PARSE', detail: e instanceof Error ? e.message : String(e) });
                 setLoading(false);
             }

@@ -784,7 +784,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'signalPlot',
         extensions: fromKinds('signalSanger', 'signalFcs', 'signalJcamp', 'signalSpc', 'signalSeismic', 'signalWellLog', 'signalInstrument'),
         test: (name) => utils.isSignalPlotFile(name),
-        sniff: { extensions: ['spc', 'las', 'isf', 'mf4', 'mdf', 'dat', 'trc', 'bin'], test: (head, name) => isGramsSpc(head, name) || isLasWellLog(head, name) || isInstrumentSignal(head, name) },
+        sniff: { extensions: ['spc', 'las', 'isf', 'mf4', 'mdf', 'dat', 'trc', 'bin', 'wfm'], test: (head, name) => isGramsSpc(head, name) || isLasWellLog(head, name) || isInstrumentSignal(head, name) },
         component: SignalPlotPreview,
     }),
     defineViewer({

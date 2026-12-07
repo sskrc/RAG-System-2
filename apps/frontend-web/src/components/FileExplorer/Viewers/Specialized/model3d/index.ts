@@ -9,6 +9,7 @@ import { parseGmsh } from './gmsh';
 import { parseIqm } from './iqm';
 import { parseMd3 } from './md3';
 import { parseMd5Mesh } from './md5';
+import { parseMd5Anim } from './md5anim';
 import { parseMqo } from './mqo';
 import { parseMs3d } from './ms3d';
 import { parseOff, parseSmf } from './off';
@@ -45,6 +46,7 @@ export async function loadModel3d(ext: string, buffer: ArrayBuffer, ctx: Model3d
         }
         case 'md3': return { object: parseMd3(buffer) };
         case 'md5mesh': return { object: parseMd5Mesh(asText(buffer)) };
+        case 'md5anim': return parseMd5Anim(asText(buffer));
         case 'iqm': return { object: parseIqm(buffer) };
         case 'b3d': return { object: parseB3d(buffer) };
         case 'ms3d': return { object: parseMs3d(buffer) };

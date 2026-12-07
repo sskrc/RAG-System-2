@@ -2,14 +2,17 @@
  * Audiokinetic Wwise: `.wem` (a RIFF/WAVE whose codec is PCM (tag 0x0001 or 0xFFFE), Wwise IMA ADPCM
  * (0x0002 / 0x0069, not the Microsoft ADPCM those tags mean in a plain .wav), or Wwise's own
  * Vorbis / Opus) and `.bnk` (a sound bank: `BKHD` header, `DIDX` + `DATA` embedded wems,
- * `HIRC` object hierarchy). Vorbis and Opus are described, not decoded.
+ * `HIRC` object hierarchy). Vorbis is rebuilt into Ogg Vorbis and decoded by the browser
+ * (wwiseVorbis.ts); Opus and IMA ADPCM are described, not decoded.
  */
 
 import { FormatError, Rd, startsWithTag, MAX_ITEMS } from './bytes';
 import type { ContainerItem, DecodedAudio } from './decoded';
+import { checkSize, decodeWithWebAudio, type PcmClip } from './pcm';
 import { codecName, decodeWav, parseFmt, riffChunks } from './wav';
+import { wemLoop, wemOggCandidates } from './wwiseVorbis';
 
-interface WemInfo { codec: string; tag: number; rate: number; channels: number; frames: number | null; playable: boolean }
+interface WemInfo { codec: string; tag: number; rate: number; channels: number; frames: number | null; playable: boolean; vorbis: boolean }
 
 function wemInfo(bytes: Uint8Array): WemInfo {
     if (!startsWithTag(bytes, 'RIFF') || !startsWithTag(bytes, 'WAVE', 8)) throw new FormatError('not a WEM');
@@ -34,15 +37,39 @@ function wemInfo(bytes: Uint8Array): WemInfo {
     }
     return {
         codec: fmt.tag === 2 || fmt.tag === 0x69 ? 'Wwise IMA ADPCM' : codecName(fmt.tag), tag: fmt.tag, rate: fmt.sampleRate, channels: fmt.channels, frames,
-        playable: pcm,
+        playable: pcm, vorbis: fmt.tag === 0xffff,
     };
+}
+
+/**
+ * Wwise Vorbis to PCM: the stream is rebuilt as Ogg Vorbis in more than one way (which codebook
+ * library, whether the packets were modified) and the first rebuild the browser's decoder accepts wins.
+ */
+async function decodeWemVorbis(bytes: Uint8Array): Promise<PcmClip> {
+    let lastError: unknown = new FormatError('no decodable rebuild');
+    for await (const ogg of wemOggCandidates(bytes)) {
+        try {
+            const clip = await decodeWithWebAudio(ogg);
+            checkSize(clip.channels[0]?.length ?? 0, clip.channels.length);
+            const loop = wemLoop(bytes);
+            if (loop) {
+                // The browser resamples to its own rate; the loop points follow.
+                const k = clip.sampleRate / loop.sampleRate;
+                clip.loopStart = Math.round(loop.start * k);
+                clip.loopEnd = Math.round(loop.end * k);
+            }
+            return clip;
+        } catch (e) { lastError = e; }
+    }
+    throw lastError;
 }
 
 export function describeWem(bytes: Uint8Array): DecodedAudio {
     const w = wemInfo(bytes);
     const info: [string, string][] = [['codec', w.codec], ['sampleRate', `${w.rate} Hz`], ['channels', String(w.channels)]];
     if (w.frames !== null) info.push(['frames', String(w.frames)]);
-    if (!w.playable) return { format: 'Wwise WEM', info, notes: ['wwiseVorbis'] };
+    if (w.vorbis) return { format: 'Wwise WEM', info, loadClip: () => decodeWemVorbis(bytes), notes: ['wwiseVorbisRebuilt'] };
+    if (!w.playable) return { format: 'Wwise WEM', info, notes: ['wwiseNotDecoded'] };
     return { format: 'Wwise WEM', info, clip: decodeWav(bytes).clip, notes: [] };
 }
 
@@ -79,7 +106,8 @@ export function describeBnk(bytes: Uint8Array): DecodedAudio {
                 const w = wemInfo(part);
                 items.push({
                     id: String(id), name: String(id), codec: w.codec, sampleRate: w.rate, channels: w.channels, size: part.length,
-                    seconds: w.frames !== null ? w.frames / w.rate : null, decode: w.playable ? () => decodeWav(part).clip : undefined,
+                    seconds: w.frames !== null ? w.frames / w.rate : null,
+                    decode: w.playable ? () => decodeWav(part).clip : w.vorbis ? () => decodeWemVorbis(part) : undefined,
                 });
             } catch {
                 items.push({ id: String(id), name: String(id), codec: '?', sampleRate: 0, channels: 0, seconds: null, size: part.length });

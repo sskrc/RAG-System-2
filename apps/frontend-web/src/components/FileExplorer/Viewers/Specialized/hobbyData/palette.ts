@@ -48,7 +48,15 @@ const SEW_CHART: ReadonlyArray<string | null> = [
     '#f88040', '#ffe505', '#fa7a7a', '#6be000', '#386cae', '#d0bab0', '#e3be81',
 ];
 
-export const CHARTS = { pec: PEC_CHART, jef: JEF_CHART, sew: SEW_CHART } as const;
+/** Husqvarna Viking HUS: the machine's 29-colour chart, in file order. */
+const HUS_CHART: ReadonlyArray<string | null> = [
+    '#000000', '#0000e7', '#00c600', '#ff0000', '#840084', '#ffff00', '#848484', '#8484e7',
+    '#00ff84', '#ff7b31', '#ff8ca5', '#845200', '#ffffff', '#000084', '#008400', '#7b0000',
+    '#ff6384', '#522952', '#ff00ff', '#ffde00', '#ffff9c', '#525252', '#d6d6d6', '#ff5208',
+    '#ff9c5a', '#ff52b5', '#ffc6de', '#523100', '#b5a584',
+];
+
+export const CHARTS = { pec: PEC_CHART, jef: JEF_CHART, sew: SEW_CHART, hus: HUS_CHART } as const;
 
 /** Used for formats without colours: each colour change moves to the next. */
 export const DEFAULT_THREADS: ReadonlyArray<string> = [

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AudioLines } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
@@ -9,7 +9,7 @@ import { ClipPlayer } from './audioExtra/ClipPlayer';
 import { useHeadBytes } from './audioExtra/useHeadBytes';
 import { fmtSeconds, type DecodedAudio, type FeatureMatrix, type RawOptions } from './audioExtra/decoded';
 import { decodeNintendoStream } from './audioExtra/nintendo';
-import { decodeAdxFile, describeAcb, describeAwb, describeHca } from './audioExtra/cri';
+import { decodeAdxFile, describeAcb, describeAwb, describeHca, parseHcaKey } from './audioExtra/cri';
 import { describeBnk, describeWem } from './audioExtra/wwise';
 import { decodeResearchAudio } from './audioExtra/research';
 import { heatColor } from './audioExtra/palette';
@@ -18,8 +18,8 @@ import styles from './GameAudioPreview.module.css';
 
 // Audio that the browser cannot play on its own, decoded here to PCM: Nintendo streams (BRSTM,
 // BCSTM, BFSTM), CRI ADX, Wwise wem, and the research formats (SPHERE, IRCAM, PARIS, PVF, AVR,
-// SD2, HTK). Containers (AWB, ACB, BNK) list what they hold and play what this can decode; HCA
-// shows its header; HTK parameter files are drawn as a heat map.
+// SD2, HTK), and CRI HCA (a keyed one asks for its key). Containers (AWB, ACB, BNK) list what they
+// hold and play what this can decode; HTK parameter files are drawn as a heat map.
 
 interface GameAudioPreviewProps {
     fileUuid: string;
@@ -35,9 +35,9 @@ function decodeByExt(bytes: Uint8Array, ext: string, raw: RawOptions): DecodedAu
     switch (ext) {
         case 'brstm': case 'bcstm': case 'bfstm': return decodeNintendoStream(bytes, ext);
         case 'adx': return decodeAdxFile(bytes);
-        case 'hca': return describeHca(bytes);
-        case 'awb': return describeAwb(bytes);
-        case 'acb': return describeAcb(bytes);
+        case 'hca': return describeHca(bytes, parseHcaKey(raw.hcaKey));
+        case 'awb': return describeAwb(bytes, parseHcaKey(raw.hcaKey));
+        case 'acb': return describeAcb(bytes, parseHcaKey(raw.hcaKey));
         case 'wem': return describeWem(bytes);
         case 'bnk': return describeBnk(bytes);
         default: return decodeResearchAudio(bytes, ext, raw);
@@ -45,6 +45,21 @@ function decodeByExt(bytes: Uint8Array, ext: string, raw: RawOptions): DecodedAu
 }
 
 const MAX_HEAT_ROWS = 160;
+
+/** Runs a decode that may finish later (the browser's own decoder is involved); null until it has answered. */
+function useClip(load: (() => PcmClip | Promise<PcmClip>) | undefined): { load: unknown; clip?: PcmClip; error?: string } | null {
+    const [state, setState] = useState<{ load: unknown; clip?: PcmClip; error?: string } | null>(null);
+    useEffect(() => {
+        if (!load) return;
+        let cancelled = false;
+        Promise.resolve().then(load).then(
+            clip => { if (!cancelled) setState({ load, clip }); },
+            (e: unknown) => { if (!cancelled) setState({ load, error: e instanceof Error ? e.message : String(e) }); },
+        );
+        return () => { cancelled = true; };
+    }, [load]);
+    return load && state?.load === load ? state : null;
+}
 
 /** Frames across, dimensions up; the scale runs between the 2nd and 98th percentile so one outlier does not wash it out. */
 function useHeatDraw(m: FeatureMatrix) {
@@ -76,6 +91,21 @@ const Heat: React.FC<{ matrix: FeatureMatrix }> = ({ matrix }) => {
     return <ChartCanvas draw={draw} label={t('preview.audioExtra.featureMap')} shape="chart" />;
 };
 
+/** The key of a keyed HCA (also for the waves of an AWB / ACB): typed, then applied with Enter or the button. */
+const HcaKeyField: React.FC<{ value: string; onApply: (key: string) => void }> = ({ value, onApply }) => {
+    const { t } = useTranslation();
+    const [text, setText] = useState(value);
+    return (
+        <form className={styles.rawBar} onSubmit={e => { e.preventDefault(); onApply(text.trim()); }}>
+            <label className={styles.rawField}>
+                {t('preview.audioExtra.hcaKey')}
+                <input className="vw-field" value={text} spellCheck={false} placeholder="0x0123456789ABCDEF" onChange={e => setText(e.target.value)} />
+            </label>
+            <button type="submit" className="ui-tab-btn is-active">{t('preview.audioExtra.hcaKeyApply')}</button>
+        </form>
+    );
+};
+
 const Inner: React.FC<GameAudioPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const urls = useFileUrls({ shareToken });
@@ -91,10 +121,8 @@ const Inner: React.FC<GameAudioPreviewProps> = ({ fileUuid, filename, shareToken
     const audio = decoded.audio ?? null;
 
     const item = audio?.items?.find(i => i.id === itemId) ?? null;
-    const itemClip = useMemo<{ clip?: PcmClip; error?: string } | null>(() => {
-        if (!item?.decode) return null;
-        try { return { clip: item.decode() }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
-    }, [item]);
+    const itemClip = useClip(item?.decode);
+    const wholeClip = useClip(audio?.loadClip);
 
     const kv = useCallback((rows: [string, string][]) => (
         <div className={`vw-kv ${styles.kv}`}>
@@ -107,7 +135,7 @@ const Inner: React.FC<GameAudioPreviewProps> = ({ fileUuid, filename, shareToken
         </div>
     ), [t]);
 
-    const clip = audio?.clip ?? itemClip?.clip ?? null;
+    const clip = audio?.clip ?? wholeClip?.clip ?? itemClip?.clip ?? null;
     return (
         <div className="vw-shell">
             <div className="vw-bar vw-bar--wrap">
@@ -121,6 +149,7 @@ const Inner: React.FC<GameAudioPreviewProps> = ({ fileUuid, filename, shareToken
                 <div className={`vw-scroll ${styles.body}`}>
                     {audio.notes.map(n => <div key={n} className="vw-note">{t(`preview.audioExtra.note.${n}`)}</div>)}
                     {head?.truncated && <div className="vw-note">{t('preview.audioExtra.note.truncated')}</div>}
+                    {(ext === 'hca' || ext === 'awb' || ext === 'acb') && <HcaKeyField value={raw.hcaKey ?? ''} onApply={k => setRaw({ ...raw, hcaKey: k })} />}
                     {ext === 'sd2' && (
                         <div className={styles.rawBar}>
                             <label className={styles.rawField}>
@@ -138,10 +167,11 @@ const Inner: React.FC<GameAudioPreviewProps> = ({ fileUuid, filename, shareToken
                             </label>
                         </div>
                     )}
-                    {clip && <ClipPlayer key={`${itemId ?? ''}|${raw.rate ?? ''}|${raw.channels ?? ''}`} clip={clip} />}
+                    {clip && <ClipPlayer key={`${itemId ?? ''}|${raw.rate ?? ''}|${raw.channels ?? ''}|${raw.hcaKey ?? ''}`} clip={clip} />}
                     {audio.features && <Heat matrix={audio.features} />}
                     {kv(audio.info)}
-                    {itemClip?.error && <div className="vw-note">{t('preview.audioExtra.decodeFailed', { detail: itemClip.error })}</div>}
+                    {(itemClip?.error ?? wholeClip?.error) && <div className="vw-note">{t('preview.audioExtra.decodeFailed', { detail: itemClip?.error ?? wholeClip?.error })}</div>}
+                    {((audio.loadClip && !wholeClip) || (item?.decode && !itemClip)) && <div className="vw-note">{t('preview.audioExtra.decoding')}</div>}
                     {audio.items && (
                         <table className="vw-table vw-table--numeric">
                             <thead>

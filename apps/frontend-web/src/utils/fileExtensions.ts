@@ -84,6 +84,8 @@ export const FILE_KIND_EXTENSIONS = {
         'psb', 'psd', 'raf', 'rw2', 'svg', 'tga', 'tif', 'tiff', 'wdp', 'webp', 'xbm', 'xcf', 'xpm',
         // A PICO-8 cartridge is a PNG: `fantasyConsole` owns the suffix, so the name must also stay an image.
         'p8.png',
+        // S1b: camera RAW the server decodes with ImageMagick (LibRaw). `.dcr` is also a Director file (`projectTree`, sniffed first).
+        '3fr', 'dcr', 'erf', 'fff', 'iiq', 'kdc', 'mef', 'mos', 'mrw', 'nrw', 'pef', 'rwl', 'sr2', 'srf', 'srw',
     ],
     // Formats whose EXIF Orientation tag can be rewritten via exiftool — keep in sync
     // with the rows marked `rotate()` in apps/backend-rs/core/src/media_types.rs.
@@ -137,7 +139,7 @@ export const FILE_KIND_EXTENSIONS = {
         'pial', 'inflated', 'smoothwm', 'sphere', 'annot', 'curv',
         // P7a: `.amf` is a tracker module too (`trackerAudio`), so its 3D row is `amf3d` in the Registry; `.x`, `.off`, `.smf` and `.msh` are sniffed there.
         'mqo', 'mqoz', 'x', 'md2', 'md3', 'md5mesh', 'iqm', 'b3d', 'ms3d', 'off', 'smf', 'msh',
-        'vtu', 'vtp', 'vti', 'vtr', 'vts', 'vtm', 'pvd', 'gii',
+        'vtu', 'vtp', 'vti', 'vtr', 'vts', 'vtm', 'pvd', 'gii', 'md5anim',
         // Q5: finite-element meshes; shared with other tools, the 3D sniff takes them by their head.
         'cas', 'unv', 'inp', 'bdf',
     ],
@@ -283,7 +285,7 @@ export const FILE_KIND_EXTENSIONS = {
     // a file none of them takes opens as text.
     edaSchematic: ['sch', 'sym', 'lib', 'net', 'brd', 'lbr'],
     // Value Change Dump: the waveform every Verilog / VHDL simulator writes.
-    vcd: ['vcd'],
+    vcd: ['vcd', 'fst', 'ghw'],
     // Atomic coordinates. `.pdb` is also a Microsoft debug-symbol file and the
     // viewer sniffs for that; `.xyz` stays with the point clouds in `threeD`.
     molecule: ['pdb', 'ent', 'cif', 'mmcif', 'sdf', 'mol', 'mol2', 'pqr', 'gro', 'vasp', 'poscar', 'contcar', 'xdatcar', 'xsf', 'axsf', 'pw'],
@@ -355,7 +357,7 @@ export const FILE_KIND_EXTENSIONS = {
     // P19b: hobby data. `.mmf` (also Yamaha SMAF), `.cp` and `.recipe` are shared; the viewer sniffs.
     genealogy: ['ged', 'gedcom', 'gedx'],
     timetable: ['oud', 'oud2'],
-    embroidery: ['dst', 'exp', 'jef', 'sew', 'xxx', 'pes', 'pec', 'vp3'],
+    embroidery: ['dst', 'exp', 'jef', 'sew', 'xxx', 'pes', 'pec', 'vp3', 'hus', 'vip'],
     hobbyData: [
         'cook', 'mmf', 'mx2', 'recipe', 'ofx', 'qfx', 'qif', 'mt940', 'camt', 'beancount', 'gnucash',
         'vcs', 'vnt', 'ldif', 'fold', 'cp', 'oxs',
@@ -379,7 +381,7 @@ export const FILE_KIND_EXTENSIONS = {
     // Q8: EDA, PLC, robot, Simulink, Modelica, ROS bag and XTCE documents. `.mod` (tracker), `.mdl` (Vensim, Half-Life), `.mo` (gettext), `.src`, `.ls`, `.bag`, `.ccsds` are shared: the registry's sniff takes them when the head is this family's.
     industrial: ['schdoc', 'pcbdoc', 'prjpcb', 'intlib', 'bag', 'l5x', 'l5k', 'plcopen', 'jbi', 'src', 'mod', 'ls', 'slx', 'mdl', 'mo', 'xtce', 'ccsds'],
     // Q8: oscilloscope captures and ASAM MDF logs, drawn by the SignalPlot viewer. `.mdf` `.dat` `.trc` `.bin` are shared (an archive, a binary, a CAN or OpenSim trace, a ROM): the sniff decides.
-    signalInstrument: ['isf', 'mf4', 'mdf', 'dat', 'trc', 'bin'],
+    signalInstrument: ['isf', 'mf4', 'mdf', 'dat', 'trc', 'bin', 'wfm'],
     // Q9: still-image formats of fax, JBIG, MNG/JNG, MediBang and IVF (`.mng` is also in the media list: this viewer takes it first).
     mediaImage2: ['mdp', 'jbg', 'jbig', 'bie', 'g3', 'g4', 'fax', 'mng', 'jng', 'ivf'],
     // Q9: brush tips. `.gbr` is also a Gerber layer: the head decides.
@@ -407,7 +409,7 @@ export const FILE_KIND_EXTENSIONS = {
     livePhoto: ['livp', 'mvimg'],
     tileGraphics: ['chr', 'nam', 'pal'],
     lut: ['cube', '3dl', 'csp', 'look'],
-    sliceFile: ['sl1', 'sl1s', 'ctb', 'cbddlp', 'bgcode'],
+    sliceFile: ['sl1', 'sl1s', 'ctb', 'cbddlp', 'bgcode', 'goo', 'pwmo', 'pwmx', 'pwms', 'pwma', 'pwmb'],
     // P3: genomics. `.vcf` alone is a vCard, so only the gzipped form and BCF are here. `.bw` (bigWig, shared
     // with SGI images), `.bb`, `.maf` and `.sto` are shared; the viewer sniffs.
     genomicsVariant: ['vcf.gz', 'bcf'],
@@ -476,6 +478,8 @@ export const FILE_KIND_EXTENSIONS = {
         'fodt', 'fods', 'fodp', 'pps',
         'vsd', 'vsdx', 'wpd',
         'rtf', 'csv',
+        // S1b: WPS Office and Microsoft Works (Collabora reads both by content).
+        'wps', 'wpt', 'et', 'ett', 'dps', 'dpt',
     ],
     ebook: ['mobi', 'azw', 'azw3', 'fb2', 'fbz', 'fb2.zip'],
     // Machine-learning model formats Netron can open. The exact file names
@@ -611,6 +615,8 @@ export const SERVER_THUMBNAIL_EXTENSIONS: ReadonlySet<string> = new Set([
     'tod', 'trp', 'ts', 'tta', 'usdz', 'vob', 'voc', 'vqf', 'vro', 'w64', 'wav', 'wdp', 'weba', 'webm',
     'webp', 'wm', 'wma', 'wmv', 'wtv', 'wv', 'x3d', 'xbm', 'xcf', 'xm', 'xpm', 'xvid', 'y4m',
     'yuv',
+    // S1b: camera RAW (`.dcr` only when its head is TIFF, which the server checks).
+    '3fr', 'dcr', 'erf', 'fff', 'iiq', 'kdc', 'mef', 'mos', 'mrw', 'nrw', 'pef', 'rwl', 'sr2', 'srf', 'srw',
 ]);
 
 /** Kinds a file's whole name decides, whatever its suffix. */

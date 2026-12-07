@@ -16,7 +16,7 @@ const DRAWN = new Set(['image', 'video', 'audio', 'model', 'executable']);
 const rows = [...rust.matchAll(/^\s+(image|video|audio|text|document|model|executable|song)\("([^"]+)"\)/gm)]
     .map((m) => ({ kind: m[1], ext: m[2] }));
 
-/** The rows a file's first bytes can make an extension (`SHARED`): `.abc` as a score, `.ts` as a transport stream, `.m` (and `.m2`, `.mz`) as a PMD song. */
+/** The rows a file's first bytes can make an extension (`SHARED`): `.abc` as a score, `.dcr` as a Kodak RAW (a TIFF), `.ts` as a transport stream, `.m` (and `.m2`, `.mz`) as a PMD song. */
 const shared = [...rust.matchAll(/SharedExt \{ ext: "([^"]+)",[\s\S]*?row: (\w+)\(/g)]
     .map((m) => ({ kind: m[2], ext: m[1] }));
 
@@ -34,6 +34,7 @@ describe('server thumbnail extensions', () => {
         expect([...shared].sort((a, b) => a.ext.localeCompare(b.ext))).toEqual([
             { kind: 'text', ext: 'abc' },
             { kind: 'song', ext: 'bgm' },
+            { kind: 'image', ext: 'dcr' },
             { kind: 'song', ext: 'dmf' },
             { kind: 'song', ext: 'dmp' },
             { kind: 'song', ext: 'fur' },

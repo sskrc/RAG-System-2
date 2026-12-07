@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { binaryDirectXTokens } from './directxBinary';
 import { MAX_POINTS, groupedMesh, mirrorLeftHanded, reverseWinding, standardMaterial, colorFromUnit, latin1 } from './build';
 
-// DirectX .x, text form ("xof 0303txt 0032"). Frame / Mesh / MeshMaterialList;
-// the binary and compressed forms are not read.
+// DirectX .x, text ("xof 0303txt 0032") and binary ("bin ") forms. Frame / Mesh /
+// MeshMaterialList; the compressed forms (tzip, bzip) are not read.
 
 type Token = string;
 
@@ -139,8 +140,11 @@ export function parseDirectX(buffer: ArrayBuffer): THREE.Group {
     const head = latin1(bytes.subarray(0, 16));
     if (!head.startsWith('xof ')) throw new Error('Not a DirectX .x file');
     const format = head.slice(8, 12);
-    if (format !== 'txt ') throw new Error('Only the text form of .x is read (this one is binary or compressed)');
-    const r = new Reader(tokenize(latin1(bytes.subarray(16))));
+    if (format !== 'txt ' && format !== 'bin ') throw new Error('Only the text and binary forms of .x are read (this one is compressed)');
+    const tokens = format === 'bin '
+        ? binaryDirectXTokens(bytes, Number(head.slice(12, 16)) || 32, MAX_POINTS * 4)
+        : tokenize(latin1(bytes.subarray(16)));
+    const r = new Reader(tokens);
     const materialsByName = new Map<string, THREE.Material>();
     const root = new THREE.Group();
     while (r.pos < r.t.length) {

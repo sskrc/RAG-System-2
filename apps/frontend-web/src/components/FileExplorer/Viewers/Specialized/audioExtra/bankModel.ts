@@ -25,6 +25,17 @@ export interface BankNode {
     children?: BankNode[];
 }
 
+/** One key and velocity range a keyboard can answer with a sample. */
+export interface BankZone {
+    lo: number;
+    hi: number;
+    vlo: number;
+    vhi: number;
+    sampleId: number;
+    /** Unity note of this zone when it differs from the sample's. */
+    rootKey?: number;
+}
+
 export interface Bank {
     /** `sf2`, `sfz`, `dls`, `gig`, `sampler`. */
     family: string;
@@ -33,6 +44,8 @@ export interface Bank {
     /** Heading of the tree tab (`presets`, `regions`, `instruments`, `strings`). */
     treeKind: 'presets' | 'regions' | 'instruments' | 'strings';
     samples: BankSample[];
+    /** Key/velocity ranges for the keyboard; absent when the reader has none. */
+    zones?: BankZone[];
     /** What was left out or guessed. */
     notes: string[];
 }

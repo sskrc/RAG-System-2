@@ -10,6 +10,9 @@ const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
     'hdr', 'heic', 'heif', 'hif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2', 'jpc', 'jpe', 'jpeg', 'jpg',
     'jxr', 'jxl', 'ktx', 'ktx2', 'nef', 'orf', 'pam', 'pbm', 'pgm', 'png', 'pnm', 'ppm',
     'psb', 'psd', 'raf', 'rw2', 'svg', 'tga', 'tif', 'tiff', 'wdp', 'webp', 'xbm', 'xcf', 'xpm',
+
+    // Camera RAW the server decodes (not `dcr`: that is a Director file as often as a Kodak RAW, and the chat does not read content).
+    '3fr', 'erf', 'fff', 'iiq', 'kdc', 'mef', 'mos', 'mrw', 'nrw', 'pef', 'rwl', 'sr2', 'srf', 'srw',
 ]);
 
 /**

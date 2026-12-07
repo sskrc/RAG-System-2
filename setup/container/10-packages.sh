@@ -200,7 +200,7 @@ write_imagemagick_policy() {
        writers to this list). -->
   <policy domain="coder" rights="none" pattern="*"/>
   <policy domain="coder" rights="read|write" pattern="{PNG,PNG8,PNG24,PNG32,PNG48,PNG64,PNG00,WEBP,JPEG,JPG}"/>
-  <policy domain="coder" rights="read" pattern="{JPE,JFIF,PJPEG,GIF,GIF87,BMP,BMP2,BMP3,DIB,ICO,ICON,CUR,TIFF,TIF,TIFF64,PTIF,HEIC,HEIF,AVIF,JXL,JP2,J2C,J2K,JPC,JPT,JPM,PSD,PSB,XCF,XPM,PM,XBM,PNM,PBM,PGM,PPM,PAM,PFM,EXR,DDS,DXT1,DXT5,TGA,ICB,VDA,VST,HDR,DNG,ARW,CR2,CR3,NEF,ORF,RAF,RW2}"/>
+  <policy domain="coder" rights="read" pattern="{JPE,JFIF,PJPEG,GIF,GIF87,BMP,BMP2,BMP3,DIB,ICO,ICON,CUR,TIFF,TIF,TIFF64,PTIF,HEIC,HEIF,AVIF,JXL,JP2,J2C,J2K,JPC,JPT,JPM,PSD,PSB,XCF,XPM,PM,XBM,PNM,PBM,PGM,PPM,PAM,PFM,EXR,DDS,DXT1,DXT5,TGA,ICB,VDA,VST,HDR,DNG,ARW,CR2,CR3,NEF,ORF,RAF,RW2,PEF,SRW,RWL,3FR,FFF,IIQ,MRW,ERF,KDC,DCR,MEF,MOS,NRW,SR2,SRF}"/>
   <!-- Named again so that widening the list above cannot turn them back on:
        they read other files or run scripts (SVG goes through MVG here), and
        PostScript and its kin run Ghostscript in this root process

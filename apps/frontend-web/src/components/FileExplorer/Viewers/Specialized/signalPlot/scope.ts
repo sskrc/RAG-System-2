@@ -1,7 +1,7 @@
 // Oscilloscope captures: Tektronix ISF (an ASCII preamble then a binary or ASCII curve),
 // LeCroy .trc (the WAVEDESC template then the samples) and Keysight / Agilent .bin
 // (a file header, then per waveform a header and its sample buffers). The Tektronix and
-// Rigol .wfm layouts are not read.
+// Rigol .wfm layouts are read by wfm.ts.
 
 import { boundedCount } from '../../Common/parseLimits';
 import { SignalError, cstr, fmt, latin1, type InfoRow, type Series, type SeriesDoc } from './types';

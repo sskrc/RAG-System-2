@@ -301,6 +301,21 @@ fn reads_first_frame(extension: &str) -> bool {
             | "raf"
             | "rw2"
             | "orf"
+            | "pef"
+            | "srw"
+            | "rwl"
+            | "3fr"
+            | "fff"
+            | "iiq"
+            | "mrw"
+            | "erf"
+            | "kdc"
+            | "dcr"
+            | "mef"
+            | "mos"
+            | "nrw"
+            | "sr2"
+            | "srf"
     )
 }
 

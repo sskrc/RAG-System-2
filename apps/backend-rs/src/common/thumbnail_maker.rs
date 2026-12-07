@@ -430,6 +430,21 @@ fn render_upright(read_path_buf: std::path::PathBuf, ext_string: String) -> Opti
             | "psd"
             | "raf"
             | "rw2"
+            | "pef"
+            | "srw"
+            | "rwl"
+            | "3fr"
+            | "fff"
+            | "iiq"
+            | "mrw"
+            | "erf"
+            | "kdc"
+            | "dcr"
+            | "mef"
+            | "mos"
+            | "nrw"
+            | "sr2"
+            | "srf"
     );
     let is_xbm = ext_string == "xbm";
     let is_xpm = ext_string == "xpm";

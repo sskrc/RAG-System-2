@@ -64,6 +64,8 @@ export interface RhythmSong {
     charts: RhythmChart[];
     /** Why the chart list may be shorter than the file's. */
     notes?: string[];
+    /** BMS: the largest `#RANDOM n`. The chart drawn is one roll of the dice; 1..randomMax picks which. */
+    randomMax?: number;
 }
 
 export class ChartError extends Error {}

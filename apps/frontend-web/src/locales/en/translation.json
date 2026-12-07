@@ -3535,7 +3535,11 @@
                     "printer": "Printer",
                     "print": "Print",
                     "slicer": "Slicer",
-                    "gcode": "G-code blocks"
+                    "gcode": "G-code blocks",
+                    "lift": "Lift",
+                    "machine": "Machine",
+                    "software": "Slicer software",
+                    "model": "Model"
                 },
                 "field": {
                     "version": "Version",
@@ -3550,7 +3554,32 @@
                     "antiAlias": "Anti-alias",
                     "blocks": "Blocks",
                     "size": "Size",
-                    "compression": "Compression"
+                    "compression": "Compression",
+                    "software": "Software",
+                    "created": "Created",
+                    "machine": "Machine",
+                    "machineType": "Type",
+                    "profile": "Profile",
+                    "display": "Display",
+                    "pixelSize": "Pixel size",
+                    "waitBeforeCure": "Wait before exposure",
+                    "liftHeight": "Lift height",
+                    "liftSpeed": "Lift speed",
+                    "retractSpeed": "Retract speed",
+                    "volume": "Volume",
+                    "weight": "Weight",
+                    "greyLevel": "Grey level",
+                    "blur": "Blur",
+                    "bottomLift1": "Bottom lift, stage 1",
+                    "bottomLift2": "Bottom lift, stage 2",
+                    "lift1": "Lift, stage 1",
+                    "lift2": "Lift, stage 2",
+                    "imageFormat": "Layer image format",
+                    "maxVersion": "Highest version",
+                    "softwareVersion": "Software version",
+                    "system": "System",
+                    "opengl": "OpenGL",
+                    "bounds": "Model bounds"
                 },
                 "note": {
                     "headerUnreadable": "The header is not in a form this viewer reads.",
@@ -3559,7 +3588,8 @@
                     "rowsCut": "The {{title}} block is cut to {{count}} rows.",
                     "metaUnreadable": "The {{title}} block cannot be read.",
                     "gcodeNotDrawn": "The G-code is heatshrink-compressed and its toolpath is not drawn.",
-                    "thumbnailsSkipped": "{{count}} thumbnails are in a form that cannot be shown."
+                    "thumbnailsSkipped": "{{count}} thumbnails are in a form that cannot be shown.",
+                    "rleUnsupported": "The layers are in the pws form (PWS image format), which is not decoded: only the information is shown."
                 }
             }
         },
@@ -4344,7 +4374,9 @@
             "pgsAlt": "Picture caption at {{time}}",
             "palette": "Palette",
             "time": "Time",
-            "truncated": "Large file: only the beginning was read"
+            "truncated": "Large file: only the beginning was read",
+            "pickRandom": "#RANDOM branch",
+            "randomOption": "Branch {{n}}"
         },
         "graphDiagram": {
             "raw": "As written",
@@ -4596,7 +4628,6 @@
             "note": {
                 "noSampleData": "No sample data",
                 "sampleCap": "Many samples; only the first are listed",
-                "gigNoPlay": "GigaStudio waves may be compressed, so they are listed but not played",
                 "closedFormat": "Closed format: only the signature and readable strings (sample paths) are shown",
                 "truncated": "Large file: only the head was read",
                 "notPlayable": "This encoding cannot be played",
@@ -4604,10 +4635,14 @@
                 "parisPacked24": "The packed 24-bit layout cannot be played (header only)",
                 "sd2Assumed": "Sound Designer II has no resource fork here, so it is read as 16-bit big-endian. Pick the rate and channels below",
                 "codecUnsupported": "This encoding is not decoded (header only)",
-                "hcaHeaderOnly": "HCA shows its header only (no decoding)",
                 "acbExternalAwb": "The waves are in an external .awb. The table is the ACB's own description",
-                "wwiseVorbis": "Wwise Vorbis / Opus is not decoded; the header is shown",
-                "adxEncrypted": "Encrypted CRI ADX (version 4.8 / 4.9) cannot be decoded (header only)"
+                "adxEncrypted": "Encrypted CRI ADX (version 4.8 / 4.9) cannot be decoded (header only)",
+                "gigPlain": "GigaStudio dimension regions are split evenly by zone; envelopes, filters, crossfades and custom velocity splits are not applied",
+                "hcaNeedsKey": "This HCA is encrypted with a key (cipher 56). Enter the key to play it",
+                "hcaKeyUsed": "Decoded with the key entered",
+                "hcaWrongKey": "The key entered does not decode this HCA",
+                "wwiseVorbisRebuilt": "The Wwise Vorbis stream was rebuilt as standard Ogg Vorbis",
+                "wwiseNotDecoded": "This Wwise codec is not decoded"
             },
             "k": {
                 "name": "Name",
@@ -4679,7 +4714,11 @@
             "lookingForSound": "Looking for the sound file",
             "scrollTime": "Position of the visible time",
             "mediaNamed": "Sound named by the file: {{names}}",
-            "listCapped": "Showing the first {{count}} of {{total}}"
+            "listCapped": "Showing the first {{count}} of {{total}}",
+            "hcaKey": "HCA key",
+            "hcaKeyApply": "Apply",
+            "velocity": "Velocity",
+            "keyboardHint": "Click or press Space/Enter on a key; a looped wave sustains while held"
         },
         "gameAsset": {
             "error": "Could not read this file: {{detail}}",

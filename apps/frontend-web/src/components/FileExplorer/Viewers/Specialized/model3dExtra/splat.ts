@@ -5,7 +5,8 @@
  *   .splat   antimatter15: 32 bytes per splat - centre f32 x3, scale f32 x3
  *            (already exponentiated), RGBA u8 x4, rotation u8 x4 (w, x, y, z as (v-128)/128).
  *   .ksplat  mkkellogg: a 4096-byte header, 1024 bytes per section, then the
- *            splats. Only compression level 0 (float32 everywhere) is read.
+ *            splats. Level 0 is float32 everywhere; levels 1 and 2 keep the centre as a
+ *            u16 offset inside a bucket and the scale and rotation as half floats.
  *   .spz     Niantic: gzip of a 16-byte header and then, field by field for all
  *            splats, 24-bit fixed-point centres, alphas, colours, log-scales and
  *            packed rotations (versions 2 and 3).
@@ -72,6 +73,21 @@ export function parseSplat(bytes: Uint8Array): SplatCloud {
 
 const KSPLAT_HEADER = 4096;
 const KSPLAT_SECTION = 1024;
+const KSPLAT_BUCKET_BYTES = 12;
+
+function halfToFloat(h: number): number {
+    const e = (h >> 10) & 0x1f;
+    const m = h & 0x3ff;
+    const v = e === 0 ? m * 2 ** -24 : e === 31 ? (m ? NaN : Infinity) : (1 + m / 1024) * 2 ** (e - 15);
+    return h & 0x8000 ? -v : v;
+}
+
+// Bytes before the splat records of each field, per compression level (mkkellogg SplatBuffer.CompressionLevels).
+const KSPLAT_LEVELS = [
+    { center: 12, scale: 12, rotation: 16, color: 4, shBytes: 4 },
+    { center: 6, scale: 6, rotation: 8, color: 4, shBytes: 2 },
+    { center: 6, scale: 6, rotation: 8, color: 4, shBytes: 1 },
+] as const;
 
 export function parseKsplat(bytes: Uint8Array): SplatCloud {
     if (bytes.length < KSPLAT_HEADER) throw new SplatError('not a .ksplat file');
@@ -80,43 +96,90 @@ export function parseKsplat(bytes: Uint8Array): SplatCloud {
     const sections = view.getUint32(8, true);
     const total = view.getUint32(16, true);
     const level = view.getUint16(20, true);
-    if (level !== 0) throw new SplatError(`compression level ${level} is not supported`);
+    const lv = KSPLAT_LEVELS[level];
+    if (!lv) throw new SplatError(`compression level ${level} is not supported`);
     if (maxSections > 1024 || sections > maxSections) throw new SplatError('bad section table');
     const { cloud } = allocate(boundedCount(total, total, 50_000_000), true);
-    // Where each splat's record is: sections one after another, each its own splat count and SH size.
+    // Sections sit one after another; every section reserves its bucket table and maxCount records.
+    // Sections past `sections` are empty slots (maxSplatCount 0) but their headers still count.
     let dataAt = KSPLAT_HEADER + maxSections * KSPLAT_SECTION;
-    const records: { at: number; stride: number; count: number }[] = [];
+    interface Rec {
+        at: number; stride: number; count: number; buckets: number;
+        bucketSize: number; fullBuckets: number; partial: Uint32Array | null; sf: number; sr: number;
+    }
+    const records: Rec[] = [];
     let seen = 0;
-    for (let s = 0; s < sections; s++) {
+    for (let s = 0; s < maxSections; s++) {
         const head = KSPLAT_HEADER + s * KSPLAT_SECTION;
         const count = view.getUint32(head, true);
         const maxCount = view.getUint32(head + 4, true);
+        const bucketSize = view.getUint32(head + 8, true);
+        const bucketCount = view.getUint32(head + 12, true);
+        const blockSize = view.getFloat32(head + 16, true);
+        const bucketBytes = view.getUint16(head + 20, true) || KSPLAT_BUCKET_BYTES;
+        const scaleRange = view.getUint32(head + 24, true) || 32767;
+        const fullBuckets = view.getUint32(head + 32, true);
+        const partialCount = view.getUint32(head + 36, true);
         const shDegree = view.getUint16(head + 40, true);
         const shValues = shDegree === 1 ? 9 : shDegree === 2 ? 24 : shDegree === 3 ? 45 : 0;
-        const stride = 44 + shValues * 4;
-        records.push({ at: dataAt, stride, count });
-        dataAt += maxCount * stride;
+        const stride = lv.center + lv.scale + lv.rotation + lv.color + shValues * lv.shBytes;
+        const base = dataAt;
+        const metaBytes = level >= 1 ? partialCount * 4 : 0;
+        const bucketsBytes = level >= 1 ? bucketBytes * bucketCount + metaBytes : 0;
+        dataAt += bucketsBytes + maxCount * stride;
+        if (s >= sections) continue;
+        const partial = level >= 1 && partialCount > 0 && base + metaBytes <= bytes.length
+            ? new Uint32Array(partialCount).map((_, i) => view.getUint32(base + i * 4, true)) : null;
+        records.push({
+            at: base + bucketsBytes, stride, count, buckets: base + metaBytes,
+            bucketSize, fullBuckets, partial, sf: blockSize / 2 / scaleRange, sr: scaleRange,
+        });
         seen += count;
     }
     if (seen < 1 || dataAt > bytes.length + 1) throw new SplatError('the file is shorter than its header says');
-    const locate = (n: number) => {
+    // Which record holds splat n, and its index inside the section.
+    const locate = (n: number): { rec: Rec; local: number } | null => {
         let rest = n;
         for (const rec of records) {
-            if (rest < rec.count) return rec.at + rest * rec.stride;
+            if (rest < rec.count) return { rec, local: rest };
             rest -= rec.count;
         }
-        return -1;
+        return null;
     };
+    const bucketOf = (rec: Rec, local: number): number => {
+        const inFull = rec.fullBuckets * rec.bucketSize;
+        if (local < inFull) return Math.floor(local / rec.bucketSize);
+        let from = inFull;
+        let bucket = rec.fullBuckets;
+        for (const len of rec.partial ?? []) {
+            if (local < from + len) break;
+            from += len;
+            bucket++;
+        }
+        return bucket;
+    };
+    const f = (at: number, i: number) => (level === 0 ? view.getFloat32(at + i * 4, true) : halfToFloat(view.getUint16(at + i * 2, true)));
     const kept = Math.min(cloud.count, seen);
     for (let i = 0; i < kept; i++) {
-        const at = locate(Math.floor((i * seen) / kept));
-        if (at < 0 || at + 44 > bytes.length) break;
-        for (let k = 0; k < 3; k++) {
-            cloud.centers[i * 3 + k] = view.getFloat32(at + k * 4, true);
-            cloud.scales[i * 3 + k] = view.getFloat32(at + 12 + k * 4, true);
+        const hit = locate(Math.floor((i * seen) / kept));
+        if (!hit) break;
+        const { rec, local } = hit;
+        const at = rec.at + local * rec.stride;
+        if (at + lv.center + lv.scale + lv.rotation + lv.color > bytes.length) break;
+        const sAt = at + lv.center;
+        const rAt = sAt + lv.scale;
+        const cAt = rAt + lv.rotation;
+        if (level === 0) {
+            for (let k = 0; k < 3; k++) cloud.centers[i * 3 + k] = view.getFloat32(at + k * 4, true);
+        } else {
+            const bAt = rec.buckets + bucketOf(rec, local) * KSPLAT_BUCKET_BYTES;
+            for (let k = 0; k < 3; k++) {
+                cloud.centers[i * 3 + k] = (view.getUint16(at + k * 2, true) - rec.sr) * rec.sf + view.getFloat32(bAt + k * 4, true);
+            }
         }
-        normalizeInto(cloud.rotations, i * 4, view.getFloat32(at + 24, true), view.getFloat32(at + 28, true), view.getFloat32(at + 32, true), view.getFloat32(at + 36, true));
-        for (let k = 0; k < 4; k++) cloud.colors[i * 4 + k] = bytes[at + 40 + k] / 255;
+        for (let k = 0; k < 3; k++) cloud.scales[i * 3 + k] = f(sAt, k);
+        normalizeInto(cloud.rotations, i * 4, f(rAt, 0), f(rAt, 1), f(rAt, 2), f(rAt, 3));
+        for (let k = 0; k < 4; k++) cloud.colors[i * 4 + k] = bytes[cAt + k] / 255;
     }
     cloud.count = kept;
     cloud.total = seen;

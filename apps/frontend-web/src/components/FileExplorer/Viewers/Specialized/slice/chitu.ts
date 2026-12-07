@@ -90,6 +90,23 @@ const decodeCtbLayer = (data: Uint8Array, gray: Uint8Array): boolean => {
     return p === gray.length;
 };
 
+/**
+ * The layer coding of CTB files with an encryption key in the header: an XOR with a keystream seeded by
+ * the key and the layer's index (no secret beyond the header). Files of magic 0x12fd0107 are AES-encrypted
+ * with keys that belong to the slicer and are not read.
+ */
+const decryptLayer = (data: Uint8Array, seed: number, layerIndex: number): Uint8Array => {
+    const init = (Math.imul(seed, 0x2d83cdac) + 0xd8a83423) | 0;
+    let key = Math.imul(Math.imul(layerIndex, 0x1e1530cd) + 0xec3d47cd | 0, init);
+    const out = new Uint8Array(data.length);
+    let index = 0;
+    for (let i = 0; i < data.length; i++) {
+        out[i] = data[i] ^ ((key >>> (8 * index)) & 255);
+        if (++index === 4) { index = 0; key = (key + init) | 0; }
+    }
+    return out;
+};
+
 export const parseChitu = (b: Uint8Array): SliceModel => {
     const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
     const h = readHeader(dv);
@@ -120,17 +137,15 @@ export const parseChitu = (b: Uint8Array): SliceModel => {
         ['antiAlias', h.antiAlias ? String(h.antiAlias) : ''],
     ];
     const aa = Math.max(1, Math.min(16, h.antiAlias || 1));
-    const encrypted = isCtb && h.encryptionKey !== 0;
-    const modern = h.magic === 0x12fd0106 || h.magic === 0x12fd0107;
-    if (encrypted || modern) notes.push({ key: 'encrypted' });
+    const aesEncrypted = h.magic === 0x12fd0107;
+    if (aesEncrypted) notes.push({ key: 'encrypted' });
     const total = h.resX * h.resY;
     const def = (index: number) => {
         const o = h.layerDefs + index * 36;
         if (o + 36 > b.length) return null;
         return { address: dv.getUint32(o + 12, true), size: dv.getUint32(o + 16, true) };
     };
-    const decodable = !encrypted && !modern;
-    const layer = decodable
+    const layer = !aesEncrypted
         ? (i: number): Picture | null => {
             if (i < 0 || i >= h.layerCount) return null;
             const gray = new Uint8Array(total);
@@ -148,7 +163,11 @@ export const parseChitu = (b: Uint8Array): SliceModel => {
                 if (!d || d.address + d.size > b.length) return null;
                 // Version 3 files put a block of per-layer settings before the coded pixels.
                 const attempts = [0, 84];
-                const ok = attempts.some((skip) => d.size > skip && decodeCtbLayer(b.subarray(d.address + skip, d.address + d.size), gray));
+                const ok = attempts.some((skip) => {
+                    if (d.size <= skip) return false;
+                    const coded = b.subarray(d.address + skip, d.address + d.size);
+                    return decodeCtbLayer(h.encryptionKey ? decryptLayer(coded, h.encryptionKey, i) : coded, gray);
+                });
                 if (!ok) return null;
             }
             return grayToRaster(gray, h.resX, h.resY);

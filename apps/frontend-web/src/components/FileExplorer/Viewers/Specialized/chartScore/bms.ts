@@ -66,15 +66,20 @@ function laneOfBms(channel: string, pms: boolean): number | null {
     return p1 ? key : key + 7;
 }
 
-export function parseBms(text: string, extension: string): RhythmSong {
+export function parseBms(text: string, extension: string, roll = 1): RhythmSong {
     const pms = extension === 'pms';
     const header = new Map<string, string>();
     const bpmDefs = new Map<string, number>();
     const stopDefs = new Map<string, number>();
     const entries: Entry[] = [];
     const lengths = new Map<number, number>();
-    // `#RANDOM n` with `#IF k`: the first branch is the one drawn.
+    // `#RANDOM n` rolls a number 1..n and `#IF k` keeps its lines when the roll is k. `roll` stands in for
+    // the dice (wrapped into 1..n); blocks may nest, so the branches are a stack.
     let active = true;
+    let rolled = 1;
+    let randomMax = 0;
+    const branches: { hit: boolean; taken: boolean }[] = [];
+    const recompute = () => { active = branches.every(b => b.hit); };
     for (const raw of splitLines(text)) {
         const line = raw.trim();
         if (!line.startsWith('#')) continue;
@@ -95,9 +100,33 @@ export function parseBms(text: string, extension: string): RhythmSong {
         if (!head) continue;
         const name = head[1].toUpperCase();
         const value = (head[2] ?? '').trim();
-        if (name === 'RANDOM' || name === 'SETRANDOM') { active = true; continue; }
-        if (name === 'IF') { active = value === '1'; continue; }
-        if (name === 'ENDIF' || name === 'ENDRANDOM') { active = true; continue; }
+        if (name === 'RANDOM' || name === 'SETRANDOM') {
+            const n = Math.floor(Number(value));
+            if (n >= 1) {
+                if (name === 'RANDOM') {
+                    randomMax = Math.max(randomMax, n);
+                    rolled = ((Math.max(1, Math.floor(roll)) - 1) % n) + 1;
+                } else rolled = n;
+            }
+            continue;
+        }
+        if (name === 'IF') {
+            const hit = Number(value) === rolled;
+            branches.push({ hit, taken: hit });
+            recompute();
+            continue;
+        }
+        if (name === 'ELSEIF' || name === 'ELSE') {
+            const top = branches[branches.length - 1];
+            if (top) {
+                top.hit = !top.taken && (name === 'ELSE' || Number(value) === rolled);
+                if (top.hit) top.taken = true;
+                recompute();
+            }
+            continue;
+        }
+        if (name === 'ENDIF') { branches.pop(); recompute(); continue; }
+        if (name === 'ENDRANDOM') { branches.length = 0; recompute(); continue; }
         if (!active) continue;
         const bpmDef = /^BPM([0-9A-Z]{2})$/.exec(name);
         const stopDef = /^STOP([0-9A-Z]{2})$/.exec(name);
@@ -212,6 +241,7 @@ export function parseBms(text: string, extension: string): RhythmSong {
         bpms: eventBpms,
         stops,
         charts: [chart],
+        randomMax: randomMax || undefined,
     };
 }
 

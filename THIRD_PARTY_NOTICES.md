@@ -40,6 +40,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Wwise の Vorbis の符号帳の表 (hcs64/ww2ogg)
+
+- 何か: Wwise の `.wem` (Vorbis) を標準の Ogg Vorbis に組み直すときに使う、パックされた符号帳 (`packed_codebooks.bin` と `packed_codebooks_aoTuV_603.bin`)。raw deflate と base64 にして TypeScript の文字列に写した。組み直しの処理は ww2ogg の考え方に沿って自前で書いた。
+- 写した先: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/audioExtra/wwiseCodebooks.ts` (表)・`wwiseVorbis.ts` (冒頭に著作権表示と条件を載せた)。
+- 入手先: https://github.com/hcs64/ww2ogg (`COPYING`)。
+- ライセンス: BSD 3 条項 (Copyright (c) 2002 Xiph.org Foundation・Copyright (c) 2009-2016 Adam Gashlin)。2026-12-07 に上流の `COPYING` で確かめた。全文は `wwiseVorbis.ts` の冒頭にある (ソースの再配布に要る表示)。
+
 ## プレビューの同梱物 (`apps/frontend-web/public/libs/`)
 
 ビューアが同じ origin から読む、第三者の WASM・スクリプト・フォント。それぞれの置き場に出どころと版を書いた `README.md` があり、ライセンスの全文 (上流のもの) を `LICENSE` として隣に置いた。
@@ -53,3 +60,37 @@ SOFTWARE.
 - **sql.js** (`sql.js/`): sql.js 1.17.0 の `sql-wasm-browser.wasm`。MIT (`sql.js/LICENSE`)。手を入れていない。
 
 git に入れない同梱物 (`public/libs/duckdb/` の DuckDB-Wasm と `public/libs/typst/` の Typst の WASM・フォント) は、Release の資産にするかを決めてから、同じ形でここに足す。
+
+## HCA の復号の数表 (vgmstream の clHCA)
+
+- 何か: CRI の HCA の復号に使う固定の数表 (ATH の曲線・量子化と逆量子化の表・窓ほか)。数値のデータだけで、復号の処理は公開の形式の説明と clHCA・VGAudio の動きを見て自前で書いた。
+- 写した先: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/audioExtra/hcaTables.ts`。
+- 入手先: https://github.com/vgmstream/vgmstream の `src/coding/libs/clhca.c` (ファイルに個別のライセンスの記載は無く、リポジトリの `COPYING` に従う)。
+- ライセンス: vgmstream の `COPYING` (ISC 型。下に全文)。
+
+```
+Copyright (c) 2008-2025 Adam Gashlin, Fastelbja, Ronny Elfert, bnnm,
+                        Christopher Snowhill, NicknineTheEagle, bxaimc,
+                        Thealexbarney, CyberBotX, EdnessP, et al
+
+Portions Copyright (c) 2004-2008, Marko Kreen
+Portions Copyright 2001-2007  jagarl / Kazunori Ueno <jagarl@creator.club.ne.jp>
+Portions Copyright (c) 1998, Justin Frankel/Nullsoft Inc.
+Portions Copyright (C) 2006 Nullsoft, Inc.
+Portions Copyright (c) 2005-2007 Paul Hsieh
+Portions Copyright (C) 2000-2004 Leshade Entis, Entis-soft.
+Portions Public Domain originating with Sun Microsystems
+
+Permission to use, copy, modify, and distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+

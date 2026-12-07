@@ -136,6 +136,53 @@ function unpackOld(data: Uint8Array): string {
     return new TextDecoder('latin1').decode(Uint8Array.from(out));
 }
 
+/** The `\0pxa` compression of PICO-8 0.2: a bit stream (low bit first) of move-to-front literals, raw runs and back-references. */
+function unpackPxa(data: Uint8Array): string {
+    const length = (data[4] << 8) | data[5];
+    const compressed = (data[6] << 8) | data[7];
+    const end = Math.min(data.length, compressed > 8 ? compressed : data.length);
+    let p = 8;
+    let bits = 0;
+    let have = 0;
+    const read = (n: number): number => {
+        while (have < n) {
+            if (p >= end) throw new Error('the compressed code ends early');
+            bits |= data[p++] << have;
+            have += 8;
+        }
+        const v = bits & ((1 << n) - 1);
+        bits >>>= n;
+        have -= n;
+        return v;
+    };
+    const mtf = Array.from({ length: 256 }, (_, i) => i);
+    const out: number[] = [];
+    while (out.length < length) {
+        if (read(1)) {
+            let extra = 0;
+            while (read(1) && extra < 8) extra++;
+            const idx = read(4 + extra) + (((1 << extra) - 1) << 4);
+            if (idx > 255) throw new Error('bad move-to-front index');
+            const ch = mtf[idx];
+            mtf.splice(idx, 1);
+            mtf.unshift(ch);
+            out.push(ch);
+        } else {
+            const offBits = read(1) ? (read(1) ? 5 : 10) : 15;
+            const offset = read(offBits) + 1;
+            if (offset === 1 && offBits !== 5) {
+                for (let ch = read(8); ch !== 0 && out.length < length; ch = read(8)) out.push(ch);
+            } else {
+                let count = 3;
+                for (let part = 7; part === 7;) { part = read(3); count += part; }
+                if (offset > out.length) throw new Error('a back-reference points before the start');
+                for (let i = 0; i < count && out.length < length; i++) out.push(out[out.length - offset]);
+            }
+        }
+    }
+    return new TextDecoder('latin1').decode(Uint8Array.from(out));
+}
+
 export function parseP8Png(png: Uint8Array): { cart: Cart; picture: { width: number; height: number; rgba: Uint8Array } } {
     const img = decodePng(png);
     if (img.width * img.height < CART_PIXELS) fail('too small to carry a cartridge (160 x 205 expected)');
@@ -152,7 +199,9 @@ export function parseP8Png(png: Uint8Array): { cart: Cart; picture: { width: num
     let code = '';
     let packed: string | null = null;
     if (codeBytes[0] === 0x3a && codeBytes[1] === 0x63 && codeBytes[2] === 0x3a && codeBytes[3] === 0) code = unpackOld(codeBytes);
-    else if (codeBytes[0] === 0 && codeBytes[1] === 0x70 && codeBytes[2] === 0x78 && codeBytes[3] === 0x61) packed = 'pxa';
+    else if (codeBytes[0] === 0 && codeBytes[1] === 0x70 && codeBytes[2] === 0x78 && codeBytes[3] === 0x61) {
+        try { code = unpackPxa(codeBytes); } catch { packed = 'pxa'; }
+    }
     else { let e = 0; while (e < codeBytes.length && codeBytes[e] !== 0) e++; code = new TextDecoder('latin1').decode(codeBytes.subarray(0, e)); }
     return {
         picture: { width: img.width, height: img.height, rgba: img.rgba },
@@ -160,7 +209,7 @@ export function parseP8Png(png: Uint8Array): { cart: Cart; picture: { width: num
             system: 'PICO-8', version: String(rom[0x8000]), code,
             sheet: { width: 128, height: 128, pixels }, sprites: null,
             map: { width: 128, height: 32, tiles: mapTiles }, palette: null, label: null,
-            info: [['version byte', String(rom[0x8000])], ['code format', packed ? 'pxa (compressed)' : codeBytes[0] === 0x3a ? ':c: (compressed)' : 'plain text'], ['code', `${code.length} characters`]],
+            info: [['version byte', String(rom[0x8000])], ['code format', codeBytes[0] === 0 && codeBytes[1] === 0x70 ? 'pxa (compressed)' : codeBytes[0] === 0x3a ? ':c: (compressed)' : 'plain text'], ['code', `${code.length} characters`]],
             packed,
         },
     };

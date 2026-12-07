@@ -1,11 +1,12 @@
 /**
- * CRI Middleware audio: ADX (decoded), HCA (header only: the decoder's IMDCT stays out),
- * and the containers AWB (`AFS2`) and ACB (`@UTF` table) that hold HCA / ADX waves.
+ * CRI Middleware audio: ADX and HCA (both decoded; a keyed HCA needs the key typed in), and the
+ * containers AWB (`AFS2`) and ACB (`@UTF` table) that hold HCA / ADX waves.
  */
 
 import { FormatError, Rd, ascii, startsWithTag, MAX_ITEMS } from './bytes';
 import type { ContainerItem, DecodedAudio } from './decoded';
 import { checkSize, type PcmClip } from './pcm';
+import { awbSubKey, decodeHca } from './hca';
 
 // ───────────────────────── ADX ─────────────────────────
 
@@ -118,20 +119,40 @@ function hcaInfo(h: HcaHeader): [string, string][] {
     return info;
 }
 
-export function describeHca(bytes: Uint8Array): DecodedAudio {
+/** A key typed as decimal or `0x` hex (the 64-bit form games publish); null when empty or not a number. */
+export function parseHcaKey(text: string | undefined): bigint | null {
+    const t = (text ?? '').trim();
+    if (!t) return null;
+    try {
+        if (!/^(0x[0-9a-f]+|\d+)$/i.test(t)) return null;
+        return BigInt.asUintN(64, BigInt(t));
+    } catch { return null; }
+}
+
+export function describeHca(bytes: Uint8Array, key: bigint | null): DecodedAudio {
     const h = readHca(bytes);
-    return { format: 'CRI HCA', info: hcaInfo(h), notes: ['hcaHeaderOnly'] };
+    const info = hcaInfo(h);
+    const format = 'CRI HCA';
+    if (h.cipher === 56) {
+        if (key === null) return { format, info, notes: ['hcaNeedsKey'] };
+        try { return { format, info, clip: decodeHca(bytes, key), notes: ['hcaKeyUsed'] }; } catch { return { format, info, notes: ['hcaWrongKey'] }; }
+    }
+    return { format, info, clip: decodeHca(bytes, 0n), notes: [] };
 }
 
 // ───────────────────────── AFS2 (.awb) ─────────────────────────
 
-function itemOf(bytes: Uint8Array, id: string, from: number, to: number): ContainerItem {
+function itemOf(bytes: Uint8Array, id: string, from: number, to: number, key: bigint | null, subKey: number): ContainerItem {
     const part = bytes.subarray(from, to);
     const base = { id, name: id, size: to - from } as const;
     try {
         if (part.length >= 4 && (part[0] & 0x7f) === 0x48 && (part[1] & 0x7f) === 0x43 && (part[2] & 0x7f) === 0x41) {
             const h = readHca(part);
-            return { ...base, codec: `HCA${h.cipher ? ' (encrypted)' : ''}`, sampleRate: h.rate, channels: h.channels, seconds: h.samples / h.rate };
+            const usable = h.cipher !== 56 || key !== null;
+            return {
+                ...base, codec: `HCA${h.cipher === 56 ? ' (keyed)' : h.cipher === 1 ? ' (keyless)' : ''}`, sampleRate: h.rate, channels: h.channels, seconds: h.samples / h.rate,
+                decode: usable ? () => decodeHca(part, h.cipher === 56 && key !== null ? awbSubKey(key, subKey) : 0n) : undefined,
+            };
         }
         if (part.length >= 20 && part[0] === 0x80 && part[1] === 0x00) {
             const h = readAdx(part);
@@ -142,12 +163,13 @@ function itemOf(bytes: Uint8Array, id: string, from: number, to: number): Contai
     return { ...base, codec: magic || '?', sampleRate: 0, channels: 0, seconds: null };
 }
 
-function listAfs2(bytes: Uint8Array, names?: Map<number, string>): ContainerItem[] {
+function listAfs2(bytes: Uint8Array, key: bigint | null, names?: Map<number, string>): ContainerItem[] {
     if (!startsWithTag(bytes, 'AFS2')) throw new FormatError('not AFS2');
     const rd = new Rd(bytes, true);
     const offSize = rd.u8(5);
     const count = rd.u32(8);
     const align = rd.u16(12) || 32;
+    const subKey = rd.u16(14);
     if (offSize !== 2 && offSize !== 4) throw new FormatError('AFS2 offset size');
     const n = Math.min(count, MAX_ITEMS * 4);
     const ids: number[] = [];
@@ -159,7 +181,7 @@ function listAfs2(bytes: Uint8Array, names?: Map<number, string>): ContainerItem
         const from = Math.ceil(offset(i) / align) * align;
         const to = Math.min(bytes.length, offset(i + 1));
         if (from >= to || from >= bytes.length) continue;
-        const it = itemOf(bytes, String(ids[i]), from, to);
+        const it = itemOf(bytes, String(ids[i]), from, to, key, subKey);
         const nm = names?.get(ids[i]);
         if (nm) it.name = `${nm} (${ids[i]})`;
         items.push(it);
@@ -167,8 +189,8 @@ function listAfs2(bytes: Uint8Array, names?: Map<number, string>): ContainerItem
     return items;
 }
 
-export function describeAwb(bytes: Uint8Array): DecodedAudio {
-    const items = listAfs2(bytes);
+export function describeAwb(bytes: Uint8Array, key: bigint | null): DecodedAudio {
+    const items = listAfs2(bytes, key);
     return { format: 'CRI AWB (AFS2)', info: [['entries', String(items.length)]], items, notes: [] };
 }
 
@@ -239,7 +261,7 @@ const asBytes = (v: UtfValue | undefined): Uint8Array | null => (v instanceof Ui
 
 const ENCODE_TYPES: Record<number, string> = { 0: 'ADX', 1: 'ADX', 2: 'HCA', 3: 'HCA', 4: 'ADX', 5: 'HCA', 6: 'HCA', 7: 'VAG', 8: 'ATRAC3', 9: 'BCWAV', 10: 'NintendoDSP' };
 
-export function describeAcb(bytes: Uint8Array): DecodedAudio {
+export function describeAcb(bytes: Uint8Array, key: bigint | null): DecodedAudio {
     const root = readUtf(bytes, 0).rows[0];
     if (!root) throw new FormatError('empty ACB');
     const info: [string, string][] = [['name', String(root.Name ?? '')], ['version', `0x${asNum(root.Version).toString(16)}`]];
@@ -252,7 +274,7 @@ export function describeAcb(bytes: Uint8Array): DecodedAudio {
     info.push(['cues', String(cueNames.length)], ['waveforms', String(waveTable.length)]);
     let items: ContainerItem[] = [];
     const awb = asBytes(root.AwbFile);
-    if (awb && startsWithTag(awb, 'AFS2')) items = listAfs2(awb);
+    if (awb && startsWithTag(awb, 'AFS2')) items = listAfs2(awb, key);
     else {
         // Streamed: only the table's own description of each wave is here.
         items = waveTable.slice(0, MAX_ITEMS).map((r, i) => ({

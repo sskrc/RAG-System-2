@@ -31,7 +31,7 @@ const DEFAULT_ZOOM = 4;
 /** The source tab shows this many characters of a large file. */
 const SOURCE_CHARS = 2_000_000;
 
-function parseChart(text: string, ext: string): RhythmSong {
+function parseChart(text: string, ext: string, roll: number): RhythmSong {
     switch (ext) {
         case 'bmson': return parseBmson(text);
         case 'sm': case 'ssc': return parseStepmania(text);
@@ -39,7 +39,7 @@ function parseChart(text: string, ext: string): RhythmSong {
         case 'sus': return parseSus(text);
         case 'usc': return parseUsc(text);
         case 'chart': return parseCloneHero(text);
-        default: return parseBms(text, ext);
+        default: return parseBms(text, ext, roll);
     }
 }
 
@@ -50,6 +50,7 @@ const RhythmChartPreview: React.FC<RhythmChartPreviewProps> = ({ fileUuid, filen
     const file = useFileBytes(fileUuid, shareToken, TEXT_LIMIT);
     const [tab, setTab] = useState<Tab>('chart');
     const [picked, setPicked] = useState(0);
+    const [roll, setRoll] = useState(1);
     const [zoom, setZoom] = useState(DEFAULT_ZOOM);
     const [beat0, setBeat0] = useState(0);
     const [size, setSize] = useState({ w: 0, h: 0 });
@@ -61,11 +62,11 @@ const RhythmChartPreview: React.FC<RhythmChartPreviewProps> = ({ fileUuid, filen
         const ext = extOf(filename);
         const text = decodeBytes(file.bytes, 'shift_jis');
         try {
-            return { text, song: parseChart(text, ext), error: null };
+            return { text, song: parseChart(text, ext, roll), error: null };
         } catch (e) {
             return { text, song: null, error: e instanceof Error ? e.message : String(e) };
         }
-    }, [file.bytes, filename]);
+    }, [file.bytes, filename, roll]);
 
     const song = parsed?.song ?? null;
     const chart = song ? song.charts[Math.min(picked, song.charts.length - 1)] : null;
@@ -158,6 +159,19 @@ const RhythmChartPreview: React.FC<RhythmChartPreviewProps> = ({ fileUuid, filen
                         onChange={(e) => { setPicked(Number(e.target.value)); setBeat0(0); }}
                     >
                         {song.charts.map((c, i) => <option key={c.id} value={i}>{c.label || `#${i + 1}`}</option>)}
+                    </select>
+                )}
+                {song.randomMax && song.randomMax > 1 && (
+                    <select
+                        className="vw-field"
+                        value={Math.min(roll, song.randomMax)}
+                        aria-label={t('preview.chartScore.pickRandom')}
+                        title={t('preview.chartScore.pickRandom')}
+                        onChange={(e) => { setRoll(Number(e.target.value)); setBeat0(0); }}
+                    >
+                        {Array.from({ length: song.randomMax }, (_, i) => (
+                            <option key={i + 1} value={i + 1}>{t('preview.chartScore.randomOption', { n: i + 1 })}</option>
+                        ))}
                     </select>
                 )}
                 <div className="vw-bar-actions">

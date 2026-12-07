@@ -3535,7 +3535,11 @@
                     "printer": "プリンター",
                     "print": "印刷",
                     "slicer": "スライサー",
-                    "gcode": "G-code ブロック"
+                    "gcode": "G-code ブロック",
+                    "lift": "リフト",
+                    "machine": "機種",
+                    "software": "スライサー",
+                    "model": "モデル"
                 },
                 "field": {
                     "version": "版",
@@ -3550,7 +3554,32 @@
                     "antiAlias": "アンチエイリアス",
                     "blocks": "ブロック数",
                     "size": "サイズ",
-                    "compression": "圧縮"
+                    "compression": "圧縮",
+                    "software": "ソフト",
+                    "created": "作成",
+                    "machine": "機種",
+                    "machineType": "方式",
+                    "profile": "プロファイル",
+                    "display": "画面",
+                    "pixelSize": "画素の大きさ",
+                    "waitBeforeCure": "露光前の待ち",
+                    "liftHeight": "リフトの高さ",
+                    "liftSpeed": "リフトの速さ",
+                    "retractSpeed": "戻りの速さ",
+                    "volume": "体積",
+                    "weight": "重さ",
+                    "greyLevel": "グレー値",
+                    "blur": "ぼかし",
+                    "bottomLift1": "底層のリフト 第 1 段",
+                    "bottomLift2": "底層のリフト 第 2 段",
+                    "lift1": "リフト 第 1 段",
+                    "lift2": "リフト 第 2 段",
+                    "imageFormat": "層画像の形式",
+                    "maxVersion": "最大の版",
+                    "softwareVersion": "ソフトの版",
+                    "system": "システム",
+                    "opengl": "OpenGL",
+                    "bounds": "モデルの範囲"
                 },
                 "note": {
                     "headerUnreadable": "ヘッダがこのビューアの読める形ではありません。",
@@ -3559,7 +3588,8 @@
                     "rowsCut": "{{title}} ブロックは {{count}} 行までに切っています。",
                     "metaUnreadable": "{{title}} ブロックを読めません。",
                     "gcodeNotDrawn": "G-code は heatshrink 圧縮のため、ツールパスは描きません。",
-                    "thumbnailsSkipped": "表示できない形式のサムネイルが {{count}} 件あります。"
+                    "thumbnailsSkipped": "表示できない形式のサムネイルが {{count}} 件あります。",
+                    "rleUnsupported": "層は pws 形式 (PWS 画像) のため復号しない。情報のみ表示している。"
                 }
             }
         },
@@ -4344,7 +4374,9 @@
             "pgsAlt": "{{time}} の画像字幕",
             "palette": "パレット",
             "time": "時刻",
-            "truncated": "大きいファイルのため先頭だけを読みました"
+            "truncated": "大きいファイルのため先頭だけを読みました",
+            "pickRandom": "#RANDOM の分岐",
+            "randomOption": "分岐 {{n}}"
         },
         "graphDiagram": {
             "raw": "元のテキスト",
@@ -4596,7 +4628,6 @@
             "note": {
                 "noSampleData": "サンプルのデータがありません",
                 "sampleCap": "サンプルが多いため先頭だけ",
-                "gigNoPlay": "GigaStudio の波形は圧縮のことがあるため、一覧のみ (再生なし)",
                 "closedFormat": "非公開形式: 先頭の署名と読める文字列 (サンプルのパス) だけ",
                 "truncated": "大きいファイルのため先頭だけ読みました",
                 "notPlayable": "この符号化は再生できません",
@@ -4604,10 +4635,14 @@
                 "parisPacked24": "24bit のパック形式は再生できません (ヘッダのみ)",
                 "sd2Assumed": "Sound Designer II はリソースフォークが無いため、既定の 16bit ビッグエンディアンで読みました。レートとチャンネルは下で選べます",
                 "codecUnsupported": "この符号化の復号には対応していません (ヘッダのみ)",
-                "hcaHeaderOnly": "HCA はヘッダの情報だけ表示します (復号なし)",
                 "acbExternalAwb": "波形は外部の .awb にあります。表は ACB 内の記述です",
-                "wwiseVorbis": "Wwise の Vorbis / Opus は復号せず、ヘッダのみ表示します",
-                "adxEncrypted": "CRI ADX の暗号化 (version 4.8 / 4.9) は復号できません (ヘッダのみ)"
+                "adxEncrypted": "CRI ADX の暗号化 (version 4.8 / 4.9) は復号できません (ヘッダのみ)",
+                "gigPlain": "GigaStudio の次元領域はゾーンを等分して選ぶ。エンベロープ・フィルター・クロスフェード・独自のベロシティ分割は反映しない",
+                "hcaNeedsKey": "この HCA は鍵 (暗号型 56) で暗号化されている。鍵を入れると再生する",
+                "hcaKeyUsed": "入れた鍵で復号した",
+                "hcaWrongKey": "入れた鍵ではこの HCA を復号できない",
+                "wwiseVorbisRebuilt": "Wwise の Vorbis を標準の Ogg Vorbis に組み直した",
+                "wwiseNotDecoded": "この Wwise のコーデックは復号しない"
             },
             "k": {
                 "name": "名前",
@@ -4679,7 +4714,11 @@
             "lookingForSound": "音声ファイルを探しています",
             "scrollTime": "表示する時間の位置",
             "mediaNamed": "注釈が指す音声: {{names}}",
-            "listCapped": "先頭 {{count}} 件のみ表示 (全 {{total}} 件)"
+            "listCapped": "先頭 {{count}} 件のみ表示 (全 {{total}} 件)",
+            "hcaKey": "HCA の鍵",
+            "hcaKeyApply": "適用",
+            "velocity": "ベロシティ",
+            "keyboardHint": "鍵をクリック、または Space/Enter。ループのある波形は押している間伸びる"
         },
         "gameAsset": {
             "error": "このファイルを読めません: {{detail}}",

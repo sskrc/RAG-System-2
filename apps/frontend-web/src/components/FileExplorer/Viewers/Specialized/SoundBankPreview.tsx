@@ -6,6 +6,7 @@ import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { ClipPlayer } from './audioExtra/ClipPlayer';
+import { BankKeyboard } from './BankKeyboard';
 import { useHeadBytes } from './audioExtra/useHeadBytes';
 import { noteName, type Bank, type BankNode, type BankSample } from './audioExtra/bankModel';
 import { parseSoundFont } from './audioExtra/soundfont';
@@ -171,6 +172,11 @@ const Inner: React.FC<{ fileUuid: string; filename: string; shareToken?: string 
                         {tab === 'info' && kv(bank.info)}
                         {tab === 'text' && <pre className={`vw-code ${styles.raw}`}>{text}</pre>}
                     </div>
+                    {bank.zones && bank.zones.length > 0 && (
+                        <div className={styles.samplePane}>
+                            <BankKeyboard bank={bank} />
+                        </div>
+                    )}
                     {sample && (
                         <div className={styles.samplePane}>
                             <div className={styles.sampleTitle}>{sample.name} <span className={styles.meta}>{sample.codec}{sample.rootKey !== undefined ? ` · ${noteName(sample.rootKey)}` : ''}</span></div>

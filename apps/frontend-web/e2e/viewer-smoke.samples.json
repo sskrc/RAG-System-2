@@ -2209,5 +2209,100 @@
   "viewer": "edf",
   "file": "eeglab_v5.set",
   "path": "~/preview-samples-2026-12-05/D2d/dl/eeglab_v5.set"
+ },
+ {
+  "viewer": "3d",
+  "file": "Bob.md5anim",
+  "path": "~/preview-samples-2026-12-05/C1/Bob.md5anim"
+ },
+ {
+  "viewer": "3d",
+  "file": "test_cube_binary.x",
+  "path": "~/preview-samples-2026-12-05/P7a/data/test_cube_binary.x"
+ },
+ {
+  "viewer": "slice-file",
+  "file": "t.goo",
+  "path": "~/preview-samples-2026-12-05/C1/t.goo"
+ },
+ {
+  "viewer": "embroidery",
+  "file": "t.hus",
+  "path": "~/preview-samples-2026-12-05/C1/t.hus"
+ },
+ {
+  "viewer": "embroidery",
+  "file": "t.vip",
+  "path": "~/preview-samples-2026-12-05/C1/t.vip"
+ },
+ {
+  "viewer": "fantasy-console",
+  "file": "genend.p8.png",
+  "path": "~/preview-samples-2026-12-05/C1/genend.p8.png"
+ },
+ {
+  "viewer": "rhythm-chart",
+  "file": "random.bms",
+  "path": "~/preview-samples-2026-12-05/C1/random.bms"
+ },
+ {
+  "viewer": "soundBank",
+  "file": "philharmonia_trumpet_short_soft.gig",
+  "path": "~/preview-samples-2026-12-05/V2a/dl/philharmonia_trumpet_short_soft.gig"
+ },
+ {
+  "viewer": "gameAudio",
+  "file": "lol_pre.wem",
+  "path": "~/preview-samples-2026-12-05/V2a/dl/lol_pre.wem"
+ },
+ {
+  "viewer": "gameAudio",
+  "file": "self_v300_stereo.hca",
+  "path": "~/preview-samples-2026-12-05/V2a/dl/self_v300_stereo.hca"
+ },
+ {
+  "viewer": "slice-file",
+  "file": "tip.pwmx",
+  "path": "~/preview-samples-2026-12-05/V2a/dl/tip.pwmx"
+ },
+ {
+  "viewer": "slice-file",
+  "file": "doom.pwmb",
+  "path": "~/preview-samples-2026-12-05/V2a/dl/doom.pwmb"
+ },
+ {
+  "viewer": "vcd",
+  "file": "ghdl_alu.vcd.fst",
+  "path": "~/preview-samples-2026-12-05/W1/dl/ghdl_alu.vcd.fst"
+ },
+ {
+  "viewer": "vcd",
+  "file": "ghdl_oscar_test.ghw",
+  "path": "~/preview-samples-2026-12-05/W1/dl/ghdl_oscar_test.ghw"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "analog_waveform.wfm",
+  "path": "~/preview-samples-2026-12-05/C1/analog_waveform.wfm"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "FF5MhzX100From5Series.wfm",
+  "path": "~/preview-samples-2026-12-05/C1/FF5MhzX100From5Series.wfm"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "iq_waveform.wfm",
+  "path": "~/preview-samples-2026-12-05/C1/iq_waveform.wfm"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "DS1052E.wfm",
+  "path": "~/preview-samples-2026-12-05/C1/DS1052E.wfm"
+ },
+ {
+  "viewer": "signalPlot",
+  "file": "DS1054Z-B.wfm",
+  "path": "~/preview-samples-2026-12-05/C1/DS1054Z-B.wfm"
  }
 ]
