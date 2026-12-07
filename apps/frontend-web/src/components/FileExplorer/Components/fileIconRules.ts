@@ -107,7 +107,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: FileCode, tint: 'otherCode', extensions: ['sql', 'rb', 'php', 'swift', 'kt', 'tlh', 'java', 'vb', 'qml', 'tex', 'diff', 'patch'] },
     // Configuration and structured data.
     { icon: FileJson, tint: 'config', extensions: ['json', 'json5', 'jsonl', 'ndjson', 'toml', 'yaml', 'yml', 'xml', 'xsd', 'conf', 'ini', 'cfg', 'htaccess', 'config', 'user', 'list'] },
-    { icon: Database, tint: 'database', extensions: ['db'], kinds: ['sqlite', 'anki', 'parquet', 'zarr'] },
+    { icon: Database, tint: 'database', extensions: ['db'], kinds: ['sqlite', 'anki', 'parquet', 'zarr', 'kvStore'] },
     // Office documents, by application.
     { icon: FileText, tint: 'word', extensions: ['doc', 'docx', 'docm', 'dotx', 'dotm', 'odt', 'ott', 'fodt', 'rtf', 'wpd'] },
     { icon: FileSpreadsheet, tint: 'spreadsheet', extensions: ['xls', 'xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'ods', 'ots', 'fods', 'csv'] },
@@ -135,7 +135,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: Box, tint: 'cad', kinds: ['cad', 'dxf'] },
     { icon: Box, tint: 'mmd', kinds: ['pmx', 'vmd', 'vpd'] },
     // `.bdf` is BioSemi EEG and Nastran: it keeps the signal icon it had before the CAE meshes came.
-    { icon: Activity, tint: 'signal', kinds: ['edf', 'vcd', 'touchstone', 'trace'] },
+    { icon: Activity, tint: 'signal', kinds: ['edf', 'vcd', 'touchstone', 'trace', 'mff', 'agilentRun'] },
     { icon: Box, tint: 'model3d', kinds: ['threeD', 'x3d', 'vox'] },
     { icon: Printer, tint: 'gcode', kinds: ['gCode'] },
     { icon: Blocks, tint: 'scratch', kinds: ['scratch'] },
@@ -151,7 +151,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: MapIcon, tint: 'geo', kinds: ['gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit'] },
     // Models, fonts.
     { icon: Brain, tint: 'mlModel', kinds: ['model'] },
-    { icon: Type, tint: 'font', kinds: ['font'] },
+    { icon: Type, tint: 'font', kinds: ['font', 'ufo'] },
     // Mail, calendars, keys, links.
     { icon: Mail, tint: 'mail', kinds: ['email', 'msg', 'mailArchive'] },
     { icon: Calendar, tint: 'calendar', kinds: ['calendar'] },
@@ -161,7 +161,7 @@ const ICON_RULES: readonly IconRule[] = [
     // Books, archives, torrents, disks, programs.
     { icon: Magnet, tint: 'torrent', kinds: ['torrent'] },
     { icon: BookOpen, tint: 'epub', kinds: ['epub', 'ebook', 'comicArchive', 'djvu'] },
-    { icon: FileArchive, tint: 'archive', kinds: ['archive', 'gzip', 'sniffedArchive'] },
+    { icon: FileArchive, tint: 'archive', kinds: ['archive', 'gzip', 'sniffedArchive', 'dsym', 'sparsebundle', 'logarchive', 'dra'] },
     { icon: HardDrive, tint: 'disk', kinds: ['virtualDisk'] },
     { icon: Binary, tint: 'executable', extensions: ['exe', 'bin', 'app', 'so', 'dll'], kinds: ['binary', 'wasm', 'executableIcon'] },
     // Kinds added by the preview families (P1-P19b): each takes the icon and tint of the nearest older kind.
@@ -175,7 +175,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: MapIcon, tint: 'geo', kinds: ['geoExtra', 'demGrid', 'geoEarth', 'earthSci'] },
     { icon: Network, tint: 'network', kinds: ['networkGraph', 'httpCapture'] },
     { icon: Gamepad2, tint: 'rom', kinds: ['gameReport', 'retroArchive', 'fantasyConsole', 'tileMap', 'boardGame'] },
-    { icon: FileImage, tint: 'image', kinds: ['retroImage', 'palette', 'lut', 'iccProfile', 'tileGraphics', 'sliceFile', 'metafile', 'stereoPhoto', 'livePhoto', 'colorDecisionList', 'xps', 'microscopy'] },
+    { icon: FileImage, tint: 'image', kinds: ['retroImage', 'palette', 'lut', 'iccProfile', 'tileGraphics', 'sliceFile', 'metafile', 'stereoPhoto', 'livePhoto', 'colorDecisionList', 'xps', 'microscopy', 'slideFolder'] },
     { icon: Captions, tint: 'subtitle', kinds: ['caption'] },
     { icon: Workflow, tint: 'drawio', kinds: ['textDiagram', 'mindMap', 'jsonCanvas'] },
     { icon: FileSpreadsheet, tint: 'spreadsheet', kinds: ['dataTable', 'tableau'] },
@@ -205,8 +205,8 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: FileVideo, tint: 'video', kinds: ['lottie', 'rive', 'svga'] },
     { icon: Music, tint: 'music', kinds: ['guitarPro'] },
     { icon: Database, tint: 'database', kinds: ['duckdbDatabase', 'arrowTable', 'accessDatabase', 'rootFile', 'hdf5', 'logContainer'] },
-    { icon: MapIcon, tint: 'geo', kinds: ['geoTiles'] },
-    { icon: Box, tint: 'cad', kinds: ['cad3d'] },
+    { icon: MapIcon, tint: 'geo', kinds: ['geoTiles', 'fileGdb'] },
+    { icon: Box, tint: 'cad', kinds: ['cad3d', 'openFoam'] },
     { icon: FileJson, tint: 'config', kinds: ['vegaSpec'] },
     { icon: FileText, tint: 'plainText', kinds: ['typst', 'hwp', 'chm', 'd2'] },
     // Text that is more than prose, then prose.

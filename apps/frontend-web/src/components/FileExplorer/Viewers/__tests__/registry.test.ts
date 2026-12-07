@@ -11,9 +11,9 @@ import { FILE_KIND_EXTENSIONS } from '../../../../utils/fileExtensions';
 import { mdxSong, mdxTextCorpus } from '../Audio/FmMusic/__tests__/mdxSniffCorpus';
 import { pmdSong, textCorpus } from '../Audio/FmMusic/__tests__/pmdSniffCorpus';
 
-/** The first viewer a name claims, before any head is read. */
+/** The first viewer a name claims, before any head is read; as a folder, which is what the rows that read a folder by its name (`folderOnly`) take. */
 const findViewer = (filename: string, richMetadata?: RichMetadata | null) =>
-    viewerCandidates(filename, richMetadata)[0] ?? null;
+    viewerCandidates(filename, richMetadata, true)[0] ?? null;
 const text = (value: string) => new TextEncoder().encode(value);
 /** The viewer `chooseViewer` settles on for this head, or null for the built-in bodies. */
 const chosen = (filename: string, head: Uint8Array) => {

@@ -90,7 +90,7 @@ interface FullPreviewOverlayProps {
     detachedFile?: DetachedFile;
     /** A still picture is taken of it (`PreviewViewerContext.still`): the chat's `view_file` page. */
     still?: boolean;
-    /** The file is a folder shown as a file (a Zarr store): how to go into it as a folder. */
+    /** The file is a folder shown as a file (`folderFormats.ts`): how to go into it as a folder. */
     onOpenAsFolder?: () => void;
 }
 
@@ -143,7 +143,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const richMetadata = richMetadataState.metadata;
     const contentKey = `${actualFileUuid}\u0000${shareToken ?? ''}`;
     const canRead = Boolean(actualFileUuid || shareToken);
-    // A folder shown as a file (a Zarr store) has no bytes to read, as text or otherwise.
+    // A folder shown as a file (`folderFormats.ts`) has no bytes to read, as text or otherwise.
     const isFolder = file?.kind === 'Directory';
     // The listing of an archive; the preview shows its loading state until it is in.
     const archiveResource = useApiResource<ArchiveEntry[]>(isArchiveFile(actualFilename) && !bytesOnly ? resolveUrl('archive') : null);
@@ -169,7 +169,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         archiveRoute: archiveRouting.route,
         bytesOnly,
     };
-    const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null, { bytesOnly, served }), head: 'unread' });
+    const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null, { bytesOnly, served, isFolder }), head: 'unread' });
     // How the file opened before it had a viewer of its own: the text editor is this body.
     const legacyUnreadPlan = planPreviewBody({ ...bodyInput, viewer: { kind: 'none' }, head: 'unread' });
     const headRead = usePreviewHead({
@@ -181,8 +181,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const headBytes = headRead.head?.bytes ?? null;
     // useMemo keeps the viewer's identity across renders.
     const viewerChoice = React.useMemo(
-        () => chooseViewer(actualFilename, richMetadata, headBytes, { bytesOnly, served }),
-        [actualFilename, richMetadata, headBytes, bytesOnly, served]
+        () => chooseViewer(actualFilename, richMetadata, headBytes, { bytesOnly, served, isFolder }),
+        [actualFilename, richMetadata, headBytes, bytesOnly, served, isFolder]
     );
     const headState = headRead.failed ? 'failed' : (headBytes ?? 'unread');
     const viewerPlan = planPreviewBody({ ...bodyInput, viewer: viewerChoice, head: headState });

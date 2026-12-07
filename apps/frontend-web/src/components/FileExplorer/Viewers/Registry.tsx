@@ -70,6 +70,7 @@ import { DOC_FORMAT_SHARED_EXTENSIONS, GLYPH_FONT_SHARED_EXTENSIONS, sniffDocFor
 import { looksLikeGuitarProGpx, looksLikeLottieJson } from './Specialized/animScore/sniff';
 import { looksLikeJetDatabase, looksLikeRootFile, looksLikeVegaJson } from './Specialized/dataEngine/sniff';
 import { HDF5_SHARED_EXTENSIONS, sniffHdf5 } from './Specialized/hdf5/sniff';
+import { folderExitProps, folderViewerProps, siblingViewerProps } from './folderFormats';
 
 /**
  * What every viewer is given, whatever its row says: the file, and the share
@@ -132,6 +133,13 @@ interface ViewerMatch {
      * (chat-attachment-viewer-2026-11-24.md).
      */
     needsServer?: boolean;
+    /**
+     * The viewer reads a folder that its name says is of its format
+     * (`folderFormats.ts`): a file of the same name (`x.d` is also D source,
+     * `x.gdb` a GDB script) is not its, and goes on to the rows after.
+     * `chooseViewer` asks `isFolder`.
+     */
+    folderOnly?: boolean;
 }
 
 /**
@@ -187,6 +195,7 @@ const defineViewer = <L extends { readonly _result: unknown }>(
     fromBytes: row.fromBytes,
     takes: row.takes,
     needsServer: row.needsServer,
+    folderOnly: row.folderOnly,
     component: row.component as unknown as React.ComponentType<Record<string, unknown>>,
     props: (row as { props?: (context: PreviewViewerContext) => object }).props ?? (() => ({})),
 });
@@ -233,6 +242,12 @@ const AnkiPreview = React.lazy(() => import('./Specialized/AnkiPreview'));
 const MailArchivePreview = React.lazy(() => import('./Specialized/MailArchivePreview'));
 const ArchiveListingPreview = React.lazy(() => import('./Specialized/ArchiveListingPreview'));
 const ZarrPreview = React.lazy(() => import('./Specialized/ZarrPreview'));
+const FolderDocPreview = React.lazy(() => import('./Specialized/FolderDocPreview'));
+const ResolveArchivePreview = React.lazy(() => import('./Specialized/ResolveArchivePreview'));
+const OpenFoamPreview = React.lazy(() => import('./Specialized/OpenFoamPreview'));
+const GdbPreview = React.lazy(() => import('./Specialized/GdbPreview'));
+const FolderDataPreview = React.lazy(() => import('./Specialized/FolderDataPreview'));
+const SlideFolderPreview = React.lazy(() => import('./Specialized/SlideFolderPreview'));
 const ThreeDPreview = React.lazy(() => import('./Specialized/ThreeDPreview'));
 const PhotometricPreview = React.lazy(() => import('./Specialized/PhotometricPreview'));
 const SecureDataPreview = React.lazy(() => import('./Specialized/SecureDataPreview'));
@@ -1573,7 +1588,87 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('zarr'),
         test: (name) => utils.isZarrFolderName(name),
         component: ZarrPreview,
-        props: (c) => ({ folderIno: c.file?.id, onOpenAsFolder: c.onOpenAsFolder }),
+        props: folderViewerProps,
+        needsServer: true,
+        folderOnly: true,
+    }),
+    // The folders below are read as one file by their name (`folderFormats.ts`); `folderOnly` leaves a file of the same name (`x.d`, `x.gdb`) to the rows after.
+    defineViewer({
+        // A UFO font folder (`x.ufo`): the glyphs of its default layer.
+        id: 'ufo',
+        extensions: fromKinds('ufo'),
+        test: (name) => utils.isUfoFolderName(name),
+        component: GlyphFontPreview,
+        props: folderViewerProps,
+        needsServer: true,
+        folderOnly: true,
+    }),
+    defineViewer({
+        // An EGI / Philips MFF recording folder (`x.mff`), in the biosignal viewer.
+        id: 'mff',
+        extensions: fromKinds('mff'),
+        test: (name) => utils.isMffFolderName(name),
+        component: EdfPreview,
+        props: folderExitProps,
+        needsServer: true,
+        folderOnly: true,
+    }),
+    defineViewer({
+        // Folders that are a container to a program: sparse bundle, unified log archive, dSYM.
+        id: 'folder-doc',
+        extensions: fromKinds('dsym', 'sparsebundle', 'logarchive'),
+        test: (name) => utils.isFolderDocName(name),
+        component: FolderDocPreview,
+        props: folderViewerProps,
+        needsServer: true,
+        folderOnly: true,
+    }),
+    defineViewer({
+        // A DaVinci Resolve project archive folder (`x.dra`): the `.drp` inside, described as a `.drp` file is.
+        id: 'resolve-archive',
+        extensions: fromKinds('dra'),
+        test: (name) => utils.isDraFolderName(name),
+        component: ResolveArchivePreview,
+        props: folderViewerProps,
+        needsServer: true,
+        folderOnly: true,
+    }),
+    defineViewer({
+        // The `.foam` marker of an OpenFOAM case: the case folder around it is read.
+        id: 'openfoam',
+        extensions: fromKinds('openFoam'),
+        test: (name) => utils.isOpenFoamFile(name),
+        component: OpenFoamPreview,
+        props: siblingViewerProps,
+        needsServer: true,
+    }),
+    defineViewer({
+        // An Esri File Geodatabase folder (`x.gdb`): layers on the map, rows, fields.
+        id: 'file-gdb',
+        extensions: fromKinds('fileGdb'),
+        test: (name) => utils.isFileGdbName(name),
+        component: GdbPreview,
+        props: folderViewerProps,
+        needsServer: true,
+        folderOnly: true,
+    }),
+    defineViewer({
+        // A LevelDB / RocksDB folder and an Agilent MassHunter `.d` folder: a summary and tables.
+        id: 'folder-data',
+        extensions: fromKinds('kvStore', 'agilentRun'),
+        test: (name) => utils.isFolderDataName(name),
+        component: FolderDataPreview,
+        props: folderViewerProps,
+        needsServer: true,
+        folderOnly: true,
+    }),
+    defineViewer({
+        // A MIRAX `.mrxs` (the folder of the same name beside it) and a Hamamatsu `.vms` (the JPEGs named in it), in the microscopy viewer.
+        id: 'slide-folder',
+        extensions: fromKinds('slideFolder'),
+        test: (name) => utils.isSlideFolderFile(name),
+        component: SlideFolderPreview,
+        props: siblingViewerProps,
         needsServer: true,
     }),
     defineViewer({
@@ -1729,7 +1824,8 @@ const VIEWERS_BY_SUFFIX = indexViewers((viewer) => viewer.extensions);
  */
 export const viewerCandidates = (
     filename: string,
-    richMetadata?: RichMetadata | null
+    richMetadata?: RichMetadata | null,
+    isFolder = false,
 ): ViewerDefinition[] => {
     const groups = [
         VIEWERS_BY_NAME.get(basenameOf(filename)),
@@ -1737,6 +1833,7 @@ export const viewerCandidates = (
     ];
     const candidates: ViewerDefinition[] = [];
     for (const viewer of groups.flatMap((viewers) => viewers ?? [])) {
+        if (viewer.folderOnly && !isFolder) continue;
         if (!candidates.includes(viewer) && viewer.test(filename, richMetadata)) candidates.push(viewer);
     }
     return candidates;
@@ -1768,9 +1865,9 @@ export const chooseViewer = (
     filename: string,
     richMetadata: RichMetadata | null | undefined,
     head: Uint8Array | null,
-    { bytesOnly = false, served = [] }: { bytesOnly?: boolean; served?: readonly string[] } = {},
+    { bytesOnly = false, served = [], isFolder = false }: { bytesOnly?: boolean; served?: readonly string[]; isFolder?: boolean } = {},
 ): ViewerChoice => {
-    for (const viewer of viewerCandidates(filename, richMetadata)) {
+    for (const viewer of viewerCandidates(filename, richMetadata, isFolder)) {
         // A file with only its bytes (`needsServer`) goes on to the next candidate, then to text or hex,
         // unless its owner serves it to that viewer (`served`: a conversation's file to Collabora).
         if (bytesOnly && viewer.needsServer && !served.includes(viewer.id)) continue;

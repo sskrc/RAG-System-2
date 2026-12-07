@@ -34,6 +34,8 @@ interface EdfPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** An MFF is a folder: how to go into it when it is not one. */
+    onOpenAsFolder?: () => void;
 }
 
 type Tab = 'traces' | 'info';
@@ -78,7 +80,7 @@ function computeScales(file: EdfFile, sigs: EdfSignal[], t0: number, span: numbe
     return out;
 }
 
-const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken, onOpenAsFolder }) => {
     const urls = useFileUrls({ shareToken });
     const contentUrl = urls.contentUrl(fileUuid);
     const { t } = useTranslation();
@@ -114,7 +116,8 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
             try {
                 // Only the head is downloaded; the records after it are not
                 // shown. The whole file used to be read first (PA-211).
-                const head = await fetchHead(contentUrl, MAX_EDF_BYTES);
+                // An MFF is a folder: it has no bytes of its own, its parts are read as the files in it.
+                const head = /\.mff$/i.test(filename) ? { bytes: new Uint8Array(0), truncated: false } : await fetchHead(contentUrl, MAX_EDF_BYTES);
                 if (cancelled) return;
                 // EDF / BDF open here; BrainVision, GDF, XDF, WFDB and ISHNE bring their own reader
                 // for the same model, and the first three look up files next to this one.
@@ -289,6 +292,11 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
     // ───────────────────────── render ─────────────────────────
     const h = file?.header;
     const kindLabel = h ? `${h.flavor.toUpperCase()}${h.plus ? `+${h.plus}` : ''}` : '';
+    const folderButton = onOpenAsFolder && /\.mff$/i.test(filename) ? (
+        <button type="button" className="ui-secondary-action" onClick={onOpenAsFolder}>
+            {t('preview.folderFormat.openAsFolder')}
+        </button>
+    ) : null;
     const errorText = (() => {
         if (!error) return '';
         switch (error.code) {
@@ -382,7 +390,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
                             </div>
 
                             {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.edf.parsing')}</StatusPane>}
-                            {error && <StatusPane tone="error" overlay onMedia>{errorText}</StatusPane>}
+                            {error && <StatusPane tone="error" overlay onMedia>{errorText}{folderButton}</StatusPane>}
                             {noData && (
                                 <StatusPane tone="info" overlay onMedia stacked padded>
                                     {annotationList.length ? t('preview.edf.annotationsOnly') : t('preview.edf.noRecords')}
@@ -602,7 +610,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
             {tab === 'info' && !file && (
                 <div className={styles.infoStatusArea}>
                     {loading && <StatusPane tone="loading" overlay>{t('preview.edf.parsing')}</StatusPane>}
-                    {error && <StatusPane tone="error" overlay>{errorText}</StatusPane>}
+                    {error && <StatusPane tone="error" overlay>{errorText}{folderButton}</StatusPane>}
                 </div>
             )}
         </div>

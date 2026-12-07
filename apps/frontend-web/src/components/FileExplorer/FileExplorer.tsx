@@ -13,7 +13,7 @@ import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { goBack as historyBack, goForward as historyForward } from '../../router';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import type { Inode } from '../../types';
-import { isZarrFolderName } from '../../utils/fileUtils';
+import { isFolderFormatName } from './Viewers/folderFormats';
 
 import FileList from './Components/FileList';
 import FileGrid from './Components/FileGrid';
@@ -239,15 +239,15 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         if (selection.isTouchSelecting()) return;
         selection.cancelPendingClick();
         selection.selectOnly(file);
-        if (file.kind === 'Directory' && !isZarrFolderName(file.name)) {
+        if (file.kind === 'Directory' && !isFolderFormatName(file.name)) {
             goToFolder(file.id, file.name, { dirToken: getDirectoryTokenForUrl(file) });
             return;
         }
-        // A Zarr store is a folder that is read as one file; the preview offers going into it.
+        // A folder of a format (a Zarr store, a UFO font) is read as one file; the preview offers going into it.
         openPreview(file);
     });
 
-    /** The preview of a folder that opens as a file (a Zarr store): leave it and go in. */
+    /** The preview of a folder that opens as a file (a Zarr store, a UFO font): leave it and go in. */
     const openPreviewedFolder = useEventCallback(() => {
         const folder = preview.file;
         if (!folder || folder.kind !== 'Directory') return;

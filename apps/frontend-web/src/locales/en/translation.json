@@ -4893,7 +4893,8 @@
             "meta_route": "Route / input",
             "meta_termination": "Termination",
             "err_notXdna": "This is not an Xdna (Serial Cloner) file.",
-            "xdnaNote": "The Xdna format is not published; it is read as Biopython does. Restriction sites are not drawn."
+            "xdnaNote": "The Xdna format is not published; it is read as Biopython does. Restriction sites are not drawn.",
+            "nmrAxisFromPars": "The ppm axis comes from acqus / procs next to this file (nucleus {{nucleus}}); the spectrum of a FID is a plain transform, so the axis is approximate."
         },
         "opensim": {
             "degrees": "degrees",
@@ -4979,7 +4980,22 @@
                 "microns_per_pixel": "Microns per pixel",
                 "levels": "Pyramid levels",
                 "not_opened": "Not opened",
-                "scale": "Scale"
+                "scale": "Scale",
+                "slide_name": "Slide name",
+                "slide_type": "Slide type",
+                "created": "Created",
+                "camera": "Camera",
+                "tile_grid": "Tile grid",
+                "tiles_at_full_resolution": "Tiles at full resolution",
+                "scanner": "Scanner",
+                "filter": "Filter",
+                "zoom_levels": "Zoom levels (level:tiles)",
+                "original_size": "Original size",
+                "physical_size": "Physical size",
+                "reference": "Reference",
+                "main_image_files": "Main image files",
+                "tile_size": "Main JPEG size",
+                "full_size": "Full size"
             }
         },
         "earthSci": {
@@ -5658,7 +5674,10 @@
                 "type": "Type / creator",
                 "unitsPerEm": "Units per em",
                 "version": "Version",
-                "weight": "Weight"
+                "weight": "Weight",
+                "style": "Style",
+                "ufoFormat": "UFO format",
+                "creator": "Creator"
             },
             "n": {
                 "afmNoShapes": "An AFM file holds metrics only; it has no glyph shapes.",
@@ -5677,8 +5696,10 @@
                 "oneStrings": "Text is read from the strings stored in the file, in file order, with page and section names mixed in; pictures are the images stored whole.",
                 "palmUnsupported": "This compression is not supported; the text is not shown.",
                 "seacEmpty": "Accented glyphs built from two others (seac) are left empty.",
-                "xdvNative": "XDV text is in glyphs of the fonts the document used and is not decoded; only the header is shown."
-            }
+                "xdvNative": "XDV text is in glyphs of the fonts the document used and is not decoded; only the header is shown.",
+                "ufoPartial": "Only the first glyphs are read and drawn."
+            },
+            "notUfo": "This folder is not a UFO font (metainfo.plist or glyphs/contents.plist is missing)."
         },
         "dataModel": {
             "errors": {
@@ -6359,6 +6380,224 @@
                     "large": "{{path}} is too large to open.",
                     "missing": "{{path}} is not in this CHM."
                 }
+            }
+        },
+        "folderFormat": {
+            "openAsFolder": "Open as folder",
+            "filterRows": "Filter rows",
+            "rowCount": "{{count}} of {{total}} rows",
+            "empty": "Nothing to show",
+            "err": {
+                "notSparsebundle": "This folder has no sparse bundle Info.plist.",
+                "notLogarchive": "This folder has no log archive Info.plist.",
+                "notDsym": "This folder has no dSYM contents.",
+                "notDra": "This folder holds no DaVinci Resolve project (.drp).",
+                "tooLarge": "The project file is too large to read here."
+            },
+            "format": {
+                "sparsebundle": "Sparse bundle disk image",
+                "logarchive": "Unified log archive",
+                "dsym": "dSYM debug symbols"
+            },
+            "sum": {
+                "type": "Type",
+                "diskSize": "Disk size",
+                "bandSize": "Band size",
+                "bandsExpected": "Bands (whole disk)",
+                "bandsPresent": "Bands present",
+                "bandsBytes": "Bands total",
+                "backingVersion": "Backing store version",
+                "hostUuid": "Host UUID",
+                "verification": "Verification",
+                "modelId": "Model",
+                "archiveVersion": "Archive version",
+                "identifier": "Identifier",
+                "tracev3Files": "tracev3 files",
+                "tracev3Bytes": "tracev3 total",
+                "modifiedFrom": "Earliest write",
+                "modifiedTo": "Latest write",
+                "dsc": "Shared string cache",
+                "uuidtext": "uuidtext",
+                "timesync": "Time sync",
+                "version": "Version",
+                "build": "Build"
+            },
+            "sec": {
+                "properties": "Properties",
+                "bands": "Bands",
+                "files": "Files",
+                "chunks": "Chunks",
+                "slices": "Slices",
+                "machSections": "Sections",
+                "symbols": "Symbols",
+                "archive": "Archive"
+            },
+            "col": {
+                "key": "Key",
+                "value": "Value",
+                "name": "Name",
+                "size": "Size",
+                "folder": "Folder",
+                "modified": "Modified",
+                "offset": "Offset",
+                "tag": "Tag",
+                "kind": "Kind",
+                "file": "File",
+                "arch": "Architecture",
+                "uuid": "UUID",
+                "symbols": "Symbols",
+                "segment": "Segment",
+                "sect": "Section no.",
+                "type": "Type"
+            },
+            "note": {
+                "filesystemNeedsMount": "The file system inside is stored across the bands and has to be mounted to be read; only the container is shown.",
+                "tracev3NotDecoded": "The log entries are compressed and need the uuidtext and dsc string tables to read; only the files and their chunks are listed.",
+                "dwarfNotDecoded": "The DWARF sections are named and sized, not decoded."
+            }
+        },
+        "openFoam": {
+            "notCase": "This folder has no OpenFOAM case (system/controlDict, constant/polyMesh).",
+            "noMesh": "The case has no polyMesh to draw.",
+            "tooLarge": "The mesh is too large to draw here.",
+            "meshUnreadable": "The mesh could not be read (a compressed or unusual file).",
+            "meshSummary": "{{points}} points, {{faces}} faces",
+            "thinned": "Only some of the boundary faces are drawn.",
+            "patches": "Boundary patches",
+            "times": "Time directories ({{count}})",
+            "controlDict": "controlDict",
+            "noGl": "WebGL is not available for the 3D view."
+        },
+        "folderData": {
+            "openAsFolder": "Open as folder",
+            "filterRows": "Filter rows",
+            "rowCount": "{{count}} of {{total}} rows",
+            "empty": "Nothing to show",
+            "format": {
+                "leveldb": "LevelDB",
+                "rocksdb": "RocksDB",
+                "agilent": "Agilent MassHunter run",
+                "bruker": "Bruker .d (files only)",
+                "chemstation": "Agilent ChemStation .D (files only)"
+            },
+            "sec": {
+                "entries": "Keys and values",
+                "files": "Files",
+                "segments": "Time segments",
+                "devices": "Devices",
+                "sample": "Sample",
+                "acqFiles": "AcqData files"
+            },
+            "sum": {
+                "engine": "Engine",
+                "comparator": "Comparator",
+                "keys": "Live keys",
+                "deleted": "Deleted keys",
+                "tables": "Table files",
+                "logs": "Log files",
+                "codecsSkipped": "Blocks not read (codec)",
+                "acquired": "Acquired",
+                "instrument": "Instrument",
+                "separation": "Separation",
+                "measurement": "Measurement",
+                "acqStatus": "Acquisition",
+                "sampleName": "Sample name",
+                "scans": "Scans",
+                "runMinutes": "Run length (min)",
+                "device": "Device",
+                "ms1": "MS scans",
+                "ms2": "MS/MS scans",
+                "maxTic": "Highest TIC"
+            },
+            "col": {
+                "key": "Key",
+                "value": "Value",
+                "size": "Size",
+                "seq": "Sequence",
+                "file": "File",
+                "name": "Name",
+                "kind": "Kind",
+                "level": "Level",
+                "entries": "Entries",
+                "note": "Note",
+                "id": "ID",
+                "start": "Start (min)",
+                "end": "End (min)",
+                "scans": "Scans",
+                "model": "Model",
+                "serial": "Serial"
+            },
+            "note": {
+                "codecSkipped": "Some blocks use a compression this viewer does not read (zlib, LZ4, Zstandard); their keys are missing.",
+                "entriesCut": "Too many keys: the list stops at the first 400,000 found.",
+                "comparatorOrder": "The store sorts with its own comparator; keys are shown in byte order.",
+                "ticNotMatched": "MSScan.bin does not match the record layout of MSScan.xsd, so there is no chromatogram.",
+                "ticNotRead": "MSScan.bin or its schema could not be read, so there is no chromatogram.",
+                "spectraNotRead": "Spectra (MSPeak.bin) are not read: this is the run's description and its total ion current.",
+                "brukerNotRead": "A Bruker .d keeps its data in analysis.tdf / analysis.baf; only the file list is shown.",
+                "chemstationNotRead": "This folder has no AcqData; only the file list is shown."
+            },
+            "chart": {
+                "tic": "Total ion chromatogram"
+            },
+            "err": {
+                "notKvStore": "This folder holds no LevelDB or RocksDB table or log.",
+                "empty": "The folder is empty.",
+                "kv_empty": "No entries could be read.",
+                "kv_truncated": "A file ends early.",
+                "kv_badBlock": "A block is damaged.",
+                "kv_notTable": "A table file has no LevelDB footer.",
+                "kv_hashIndex": "A RocksDB block with a hash index is not read.",
+                "kv_badVarint": "A record is damaged."
+            }
+        },
+        "gdb": {
+            "openAsFolder": "Open as folder",
+            "map": "Map",
+            "table": "Rows",
+            "fields": "Fields",
+            "layer": "Layer",
+            "userTables": "Layers and tables",
+            "systemTables": "System tables",
+            "geom": {
+                "none": "table",
+                "point": "points",
+                "multipoint": "multipoints",
+                "polyline": "lines",
+                "polygon": "polygons",
+                "multipatch": "multipatch",
+                "other": "other"
+            },
+            "formatNote": "File Geodatabase, {{count}} tables",
+            "rowCount": "{{count}} rows",
+            "firstRows": "first {{count}} read",
+            "objectId": "ObjectID",
+            "geometryType": "Shape type",
+            "crs": "Spatial reference",
+            "fieldName": "Name",
+            "fieldAlias": "Alias",
+            "fieldType": "Type",
+            "nullable": "Nullable",
+            "yes": "yes",
+            "noShapes": "No shapes could be drawn from these rows.",
+            "curvesNote": "Curved segments are drawn as straight lines between their end points; Z and M values are not read.",
+            "planNote": "The spatial reference ({{crs}}) is not one this viewer can place on the earth; drawn as a plan.",
+            "unreadable": {
+                "fieldSection": "The field definitions of this table could not be read.",
+                "raster": "A raster field: rows are not read.",
+                "sparse": "A sparse row index: rows are not read.",
+                "notTable": "Not a table file.",
+                "missingTable": "The table file is missing."
+            },
+            "err": {
+                "notGdb": "This folder is not a File Geodatabase (no readable catalogue table).",
+                "truncated": "A table file ends early.",
+                "missingTable": "A table file is missing.",
+                "sparse": "A sparse row index: rows are not read.",
+                "notTable": "Not a table file.",
+                "raster": "A raster field: rows are not read.",
+                "tooManyPoints": "A shape has too many points.",
+                "fieldSection": "The field definitions could not be read."
             }
         }
     },

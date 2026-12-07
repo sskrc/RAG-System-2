@@ -1,0 +1,28 @@
+.swatch {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: var(--radius-1);
+}
+
+.count {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.stage {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+
+.host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.settings {
+  padding: var(--space-2) var(--space-4);
+}

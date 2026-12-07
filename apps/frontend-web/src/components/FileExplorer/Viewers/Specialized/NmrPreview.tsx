@@ -6,21 +6,26 @@ import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
 import { useContentUrl } from '../Common/ShareContext';
 import { fetchHead } from '../../../../lib/rangeBuffer';
+import { useFolderReader } from '../Common/useFolderReader';
 import {
-    NMR_TYPES, NmrError, guessSampleType, readSamples, spectrumOf, splitComplex, type Fid, type NmrSampleType,
+    NMR_TYPES, NmrError, guessSampleType, nmrParameters, parseBrukerPar, readSamples, spectrumOf, splitComplex,
+    type Fid, type NmrParameters, type NmrSampleType,
 } from './lifeSci/nmr';
 import { PLOT_H, PLOT_W, compact, extent, linePath } from './lifeSci/seriesPath';
 import styles from './NmrPreview.module.css';
 
 // A bare Bruker NMR file: `fid` (time-domain, complex) with its Fourier
 // transform, `1r` (a processed real spectrum) and `2rr` (a 2D matrix, shown as
-// the flat run of points because its tile layout is in `procs`). No ppm axis:
-// that needs `acqus` / `procs`, so axes are point numbers.
+// the flat run of points because its tile layout is in `procs`). The ppm axis:
+// that needs `acqus` / `procs`, which are read from the folder the file sits in
+// (the same routes any file has, so a share shows no more); without them the
+// axes are point numbers.
 
 interface NmrPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    shareParentUuid?: string;
 }
 
 const MAX_BYTES = 24 * 1024 * 1024;
@@ -36,7 +41,9 @@ const kindOf = (filename: string): Kind => {
     return 'fid';
 };
 
-const Plot: React.FC<{ series: { data: Float64Array; second?: boolean }[]; label: string }> = ({ series, label }) => {
+interface PlotAxis { left: number; right: number; unit: string }
+
+const Plot: React.FC<{ series: { data: Float64Array; second?: boolean }[]; label: string; axis?: PlotAxis }> = ({ series, label, axis }) => {
     const { t } = useTranslation();
     const paths = useMemo(() => {
         let lo = Infinity;
@@ -56,9 +63,9 @@ const Plot: React.FC<{ series: { data: Float64Array; second?: boolean }[]; label
                 {paths.items.map(p => <path key={p.key} className={p.second ? styles.lineB : styles.lineA} d={p.d} />)}
             </svg>
             <div className={styles.axis}>
-                <span>{t('preview.lifeSci.point')} 1</span>
+                <span>{axis ? `${axis.left.toFixed(2)} ${axis.unit}` : `${t('preview.lifeSci.point')} 1`}</span>
                 <span>{compact(paths.lo)} … {compact(paths.hi)}</span>
-                <span>{t('preview.lifeSci.point')} {paths.n.toLocaleString()}</span>
+                <span>{axis ? `${axis.right.toFixed(2)} ${axis.unit}` : `${t('preview.lifeSci.point')} ${paths.n.toLocaleString()}`}</span>
             </div>
         </div>
     );
@@ -68,8 +75,9 @@ interface NmrData { points?: Float64Array; fid?: Fid; magnitude?: Float64Array; 
 
 type Loaded = { key: string; bytes?: Uint8Array; truncated?: boolean; error?: string };
 
-const NmrPreview: React.FC<NmrPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const NmrPreview: React.FC<NmrPreviewProps> = ({ fileUuid, filename, shareToken, shareParentUuid }) => {
     const { t } = useTranslation();
+    const reader = useFolderReader({ fileUuid, shareToken, shareParentUuid, isFolder: false });
     const url = useContentUrl(fileUuid, { shareToken });
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
     const rootRef = useRef<HTMLDivElement>(null);
@@ -78,6 +86,7 @@ const NmrPreview: React.FC<NmrPreviewProps> = ({ fileUuid, filename, shareToken 
     const [load, setLoad] = useState<Loaded | null>(null);
     const [type, setType] = useState<NmrSampleType | null>(null);
     const [view, setView] = useState<View | null>(null);
+    const [pars, setPars] = useState<{ key: string; value: NmrParameters } | null>(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -93,9 +102,29 @@ const NmrPreview: React.FC<NmrPreviewProps> = ({ fileUuid, filename, shareToken 
         return () => { cancelled = true; };
     }, [url, loadKey]);
 
+    // `acqus` sits beside a `fid`; a processed spectrum has `procs` beside it and `acqus` two folders up (`pdata/1/1r`).
+    useEffect(() => {
+        let cancelled = false;
+        const controller = new AbortController();
+        void (async () => {
+            const read = async (path: string) => {
+                const text = await reader.readText(path, { signal: controller.signal, maxBytes: 1024 * 1024 }).catch(() => null);
+                return text === null ? null : parseBrukerPar(text);
+            };
+            const acqus = await read(kind === 'fid' ? 'acqus' : '../../acqus');
+            const procs = kind === 'fid' ? null : await read('procs');
+            if (!cancelled) setPars({ key: loadKey, value: nmrParameters(kind, acqus, procs) });
+        })();
+        return () => {
+            cancelled = true;
+            controller.abort();
+        };
+    }, [reader, kind, loadKey]);
+    const parameters = pars && pars.key === loadKey ? pars.value : null;
+
     const cur = load && load.key === loadKey ? load : null;
     const guessed = useMemo(() => (cur?.bytes ? guessSampleType(cur.bytes) : null), [cur]);
-    const eff: NmrSampleType = type ?? guessed ?? 'i32le';
+    const eff: NmrSampleType = type ?? parameters?.type ?? guessed ?? 'i32le';
     const views: View[] = kind === 'fid' ? ['fid', 'spectrum', 'spectrumReal'] : ['points'];
     const effView: View = view && views.includes(view) ? view : views[0];
 
@@ -115,10 +144,12 @@ const NmrPreview: React.FC<NmrPreviewProps> = ({ fileUuid, filename, shareToken 
     };
     const count = kind === 'fid' ? data.fid?.real.length ?? 0 : data.points?.length ?? 0;
     let plot: React.ReactNode = null;
-    if (kind !== 'fid' && data.points) plot = <Plot label={labels.points} series={[{ data: data.points }]} />;
-    else if (effView === 'fid' && data.fid) plot = <Plot label={labels.fid} series={[{ data: data.fid.real }, { data: data.fid.imag, second: true }]} />;
-    else if (effView === 'spectrum' && data.magnitude) plot = <Plot label={labels.spectrum} series={[{ data: data.magnitude }]} />;
-    else if (data.real) plot = <Plot label={labels.spectrumReal} series={[{ data: data.real }]} />;
+    const ppm: PlotAxis | undefined = parameters?.axis ? { left: parameters.axis.left, right: parameters.axis.right, unit: 'ppm' } : undefined;
+    const time: PlotAxis | undefined = parameters?.acquisitionMs ? { left: 0, right: parameters.acquisitionMs, unit: 'ms' } : undefined;
+    if (kind !== 'fid' && data.points) plot = <Plot label={labels.points} series={[{ data: data.points }]} axis={kind === '1r' ? ppm : undefined} />;
+    else if (effView === 'fid' && data.fid) plot = <Plot label={labels.fid} series={[{ data: data.fid.real }, { data: data.fid.imag, second: true }]} axis={time} />;
+    else if (effView === 'spectrum' && data.magnitude) plot = <Plot label={labels.spectrum} series={[{ data: data.magnitude }]} axis={ppm} />;
+    else if (data.real) plot = <Plot label={labels.spectrumReal} series={[{ data: data.real }]} axis={ppm} />;
 
     return (
         <div ref={rootRef} className="vw-shell">
@@ -147,7 +178,7 @@ const NmrPreview: React.FC<NmrPreviewProps> = ({ fileUuid, filename, shareToken 
                             <span className={styles.keyB}>{t('preview.lifeSci.nmrImag')}</span>
                         </div>
                     )}
-                    <div className="vw-note">{t(kind === '2rr' ? 'preview.lifeSci.nmr2dNote' : 'preview.lifeSci.nmrAxisNote')}</div>
+                    <div className="vw-note">{t(kind === '2rr' ? 'preview.lifeSci.nmr2dNote' : parameters?.axis ? 'preview.lifeSci.nmrAxisFromPars' : 'preview.lifeSci.nmrAxisNote', { nucleus: parameters?.nucleus ?? '' })}</div>
                 </div>
             </div>
         </div>

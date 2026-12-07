@@ -4893,7 +4893,8 @@
             "meta_route": "ルート / 入力",
             "meta_termination": "終了状態",
             "err_notXdna": "Xdna (Serial Cloner) のファイルではありません。",
-            "xdnaNote": "Xdna の形式は公開されておらず、Biopython の読み方に合わせています。制限酵素の切断部位は描きません。"
+            "xdnaNote": "Xdna の形式は公開されておらず、Biopython の読み方に合わせています。制限酵素の切断部位は描きません。",
+            "nmrAxisFromPars": "ppm の軸は、このファイルの隣の acqus / procs から取りました (核種 {{nucleus}})。FID のスペクトルは単純な変換なので、軸は近似です。"
         },
         "opensim": {
             "degrees": "度",
@@ -4976,10 +4977,25 @@
                 "z": "Z",
                 "t": "時間",
                 "not_shown": "表示していない軸",
-                "microns_per_pixel": "画素の大きさ (µm)",
+                "microns_per_pixel": "1 画素の大きさ (µm)",
                 "levels": "ピラミッドの段",
                 "not_opened": "開かない段",
-                "scale": "縮尺"
+                "scale": "縮尺",
+                "slide_name": "スライド名",
+                "slide_type": "スライドの種類",
+                "created": "作成日時",
+                "camera": "カメラ",
+                "tile_grid": "タイルの格子",
+                "tiles_at_full_resolution": "最高解像度のタイル数",
+                "scanner": "スキャナー",
+                "filter": "フィルター",
+                "zoom_levels": "ズームレベル (レベル:タイル数)",
+                "original_size": "元の大きさ",
+                "physical_size": "実寸",
+                "reference": "参照名",
+                "main_image_files": "本体画像のファイル数",
+                "tile_size": "本体 JPEG の大きさ",
+                "full_size": "全体の大きさ"
             }
         },
         "earthSci": {
@@ -5658,7 +5674,10 @@
                 "type": "種類 / 作成元",
                 "unitsPerEm": "em あたりの単位",
                 "version": "版",
-                "weight": "太さ"
+                "weight": "太さ",
+                "style": "スタイル",
+                "ufoFormat": "UFO の版",
+                "creator": "作成元"
             },
             "n": {
                 "afmNoShapes": "AFM は字の幅などの情報だけで、字形は入っていません。",
@@ -5677,8 +5696,10 @@
                 "oneStrings": "ファイルに入っている文字列をファイルの順に出します。ページ名やセクション名も混ざります。画像はそのまま入っているものだけです。",
                 "palmUnsupported": "この圧縮は未対応なので、本文は出しません。",
                 "seacEmpty": "2 つの字形を重ねて作るアクセント付きの字形 (seac) は空のままです。",
-                "xdvNative": "XDV の本文は文書が使ったフォントの字形番号で、読みません。ヘッダだけを出しています。"
-            }
+                "xdvNative": "XDV の本文は文書が使ったフォントの字形番号で、読みません。ヘッダだけを出しています。",
+                "ufoPartial": "先頭の字形だけを読んで描いています。"
+            },
+            "notUfo": "このフォルダは UFO のフォントではありません (metainfo.plist か glyphs/contents.plist がありません)。"
         },
         "dataModel": {
             "errors": {
@@ -6359,6 +6380,224 @@
                     "large": "{{path}} は大きすぎて開けません。",
                     "missing": "{{path}} がこの CHM にありません。"
                 }
+            }
+        },
+        "folderFormat": {
+            "openAsFolder": "フォルダとして開く",
+            "filterRows": "行を絞り込む",
+            "rowCount": "{{total}} 行中 {{count}} 行",
+            "empty": "表示するものがありません",
+            "err": {
+                "notSparsebundle": "このフォルダに sparsebundle の Info.plist がありません。",
+                "notLogarchive": "このフォルダに logarchive の Info.plist がありません。",
+                "notDsym": "このフォルダに dSYM の中身がありません。",
+                "notDra": "このフォルダに DaVinci Resolve のプロジェクト (.drp) がありません。",
+                "tooLarge": "プロジェクトのファイルが大きすぎて読めません。"
+            },
+            "format": {
+                "sparsebundle": "sparsebundle ディスクイメージ",
+                "logarchive": "統合ログのアーカイブ",
+                "dsym": "dSYM デバッグシンボル"
+            },
+            "sum": {
+                "type": "種類",
+                "diskSize": "ディスクの大きさ",
+                "bandSize": "バンドの大きさ",
+                "bandsExpected": "バンドの数 (ディスク全体)",
+                "bandsPresent": "あるバンド",
+                "bandsBytes": "バンドの合計",
+                "backingVersion": "保存方式の版",
+                "hostUuid": "ホストの UUID",
+                "verification": "検証",
+                "modelId": "機種",
+                "archiveVersion": "アーカイブの版",
+                "identifier": "識別子",
+                "tracev3Files": "tracev3 のファイル",
+                "tracev3Bytes": "tracev3 の合計",
+                "modifiedFrom": "最も古い書き込み",
+                "modifiedTo": "最も新しい書き込み",
+                "dsc": "共有の文字列キャッシュ",
+                "uuidtext": "uuidtext",
+                "timesync": "時刻の同期",
+                "version": "版",
+                "build": "ビルド"
+            },
+            "sec": {
+                "properties": "属性",
+                "bands": "バンド",
+                "files": "ファイル",
+                "chunks": "チャンク",
+                "slices": "スライス",
+                "machSections": "節",
+                "symbols": "シンボル",
+                "archive": "アーカイブ"
+            },
+            "col": {
+                "key": "キー",
+                "value": "値",
+                "name": "名前",
+                "size": "大きさ",
+                "folder": "フォルダ",
+                "modified": "更新",
+                "offset": "位置",
+                "tag": "タグ",
+                "kind": "種類",
+                "file": "ファイル",
+                "arch": "アーキテクチャ",
+                "uuid": "UUID",
+                "symbols": "シンボル",
+                "segment": "セグメント",
+                "sect": "節番号",
+                "type": "種類"
+            },
+            "note": {
+                "filesystemNeedsMount": "中のファイルシステムはバンドに分かれて入っていて、マウントしないと読めません。入れ物だけを示します。",
+                "tracev3NotDecoded": "ログの記録は圧縮されていて、読むには uuidtext と dsc の文字列表が要ります。ファイルとチャンクの一覧だけを示します。",
+                "dwarfNotDecoded": "DWARF の節は名前と大きさだけで、中身は復号しません。"
+            }
+        },
+        "openFoam": {
+            "notCase": "このフォルダは OpenFOAM のケース (system/controlDict、constant/polyMesh) ではありません。",
+            "noMesh": "描ける polyMesh がありません。",
+            "tooLarge": "メッシュが大きすぎて描けません。",
+            "meshUnreadable": "メッシュを読めませんでした (圧縮か、想定外の形のファイル)。",
+            "meshSummary": "点 {{points}}・面 {{faces}}",
+            "thinned": "境界の面の一部だけを描いています。",
+            "patches": "境界のパッチ",
+            "times": "時刻のフォルダ ({{count}})",
+            "controlDict": "controlDict",
+            "noGl": "3D の表示に使う WebGL が使えません。"
+        },
+        "folderData": {
+            "openAsFolder": "フォルダとして開く",
+            "filterRows": "行を絞り込み",
+            "rowCount": "{{total}} 行中 {{count}} 行",
+            "empty": "表示するものがありません",
+            "format": {
+                "leveldb": "LevelDB",
+                "rocksdb": "RocksDB",
+                "agilent": "Agilent MassHunter の測定",
+                "bruker": "Bruker .d (ファイル一覧のみ)",
+                "chemstation": "Agilent ChemStation .D (ファイル一覧のみ)"
+            },
+            "sec": {
+                "entries": "キーと値",
+                "files": "ファイル",
+                "segments": "時間区間",
+                "devices": "装置",
+                "sample": "試料",
+                "acqFiles": "AcqData のファイル"
+            },
+            "sum": {
+                "engine": "エンジン",
+                "comparator": "比較関数",
+                "keys": "有効なキー",
+                "deleted": "削除済みのキー",
+                "tables": "テーブルファイル",
+                "logs": "ログファイル",
+                "codecsSkipped": "読めなかったブロック (圧縮)",
+                "acquired": "取得日時",
+                "instrument": "機器名",
+                "separation": "分離法",
+                "measurement": "測定の種類",
+                "acqStatus": "取得の状態",
+                "sampleName": "試料名",
+                "scans": "スキャン数",
+                "runMinutes": "測定時間 (分)",
+                "device": "装置",
+                "ms1": "MS スキャン",
+                "ms2": "MS/MS スキャン",
+                "maxTic": "最大の TIC"
+            },
+            "col": {
+                "key": "キー",
+                "value": "値",
+                "size": "大きさ",
+                "seq": "連番",
+                "file": "ファイル",
+                "name": "名前",
+                "kind": "種類",
+                "level": "レベル",
+                "entries": "件数",
+                "note": "備考",
+                "id": "ID",
+                "start": "開始 (分)",
+                "end": "終了 (分)",
+                "scans": "スキャン数",
+                "model": "型番",
+                "serial": "シリアル"
+            },
+            "note": {
+                "codecSkipped": "このビューアが読まない圧縮 (zlib・LZ4・Zstandard) のブロックがあり、そのキーは載っていません。",
+                "entriesCut": "キーが多すぎます。見つけた先頭の 40 万件で止めています。",
+                "comparatorOrder": "このストアは独自の比較関数で並べています。キーはバイト順で表示します。",
+                "ticNotMatched": "MSScan.bin が MSScan.xsd のレコード配置と合わないため、クロマトグラムはありません。",
+                "ticNotRead": "MSScan.bin かそのスキーマを読めないため、クロマトグラムはありません。",
+                "spectraNotRead": "スペクトル (MSPeak.bin) は読みません。測定の記述と全イオン電流を表示します。",
+                "brukerNotRead": "Bruker の .d は analysis.tdf / analysis.baf にデータを持ちます。ファイル一覧のみ表示します。",
+                "chemstationNotRead": "このフォルダには AcqData がありません。ファイル一覧のみ表示します。"
+            },
+            "chart": {
+                "tic": "全イオンクロマトグラム"
+            },
+            "err": {
+                "notKvStore": "このフォルダに LevelDB / RocksDB のテーブルもログもありません。",
+                "empty": "フォルダが空です。",
+                "kv_empty": "読める項目がありません。",
+                "kv_truncated": "ファイルが途中で終わっています。",
+                "kv_badBlock": "ブロックが壊れています。",
+                "kv_notTable": "LevelDB のフッタがないテーブルファイルです。",
+                "kv_hashIndex": "ハッシュ索引つきの RocksDB ブロックは読みません。",
+                "kv_badVarint": "レコードが壊れています。"
+            }
+        },
+        "gdb": {
+            "openAsFolder": "フォルダとして開く",
+            "map": "地図",
+            "table": "行",
+            "fields": "フィールド",
+            "layer": "レイヤー",
+            "userTables": "レイヤーと表",
+            "systemTables": "システム表",
+            "geom": {
+                "none": "表",
+                "point": "点",
+                "multipoint": "多点",
+                "polyline": "線",
+                "polygon": "面",
+                "multipatch": "マルチパッチ",
+                "other": "その他"
+            },
+            "formatNote": "File Geodatabase・{{count}} 表",
+            "rowCount": "{{count}} 行",
+            "firstRows": "先頭 {{count}} 行を読込",
+            "objectId": "ObjectID",
+            "geometryType": "形の種類",
+            "crs": "空間参照",
+            "fieldName": "名前",
+            "fieldAlias": "別名",
+            "fieldType": "型",
+            "nullable": "NULL 可",
+            "yes": "可",
+            "noShapes": "この行から描ける形がありません。",
+            "curvesNote": "曲線の区間は端点を結ぶ直線で描きます。Z と M の値は読みません。",
+            "planNote": "空間参照 ({{crs}}) は地球上に置けないため、平面図で描いています。",
+            "unreadable": {
+                "fieldSection": "この表のフィールド定義を読めませんでした。",
+                "raster": "ラスターのフィールドがあるため、行は読みません。",
+                "sparse": "疎な行索引のため、行は読みません。",
+                "notTable": "表ファイルではありません。",
+                "missingTable": "表ファイルがありません。"
+            },
+            "err": {
+                "notGdb": "このフォルダは File Geodatabase ではありません (読めるカタログ表がありません)。",
+                "truncated": "表ファイルが途中で終わっています。",
+                "missingTable": "表ファイルがありません。",
+                "sparse": "疎な行索引のため、行は読みません。",
+                "notTable": "表ファイルではありません。",
+                "raster": "ラスターのフィールドがあるため、行は読みません。",
+                "tooManyPoints": "点が多すぎる形があります。",
+                "fieldSection": "フィールド定義を読めません。"
             }
         }
     },

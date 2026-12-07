@@ -155,6 +155,21 @@ export const FILE_KIND_EXTENSIONS = {
     anki: ['apkg', 'colpkg'],
     // A Zarr store is a folder named `x.zarr`: it opens in the preview from the explorer's folder row, not as a file.
     zarr: ['zarr'],
+    // Folders that open as one file (`folderFormats.ts`): a UFO font, an EGI recording, a macOS sparse bundle, a unified log archive, a dSYM, a DaVinci Resolve archive.
+    ufo: ['ufo'],
+    mff: ['mff'],
+    dsym: ['dsym'],
+    sparsebundle: ['sparsebundle'],
+    logarchive: ['logarchive'],
+    dra: ['dra'],
+    // The empty `.foam` file that marks an OpenFOAM case (ParaView's).
+    openFoam: ['foam'],
+    // More folders (`folderFormats.ts`): an Esri File Geodatabase, a LevelDB / RocksDB store, an Agilent MassHunter run.
+    fileGdb: ['gdb'],
+    kvStore: ['leveldb', 'rocksdb'],
+    agilentRun: ['d'],
+    // Slide-scanner files whose pictures sit in neighbouring files (MIRAX folder, Hamamatsu JPEGs).
+    slideFolder: ['mrxs', 'vms'],
     virtualDisk: ['img', 'iso', 'vhd', 'vmdk', 'vdi', 'qcow2'],
     // Windows executables whose embedded icon is rendered by the thumbnail API
     // (see backend src/common/pe_icon.rs). Kept in sync with THUMBNAIL_EXECUTABLE_EXTENSIONS.
@@ -536,6 +551,10 @@ export const FILE_KIND_EXTENSIONS = {
         'cpio', 'ar', 'deb', 'rpm', 'pax',
         // Q15: shell and BinHex archives, ZOO, ARJ, StuffIt, installer packages (a Windows Installer, a macOS xar), and the optical images nobody else claims.
         'shar', 'hqx', 'zoo', 'arj', 'sit', 'msi', 'pkg', 'xar', 'nrg', 'cdi',
+        // S1a: file-system images the server lists (`common/archive_stream/fsimage`). `.appimage` is an ELF with a SquashFS behind it, `.snap` a SquashFS.
+        'squashfs', 'sqsh', 'snap', 'appimage', 'cramfs', 'romfs', 'ext2', 'ext3', 'ext4', 'fat', 'fat12', 'fat16', 'fat32', 'exfat', 'udf', 'jffs2', 'chd',
+        // S1d: disk images (partition tables, then HFS+, APFS, NTFS, WIM; `common/archive_stream/diskimage`).
+        'hfs', 'dmg', 'sparseimage', 'apfs', 'ntfs', 'wim', 'esd', 'swm',
     ],
     // Q15: extensions an archive shares with other formats (`.arc` and `.pak` are also game or tool files, `.mdf` is a measurement file, `.iso` and `.img` boot in the emulator): the registry's sniff tells an archive by its head, and the listing reads it on the server.
     sniffedArchive: ['arc', 'pak', 'mdf', 'img', 'iso'],

@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { apiClient, errorMessage, errorStatus, apiUrl, routes } from '../lib/api';
 import { motion } from 'framer-motion';
 import { Download, Folder, Lock, AlertCircle, Share2, Loader2, Trash2, Pencil } from 'lucide-react';
-import { formatSize, isZarrFolderName } from '../utils/fileUtils';
+import { formatSize } from '../utils/fileUtils';
+import { isFolderFormatName } from '../components/FileExplorer/Viewers/folderFormats';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { FileList } from '../components/FileExplorer/Components/FileList';
 import { FileGrid } from '../components/FileExplorer/Components/FileGrid';
@@ -490,8 +491,8 @@ const SharedView: React.FC = () => {
     });
 
     const openSharedFile = useCallback((file: Inode) => {
-        // A Zarr store is a folder that is read as one file (the preview reads it through the share's own routes).
-        if (file.kind === 'Directory' && !isZarrFolderName(file.name)) {
+        // A folder of a format (a Zarr store, a UFO font) is read as one file (the preview reads it through the share's own routes).
+        if (file.kind === 'Directory' && !isFolderFormatName(file.name)) {
             goToFolder([...trail, { name: file.name, uuid: file.file_uuid?.trim() || '' }]);
             return;
         }
@@ -502,7 +503,7 @@ const SharedView: React.FC = () => {
         });
     }, [currentDirectoryUuid, goToFolder, info?.file_uuid, trail]);
 
-    /** The preview of a Zarr store, opened as the folder it is. */
+    /** The preview of a folder that opens as a file, opened as the folder it is. */
     const openPreviewedFolder = () => {
         if (!previewFile) return;
         const { file } = previewFile;

@@ -171,6 +171,14 @@ export const isMailArchiveFile = (name: string) => hasKind(name, 'mailArchive');
 
 /** A folder that is a Zarr store (`x.zarr`), by its name. */
 export const isZarrFolderName = (name: string) => hasKind(name, 'zarr');
+export const isUfoFolderName = (name: string) => hasKind(name, 'ufo');
+export const isMffFolderName = (name: string) => hasKind(name, 'mff');
+export const isFolderDocName = (name: string) => hasAnyKind(name, ['dsym', 'sparsebundle', 'logarchive']);
+export const isDraFolderName = (name: string) => hasKind(name, 'dra');
+export const isOpenFoamFile = (name: string) => hasKind(name, 'openFoam');
+export const isFileGdbName = (name: string) => hasKind(name, 'fileGdb');
+export const isFolderDataName = (name: string) => hasAnyKind(name, ['kvStore', 'agilentRun']);
+export const isSlideFolderFile = (name: string) => hasKind(name, 'slideFolder');
 
 export const isVirtualDiskFile = (name: string) => hasKind(name, 'virtualDisk');
 

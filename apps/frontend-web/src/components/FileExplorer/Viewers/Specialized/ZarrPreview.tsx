@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Boxes, FolderOpen, Grid3x3, Loader2 } from 'lucide-react';
-import { apiClient, apiFetchOptional, errorMessage } from '../../../../lib/api';
-import { buildChildrenUrl } from '../Common/fileUrls';
-import { useFileUrls } from '../Common/ShareContext';
+import { errorMessage } from '../../../../lib/api';
+import { FolderFileTooLarge, useFolderReader, type FolderReader } from '../Common/useFolderReader';
 import {
     CHUNK_BYTES_MAX, ZarrUnsupported, decodeChunk, parseNode, planePixels, summarize,
     type ChunkSummary, type ZarrJson, type ZarrNodeMeta,
@@ -32,14 +31,6 @@ interface ZarrTreeNode {
     children: ZarrTreeNode[];
 }
 
-interface ListedChild {
-    name: string;
-    isDir: boolean;
-    /** How the folder is listed in turn: the owner's by inode number, a share's by uuid. */
-    ino?: number;
-    uuid?: string;
-}
-
 interface ZarrTree {
     root: ZarrTreeNode | null;
     /** The walk stopped at a limit. */
@@ -58,21 +49,9 @@ interface ZarrPreviewProps {
 
 const joinPath = (base: string, name: string) => (base ? `${base}/${name}` : name);
 
-/** The listing of one folder in the shape both kinds of listing share. */
-const listFolder = async (url: string): Promise<ListedChild[]> => {
-    const res = await apiClient.get<unknown>(url);
-    if (!Array.isArray(res.data)) return [];
-    return res.data.flatMap((item: Record<string, unknown>) => {
-        const name = typeof item.name === 'string' ? item.name : '';
-        if (!name) return [];
-        const isDir = item.kind === 'Directory' || item.is_dir === true;
-        return [{ name, isDir, ino: typeof item.id === 'number' ? item.id : undefined, uuid: typeof item.file_uuid === 'string' ? item.file_uuid.trim() : undefined }];
-    });
-};
-
 const ZarrPreview: React.FC<ZarrPreviewProps> = ({ fileUuid, filename, shareToken, folderIno, onOpenAsFolder }) => {
     const { t } = useTranslation();
-    const { relativeAssetUrl } = useFileUrls({ shareToken });
+    const reader = useFolderReader({ fileUuid, shareToken, listIno: folderIno, isFolder: true });
     const key = `${fileUuid}\n${shareToken ?? ''}`;
     const [loaded, setLoaded] = useState<{ key: string; tree?: ZarrTree; error?: string } | null>(null);
     const [selected, setSelected] = useState<{ key: string; path: string } | null>(null);
@@ -80,15 +59,8 @@ const ZarrPreview: React.FC<ZarrPreviewProps> = ({ fileUuid, filename, shareToke
     useEffect(() => {
         let cancelled = false;
         const controller = new AbortController();
-        const readJson = async (path: string, name: string): Promise<unknown> => {
-            const res = await apiFetchOptional(relativeAssetUrl(fileUuid, joinPath(path, name)), { signal: controller.signal });
-            if (!res) return null;
-            try {
-                return await res.json();
-            } catch {
-                return null;
-            }
-        };
+        const readJson = (path: string, name: string): Promise<unknown> =>
+            reader.readJson(joinPath(path, name), { signal: controller.signal });
         const readMeta = async (path: string): Promise<ZarrNodeMeta | null> => {
             const [zarrJson, zarray, zgroup, zattrs] = await Promise.all([
                 readJson(path, 'zarr.json'), readJson(path, '.zarray'), readJson(path, '.zgroup'), readJson(path, '.zattrs'),
@@ -98,8 +70,7 @@ const ZarrPreview: React.FC<ZarrPreviewProps> = ({ fileUuid, filename, shareToke
         void (async () => {
             let count = 0;
             let truncated = false;
-            // `at` is how the folder at `path` (from the store's root) is listed.
-            const walk = async (path: string, name: string, at: { ino?: number; uuid?: string }, depth: number): Promise<ZarrTreeNode | null> => {
+                        const walk = async (path: string, name: string, depth: number): Promise<ZarrTreeNode | null> => {
                 if (count >= NODES_MAX) {
                     truncated = true;
                     return null;
@@ -113,17 +84,16 @@ const ZarrPreview: React.FC<ZarrPreviewProps> = ({ fileUuid, filename, shareToke
                     truncated = true;
                     return node;
                 }
-                const listUrl = buildChildrenUrl(at.ino, shareToken, at.uuid);
-                const listed = listUrl ? await listFolder(listUrl).catch(() => []) : [];
+                const listed = await reader.list(path, controller.signal);
                 const folders = listed.filter((child) => child.isDir && !child.name.startsWith('.')).sort((a, b) => a.name.localeCompare(b.name));
                 for (let first = 0; first < folders.length && !cancelled; first += PROBES_AT_ONCE) {
-                    const batch = await Promise.all(folders.slice(first, first + PROBES_AT_ONCE).map((child) => walk(joinPath(path, child.name), child.name, { ino: child.ino, uuid: child.uuid }, depth + 1)));
+                    const batch = await Promise.all(folders.slice(first, first + PROBES_AT_ONCE).map((child) => walk(joinPath(path, child.name), child.name, depth + 1)));
                     node.children.push(...batch.filter((child): child is ZarrTreeNode => child !== null));
                 }
                 return node;
             };
             try {
-                const root = await walk('', filename, { ino: folderIno, uuid: fileUuid }, 0);
+                const root = await walk('', filename, 0);
                 if (!cancelled) setLoaded({ key, tree: { root, truncated } });
             } catch (e) {
                 if (!cancelled) setLoaded({ key, error: errorMessage(e, t('preview.zarr.error')) });
@@ -133,7 +103,7 @@ const ZarrPreview: React.FC<ZarrPreviewProps> = ({ fileUuid, filename, shareToke
             cancelled = true;
             controller.abort();
         };
-    }, [fileUuid, filename, folderIno, key, relativeAssetUrl, shareToken, t]);
+    }, [filename, key, reader, t]);
 
     const current = loaded?.key === key ? loaded : null;
     const tree = current?.tree;
@@ -208,7 +178,7 @@ const ZarrPreview: React.FC<ZarrPreviewProps> = ({ fileUuid, filename, shareToke
                 )}
             </div>
             <div className={`vw-scroll ${styles.detail}`}>
-                <NodeDetail node={node} fileUuid={fileUuid} shareToken={shareToken} />
+                <NodeDetail node={node} reader={reader} />
             </div>
         </div>
     );
@@ -216,11 +186,10 @@ const ZarrPreview: React.FC<ZarrPreviewProps> = ({ fileUuid, filename, shareToke
 
 interface NodeDetailProps {
     node: ZarrTreeNode;
-    fileUuid: string;
-    shareToken?: string;
+    reader: FolderReader;
 }
 
-const NodeDetail: React.FC<NodeDetailProps> = ({ node, fileUuid, shareToken }) => {
+const NodeDetail: React.FC<NodeDetailProps> = ({ node, reader }) => {
     const { t } = useTranslation();
     const { meta } = node;
     const array = meta.array;
@@ -243,7 +212,7 @@ const NodeDetail: React.FC<NodeDetailProps> = ({ node, fileUuid, shareToken }) =
                     </tbody>
                 </table>
             )}
-            {array && <ChunkValues key={node.path} node={node} fileUuid={fileUuid} shareToken={shareToken} />}
+            {array && <ChunkValues key={node.path} node={node} reader={reader} />}
             <h4 className={styles.sectionTitle}>{t('preview.zarr.attributes')}</h4>
             {attributes.length === 0 ? (
                 <div className="vw-note">{t('preview.zarr.noAttributes')}</div>
@@ -262,9 +231,8 @@ type ChunkState =
     | { phase: 'ready'; values: Float64Array; summary: ChunkSummary };
 
 /** The first chunk of an array: its numbers and, from two dimensions up, its first plane drawn. */
-const ChunkValues: React.FC<NodeDetailProps> = ({ node, fileUuid, shareToken }) => {
+const ChunkValues: React.FC<NodeDetailProps> = ({ node, reader }) => {
     const { t } = useTranslation();
-    const { relativeAssetUrl } = useFileUrls({ shareToken });
     const array = node.meta.array;
     const [state, setState] = useState<ChunkState>({ phase: 'loading' });
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -280,27 +248,20 @@ const ChunkValues: React.FC<NodeDetailProps> = ({ node, fileUuid, shareToken }) 
                     setState({ phase: 'unsupported', what: array.chunkCodec.unsupported });
                     return;
                 }
-                const res = await apiFetchOptional(relativeAssetUrl(fileUuid, joinPath(node.path, array.firstChunkKey)), { signal: controller.signal });
+                const stored = await reader.readBytes(joinPath(node.path, array.firstChunkKey), { signal: controller.signal, maxBytes: CHUNK_BYTES_MAX });
                 if (cancelled) return;
-                if (!res) {
+                if (!stored) {
                     setState({ phase: 'missing' });
-                    return;
-                }
-                const declared = Number(res.headers.get('content-length') ?? 0);
-                if (declared > CHUNK_BYTES_MAX) {
-                    setState({ phase: 'unsupported', what: 'too-large' });
-                    return;
-                }
-                const stored = new Uint8Array(await res.arrayBuffer());
-                if (cancelled) return;
-                if (stored.byteLength > CHUNK_BYTES_MAX) {
-                    setState({ phase: 'unsupported', what: 'too-large' });
                     return;
                 }
                 const values = decodeChunk(stored, array);
                 setState({ phase: 'ready', values, summary: summarize(values) });
             } catch (e) {
                 if (cancelled) return;
+                if (e instanceof FolderFileTooLarge) {
+                    setState({ phase: 'unsupported', what: 'too-large' });
+                    return;
+                }
                 setState(e instanceof ZarrUnsupported ? { phase: 'unsupported', what: e.what } : { phase: 'failed', message: errorMessage(e, t('preview.zarr.chunkFailed')) });
             }
         })();
@@ -308,7 +269,7 @@ const ChunkValues: React.FC<NodeDetailProps> = ({ node, fileUuid, shareToken }) 
             cancelled = true;
             controller.abort();
         };
-    }, [array, fileUuid, node.path, relativeAssetUrl, t]);
+    }, [array, node.path, reader, t]);
 
     useEffect(() => {
         const canvas = canvasRef.current;

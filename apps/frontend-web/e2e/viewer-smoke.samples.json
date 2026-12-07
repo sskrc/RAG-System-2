@@ -2304,5 +2304,56 @@
   "viewer": "signalPlot",
   "file": "DS1054Z-B.wfm",
   "path": "~/preview-samples-2026-12-05/C1/DS1054Z-B.wfm"
+ },
+ {
+  "viewer": "ufo",
+  "file": "t.ufo",
+  "path": "~/preview-samples-2026-12-05/S1c/t.ufo",
+  "folder": true
+ },
+ {
+  "viewer": "folder-doc",
+  "file": "t.sparsebundle",
+  "path": "~/preview-samples-2026-12-05/S1c/t.sparsebundle",
+  "folder": true
+ },
+ {
+  "viewer": "folder-doc",
+  "file": "t.dSYM",
+  "path": "~/preview-samples-2026-12-05/S1c/t.dSYM",
+  "folder": true
+ },
+ {
+  "viewer": "folder-doc",
+  "file": "t.logarchive",
+  "path": "~/preview-samples-2026-12-05/S1c/t.logarchive",
+  "folder": true
+ },
+ {
+  "viewer": "file-gdb",
+  "file": "curves.gdb",
+  "path": "~/preview-samples-2026-12-05/S1e/curves.gdb",
+  "folder": true
+ },
+ {
+  "viewer": "folder-data",
+  "file": "XG_03Jan12_stdT1.d",
+  "path": "~/preview-samples-2026-12-05/S1e/XG_03Jan12_stdT1.d",
+  "folder": true
+ },
+ {
+  "viewer": "folder-data",
+  "file": "XG_synth.d",
+  "path": "~/preview-samples-2026-12-05/S1e/XG_synth.d",
+  "folder": true
+ },
+ {
+  "viewer": "slide-folder",
+  "file": "CMU-1.vms",
+  "path": "~/preview-samples-2026-12-05/S1e/vms/CMU-1-40x - 2010-01-12 13.24.05.vms",
+  "with": [
+   "~/preview-samples-2026-12-05/S1e/vms/CMU-1-40x - 2010-01-12 13.24.05_map2.jpg",
+   "~/preview-samples-2026-12-05/S1e/vms/CMU-1-40x - 2010-01-12 13.24.05_macro.jpg"
+  ]
  }
 ]

@@ -178,7 +178,8 @@ export async function mockApi(cdp, { inodesByParent = {}, shell = {}, user = {},
   // SPECIAL addition: resolve `files/<uuid>/relative?path=a/b.png` against the base file's folder.
   const resolveRelative = (baseUuid, rel) => {
     const base = all().find((x) => x.file_uuid === baseUuid); if (!base) return null;
-    let dir = base.parent_id;
+    // a folder's own parts (a folder shown as a file: `x.ufo`) are inside it; a file's neighbours are beside it
+    let dir = base.kind === 'Directory' ? base.id : base.parent_id;
     const parts = rel.split('/').filter(Boolean);
     for (let i = 0; i < parts.length; i++) {
       const seg = parts[i];

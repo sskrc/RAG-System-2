@@ -51,7 +51,7 @@ node e2e/compare.mjs before after      # 差が無ければ TOTAL 0
 ONLY=phylogeny,edf node e2e/viewer-smoke.mjs        # 絞る (ビューアの id か表示名)。無ければ全部。落ちた行があれば終了コード 1
 ```
 
-- 表の行は `{ viewer, file, path, with? }`。`with` は隣に置く兄弟のファイル (BrainVision の `.eeg`・WFDB の `.dat` など)。見本が無い行は「見本なし」で飛ばす。新しいビューアを足したら 1 行足す。
+- 表の行は `{ viewer, file, path, with?, folder? }`。`with` は隣に置く兄弟のファイル (BrainVision の `.eeg`・WFDB の `.dat` など)。`folder: true` は `path` がフォルダ (`x.ufo`・`x.gdb` のように 1 つのファイルとして開くフォルダ) の行で、その下の木を丸ごと子として模擬の API が返す (`relative` の経路もフォルダの中で解く)。見本が無い行は「見本なし」で飛ばす。新しいビューアを足したら 1 行足す。
 - 1 行ごとに Chrome を起こし直すので、1 行 30 秒ほどかかる (全部で 1 時間弱)。
 - `APP` は配っているアプリの URL (既定は `http://127.0.0.1:28899`)。
 - `THEMES` は撮るテーマ (既定は `dark,light`)。

@@ -1,13 +1,14 @@
 // node e2e/viewer-smoke.mjs [label]
 // One sample per viewer (or per reader of a viewer), opened in the full preview of the built app: does it mount,
 // raise nothing, and draw something? The rows are e2e/viewer-smoke.samples.json
-// ([{ viewer, file, path, with? }]: `viewer` is the registry id the file must open in, `file` the name shown in
+// ([{ viewer, file, path, with?, folder? }]: `viewer` is the registry id the file must open in, `file` the name shown in
 // the list, `path` the sample (absolute or ~/…; the samples are not in the repository), `with` the files
-// beside it that the viewer reads too: a BrainVision header's data and markers). A row whose sample is missing is
+// beside it that the viewer reads too: a BrainVision header's data and markers; `folder: true` when `path` is a folder
+// that opens as one file (`x.ufo`, `x.gdb`: the whole tree below it is served as its children)). A row whose sample is missing is
 // skipped as "no sample". ONLY=<id,id|file> keeps the rows of those viewers (or those file names); APP is the
 // app's URL (see README.md). Output: one line per row, e2e/out/<label>/<id>.png, results.json; exit 1 on any problem.
 import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, dblclick, byText, join, mkdirSync, writeFileSync, readFileSync } from './lib.mjs';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { inflateSync } from 'node:zlib';
 import { basename } from 'node:path';
@@ -88,14 +89,29 @@ const PROBE = `(() => {
 const CSP_HOOK = `window.__csp = []; addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));
 try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}`;
 
+/** A local folder as inodes: the folder `name` in the root, and its tree below it, keyed by parent (what `mockApi` takes). */
+const folderTree = (dirPath, name) => {
+  const byParent = {}; let next = 101;
+  const [top] = makeInodes([{ name, kind: 'Directory', id: 100 }]);
+  const walk = (dir, parentId) => {
+    const names = readdirSync(dir);
+    const entries = names.map((n, i) => ({ name: n, kind: statSync(join(dir, n)).isDirectory() ? 'Directory' : 'File', path: statSync(join(dir, n)).isDirectory() ? undefined : join(dir, n), id: next + i }));
+    next += names.length;
+    byParent[parentId] = makeInodes(entries, { parent: parentId });
+    for (const e of entries) if (e.kind === 'Directory') walk(join(dir, e.name), e.id);
+  };
+  walk(dirPath, 100);
+  return { 1: [top], ...byParent };
+};
+
 const smoke = async (row) => {
   const T0 = Date.now(); const lap = (what) => { if (process.env.TIMING) console.log(`  [${((Date.now() - T0) / 1000).toFixed(1)}s] ${what}`); };
   const files = [row.path, ...(row.with || [])].map(home);
   const name = row.file;
-  const list = makeInodes([
+  const byParent = row.folder ? folderTree(files[0], name) : { 1: makeInodes([
     { name, path: files[0] },
     ...files.slice(1).map((p) => ({ name: basename(p), path: p })),
-  ]);
+  ]) };
   const problems = []; const notes = [];
   const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
   lap('chrome up');
@@ -107,7 +123,7 @@ const smoke = async (row) => {
       if (m.method === 'Network.responseReceived' && m.params.response.status >= 400) bad.push({ url: m.params.response.url, status: m.params.response.status });
     });
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: CSP_HOOK });
-    const apiLog = await mockApi(cdp, { inodesByParent: { 1: list } });
+    const apiLog = await mockApi(cdp, { inodesByParent: byParent });
     await cdp.send('Page.navigate', { url: APP + '/' });
     lap('navigate');
     await sleep(1500);

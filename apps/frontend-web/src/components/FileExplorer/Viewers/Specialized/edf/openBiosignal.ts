@@ -10,6 +10,7 @@ import { openEeglab } from './eeglab';
 import { openFif } from './fif';
 import { openGdf } from './gdf';
 import { openIshne } from './ishne';
+import { openMff } from './mff';
 import { openMfer } from './mfer';
 import { openNeuroExplorer } from './neuroexplorer';
 import { openNirs } from './nirs';
@@ -38,6 +39,7 @@ export async function openBiosignal(ctx: OpenContext, openEdfBytes: (bytes: Uint
         case 'nirs': return openNirs(ctx);
         case 'scp': return openScp(ctx);
         case 'mfer': case 'mwf': return openMfer(ctx);
+        case 'mff': return openMff(ctx);
         case 'win': case 'win32': return openWin(ctx);
         case 'nex': case 'nex5': return openNeuroExplorer(ctx);
         default: return { file: openEdfBytes(ctx.main.bytes), headOnly: ctx.main.truncated };

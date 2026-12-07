@@ -126,3 +126,68 @@ export function spectrumOf(f: Fid): { magnitude: Float64Array; real: Float64Arra
     }
     return { magnitude, real };
 }
+
+/** What the neighbouring `acqus` / `procs` (JCAMP-like `##$KEY= value` lines) say about a bare data file. */
+export interface NmrParameters {
+    /** Stored sample type (`BYTORDA`/`DTYPA`, `BYTORDP`/`DTYPP`). */
+    type?: NmrSampleType;
+    /** The axis in ppm, left to right, when the spectrometer frequency and width are known. */
+    axis?: { kind: 'ppm'; left: number; right: number };
+    /** The time axis of a FID, in milliseconds: the total acquisition time. */
+    acquisitionMs?: number;
+    nucleus?: string;
+}
+
+/** The `##$KEY= value` lines of an `acqus` / `procs` file, by key (first line of a multi-line value). */
+export function parseBrukerPar(text: string): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const line of text.split(/\r?\n/)) {
+        const m = /^##\$([A-Za-z0-9_]+)=\s*(.*)$/.exec(line);
+        if (m && !out.has(m[1])) out.set(m[1], m[2].trim());
+    }
+    return out;
+}
+
+const num = (par: Map<string, string> | null, key: string): number | undefined => {
+    const v = par?.get(key);
+    if (v === undefined) return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : undefined;
+};
+
+const sampleTypeOf = (byteOrder: number | undefined, dtype: number | undefined): NmrSampleType | undefined => {
+    if (byteOrder === undefined) return undefined;
+    const big = byteOrder === 1;
+    return dtype === 2 ? (big ? 'f64be' : 'f64le') : (big ? 'i32be' : 'i32le');
+};
+
+/** Sample type and axis of `kind` from the parameter files next to it (`acqus` for a FID, `procs` for a spectrum). */
+export function nmrParameters(kind: 'fid' | '1r' | '2rr', acqus: Map<string, string> | null, procs: Map<string, string> | null): NmrParameters {
+    if (kind === 'fid') {
+        const sw = num(acqus, 'SW_h');
+        const td = num(acqus, 'TD');
+        const sfo = num(acqus, 'SFO1') ?? num(acqus, 'BF1');
+        const bf = num(acqus, 'BF1') ?? sfo;
+        const o1 = num(acqus, 'O1');
+        const params: NmrParameters = {
+            type: sampleTypeOf(num(acqus, 'BYTORDA'), num(acqus, 'DTYPA')),
+            nucleus: acqus?.get('NUC1')?.replace(/[<>]/g, ''),
+        };
+        if (sw && td) params.acquisitionMs = ((td / 2) / sw) * 1000;
+        if (sw && sfo && bf && o1 !== undefined) {
+            const half = sw / bf / 2;
+            const centre = o1 / bf;
+            params.axis = { kind: 'ppm', left: centre + half, right: centre - half };
+        }
+        return params;
+    }
+    const swp = num(procs, 'SW_p');
+    const sf = num(procs, 'SF');
+    const offset = num(procs, 'OFFSET');
+    const params: NmrParameters = {
+        type: sampleTypeOf(num(procs, 'BYTORDP'), num(procs, 'DTYPP')),
+        nucleus: acqus?.get('NUC1')?.replace(/[<>]/g, ''),
+    };
+    if (kind === '1r' && swp && sf && offset !== undefined) params.axis = { kind: 'ppm', left: offset, right: offset - swp / sf };
+    return params;
+}
