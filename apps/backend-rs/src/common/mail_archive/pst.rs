@@ -1,4 +1,5 @@
-//! An Outlook data file (`.pst`, `.ost`) in the Unicode form (MS-PST), read
+//! An Outlook data file (`.pst`, `.ost`) in the Unicode form (MS-PST) or the older
+//! ANSI form (32-bit ids and offsets), read
 //! for a listing: the folder tree and, for each message, the subject, the
 //! sender, the date, the start of the body and the names of the attachments.
 //!
@@ -16,6 +17,7 @@
 
 use super::{html_text, MailAttachment, MailFolder, MailMessage};
 use crate::common::archive_stream::unix_text;
+use crate::common::zip_open::u64_at;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -40,6 +42,46 @@ const PERMUTE: [u8; 256] = [
     0xd4, 0xe1, 0x11, 0xd0, 0x08, 0x8b, 0x2a, 0xf2, 0xed, 0x9a, 0x64, 0x3f, 0xc1, 0x6c, 0xf9, 0xec,
 ];
 
+/// The substitution `mpbbR` of MS-PST 5.1 (the encoding of "permute"); the cyclic cipher uses it too.
+const CRYPT_R: [u8; 256] = [
+    0x41, 0x36, 0x13, 0x62, 0xa8, 0x21, 0x6e, 0xbb, 0xf4, 0x16, 0xcc, 0x04, 0x7f, 0x64, 0xe8, 0x5d,
+    0x1e, 0xf2, 0xcb, 0x2a, 0x74, 0xc5, 0x5e, 0x35, 0xd2, 0x95, 0x47, 0x9e, 0x96, 0x2d, 0x9a, 0x88,
+    0x4c, 0x7d, 0x84, 0x3f, 0xdb, 0xac, 0x31, 0xb6, 0x48, 0x5f, 0xf6, 0xc4, 0xd8, 0x39, 0x8b, 0xe7,
+    0x23, 0x3b, 0x38, 0x8e, 0xc8, 0xc1, 0xdf, 0x25, 0xb1, 0x20, 0xa5, 0x46, 0x60, 0x4e, 0x9c, 0xfb,
+    0xaa, 0xd3, 0x56, 0x51, 0x45, 0x7c, 0x55, 0x00, 0x07, 0xc9, 0x2b, 0x9d, 0x85, 0x9b, 0x09, 0xa0,
+    0x8f, 0xad, 0xb3, 0x0f, 0x63, 0xab, 0x89, 0x4b, 0xd7, 0xa7, 0x15, 0x5a, 0x71, 0x66, 0x42, 0xbf,
+    0x26, 0x4a, 0x6b, 0x98, 0xfa, 0xea, 0x77, 0x53, 0xb2, 0x70, 0x05, 0x2c, 0xfd, 0x59, 0x3a, 0x86,
+    0x7e, 0xce, 0x06, 0xeb, 0x82, 0x78, 0x57, 0xc7, 0x8d, 0x43, 0xaf, 0xb4, 0x1c, 0xd4, 0x5b, 0xcd,
+    0xe2, 0xe9, 0x27, 0x4f, 0xc3, 0x08, 0x72, 0x80, 0xcf, 0xb0, 0xef, 0xf5, 0x28, 0x6d, 0xbe, 0x30,
+    0x4d, 0x34, 0x92, 0xd5, 0x0e, 0x3c, 0x22, 0x32, 0xe5, 0xe4, 0xf9, 0x9f, 0xc2, 0xd1, 0x0a, 0x81,
+    0x12, 0xe1, 0xee, 0x91, 0x83, 0x76, 0xe3, 0x97, 0xe6, 0x61, 0x8a, 0x17, 0x79, 0xa4, 0xb7, 0xdc,
+    0x90, 0x7a, 0x5c, 0x8c, 0x02, 0xa6, 0xca, 0x69, 0xde, 0x50, 0x1a, 0x11, 0x93, 0xb9, 0x52, 0x87,
+    0x58, 0xfc, 0xed, 0x1d, 0x37, 0x49, 0x1b, 0x6a, 0xe0, 0x29, 0x33, 0x99, 0xbd, 0x6c, 0xd9, 0x94,
+    0xf3, 0x40, 0x54, 0x6f, 0xf0, 0xc6, 0x73, 0xb8, 0xd6, 0x3e, 0x65, 0x18, 0x44, 0x1f, 0xdd, 0x67,
+    0x10, 0xf1, 0x0c, 0x19, 0xec, 0xae, 0x03, 0xa1, 0x14, 0x7b, 0xa9, 0x0b, 0xff, 0xf8, 0xa3, 0xc0,
+    0xa2, 0x01, 0xf7, 0x2e, 0xbc, 0x24, 0x68, 0x75, 0x0d, 0xfe, 0xba, 0x2f, 0xb5, 0xd0, 0xda, 0x3d,
+];
+
+/// The substitution `mpbbS` of MS-PST 5.1, the middle step of the cyclic cipher.
+const CRYPT_S: [u8; 256] = [
+    0x14, 0x53, 0x0f, 0x56, 0xb3, 0xc8, 0x7a, 0x9c, 0xeb, 0x65, 0x48, 0x17, 0x16, 0x15, 0x9f, 0x02,
+    0xcc, 0x54, 0x7c, 0x83, 0x00, 0x0d, 0x0c, 0x0b, 0xa2, 0x62, 0xa8, 0x76, 0xdb, 0xd9, 0xed, 0xc7,
+    0xc5, 0xa4, 0xdc, 0xac, 0x85, 0x74, 0xd6, 0xd0, 0xa7, 0x9b, 0xae, 0x9a, 0x96, 0x71, 0x66, 0xc3,
+    0x63, 0x99, 0xb8, 0xdd, 0x73, 0x92, 0x8e, 0x84, 0x7d, 0xa5, 0x5e, 0xd1, 0x5d, 0x93, 0xb1, 0x57,
+    0x51, 0x50, 0x80, 0x89, 0x52, 0x94, 0x4f, 0x4e, 0x0a, 0x6b, 0xbc, 0x8d, 0x7f, 0x6e, 0x47, 0x46,
+    0x41, 0x40, 0x44, 0x01, 0x11, 0xcb, 0x03, 0x3f, 0xf7, 0xf4, 0xe1, 0xa9, 0x8f, 0x3c, 0x3a, 0xf9,
+    0xfb, 0xf0, 0x19, 0x30, 0x82, 0x09, 0x2e, 0xc9, 0x9d, 0xa0, 0x86, 0x49, 0xee, 0x6f, 0x4d, 0x6d,
+    0xc4, 0x2d, 0x81, 0x34, 0x25, 0x87, 0x1b, 0x88, 0xaa, 0xfc, 0x06, 0xa1, 0x12, 0x38, 0xfd, 0x4c,
+    0x42, 0x72, 0x64, 0x13, 0x37, 0x24, 0x6a, 0x75, 0x77, 0x43, 0xff, 0xe6, 0xb4, 0x4b, 0x36, 0x5c,
+    0xe4, 0xd8, 0x35, 0x3d, 0x45, 0xb9, 0x2c, 0xec, 0xb7, 0x31, 0x2b, 0x29, 0x07, 0x68, 0xa3, 0x0e,
+    0x69, 0x7b, 0x18, 0x9e, 0x21, 0x39, 0xbe, 0x28, 0x1a, 0x5b, 0x78, 0xf5, 0x23, 0xca, 0x2a, 0xb0,
+    0xaf, 0x3e, 0xfe, 0x04, 0x8c, 0xe7, 0xe5, 0x98, 0x32, 0x95, 0xd3, 0xf6, 0x4a, 0xe8, 0xa6, 0xea,
+    0xe9, 0xf3, 0xd5, 0x2f, 0x70, 0x20, 0xf2, 0x1f, 0x05, 0x67, 0xad, 0x55, 0x10, 0xce, 0xcd, 0xe3,
+    0x27, 0x3b, 0xda, 0xba, 0xd7, 0xc2, 0x26, 0xd4, 0x91, 0x1d, 0xd2, 0x1c, 0x22, 0x33, 0xf8, 0xfa,
+    0xf1, 0x5a, 0xef, 0xcf, 0x90, 0xb6, 0x8b, 0xb5, 0xbd, 0xc0, 0xbf, 0x08, 0x97, 0x1e, 0x6c, 0xe2,
+    0x61, 0xe0, 0xc6, 0xc1, 0x59, 0xab, 0xbb, 0x58, 0xde, 0x5f, 0xdf, 0x60, 0x79, 0x7e, 0xb2, 0x8a,
+];
+
 const PAGE: u64 = 512;
 const NODES_MAX: usize = 3_000_000;
 const BLOCKS_MAX: usize = 6_000_000;
@@ -61,10 +103,21 @@ struct Node {
     parent: u32,
 }
 
+/// How the data blocks of a file are scrambled (MS-PST 2.2.2.6): not at all, by the substitution
+/// "permute" or by the "cyclic" cipher keyed with each block's id.
+#[derive(Clone, Copy, PartialEq)]
+enum Crypt {
+    None,
+    Permute,
+    Cyclic,
+}
+
 struct Pst<'a> {
     file: &'a mut File,
     length: u64,
-    encrypted: bool,
+    /// The ANSI form: ids and offsets are 32 bits, and the pages, blocks and trailers are laid out for that.
+    ansi: bool,
+    crypt: Crypt,
     nodes: HashMap<u32, Node>,
     blocks: HashMap<u64, (u64, u16)>,
 }
@@ -77,10 +130,22 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
-fn u64_at(bytes: &[u8], at: usize) -> u64 {
-    let mut word = [0u8; 8];
-    word.copy_from_slice(&bytes[at..at + 8]);
-    u64::from_le_bytes(word)
+
+/// MS-PST 5.2's cyclic cipher (the same steps encode and decode). The key is the low 32 bits of the block's id.
+fn cyclic(data: &mut [u8], key: u32) {
+    let mut word = (key ^ (key >> 16)) as u16;
+    for byte in data {
+        let low = word as u8;
+        let high = (word >> 8) as u8;
+        let mut value = byte.wrapping_add(low);
+        value = CRYPT_R[usize::from(value)];
+        value = value.wrapping_add(high);
+        value = CRYPT_S[usize::from(value)];
+        value = value.wrapping_sub(high);
+        value = PERMUTE[usize::from(value)];
+        *byte = value.wrapping_sub(low);
+        word = word.wrapping_add(1);
+    }
 }
 
 impl<'a> Pst<'a> {
@@ -93,19 +158,21 @@ impl<'a> Pst<'a> {
             return Err("not an Outlook data file".to_string());
         }
         let version = u16_at(&head, 10);
-        if version < 23 {
-            return Err(format!("{}: this is the older ANSI form of an Outlook data file", crate::common::archive::ARCHIVE_UNSUPPORTED_METHOD));
-        }
-        if version != 23 {
-            return Err(format!("{}: this is the 4 KiB-page form of an Outlook data file", crate::common::archive::ARCHIVE_UNSUPPORTED_METHOD));
-        }
-        let encrypted = match head[513] {
-            0 => false,
-            1 => true,
-            _ => return Err(format!("{}: this Outlook data file is encrypted with a key", crate::common::archive::ARCHIVE_UNSUPPORTED_METHOD)),
+        let unsupported = crate::common::archive::ARCHIVE_UNSUPPORTED_METHOD;
+        let ansi = match version {
+            14 | 15 => true,
+            23 => false,
+            36 => return Err(format!("{unsupported}: this is the 4 KiB-page form of an Outlook data file")),
+            _ => return Err(format!("{unsupported}: this Outlook data file is of a version that is not read")),
         };
-        let (nbt, bbt) = (u64_at(&head, 224), u64_at(&head, 240));
-        let mut pst = Pst { file, length, encrypted, nodes: HashMap::new(), blocks: HashMap::new() };
+        let crypt = match head[if ansi { 461 } else { 513 }] {
+            0 => Crypt::None,
+            1 => Crypt::Permute,
+            2 => Crypt::Cyclic,
+            _ => return Err(format!("{unsupported}: this Outlook data file is encrypted with a key")),
+        };
+        let (nbt, bbt) = if ansi { (u64::from(u32_at(&head, 188)), u64::from(u32_at(&head, 196))) } else { (u64_at(&head, 224), u64_at(&head, 240)) };
+        let mut pst = Pst { file, length, ansi, crypt, nodes: HashMap::new(), blocks: HashMap::new() };
         pst.read_blocks(bbt, 0, &mut 0)?;
         pst.read_nodes(nbt, 0, &mut 0)?;
         Ok(pst)
@@ -119,14 +186,28 @@ impl<'a> Pst<'a> {
         self.file.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
         let mut page = vec![0u8; PAGE as usize];
         self.file.read_exact(&mut page).map_err(|e| e.to_string())?;
-        if page[496] != kind || page[497] != kind {
+        // The entries come first; after them the count, the size of an entry and the level, then the trailer (type twice).
+        let (room, kind_at) = if self.ansi { (496, 500) } else { (488, 496) };
+        if page[kind_at] != kind || page[kind_at + 1] != kind {
             return Err("a page of this Outlook data file is not the kind expected".to_string());
         }
-        let (count, size, level) = (usize::from(page[488]), usize::from(page[490]), page[491]);
-        if count * size > 488 || size < 24 {
+        let (count, size, level) = (usize::from(page[room]), usize::from(page[room + 2]), page[room + 3]);
+        // The smallest entry of any of the three kinds of page of this form.
+        let least = if self.ansi { 12 } else { 24 };
+        if count * size > room || size < least {
             return Err("a page of this Outlook data file is not readable".to_string());
         }
         Ok((page, count, level, size))
+    }
+
+    /// A 32- or 64-bit field, as the form of the file has it.
+    fn word(&self, bytes: &[u8], at: usize) -> u64 {
+        if self.ansi { u64::from(u32_at(bytes, at)) } else { u64_at(bytes, at) }
+    }
+
+    /// The width of an id or an offset in this form.
+    fn wide(&self) -> usize {
+        if self.ansi { 4 } else { 8 }
     }
 
     fn read_blocks(&mut self, at: u64, depth: u8, pages: &mut usize) -> Result<(), String> {
@@ -137,13 +218,17 @@ impl<'a> Pst<'a> {
         let (page, count, level, size) = self.page(at, 0x80)?;
         for index in 0..count {
             let entry = &page[index * size..];
+            let wide = self.wide();
             if level > 0 {
-                self.read_blocks(u64_at(entry, 16), depth + 1, pages)?;
+                // A branch: a key, then the id and offset of the page below.
+                let below = self.word(entry, 2 * wide);
+                self.read_blocks(below, depth + 1, pages)?;
             } else {
                 if self.blocks.len() > BLOCKS_MAX {
                     return Err("this Outlook data file has too many blocks".to_string());
                 }
-                self.blocks.insert(u64_at(entry, 0) & !1, (u64_at(entry, 8), u16_at(entry, 16)));
+                // A leaf: the block's id, its offset and its size.
+                self.blocks.insert(self.word(entry, 0) & !1, (self.word(entry, wide), u16_at(entry, 2 * wide)));
             }
         }
         Ok(())
@@ -157,30 +242,41 @@ impl<'a> Pst<'a> {
         let (page, count, level, size) = self.page(at, 0x81)?;
         for index in 0..count {
             let entry = &page[index * size..];
+            let wide = self.wide();
             if level > 0 {
-                self.read_nodes(u64_at(entry, 16), depth + 1, pages)?;
+                let below = self.word(entry, 2 * wide);
+                self.read_nodes(below, depth + 1, pages)?;
             } else {
-                if size < 32 || self.nodes.len() > NODES_MAX {
+                // A leaf: the node id, the blocks of its data and of its subnodes, its parent.
+                if size < 4 * wide || self.nodes.len() > NODES_MAX {
                     return Err("this Outlook data file has too many nodes".to_string());
                 }
-                self.nodes.insert(u64_at(entry, 0) as u32, Node { data: u64_at(entry, 8), sub: u64_at(entry, 16), parent: u32_at(entry, 24) });
+                self.nodes.insert(self.word(entry, 0) as u32, Node { data: self.word(entry, wide), sub: self.word(entry, 2 * wide), parent: u32_at(entry, 3 * wide) });
             }
         }
         Ok(())
     }
 
-    /// One block's bytes; the data blocks of a file that permutes are decoded.
+    /// One block's bytes; the data blocks of a file that scrambles them are decoded.
     fn block(&mut self, bid: u64) -> Result<Vec<u8>, String> {
         let &(at, size) = self.blocks.get(&(bid & !1)).ok_or("a block of this Outlook data file is not in its block tree")?;
-        if at + u64::from(size) + 16 > self.length || size > 8176 {
+        // A block ends in a trailer: 16 bytes, or 12 in the older form.
+        let trailer: usize = if self.ansi { 12 } else { 16 };
+        if at + u64::from(size) + trailer as u64 > self.length || usize::from(size) + trailer > 8192 {
             return Err("a block of this Outlook data file is past its end".to_string());
         }
         self.file.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
         let mut data = vec![0u8; usize::from(size)];
         self.file.read_exact(&mut data).map_err(|e| e.to_string())?;
-        if self.encrypted && bid & 2 == 0 {
-            for byte in &mut data {
-                *byte = PERMUTE[usize::from(*byte)];
+        if bid & 2 == 0 {
+            match self.crypt {
+                Crypt::None => {}
+                Crypt::Permute => {
+                    for byte in &mut data {
+                        *byte = PERMUTE[usize::from(*byte)];
+                    }
+                }
+                Crypt::Cyclic => cyclic(&mut data, (bid & !1) as u32),
             }
         }
         Ok(data)
@@ -202,12 +298,13 @@ impl<'a> Pst<'a> {
         if depth > 2 || block.len() < 8 || block[0] != 1 {
             return Err("a data tree of this Outlook data file is not readable".to_string());
         }
-        let count = usize::from(u16_at(&block, 2));
-        if 8 + count * 8 > block.len() {
+        let (count, wide) = (usize::from(u16_at(&block, 2)), self.wide());
+        if 8 + count * wide > block.len() {
             return Err("a data tree of this Outlook data file is not readable".to_string());
         }
         for index in 0..count {
-            self.data_blocks(u64_at(&block, 8 + index * 8), depth + 1, out)?;
+            let child = self.word(&block, 8 + index * wide);
+            self.data_blocks(child, depth + 1, out)?;
         }
         Ok(())
     }
@@ -221,17 +318,21 @@ impl<'a> Pst<'a> {
         if depth > 3 || block.len() < 8 || block[0] != 2 {
             return Err("a subnode tree of this Outlook data file is not readable".to_string());
         }
-        let (level, count) = (block[1], usize::from(u16_at(&block, 2)));
-        let entry = if level == 0 { 24 } else { 16 };
-        if 8 + count * entry > block.len() {
+        let (level, count, wide) = (block[1], usize::from(u16_at(&block, 2)), self.wide());
+        // Entries follow a header (8 bytes with the padding of the 64-bit form, 4 in the older form); a leaf's has
+        // a node id, a data block and a subnode block, a branch's a node id and the block below.
+        let head = if self.ansi { 4 } else { 8 };
+        let entry = if level == 0 { 3 * wide } else { 2 * wide };
+        if head + count * entry > block.len() {
             return Err("a subnode tree of this Outlook data file is not readable".to_string());
         }
         for index in 0..count {
-            let at = 8 + index * entry;
+            let at = head + index * entry;
             if level == 0 {
-                out.insert(u64_at(&block, at) as u32, (u64_at(&block, at + 8), u64_at(&block, at + 16)));
+                out.insert(self.word(&block, at) as u32, (self.word(&block, at + wide), self.word(&block, at + 2 * wide)));
             } else {
-                self.subnodes(u64_at(&block, at + 8), depth + 1, out)?;
+                let below = self.word(&block, at + wide);
+                self.subnodes(below, depth + 1, out)?;
             }
         }
         Ok(())

@@ -14,10 +14,14 @@
 //! with another and shown, never opened, so a `..` in it reaches nothing.
 
 use super::archive::{ArchiveListing, ARCHIVE_ENTRY_TOO_LARGE, ARCHIVE_SKIP_TOO_LARGE};
+mod diskimage;
+mod fsimage;
 mod msi;
 mod optical;
 mod package;
 mod retro;
+mod sit13_tables;
+mod sit_codec;
 mod text;
 
 pub(in crate::common) use retro::unix_text;
@@ -132,6 +136,10 @@ pub enum Format {
     Msi,
     /// A xar, which a macOS installer package is.
     Xar,
+    /// A filesystem image: SquashFS, cramfs, romfs, ext, FAT, UDF, JFFS2 or a CHD's disc (`fsimage`).
+    Fs(fsimage::Kind),
+    /// An HFS+, DMG, sparse image, APFS or NTFS image, or a WIM (`diskimage`).
+    Disk(diskimage::Image),
 }
 
 impl Format {
@@ -196,6 +204,10 @@ impl Format {
             Format::Msi
         } else if ends(&[".pkg", ".xar"]) {
             Format::Xar
+        } else if let Some(kind) = fsimage::Kind::of_name(name) {
+            Format::Fs(kind)
+        } else if let Some(image) = diskimage::Image::of_name(name) {
+            Format::Disk(image)
         } else {
             return None;
         })
@@ -221,6 +233,8 @@ impl Format {
             Format::Optical => "optical".to_string(),
             Format::Msi => "msi".to_string(),
             Format::Xar => "xar".to_string(),
+            Format::Fs(kind) => format!("fs:{}", kind.token()),
+            Format::Disk(image) => format!("disk:{}", image.token()),
         }
     }
 
@@ -228,6 +242,8 @@ impl Format {
         Some(match token.split_once(':') {
             Some(("single", codec)) => Format::Single(Codec::parse(codec)?),
             Some(("tar", codec)) => Format::Tar(Some(Codec::parse(codec)?)),
+            Some(("fs", kind)) => Format::Fs(fsimage::Kind::parse(kind)?),
+            Some(("disk", image)) => Format::Disk(diskimage::Image::parse(image)?),
             Some(_) => return None,
             None => match token {
                 "tar" => Format::Tar(None),
@@ -416,6 +432,12 @@ pub enum Flow {
 }
 
 type Visit<'v> = &'v mut dyn FnMut(&Item, &mut dyn Read) -> Result<Flow, String>;
+
+/// A name of big-endian UTF-16 units (Joliet's UCS-2, HFS+'s names); a stray half of a pair is replaced.
+fn utf16_be_name(bytes: &[u8]) -> String {
+    let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
+    String::from_utf16_lossy(&units)
+}
 
 fn normalize(mut name: &str) -> &str {
     loop {
@@ -693,9 +715,15 @@ fn walk(format: Format, file: &mut File, only: Option<&str>, budget: u64, cut: &
         Format::Arj => retro::walk_arj(file, visit),
         Format::Sit => retro::walk_sit(file, visit),
         Format::Pak => retro::walk_pak(file, visit),
-        Format::Optical => optical::walk_optical(file, only, visit),
+        Format::Optical => match optical::walk_optical(file, only, true, &mut *visit) {
+            // A disc with no ISO 9660 volume: a UDF one, or a disk image of another filesystem.
+            Err(words) if words == optical::NO_ISO => fsimage::walk_unnamed(file, only, visit),
+            other => other,
+        },
+        Format::Fs(kind) => fsimage::walk(kind, file, only, visit),
         Format::Msi => msi::walk_msi(file, only, visit),
         Format::Xar => package::walk_xar(file, only, budget, cut, visit),
+        Format::Disk(image) => diskimage::walk(image, file, only, budget, cut, visit),
     }
 }
 

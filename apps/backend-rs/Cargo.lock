@@ -1187,6 +1187,7 @@ dependencies = [
  "libc",
  "llm-wire",
  "lz4_flex",
+ "lzfse_rust",
  "lzma-rust2 0.20.1",
  "lzma-rust2 0.25.0",
  "openidconnect",
@@ -2038,6 +2039,12 @@ checksum = "13591d77a9b6d941f7e6fcade7f9dfd9e801308752bde50c0a9bb5852778c22c"
 dependencies = [
  "twox-hash",
 ]
+
+[[package]]
+name = "lzfse_rust"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5edeac3ec657925dececc672bdd58fa2212291886ddcb3e08aa46924c78340c6"
 
 [[package]]
 name = "lzma-rust2"

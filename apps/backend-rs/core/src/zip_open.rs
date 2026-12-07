@@ -157,7 +157,7 @@ fn u16_at(bytes: &[u8], at: usize) -> u64 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]]) as u64
 }
 
-fn u64_at(bytes: &[u8], at: usize) -> u64 {
+pub fn u64_at(bytes: &[u8], at: usize) -> u64 {
     let mut word = [0u8; 8];
     word.copy_from_slice(&bytes[at..at + 8]);
     u64::from_le_bytes(word)

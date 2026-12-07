@@ -126,6 +126,9 @@ lz4_flex = { version = "0.11", default-features = false, features = ["std", "saf
 # it asks for alloc-no-stdlib and alloc-stdlib (BSD-3-Clause), nothing more.
 brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
 cab = "0.5"
+# The LZFSE of a DMG's chunks, read in the parser helper (`common::archive_stream::diskimage`): pure Rust,
+# MIT/Apache-2.0, no dependencies.
+lzfse_rust = "0.2"
 openidconnect = { version = "4.1.0", features = ["reqwest"] }
 jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
 url = "2.5.8"

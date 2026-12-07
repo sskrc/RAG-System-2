@@ -10,21 +10,22 @@
 //! Names are Joliet's (UCS-2) when the disc has them, else Rock Ridge's `NM`,
 //! else the ISO names without their `;1`.
 
-use super::{read_exact, Flow, Item, Visit};
+use super::{read_exact, utf16_be_name, Flow, Item, Visit};
 use std::collections::HashSet;
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
+/// What a disc without an ISO 9660 volume says, which the caller may answer with another filesystem.
+pub(super) const NO_ISO: &str = "this image holds no ISO 9660 filesystem at a place that is read";
 const BLOCK: u64 = 2048;
 /// The sector layouts looked for: the bytes a sector takes in the file and
 /// where its 2048 bytes of data begin.
-const LAYOUTS: [(u64, u64); 4] = [(2048, 0), (2352, 16), (2352, 24), (2336, 8)];
+const LAYOUTS: [(u64, u64); 6] = [(2048, 0), (2352, 16), (2352, 24), (2336, 8), (2448, 16), (2448, 24)];
 const ENTRIES_MAX: usize = 200_000;
 const DIRECTORY_MAX: u64 = 16 * 1024 * 1024;
 const DEPTH_MAX: usize = 64;
 
 #[derive(Clone, Copy)]
-struct Layout {
+pub(in crate::common::archive_stream) struct Layout {
     sector: u64,
     head: u64,
 }
@@ -35,13 +36,13 @@ impl Layout {
     }
 }
 
-fn read_block(file: &mut File, layout: Layout, block: u64, out: &mut [u8; 2048]) -> Result<(), String> {
+fn read_block<R: Read + Seek>(file: &mut R, layout: Layout, block: u64, out: &mut [u8; 2048]) -> Result<(), String> {
     file.seek(SeekFrom::Start(layout.position(block))).map_err(super::io_text)?;
     read_exact(file, out)
 }
 
 /// Where the volume descriptors are (block 16), if this is an ISO 9660 image.
-fn find_layout(file: &mut File) -> Option<Layout> {
+pub(in crate::common::archive_stream) fn find_layout<R: Read + Seek>(file: &mut R) -> Option<Layout> {
     for (sector, head) in LAYOUTS {
         let layout = Layout { sector, head };
         let mut mark = [0u8; 6];
@@ -97,11 +98,6 @@ fn rock_ridge_name(area: &[u8]) -> Option<String> {
     found.then(|| String::from_utf8_lossy(&name).into_owned())
 }
 
-fn ucs2_name(bytes: &[u8]) -> String {
-    let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
-    String::from_utf16_lossy(&units)
-}
-
 fn plain_name(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
     let text = text.split(';').next().unwrap_or("");
@@ -109,7 +105,7 @@ fn plain_name(bytes: &[u8]) -> String {
 }
 
 /// The records of the directory at `extent`, below `path`.
-fn directory(file: &mut File, layout: Layout, extent: u64, size: u64, names: Names, path: &str, out: &mut Vec<Found>, subdirectories: &mut Vec<(u64, u64, String)>) -> Result<(), String> {
+fn directory<R: Read + Seek>(file: &mut R, layout: Layout, extent: u64, size: u64, names: Names, path: &str, out: &mut Vec<Found>, subdirectories: &mut Vec<(u64, u64, String)>, rock: &mut bool) -> Result<(), String> {
     if size > DIRECTORY_MAX {
         return Err("a directory of this disc is too large".to_string());
     }
@@ -139,11 +135,17 @@ fn directory(file: &mut File, layout: Layout, extent: u64, size: u64, names: Nam
             }
             let is_dir = record[25] & 2 != 0;
             let name = match names {
-                Names::Joliet => ucs2_name(raw).split(';').next().unwrap_or("").to_string(),
+                Names::Joliet => utf16_be_name(raw).split(';').next().unwrap_or("").to_string(),
                 Names::Iso => {
                     // The system use area follows the name, which is padded to an even length.
                     let area_start = 33 + name_len + usize::from(name_len % 2 == 0);
-                    record.get(area_start..).and_then(rock_ridge_name).unwrap_or_else(|| plain_name(raw))
+                    match record.get(area_start..).and_then(rock_ridge_name) {
+                        Some(name) => {
+                            *rock = true;
+                            name
+                        }
+                        None => plain_name(raw),
+                    }
                 }
             };
             let name = name.replace('/', "_");
@@ -162,8 +164,8 @@ fn directory(file: &mut File, layout: Layout, extent: u64, size: u64, names: Nam
 }
 
 /// The data of a file of the disc, block by block.
-struct Extent<'a> {
-    file: &'a mut File,
+struct Extent<'a, R> {
+    file: &'a mut R,
     layout: Layout,
     block: u64,
     left: u64,
@@ -172,7 +174,7 @@ struct Extent<'a> {
     have: usize,
 }
 
-impl Read for Extent<'_> {
+impl<R: Read + Seek> Read for Extent<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         if self.at >= self.have {
             if self.left == 0 {
@@ -194,8 +196,11 @@ impl Read for Extent<'_> {
 }
 
 /// Every file of the disc, to `visit`.
-pub(super) fn walk_optical(file: &mut File, only: Option<&str>, visit: Visit) -> Result<(), String> {
-    let layout = find_layout(file).ok_or("this image holds no ISO 9660 filesystem at a place that is read")?;
+pub(super) fn walk_optical<R: Read + Seek>(file: &mut R, only: Option<&str>, udf_fallback: bool, visit: Visit) -> Result<(), String> {
+    let Some(layout) = find_layout(file) else {
+        // No ISO 9660: a UDF disc, or a disk image that holds another filesystem.
+        return Err(NO_ISO.to_string());
+    };
     // The descriptors: the primary one, and a Joliet one when there is one.
     let (mut primary, mut joliet) = (None, None);
     let mut block = [0u8; 2048];
@@ -219,6 +224,7 @@ pub(super) fn walk_optical(file: &mut File, only: Option<&str>, visit: Visit) ->
     let root_extent = u64::from(u32::from_le_bytes([root[2], root[3], root[4], root[5]]));
     let root_size = u64::from(u32::from_le_bytes([root[10], root[11], root[12], root[13]]));
     let mut found: Vec<Found> = Vec::new();
+    let mut rock = false;
     let mut pending = vec![(root_extent, root_size, String::new(), 0usize)];
     let mut seen = HashSet::new();
     while let Some((extent, size, path, depth)) = pending.pop() {
@@ -226,9 +232,14 @@ pub(super) fn walk_optical(file: &mut File, only: Option<&str>, visit: Visit) ->
             continue;
         }
         let mut subdirectories = Vec::new();
-        directory(file, layout, extent, size, names, &path, &mut found, &mut subdirectories)?;
+        directory(file, layout, extent, size, names, &path, &mut found, &mut subdirectories, &mut rock)?;
         // Popped last-first, so the subdirectories come out in the order they were recorded.
         pending.extend(subdirectories.into_iter().rev().map(|(extent, size, path)| (extent, size, path, depth + 1)));
+    }
+    // A disc whose ISO names are the bare 8.3 ones (no Joliet, no Rock Ridge) that also has a UDF
+    // volume is shown by the UDF: it holds the same files under their real names.
+    if names == Names::Iso && !rock && udf_fallback && super::fsimage::find_udf(file).is_some() {
+        return Err(NO_ISO.to_string());
     }
     found.sort_by(|left, right| left.name.cmp(&right.name));
     for entry in found {

@@ -217,6 +217,29 @@ impl<R: Read> Read for Squeezed<R> {
     }
 }
 
+/// A decoder that unpacks a run of bytes at a time into `out` and hands them
+/// out from `at`.
+trait Buffered {
+    /// The next run, when the last is all handed out.
+    fn refill(&mut self) -> std::io::Result<()>;
+    fn pending(&mut self) -> (&[u8], &mut usize);
+}
+
+fn read_buffered(decoder: &mut impl Buffered, buf: &mut [u8]) -> std::io::Result<usize> {
+    let exhausted = {
+        let (out, at) = decoder.pending();
+        *at >= out.len()
+    };
+    if exhausted {
+        decoder.refill()?;
+    }
+    let (out, at) = decoder.pending();
+    let count = buf.len().min(out.len() - *at);
+    buf[..count].copy_from_slice(&out[*at..*at + count]);
+    *at += count;
+    Ok(count)
+}
+
 /// ZOO's LZW ("LZD"): codes of 9 to 13 bits, low bit first, 256 clears the
 /// table and 257 ends the stream.
 struct ZooLzw<R> {
@@ -326,15 +349,19 @@ impl<R: Read> ZooLzw<R> {
     }
 }
 
+impl<R: Read> Buffered for ZooLzw<R> {
+    fn refill(&mut self) -> std::io::Result<()> {
+        self.fill()
+    }
+
+    fn pending(&mut self) -> (&[u8], &mut usize) {
+        (&self.out, &mut self.at)
+    }
+}
+
 impl<R: Read> Read for ZooLzw<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.at >= self.out.len() {
-            self.fill()?;
-        }
-        let count = buf.len().min(self.out.len() - self.at);
-        buf[..count].copy_from_slice(&self.out[self.at..self.at + count]);
-        self.at += count;
-        Ok(count)
+        read_buffered(self, buf)
     }
 }
 
@@ -468,15 +495,19 @@ impl<R: Read> ArcCrunch<R> {
     }
 }
 
+impl<R: Read> Buffered for ArcCrunch<R> {
+    fn refill(&mut self) -> std::io::Result<()> {
+        self.fill()
+    }
+
+    fn pending(&mut self) -> (&[u8], &mut usize) {
+        (&self.out, &mut self.at)
+    }
+}
+
 impl<R: Read> Read for ArcCrunch<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.at >= self.out.len() {
-            self.fill()?;
-        }
-        let count = buf.len().min(self.out.len() - self.at);
-        buf[..count].copy_from_slice(&self.out[self.at..self.at + count]);
-        self.at += count;
-        Ok(count)
+        read_buffered(self, buf)
     }
 }
 
@@ -577,6 +608,9 @@ enum Packing {
     ZooLzw,
     Lh5,
     Lh7,
+    /// StuffIt's method 3 (a Huffman tree) and method 13 (LZ with three Huffman codes).
+    SitHuffman,
+    Sit13,
     Refused(String),
 }
 
@@ -602,6 +636,8 @@ fn open_member(file: &mut File, packed: u64, packing: Packing, size: u64, check:
             let mut decoder = delharc::decode::Lh7Decoder::new(raw);
             Box::new(Lha { fill: Box::new(move |buf| delharc::decode::Decoder::fill_buffer(&mut decoder, buf).map_err(lha_error)), left: size })
         }
+        Packing::SitHuffman => Box::new(super::sit_codec::SitHuffman::new(raw, size)),
+        Packing::Sit13 => Box::new(super::sit_codec::Sit13::new(raw, size)),
         Packing::Refused(words) => Box::new(Refused(words)),
     };
     Box::new(checked(plain, size, check))
@@ -883,6 +919,9 @@ fn sit_packing(method: u8) -> Packing {
         0 => Packing::Stored,
         1 => Packing::Rle,
         2 => Packing::Lzw { bits: 14, rle: false },
+        3 => Packing::SitHuffman,
+        13 => Packing::Sit13,
+        15 => Packing::Refused("StuffIt method 15 (Arsenic) is not read".to_string()),
         other => Packing::Refused(format!("StuffIt method {other} is not read")),
     }
 }
@@ -895,11 +934,10 @@ pub(super) fn walk_sit(file: &mut File, visit: Visit) -> Result<(), String> {
     let mut head = [0u8; 22];
     read_exact(file, &mut head)?;
     if &head[10..14] != b"rLau" {
-        return Err(if head.starts_with(b"StuffIt") {
-            format!("{ARCHIVE_UNSUPPORTED_METHOD}: StuffIt 5 archives are not read")
-        } else {
-            "not a StuffIt archive".to_string()
-        });
+        if head.starts_with(b"StuffIt (c)") {
+            return walk_sit5(file, visit);
+        }
+        return Err("not a StuffIt archive".to_string());
     }
     let mut folders: Vec<String> = Vec::new();
     let mut at = 22u64;
@@ -949,6 +987,118 @@ pub(super) fn walk_sit(file: &mut File, visit: Visit) -> Result<(), String> {
             file.seek(SeekFrom::Start(start)).map_err(super::io_text)?;
             let item = Item { name: entry_name, size, is_dir: false, last_modified: when.clone() };
             let mut member = open_member(file, packed, packing, size, Check::Crc16(crc));
+            let flow = visit(&item, &mut member)?;
+            drop(member);
+            if let Flow::Stop = flow {
+                return Ok(());
+            }
+        }
+        at = body + rsrc_packed + data_packed;
+    }
+    Err("a StuffIt archive has too many entries".to_string())
+}
+
+/// What a StuffIt 5 fork was packed with: the stored form and method 13 are read, Arsenic (15) and the others are not.
+fn sit5_packing(method: u8, encrypted: bool) -> Packing {
+    if encrypted {
+        return Packing::Refused("this StuffIt entry is encrypted".to_string());
+    }
+    match method {
+        0 => Packing::Stored,
+        13 => Packing::Sit13,
+        15 => Packing::Refused("StuffIt method 15 (Arsenic) is not read".to_string()),
+        other => Packing::Refused(format!("StuffIt method {other} is not read")),
+    }
+}
+
+/// StuffIt 5: a 100-byte header with the offset of the first entry, then the
+/// entries one after another. Each is a header (`A5 A5 A5 A5`, with the
+/// name, the sizes and the parent's offset), a header of the operating system
+/// (36 bytes for a Mac, 32 for Windows, and for a Mac file with a resource
+/// fork 14 bytes more that describe it), the resource fork and the data fork.
+/// A folder has no forks; an entry of a folder with no first child closes the
+/// folder before it.
+fn walk_sit5(file: &mut File, visit: Visit) -> Result<(), String> {
+    let length = file.metadata().map_err(super::io_text)?.len();
+    file.seek(SeekFrom::Start(0)).map_err(super::io_text)?;
+    let mut head = [0u8; 0x64];
+    read_exact(file, &mut head)?;
+    let mut at = u64::from(be32(&head, 0x58));
+    let mut folders: std::collections::HashMap<u64, String> = std::collections::HashMap::new();
+    for _ in 0..ENTRIES_MAX {
+        if at + 48 > length {
+            return Ok(());
+        }
+        file.seek(SeekFrom::Start(at)).map_err(super::io_text)?;
+        let mut fixed = [0u8; 48];
+        read_exact(file, &mut fixed)?;
+        if fixed[..4] != [0xa5; 4] {
+            return Err("a StuffIt 5 entry does not start with its mark".to_string());
+        }
+        let (system, flags) = (fixed[4], fixed[9]);
+        let header_size = u64::from(be16(&fixed, 6));
+        let name_len = usize::from(be16(&fixed, 30));
+        let when = unix_text(i64::from(be32(&fixed, 14)) - 2_082_844_800);
+        let parent = u64::from(be32(&fixed, 26));
+        let system_size: u64 = if system == 1 { 36 } else { 32 };
+        let is_folder = flags & 0x40 != 0;
+        if is_folder && be32(&fixed, 34) == u32::MAX {
+            at += header_size.max(48);
+            continue;
+        }
+        let iv = if is_folder { 0 } else { usize::from(fixed[47]) };
+        if header_size < (48 + iv + name_len) as u64 || at + header_size + system_size > length {
+            return Err("a StuffIt 5 entry has a header that runs past the end of the file".to_string());
+        }
+        file.seek(SeekFrom::Start(at + 48)).map_err(super::io_text)?;
+        let mut tail = vec![0u8; iv + name_len];
+        read_exact(file, &mut tail)?;
+        let name = mac_name(&tail[iv..]).replace('/', ":");
+        let prefix = match folders.get(&parent) {
+            Some(path) if parent != 0 => format!("{path}/"),
+            _ => String::new(),
+        };
+        if is_folder {
+            let path = format!("{prefix}{name}");
+            folders.insert(at, path.clone());
+            let item = Item { name: path, size: 0, is_dir: true, last_modified: when };
+            if let Flow::Stop = visit(&item, &mut std::io::empty())? {
+                return Ok(());
+            }
+            at += header_size + system_size;
+            continue;
+        }
+        let (data_size, data_packed) = (u64::from(be32(&fixed, 34)), u64::from(be32(&fixed, 38)));
+        let (data_crc, data_method) = (be16(&fixed, 42), fixed[46]);
+        let mut system_header = vec![0u8; system_size as usize];
+        file.seek(SeekFrom::Start(at + header_size)).map_err(super::io_text)?;
+        read_exact(file, &mut system_header)?;
+        // The resource fork's own header, when the system header says there is one.
+        let (mut rsrc_size, mut rsrc_packed, mut rsrc_crc, mut rsrc_method, mut rsrc_iv) = (0u64, 0u64, 0u16, 0u8, 0u64);
+        let mut skip = system_size;
+        if system == 1 && be16(&system_header, 0) & 1 != 0 {
+            let mut more = [0u8; 14];
+            read_exact(file, &mut more)?;
+            (rsrc_size, rsrc_packed, rsrc_crc, rsrc_method, rsrc_iv) =
+                (u64::from(be32(&more, 0)), u64::from(be32(&more, 4)), be16(&more, 8), more[12], u64::from(more[13]));
+            skip += 14 + rsrc_iv;
+        }
+        let body = at + header_size + skip;
+        if body + rsrc_packed + data_packed > length {
+            return Err("a StuffIt 5 entry runs past the end of the file".to_string());
+        }
+        let encrypted = flags & 0x20 != 0 || fixed[47] != 0;
+        let forks = [
+            (format!("{prefix}{name}.rsrc"), rsrc_method, rsrc_size, rsrc_packed, rsrc_crc, body, rsrc_size > 0, rsrc_iv != 0 || flags & 0x20 != 0),
+            (format!("{prefix}{name}"), data_method, data_size, data_packed, data_crc, body + rsrc_packed, data_size > 0 || rsrc_size == 0, encrypted),
+        ];
+        for (entry_name, method, size, packed, crc, start, listed, locked) in forks {
+            if !listed {
+                continue;
+            }
+            file.seek(SeekFrom::Start(start)).map_err(super::io_text)?;
+            let item = Item { name: entry_name, size, is_dir: false, last_modified: when.clone() };
+            let mut member = open_member(file, packed, sit5_packing(method, locked), size, Check::Crc16(crc));
             let flow = visit(&item, &mut member)?;
             drop(member);
             if let Flow::Stop = flow {
