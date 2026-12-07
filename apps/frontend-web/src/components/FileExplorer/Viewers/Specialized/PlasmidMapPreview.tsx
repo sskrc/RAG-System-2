@@ -41,14 +41,14 @@ const usable = (hex: string | null): string | null => {
 const colorOf = (f: PlasmidFeature) => usable(f.color) ?? featureColor(f.type);
 const span = (f: PlasmidFeature) => f.segments.reduce((n, [a, b]) => n + (b - a), 0);
 
-/** Lane per feature: the first lane whose last feature ended before this one starts. */
-function lanes(features: PlasmidFeature[]): number[] {
+/** Lane per feature: the first lane whose last feature ended before this one starts (`reach` pushes that end on, for a label set beside the bar). */
+function lanes(features: PlasmidFeature[], reach?: (i: number) => number): number[] {
     const order = features.map((_, i) => i).sort((a, b) => features[a].segments[0][0] - features[b].segments[0][0]);
     const ends: number[] = [];
     const out = new Array<number>(features.length).fill(0);
     for (const i of order) {
         const [a] = features[i].segments[0];
-        const b = Math.max(...features[i].segments.map(s => s[1]));
+        const b = Math.max(...features[i].segments.map(s => s[1])) + (reach?.(i) ?? 0);
         let l = ends.findIndex(e => e <= a);
         if (l < 0) { l = ends.length; ends.push(0); }
         ends[l] = b;
@@ -83,14 +83,71 @@ const niceStep = (len: number): number => {
     return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * pow;
 };
 
+/** Approximate width of a label in map units (the map scales with its pane, so this is only for placement). */
+const textWidth = (text: string) => text.length * 7.5;
+const LABEL_GAP = 15;
+
+interface Label { index: number; text: string; right: boolean; x: number; y: number; from: [number, number]; elbow: [number, number] }
+
+/**
+ * Labels in two columns outside the arrows, each joined to its feature by a line. A label wants the height of
+ * its feature; where that would overlap the one before it is moved down (and back up at the bottom), so the
+ * names never sit on an arrow or on each other.
+ */
+function placeLabels(plasmid: Plasmid, shown: number[], edge: number, labelR: number): Label[] {
+    const len = plasmid.sequence.length;
+    const items = shown.map((index) => {
+        const f = plasmid.features[index];
+        const seg = f.segments[0];
+        const mid = (seg[0] + seg[1]) / 2;
+        const theta = (mid / len) * 2 * Math.PI - Math.PI / 2;
+        return { index, text: f.name || f.type, right: Math.cos(theta) >= 0, y: C + labelR * Math.sin(theta), from: polar(mid, len, edge) };
+    });
+    const out: Label[] = [];
+    for (const right of [true, false]) {
+        const side = items.filter((it) => it.right === right).sort((a, b) => a.y - b.y);
+        const ys = side.map((it) => it.y);
+        for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + LABEL_GAP);
+        const bottom = C + labelR + LABEL_GAP;
+        for (let i = ys.length - 1; i >= 0; i--) {
+            const limit = i === ys.length - 1 ? bottom : ys[i + 1] - LABEL_GAP;
+            if (ys[i] > limit) ys[i] = limit;
+        }
+        side.forEach((it, i) => {
+            const y = ys[i];
+            const dx = Math.sqrt(Math.max(labelR * labelR - (y - C) * (y - C), (labelR * 0.4) ** 2));
+            const x = C + (right ? dx : -dx);
+            out.push({ index: it.index, text: it.text, right, x, y, from: it.from, elbow: [x + (right ? -6 : 6), y] });
+        });
+    }
+    return out;
+}
+
 const CircularMap: React.FC<{ plasmid: Plasmid; selected: number; onSelect: (i: number) => void; name: string }> = ({ plasmid, selected, onSelect, name }) => {
     const len = plasmid.sequence.length;
     const lane = useMemo(() => lanes(plasmid.features), [plasmid.features]);
     const step = niceStep(len);
     const ticks: number[] = [];
     for (let p = 0; p < len; p += step) ticks.push(p);
+    const maxLane = Math.max(0, ...lane);
+    // Outer edge of the outermost arrow, then the radius the labels hang at.
+    const edge = R + 22 + maxLane * (LANE + 3) + LANE * 0.75;
+    const labelR = edge + 14;
+    const shownLabels = useMemo(() => {
+        const all = plasmid.features.map((_, i) => i);
+        // Many features: the long ones and the selected one, so the columns stay readable.
+        return all.length <= 28 ? all : all.filter((i) => i === selected || span(plasmid.features[i]) / len > 0.012);
+    }, [plasmid.features, selected, len]);
+    const labels = useMemo(() => placeLabels(plasmid, shownLabels, edge, labelR), [plasmid, shownLabels, edge, labelR]);
+    let minX = C - labelR - 10, maxX = C + labelR + 10, minY = C - labelR - 14, maxY = C + labelR + 14;
+    for (const l of labels) {
+        const w = textWidth(l.text) + 8;
+        if (l.right) maxX = Math.max(maxX, l.x + w); else minX = Math.min(minX, l.x - w);
+        minY = Math.min(minY, l.y - 10);
+        maxY = Math.max(maxY, l.y + 10);
+    }
     return (
-        <svg className={styles.map} viewBox={`0 0 ${SIZE} ${SIZE}`} role="group" aria-label={name}>
+        <svg className={styles.map} viewBox={`${minX.toFixed(0)} ${minY.toFixed(0)} ${(maxX - minX).toFixed(0)} ${(maxY - minY).toFixed(0)}`} role="group" aria-label={name}>
             <circle className={styles.backbone} cx={C} cy={C} r={R} />
             {ticks.map(p => {
                 const [x0, y0] = polar(p, len, R - 6);
@@ -103,11 +160,15 @@ const CircularMap: React.FC<{ plasmid: Plasmid; selected: number; onSelect: (i: 
                     </g>
                 );
             })}
+            {plasmid.primers.flatMap((pr, i) => pr.sites.map((s, k) => (
+                <path key={`${i}-${k}`} className={styles.primer} d={arc(s.start, s.end, len, R - 30)} style={{ stroke: PLASMID_PRIMER }} />
+            )))}
+            {labels.map((l) => (
+                <path key={`leader-${l.index}`} className={l.index === selected ? styles.leaderSelected : styles.leader} d={`M${l.from[0].toFixed(1)} ${l.from[1].toFixed(1)}L${l.elbow[0].toFixed(1)} ${l.elbow[1].toFixed(1)}L${(l.x + (l.right ? -2 : 2)).toFixed(1)} ${l.y.toFixed(1)}`} />
+            ))}
             {plasmid.features.map((f, i) => {
                 const r = R + 22 + lane[i] * (LANE + 3);
                 const col = colorOf(f);
-                const [a0] = f.segments[0];
-                const mid = polar((a0 + f.segments[0][1]) / 2, len, r + LANE + 12);
                 const sel = i === selected;
                 return (
                     <g
@@ -122,33 +183,42 @@ const CircularMap: React.FC<{ plasmid: Plasmid; selected: number; onSelect: (i: 
                             const seg = f.strand === 1 ? f.segments[f.segments.length - 1] : f.segments[0];
                             return <path d={head(f.strand === 1 ? seg[1] : seg[0], f.strand, len, r)} style={{ fill: col }} />;
                         })()}
-                        {(sel || span(f) / len > 0.04) && (
-                            <text className={styles.label} x={mid[0]} y={mid[1]} textAnchor="middle" dominantBaseline="middle">{f.name}</text>
-                        )}
                     </g>
                 );
             })}
-            {plasmid.primers.flatMap((pr, i) => pr.sites.map((s, k) => (
-                <path key={`${i}-${k}`} className={styles.primer} d={arc(s.start, s.end, len, R - 30)} style={{ stroke: PLASMID_PRIMER }} />
-            )))}
+            {labels.map((l) => (
+                <text key={`label-${l.index}`} className={l.index === selected ? styles.labelSelected : styles.label} x={l.x} y={l.y} textAnchor={l.right ? 'start' : 'end'} dominantBaseline="middle">{l.text}</text>
+            ))}
             <text className={styles.centerName} x={C} y={C - 10} textAnchor="middle">{name}</text>
             <text className={styles.centerSize} x={C} y={C + 14} textAnchor="middle">{len.toLocaleString()} bp</text>
         </svg>
     );
 };
 
+const LINEAR_W = 1000;
+const featureText = (f: PlasmidFeature) => f.name || f.type;
+const barEnd = (f: PlasmidFeature, len: number) => Math.min(len, Math.max(...f.segments.map(s => s[1])));
+/** A bar wide enough for its name carries it; a shorter one gets the name to its right. */
+const nameFits = (f: PlasmidFeature, len: number) => ((barEnd(f, len) - f.segments[0][0]) / len) * LINEAR_W >= textWidth(featureText(f)) + 8;
+
 const LinearMap: React.FC<{ plasmid: Plasmid; selected: number; onSelect: (i: number) => void; name: string }> = ({ plasmid, selected, onSelect, name }) => {
     const len = plasmid.sequence.length;
-    const lane = useMemo(() => lanes(plasmid.features), [plasmid.features]);
-    const rows = Math.max(1, ...lane.map(l => l + 1));
-    const W = 1000;
+    const W = LINEAR_W;
     const x = (p: number) => (p / len) * W;
+    // The lane stays taken for as long as a name set to the right of its bar runs.
+    const lane = useMemo(
+        () => lanes(plasmid.features, (i) => (nameFits(plasmid.features[i], len) ? 0 : ((textWidth(featureText(plasmid.features[i])) + 8) / W) * len)),
+        [plasmid.features, len, W],
+    );
+    const rows = Math.max(1, ...lane.map(l => l + 1));
     const step = niceStep(len);
     const ticks: number[] = [];
     for (let p = 0; p <= len; p += step) ticks.push(p);
     const H = 40 + rows * (LANE + 6);
+    let width = W;
+    for (const f of plasmid.features) if (!nameFits(f, len)) width = Math.max(width, x(barEnd(f, len)) + 4 + textWidth(featureText(f)) + 4);
     return (
-        <svg className={styles.linear} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMin meet" role="group" aria-label={name}>
+        <svg className={styles.linear} viewBox={`0 0 ${width.toFixed(0)} ${H}`} preserveAspectRatio="xMidYMin meet" role="group" aria-label={name}>
             <path className={styles.backbone} d={`M0 20H${W}`} />
             {ticks.map(p => (
                 <g key={p}>
@@ -160,15 +230,19 @@ const LinearMap: React.FC<{ plasmid: Plasmid; selected: number; onSelect: (i: nu
                 const y = 34 + lane[i] * (LANE + 6);
                 const col = colorOf(f);
                 const sel = i === selected;
-                const [a, b] = [f.segments[0][0], Math.max(...f.segments.map(s => s[1]))];
+                const a = f.segments[0][0];
+                const b = barEnd(f, len);
+                const fits = nameFits(f, len);
                 return (
                     <g
                         key={i} role="button" tabIndex={0} aria-pressed={sel} aria-label={`${f.name} ${f.type}`} className={styles.feature}
                         onClick={() => onSelect(sel ? -1 : i)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(sel ? -1 : i); } }}
                     >
-                        <title>{`${f.name} (${f.type}) ${a + 1}..${Math.min(len, b)}`}</title>
-                        <rect className={sel ? styles.barSelected : styles.bar} x={x(a)} y={y} width={Math.max(2, x(Math.min(len, b)) - x(a))} height={LANE} style={{ fill: col }} />
-                        {x(Math.min(len, b)) - x(a) > 40 && <text className={styles.barText} x={(x(a) + x(Math.min(len, b))) / 2} y={y + LANE / 2} textAnchor="middle" dominantBaseline="middle">{f.name}</text>}
+                        <title>{`${f.name} (${f.type}) ${a + 1}..${b}`}</title>
+                        <rect className={sel ? styles.barSelected : styles.bar} x={x(a)} y={y} width={Math.max(2, x(b) - x(a))} height={LANE} style={{ fill: col }} />
+                        {fits
+                            ? <text className={styles.barText} x={(x(a) + x(b)) / 2} y={y + LANE / 2} textAnchor="middle" dominantBaseline="middle">{featureText(f)}</text>
+                            : <text className={styles.barTextOutside} x={Math.max(x(b), x(a) + 2) + 4} y={y + LANE / 2} textAnchor="start" dominantBaseline="middle">{featureText(f)}</text>}
                     </g>
                 );
             })}

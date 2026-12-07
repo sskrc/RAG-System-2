@@ -1,0 +1,16 @@
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.host {
+  position: absolute;
+  inset: 0;
+}
+
+.rowButton {
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}

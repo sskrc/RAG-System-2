@@ -1,7 +1,7 @@
 /**
  * What `.mat` means in this viewer. `.mat` is also a Unity material (YAML) and
  * a text file, so the head decides: a Level 5 header ("MATLAB 5.0 MAT-file",
- * read by `matFile/matV5.ts`), a v7.3 header (HDF5 inside, named but not read),
+ * read by `matFile/matV5.ts`), a v7.3 header (HDF5 inside: the registry's HDF5 row takes it first, so this viewer does not read it),
  * or a Level 4 file (a run of 20-byte matrix headers, read here into the same
  * `MatFile` shape).
  */
@@ -48,10 +48,6 @@ export function matFlavor(head: Uint8Array): MatFlavor {
 /** For `sniff`: a `.mat` that is a MATLAB file of any level. */
 export function looksLikeMat(head: Uint8Array): boolean {
     return matFlavor(head) !== null;
-}
-
-export function matV73Description(head: Uint8Array): string {
-    return latin1.decode(head.subarray(0, 116)).replace(/[\0\s]+$/, '');
 }
 
 const SIZES = [8, 4, 4, 2, 2, 1];

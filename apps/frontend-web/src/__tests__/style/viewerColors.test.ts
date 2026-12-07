@@ -114,6 +114,8 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/dataModel/palette.ts']: 'tldraw colour names (the drawing is the ink) and paper, UML class-diagram line and header colours (fixed colours handed to Graphviz), MAT plot series and heat-map gradient',
     [VIEWERS + 'Specialized/devForensic/palette.ts']: 'Perfetto timeline: slice hues, ground, text and selection frame (drawn data on a fixed STAGE.ground)',
     [VIEWERS + 'Specialized/gameData/palette.ts']: 'XTrackCAD wiring diagram line colours (on a fixed dark ground) and the RPG Maker 2000 map tile-number colours (computed from HSL)',
+    [VIEWERS + 'Specialized/geo3d/palette.ts']: 'vector-tile layer colours (eight hues for the layers of a map tile, drawn data on the map)',
+    [VIEWERS + 'Specialized/hdf5/palette.ts']: 'HDF5 data plot trace colours (eight hues) and heat-map colour stops (drawn data)',
 
     // Images and volumes.
     [VIEWERS + 'Specialized/DwiPreview.tsx']: 'diffusion direction colormap',

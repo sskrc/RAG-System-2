@@ -16,11 +16,13 @@ import { looksLikeLandXml, readLandXml } from '../earthSci/landxml';
 import { looksLikeMif, readMif } from '../earthSci/mif';
 import { readO5m, readOsmPbf, readOsmXml } from '../earthSci/osm';
 import { looksLikeIso8211, readS57 } from '../earthSci/s57';
+import { readGpkg } from '../geo3d/gpkg';
+import { looksLikeGeoTiff, looksLikeGpkg, looksLikeMvt, looksLikePmtiles } from '../geo3d/sniff';
 
 type GeoExtraKind =
     | 'igc' | 'tcx' | 'crs' | 'pwx' | 'hrm' | 'nmea' | 'ubx' | 'ais' | 'wkt' | 'wkb' | 'ewkb'
     | 'cityjson' | 'citygml' | 'gml' | 'sima' | 'fgb' | 'tle' | '3le' | 'omm' | 'oem' | 'rinex'
-    | 'osm' | 'osmpbf' | 'o5m' | 'mif' | 's57' | 'landxml';
+    | 'osm' | 'osmpbf' | 'o5m' | 'mif' | 's57' | 'landxml' | 'gpkg' | 'pmtiles' | 'mbtiles' | 'mvt' | 'geotiff';
 
 const BY_EXTENSION: Record<string, GeoExtraKind> = {
     igc: 'igc', tcx: 'tcx', crs: 'crs', pwx: 'pwx', hrm: 'hrm',
@@ -30,6 +32,7 @@ const BY_EXTENSION: Record<string, GeoExtraKind> = {
     tle: 'tle', '3le': '3le', omm: 'omm', oem: 'oem',
     rinex: 'rinex', rnx: 'rinex', obs: 'rinex', nav: 'rinex', sp3: 'rinex',
     osm: 'osm', o5m: 'o5m', mif: 'mif', s57: 's57', s101: 's57', '000': 's57', landxml: 'landxml', xml: 'landxml',
+    gpkg: 'gpkg', pmtiles: 'pmtiles', mbtiles: 'mbtiles', mvt: 'mvt', pbf: 'mvt', tif: 'geotiff', tiff: 'geotiff',
 };
 
 const geoExtraKindOf = (filename: string): GeoExtraKind | null => {
@@ -42,7 +45,8 @@ const geoExtraKindOf = (filename: string): GeoExtraKind | null => {
 
 export const isGeoExtraFile = (filename: string): boolean => geoExtraKindOf(filename) !== null;
 
-export const readGeoExtra = (filename: string, bytes: Uint8Array): GeoExtra => {
+/** A reader may need a library that loads on demand (SGP4, sql.js), so the answer can be a promise. */
+export const readGeoExtra = (filename: string, bytes: Uint8Array): GeoExtra | Promise<GeoExtra> => {
     const kind = geoExtraKindOf(filename);
     switch (kind) {
         case 'igc': return readIgc(bytes);
@@ -72,6 +76,8 @@ export const readGeoExtra = (filename: string, bytes: Uint8Array): GeoExtra => {
         case 'mif': return readMif(bytes);
         case 's57': return readS57(bytes);
         case 'landxml': return readLandXml(bytes);
+        case 'gpkg': return readGpkg(bytes);
+        // tile layers and rasters are opened by geo3d/openLayer (GeoMapPreview asks it first)
         default: throw new Error('not a geo file');
     }
 };
@@ -98,6 +104,10 @@ export const sniffGeoExtra = (head: Uint8Array, filename: string): boolean => {
         case 'mif': return looksLikeMif(head);
         case 's57': return looksLikeIso8211(head);
         case 'landxml': return looksLikeLandXml(head);
+        case 'gpkg': return looksLikeGpkg(head);
+        case 'pmtiles': return looksLikePmtiles(head);
+        case 'mvt': return looksLikeMvt(head);
+        case 'geotiff': return looksLikeGeoTiff(head);
         default: return kind !== null;
     }
 };

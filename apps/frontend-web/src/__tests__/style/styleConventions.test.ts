@@ -717,9 +717,9 @@ describe('inline styles do not defeat responsive rules', () => {
  *
  * `photo-map-skin` and `dwv-dicom-layerGroup` are the containers the two
  * Leaflet maps and the DICOM viewer hand to their libraries; the skins beside
- * those components (`*.skin.css`) style what Leaflet and dwv build inside.
+ * those components (`*.skin.css`) style what Leaflet, dwv and alphaTab (`gp-score`) build inside.
  */
-const EXTERNAL_SCOPES = ['growi-markdown', 'chat-md', 'pcb-board', 'photo-map-skin', 'dwv-dicom-layerGroup'];
+const EXTERNAL_SCOPES = ['growi-markdown', 'chat-md', 'pcb-board', 'photo-map-skin', 'dwv-dicom-layerGroup', 'gp-score'];
 
 /** Functional pseudo-classes hold filters, not the thing being styled. */
 const withoutFunctionalPseudos = (selector: string): string =>

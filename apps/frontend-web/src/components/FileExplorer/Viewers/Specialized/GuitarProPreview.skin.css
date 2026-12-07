@@ -1,0 +1,23 @@
+/* The cursors and the highlight alphaTab draws inside the element it renders into: its own DOM, which a CSS Module
+   cannot style (global.css). The host element carries `gp-score`. */
+@layer global {
+  .gp-score .at-cursor-bar {
+    background: var(--accent-primary);
+    opacity: 0.12;
+  }
+
+  .gp-score .at-cursor-beat {
+    background: var(--accent-primary);
+    width: 3px;
+  }
+
+  .gp-score .at-selection div {
+    background: var(--accent-primary);
+    opacity: 0.1;
+  }
+
+  .gp-score .at-highlight * {
+    fill: var(--accent-primary);
+    stroke: var(--accent-primary);
+  }
+}

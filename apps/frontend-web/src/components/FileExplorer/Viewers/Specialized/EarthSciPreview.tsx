@@ -109,7 +109,11 @@ const EarthSciPreview: React.FC<EarthSciPreviewProps> = ({ fileUuid, filename, s
                 const head = await fetchHead(contentUrl, MAX_BYTES);
                 if (cancelled) return;
                 await new Promise(r => setTimeout(r, 0));
-                const doc = readEarthSci(filename, head.bytes, head.truncated);
+                // LAZ is unpacked by laz-perf (WASM, loaded here) and then read as a LAS (geo3d/laz.ts).
+                if (filename.toLowerCase().endsWith('.laz') && head.truncated) throw new Error(`TOO_LARGE: over ${MAX_BYTES} bytes`);
+                const doc = filename.toLowerCase().endsWith('.laz')
+                    ? await (await import('./geo3d/laz')).readLaz(head.bytes)
+                    : readEarthSci(filename, head.bytes, head.truncated);
                 if (!cancelled) setLoaded({ key, doc });
             } catch (e) {
                 if (!cancelled) setLoaded({ key, error: e instanceof Error ? e.message : String(e) });

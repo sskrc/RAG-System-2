@@ -1,7 +1,7 @@
 import { parseCfb, type CfbFile } from '../cfb/cfbReader';
 import { tintForWavelength, CHANNEL_TINTS } from './palette';
 import { decodeTiffPlane } from './tiff';
-import { MicroscopyError, type InfoRows, type MicroFile } from './types';
+import { MicroscopyError, type InfoRows, type MicroChannel, type MicroFile } from './types';
 import { decodeText } from './xml';
 
 // Olympus FluoView .oib: a compound file. `OibInfo.txt` maps the stream names
@@ -10,7 +10,7 @@ import { decodeText } from './xml';
 
 type Ini = Map<string, Map<string, string>>;
 
-function parseIni(text: string): Ini {
+export function parseIni(text: string): Ini {
     const ini: Ini = new Map();
     let cur = new Map<string, string>();
     for (const raw of text.split(/\r?\n/)) {
@@ -25,6 +25,31 @@ function parseIni(text: string): Ini {
         if (eq > 0) cur.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1'));
     }
     return ini;
+}
+
+/** The channels (dye and emission colour) and the acquisition facts of an .oif settings text. */
+export function describeOif(oif: Ini, sizeC: number): { channels: MicroChannel[]; rows: InfoRows; get: (section: string, key: string) => string } {
+    const get = (section: string, key: string) => oif.get(section)?.get(key) ?? '';
+    const channels = Array.from({ length: sizeC }, (_, c) => {
+        const section = `Channel ${c + 1} Parameters`;
+        const name = get(section, 'DyeName') || get(section, 'CH Name') || `C${c + 1}`;
+        const nm = Number(get(section, 'EmissionWavelength'));
+        return { name, color: nm > 0 ? tintForWavelength(nm) : sizeC === 1 ? null : CHANNEL_TINTS[c % CHANNEL_TINTS.length] };
+    });
+    const rows: InfoRows = [];
+    const add = (label: string, value: string) => { if (value) rows.push([label, value]); };
+    add('Objective', get('Acquisition Parameters Common', 'ObjectiveLens Name'));
+    add('Magnification', get('Acquisition Parameters Common', 'Magnification'));
+    add('Observation mode', get('Acquisition Parameters Common', 'Observation Mode'));
+    add('Captured', get('Acquisition Parameters Common', 'ImageCaputreDate'));
+    for (const section of oif.keys()) {
+        const m = /^Axis (\d+) Parameters Common$/.exec(section);
+        if (!m) continue;
+        const code = get(section, 'AxisCode');
+        const max = get(section, 'MaxSize');
+        if ((code === 'X' || code === 'Y') && max) add(`Field ${code}`, `${max} px, ${get(section, 'StartPosition')} to ${get(section, 'EndPosition')} ${get(section, 'UnitName')}`);
+    }
+    return { channels, rows, get };
 }
 
 const PLANE_NAME = /s_C(\d+)(?:Z(\d+))?(?:T(\d+))?\.tif$/i;
@@ -53,28 +78,9 @@ export function openOib(bytes: Uint8Array): MicroFile {
     const main = save.get('MainFileName');
     const mainEntry = main ? cfb.find(main) ?? cfb.entries.find((e) => e.kind === 'stream' && e.name === main) ?? null : null;
     const oif: Ini = mainEntry ? parseIni(decodeText(cfb.read(mainEntry))) : new Map();
-    const get = (section: string, key: string) => oif.get(section)?.get(key) ?? '';
 
-    const channels = Array.from({ length: sizeC }, (_, c) => {
-        const section = `Channel ${c + 1} Parameters`;
-        const name = get(section, 'DyeName') || get(section, 'CH Name') || `C${c + 1}`;
-        const nm = Number(get(section, 'EmissionWavelength'));
-        return { name, color: nm > 0 ? tintForWavelength(nm) : sizeC === 1 ? null : CHANNEL_TINTS[c % CHANNEL_TINTS.length] };
-    });
-
-    const rows: InfoRows = [];
+    const { channels, rows, get } = describeOif(oif, sizeC);
     const add = (label: string, value: string) => { if (value) rows.push([label, value]); };
-    add('Objective', get('Acquisition Parameters Common', 'ObjectiveLens Name'));
-    add('Magnification', get('Acquisition Parameters Common', 'Magnification'));
-    add('Observation mode', get('Acquisition Parameters Common', 'Observation Mode'));
-    add('Captured', get('Acquisition Parameters Common', 'ImageCaputreDate'));
-    for (const section of oif.keys()) {
-        const m = /^Axis (\d+) Parameters Common$/.exec(section);
-        if (!m) continue;
-        const code = get(section, 'AxisCode');
-        const max = get(section, 'MaxSize');
-        if ((code === 'X' || code === 'Y') && max) add(`Field ${code}`, `${max} px, ${get(section, 'StartPosition')} to ${get(section, 'EndPosition')} ${get(section, 'UnitName')}`);
-    }
     add('Version', save.get('Version') ?? '');
     add('Name', save.get('Name') ?? '');
 

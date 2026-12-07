@@ -1,0 +1,117 @@
+.tablesPanel {
+  background: var(--bg-elevated);
+  z-index: 2;
+}
+
+.tableList {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.groupHeader {
+  margin: 0;
+  padding: var(--space-5) var(--space-4);
+}
+
+.tableButton {
+  margin-bottom: var(--space-2);
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.gridScroll {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+}
+
+.grid {
+  min-width: 100%;
+}
+
+.rowNumber {
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.columnType {
+  display: block;
+  font-weight: var(--weight-normal);
+  font-size: var(--text-1);
+  color: var(--text-muted);
+}
+
+.cell {
+  max-width: 450px;
+}
+
+.nullValue {
+  color: var(--text-muted);
+  font-style: italic;
+  font-size: var(--text-2);
+}
+
+.pager {
+  justify-content: center;
+}
+
+.sqlPane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sqlInput {
+  min-height: 96px;
+  margin: 0 var(--space-5);
+  font-family: var(--font-mono);
+  font-size: var(--text-3);
+  resize: vertical;
+}
+
+.sqlActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+}
+
+.sqlError {
+  margin: var(--space-5);
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+
+.infoPane {
+  flex: 1;
+  overflow: auto;
+  padding: var(--space-6);
+}
+
+.kvValue {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.passwordForm {
+  max-width: 360px;
+  margin: var(--space-10) auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.passwordWrong {
+  color: var(--danger);
+  font-size: var(--text-2);
+}

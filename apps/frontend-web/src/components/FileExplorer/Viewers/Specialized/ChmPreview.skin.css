@@ -1,0 +1,31 @@
+/* The DOM of a help page: the author's own tags (images, tables, code) and the links the viewer marks.
+   A CSS Module may only style its own elements, and these are not. In the global layer like every
+   non-module stylesheet (global.css). */
+@layer global {
+  .chm-page img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .chm-page table {
+    border-collapse: collapse;
+    max-width: 100%;
+  }
+
+  .chm-page td,
+  .chm-page th {
+    border: 1px solid var(--border-color);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .chm-page pre {
+    overflow-x: auto;
+  }
+
+  .chm-page a[data-chm],
+  .chm-page a[data-chm-fragment] {
+    color: var(--accent-primary);
+    cursor: pointer;
+    text-decoration: underline;
+  }
+}

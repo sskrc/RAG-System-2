@@ -67,6 +67,8 @@ describe('the frontend handles in the Caddyfile', () => {
             '/simulation-frame.html',
             '/swf-frame.html',
             '/assets/stepImport.worker-*',
+            '/assets/rhino3dm.worker-*',
+            '/assets/typstRender.worker-*',
             '/v86.html',
             '/lib/v86/*',
             '/emulator.html',
@@ -91,6 +93,8 @@ describe('the frontend handles in the Caddyfile', () => {
         expect(header('/simulation-frame.html')).toBe(`header Content-Security-Policy "${policyOf('SIMULATION_FRAME_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/swf-frame.html')).toBe(`header Content-Security-Policy "${policyOf('SWF_FRAME_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/assets/stepImport.worker-*')).toBe(`header Content-Security-Policy "${policyOf('STEP_WORKER_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/assets/rhino3dm.worker-*')).toBe(`header Content-Security-Policy "${policyOf('STEP_WORKER_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/assets/typstRender.worker-*')).toBe(`header Content-Security-Policy "${policyOf('STEP_WORKER_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/netron/*')).toBe(`header Content-Security-Policy "${policyOf('NETRON_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/libs/webvensim/*')).toBe(`header Content-Security-Policy "${policyOf('WEBVENSIM_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/libs/webvensim/assets/sim-worker-*')).toBe(`header Content-Security-Policy "${policyOf('WEBVENSIM_WORKER_CONTENT_SECURITY_POLICY')}"`);

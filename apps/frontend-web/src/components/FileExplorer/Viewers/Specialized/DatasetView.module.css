@@ -1,0 +1,77 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.stats {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.plotHost {
+  min-width: 0;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-2);
+}
+
+.heat {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radius-2);
+  image-rendering: pixelated;
+}
+
+.legend {
+  display: block;
+  width: 160px;
+  height: var(--space-4);
+  border-radius: var(--radius-1);
+  image-rendering: pixelated;
+}
+
+.legendRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}
+
+.slider {
+  flex: 1 1 160px;
+  min-width: 0;
+  accent-color: var(--accent-primary);
+}
+
+.sliderRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.tableWrap {
+  overflow: auto;
+  max-height: 60vh;
+}
+
+.text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-2);
+}

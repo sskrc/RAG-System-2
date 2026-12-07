@@ -13,6 +13,9 @@ import { MAX_ZOOM, MIN_ZOOM, TILE_SIZE, getFitView, project, unproject, visibleT
 import { type GeoExtra, isGeoExtraFile, readGeoExtra, sniffGeoExtra } from './geo';
 import GeoExtraPanel from './geo/GeoExtraPanel';
 import GeoPlanView from './geo/GeoPlanView';
+import TileLayerCanvas from './geo3d/TileLayerCanvas';
+import { layerKindOf, openLayer } from './geo3d/openLayer';
+import type { TileLayer } from './geo3d/tileLayer';
 import styles from './GeoMapPreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
 
@@ -737,6 +740,8 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     const [documentData, setDocumentData] = useState<GeoDocument | null>(null);
     // IGC, TCX, NMEA, AIS, WKT, CityGML ... (geo/): their charts, facts and tables, and whether the coordinates are a plan rather than degrees.
     const [extra, setExtra] = useState<GeoExtra | null>(null);
+    // PMTiles, MBTiles, a GeoTIFF: tiles drawn over the basemap (geo3d/).
+    const [tileLayer, setTileLayer] = useState<TileLayer | null>(null);
     const [viewMode, setViewMode] = useState<'map' | 'raw'>('map');
     // The view the user made by panning or zooming. Null means "the whole
     // document in frame", which `effectiveView` works out while rendering, so
@@ -767,6 +772,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             setRawText(null);
             setDocumentData(null);
             setExtra(null);
+            setTileLayer(null);
             setView(null);
             setViewMode('map');
 
@@ -776,10 +782,25 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 const isBinarySource = lower.endsWith('.shp') || lower.endsWith('.fit');
                 const isJsonSource = lower.endsWith('.geojson') || lower.endsWith('.topojson');
 
+                const layerKind = layerKindOf(filename);
+                if (layerKind) {
+                    const opened = await openLayer(layerKind, filename, contentUrl, givenBytes ?? undefined);
+                    if (cancelled) return;
+                    const base = finalizeDocument('extra', opened.extra.features);
+                    const b = opened.layer?.bounds ?? base.bounds;
+                    setDocumentData(opened.extra.planar
+                        ? { ...base, bounds: null, center: null, distanceMeters: 0 }
+                        : { ...base, bounds: b, center: b ? { lat: (b.minLat + b.maxLat) / 2, lon: (b.minLon + b.maxLon) / 2 } : null });
+                    setTileLayer(opened.layer);
+                    setExtra(opened.extra);
+                    setRawText(opened.extra.rawText);
+                    return;
+                }
+
                 if (isGeoExtraFile(filename)) {
                     const bytes = givenBytes ?? new Uint8Array(await (await apiFetch(contentUrl)).arrayBuffer());
                     if (!sniffGeoExtra(bytes.subarray(0, 64 * 1024), filename)) throw new Error('This file is not in the format its extension names.');
-                    const read = readGeoExtra(filename, bytes);
+                    const read = await readGeoExtra(filename, bytes);
                     if (cancelled) return;
                     const base = finalizeDocument('extra', read.features);
                     // A plan's "latitudes" are metres: no bounds for the map, no distance in degrees.
@@ -1072,7 +1093,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             return <GeoPlanView features={documentData.features} />;
         }
 
-        if (!documentData || documentData.features.length === 0 || !documentData.bounds) {
+        if (!documentData || (documentData.features.length === 0 && !tileLayer) || !documentData.bounds) {
             return renderNoData();
         }
 
@@ -1142,6 +1163,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         }}
                     />
                 ))}
+
+                {tileLayer && (
+                    <TileLayerCanvas key={filename} layer={tileLayer} tileZoom={tileZoom} zoomScale={zoomScale} topLeft={topLeft} width={width} height={height} />
+                )}
 
                 <svg
                     width={width}

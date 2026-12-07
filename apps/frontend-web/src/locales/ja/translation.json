@@ -2757,7 +2757,6 @@
             "firstRows": "先頭 {{shown}} / {{total}} 件",
             "note": {
                 "noPosition": "位置の記録が無いため、心拍のグラフだけを表示",
-                "approxOrbit": "近似の軌跡: 二体運動に J2 の摂動だけを加えたもので SGP4 ではない。軌道の形と位置の目安 (1 日たつと数十 km ずれる)",
                 "truncated": "先頭の一部だけを描画",
                 "unsupportedCrs": "座標系がこのビューアで変換できないものなので、平面図で表示",
                 "planar": "座標を地球上に置けないため、平面図で表示",
@@ -2767,7 +2766,12 @@
                 "frameGuess": "不明な座標系: 慣性系 (J2000) として扱った",
                 "headerOnly": "ヘッダのみ: この版では衛星ごとの表を読めない",
                 "simaPlane": "日本の平面直角座標 (系番号は不明): 平面図で表示 (X が北、Y が東)",
-                "s101NoGeometry": "S-101 のセルは別のレコード名を使うため、レコード数だけを表示し、図形は描かない"
+                "s101NoGeometry": "S-101 のセルは別のレコード名を使うため、レコード数だけを表示し、図形は描かない",
+                "tilePlaced": "タイルの位置はファイル名の z/x/y から決めています。",
+                "tilePlan": "タイル 1 枚だけでは位置が分からないため、タイル内の座標の平面図で描きます。ファイル名を z-x-y.pbf (例: 14-8801-5371.pbf) にすると地図に載せます。",
+                "geotiffCrs": "この GeoTIFF の座標系は地図に載せられません (地理座標・Web メルカトル・UTM・日本の平面直角座標だけ対応)。情報だけ表示します。",
+                "geotiffNoTransform": "この GeoTIFF には単純な位置情報がなく (回転した画像、または基準点だけ)、地図に載せられません。情報だけ表示します。",
+                "gpkgTiles": "GeoPackage のラスタータイル表は一覧に出しますが、描きません。"
             },
             "fact": {
                 "pilot": "パイロット",
@@ -2832,7 +2836,25 @@
                 "delimiter": "区切り",
                 "units": "単位",
                 "edges": "辺",
-                "recordFields": "レコードのフィールド"
+                "recordFields": "レコードのフィールド",
+                "tileType": "タイルの種類",
+                "zoomRange": "ズーム範囲",
+                "tiles": "タイル数",
+                "size": "サイズ",
+                "name": "名前",
+                "description": "説明",
+                "attribution": "帰属",
+                "type": "種類",
+                "layers": "レイヤ",
+                "tile": "タイル (z/x/y)",
+                "features": "地物",
+                "citation": "出典",
+                "bands": "バンド",
+                "overviews": "概観画像",
+                "noData": "無効値",
+                "extent": "範囲",
+                "resolution": "解像度",
+                "shown": "表示の大きさ"
             },
             "series": {
                 "altitude": "高度",
@@ -2859,7 +2881,9 @@
                 "navRecords": "衛星ごとの航法レコード数",
                 "obsEpochs": "衛星ごとのエポック数",
                 "osmTags": "主なタグ",
-                "landxmlContent": "内容"
+                "landxmlContent": "内容",
+                "mvtLayers": "ベクタータイルの層",
+                "gpkgLayers": "GeoPackage の内容"
             },
             "col": {
                 "time": "時間",
@@ -2884,7 +2908,16 @@
                 "eccentricity": "離心率",
                 "satellite": "衛星",
                 "tag": "タグ",
-                "content": "内容"
+                "content": "内容",
+                "layer": "レイヤ",
+                "fields": "属性",
+                "features": "地物",
+                "extent": "範囲",
+                "geometry": "形状",
+                "table": "表",
+                "identifier": "識別子",
+                "srs": "座標系",
+                "rows": "行数"
             },
             "dem": {
                 "failed": "標高モデルを読めません",
@@ -4903,7 +4936,11 @@
                 "y": "Y",
                 "z": "Z",
                 "t": "時間",
-                "not_shown": "表示していない軸"
+                "not_shown": "表示していない軸",
+                "microns_per_pixel": "画素の大きさ (µm)",
+                "levels": "ピラミッドの段",
+                "not_opened": "開かない段",
+                "scale": "縮尺"
             }
         },
         "earthSci": {
@@ -5667,8 +5704,7 @@
                 "ndim": "3 次元以上: 行列として表示",
                 "complexNote": "複素数: 図は実部",
                 "skipped": "読めなかったもの: {{list}}",
-                "opaque": "この値 ({{cls}}) は読みません",
-                "v73": "MATLAB v7.3 (中身は HDF5) のファイルです。まだ読めません。\n{{description}}"
+                "opaque": "この値 ({{cls}}) は読みません"
             },
             "pbix": {
                 "stats": "ページ {{pages}}・テーブル {{tables}}",
@@ -6036,6 +6072,254 @@
                 "classes": "職業",
                 "battle_animations": "戦闘アニメ",
                 "hex_dump": "16 進"
+            }
+        },
+        "animScore": {
+            "play": "再生",
+            "pause": "一時停止",
+            "position": "再生位置",
+            "loop": "繰り返し",
+            "speed": "再生速度",
+            "togglePanel": "パネルの表示切替",
+            "info": "情報",
+            "size": "サイズ",
+            "fps": "フレームレート",
+            "frames": "フレーム数",
+            "duration": "長さ",
+            "seconds": "{{value}} 秒",
+            "layers": "レイヤー",
+            "assets": "素材",
+            "version": "バージョン",
+            "name": "名前",
+            "fileSize": "ファイルサイズ",
+            "animations": "アニメーション",
+            "artboards": "アートボード",
+            "stateMachines": "ステートマシン",
+            "inputs": "入力",
+            "sprites": "スプライト",
+            "images": "画像",
+            "parsing": "読み込み中...",
+            "tooLarge": "ファイルが大きすぎて開けません。",
+            "loadFailed": "ファイルを読み込めませんでした。",
+            "notLottie": "Lottie のアニメーションではありません (形式が違うか、壊れています)。",
+            "notSvga": "SVGA のファイルとして読めません (形式が違うか、壊れています)。",
+            "lottieFailed": "アニメーションを描けませんでした。",
+            "riveFailed": "Rive のファイルを開けませんでした。",
+            "svgaFailed": "SVGA を再生できませんでした。",
+            "rendering": "楽譜を描画中...",
+            "scoreFailed": "楽譜を読み込めませんでした (形式が違うか、壊れています)。",
+            "profileAuto": "標準",
+            "profileTab": "タブ譜",
+            "profileScore": "五線譜",
+            "track": "トラック",
+            "tracks": "トラック",
+            "songTitle": "曲名",
+            "artist": "アーティスト",
+            "album": "アルバム",
+            "tempo": "テンポ"
+        },
+        "dataEngine": {
+            "reading": "読み込み中...",
+            "errors": {
+                "feather1": "Feather v1 は読めません (v2 / Arrow IPC のみ)",
+                "notArrow": "Arrow IPC として読めません (形式が違うか、壊れているか、圧縮されています)",
+                "password": "パスワードが違います",
+                "missingRuntime": "この形式の部品がこのサーバーに入っていません",
+                "notDatabase": "データベースとして開けません",
+                "tooLarge": "ファイルが大きすぎて開けません (上限 {{mb}} MiB)",
+                "generic": "開けませんでした",
+                "notVega": "Vega / Vega-Lite の仕様として読めません",
+                "noCsv": "CSV / TSV の埋め込みデータは読めません (JSON の values にしてください)",
+                "notRoot": "ROOT ファイルとして開けません",
+                "renderFailed": "描画できませんでした"
+            },
+            "passwordLabel": "パスワード",
+            "unlock": "開く",
+            "noTables": "表がありません",
+            "group": {
+                "table": "表 ({{count}})",
+                "view": "ビュー ({{count}})",
+                "system": "システム表 ({{count}})"
+            },
+            "stats": "{{rows}} 行 · {{cols}} 列",
+            "tabData": "データ",
+            "tabSql": "SQL",
+            "tabInfo": "情報",
+            "emptyTable": "行がありません",
+            "selectTable": "表を選んでください",
+            "prevPage": "前のページ",
+            "nextPage": "次のページ",
+            "readOnly": "読み取り専用: データベースは変更できず、ファイルや外部への接続もできません",
+            "sqlLabel": "SQL",
+            "sqlPlaceholder": "SELECT * FROM ...",
+            "run": "実行",
+            "running": "実行中...",
+            "resultTruncated": "先頭 {{count}} 行だけ表示",
+            "noRows": "結果は 0 行です",
+            "meta": {
+                "rows": "行数",
+                "columns": "列数",
+                "batches": "バッチ数",
+                "tables": "表",
+                "views": "ビュー",
+                "engine": "エンジン",
+                "created": "作成日"
+            },
+            "dialect": {
+                "vega": "Vega",
+                "vegaLite": "Vega-Lite"
+            },
+            "tabChart": "グラフ",
+            "tabSpec": "仕様 (JSON)",
+            "blockedUrls": "外部 URL のデータは読み込みません: {{urls}}",
+            "noKeys": "キーがありません",
+            "selectKey": "キーを選んでください",
+            "treeNotDrawn": "ツリーは描かず、ブランチの一覧を表示します",
+            "formulaOnly": "数式だけの関数は描きません (保存された点がありません)",
+            "notDrawn": "この種類は描かず、中身を表示します",
+            "root": {
+                "entries": "エントリー数",
+                "branches": "ブランチ数"
+            }
+        },
+        "geo3d": {
+            "loading": "モデルを読み込み中…",
+            "failed": "モデルを読めませんでした: {{message}}",
+            "tooLarge": "大きすぎて開けません ({{limit}} バイト超)。",
+            "webglUnavailable": "WebGL が使えないため、モデルを描けません。",
+            "nothingToDraw": "描くものがありません: このビューアが表せるメッシュも曲線もありません。",
+            "orbitHint": "ドラッグで回転・スクロールで拡大縮小・右ドラッグで移動",
+            "togglePanel": "パネルの開閉",
+            "spatialTree": "空間の構造",
+            "layers": "レイヤ",
+            "showGroup": "{{name}} を表示",
+            "info": "情報",
+            "note": {
+                "truncated": "モデルが大きいため、先頭の部分だけを描いています。",
+                "noRenderMesh": "レンダーメッシュを持たないソリッドは描きません (このビューアはメッシュ化しません)。"
+            },
+            "label": {
+                "schema": "スキーマ",
+                "project": "プロジェクト",
+                "elements": "要素",
+                "triangles": "三角形",
+                "objects": "オブジェクト",
+                "layers": "レイヤ",
+                "curves": "曲線",
+                "breps_without_a_render_mesh": "レンダーメッシュの無いソリッド"
+            }
+        },
+        "sciDoc": {
+            "reading": "読み込み中…",
+            "h5": {
+                "tooLarge": "HDF5 は丸ごとメモリに載せるため、{{mb}} MiB までです。",
+                "notHdf5": "HDF5 として開けませんでした。",
+                "openFailed": "HDF5 を読めませんでした: {{detail}}",
+                "flavor": {
+                    "nwb": "NWB (神経生理)",
+                    "snirf": "SNIRF (近赤外分光)",
+                    "h5ad": "AnnData (単一細胞)",
+                    "loom": "Loom (単一細胞)",
+                    "fast5": "FAST5 (ナノポア)",
+                    "netcdf4": "NetCDF-4",
+                    "cgns": "CGNS (流体解析)",
+                    "mat73": "MATLAB v7.3",
+                    "ims": "Imaris",
+                    "eeglab": "EEGLAB v7.3",
+                    "generic": "HDF5"
+                },
+                "filterMissing": "このデータは、ブラウザが持たない圧縮 (LZF・Blosc・VBZ など) で保存されているため読めません。",
+                "readFailed": "このデータを読めませんでした。",
+                "noPreviewType": "この型 ({{type}}) は表示できません。",
+                "mode": {
+                    "line": "線",
+                    "traces": "波形",
+                    "heat": "ヒートマップ",
+                    "table": "表"
+                },
+                "axisColumns": "列を波形に",
+                "axisRows": "行を波形に",
+                "lineStats": "最小 {{min}} / 最大 {{max}} / 平均 {{mean}} ({{n}} 点)",
+                "strided": "(長いので {{step}} 点おきに読みました)",
+                "stridedPlane": "縦 {{y}} 点・横 {{x}} 点おきに読みました。",
+                "slice": "断面 {{i}} / {{n}}",
+                "tracesShown": "{{total}} 本のうち {{shown}} 本を表示",
+                "firstRows": "先頭の {{n}} 行 (全 {{total}} 行)",
+                "blockedColumns": "読めない圧縮 ({{filters}}) の列は – で示しています。",
+                "moreChildren": "ほか {{n}} 件は省きました。",
+                "attributes": "属性",
+                "colName": "名前",
+                "colType": "型",
+                "colShape": "形",
+                "colValue": "値",
+                "scalar": "スカラー",
+                "chunks": "チャンク",
+                "filters": "圧縮",
+                "openFirst": "左の木からデータを選ぶと中身を見られます。",
+                "tables": "表",
+                "tableFailed": "この表を読めませんでした。"
+            },
+            "logs": {
+                "failed": "読めませんでした: {{detail}}",
+                "format": "このファイルの形式を読めませんでした。",
+                "large": "大きすぎて読めません。",
+                "reads": "リード数",
+                "software": "ソフトウェア",
+                "version": "版",
+                "firstReads": "先頭の {{n}} 件 (全 {{total}} 件)",
+                "profile": "プロファイル",
+                "library": "ライブラリ",
+                "messages": "メッセージ",
+                "start": "開始",
+                "end": "終了",
+                "duration": "長さ",
+                "chunks": "チャンク",
+                "attachments": "添付",
+                "scanned": "末尾の要約が無いため、ファイルを頭から走査して数えました。",
+                "unreadChunks": "{{n}} 個のチャンクは読めず、数えていません。",
+                "topic": "トピック",
+                "schema": "スキーマ",
+                "encoding": "符号化",
+                "rate": "レート"
+            },
+            "d2": {
+                "tooLarge": "D2 のソースは {{mb}} MiB までです。",
+                "failed": "ソースを読めませんでした。",
+                "tabDiagram": "図",
+                "tabSource": "ソース",
+                "rendering": "描いています…",
+                "renderFailed": "図にできませんでした: {{detail}}"
+            },
+            "hwp": {
+                "tooLarge": "HWP は {{mb}} MiB までです。",
+                "format": "HWP として読めませんでした。",
+                "version": "版 {{version}}",
+                "figures": "図・描画オブジェクト {{n}} 個は表示していません。",
+                "empty": "本文が見つかりませんでした。"
+            },
+            "typst": {
+                "tooLarge": "Typst のソースは {{mb}} MiB までです。",
+                "failed": "ソースを読めませんでした。",
+                "pages": "{{n}} ページ",
+                "tabDocument": "文書",
+                "tabSource": "ソース",
+                "compiling": "組版しています…",
+                "missing": "組版に要る部品 (/libs/typst/) がこのサーバーにありません。",
+                "stopped": "組版が止まりました。もう一度開いてください。",
+                "compileFailed": "組版できませんでした。"
+            },
+            "chm": {
+                "tooLarge": "CHM は {{mb}} MiB までです。",
+                "format": "CHM として読めませんでした。",
+                "unsupported": "この CHM の圧縮は対応していません。",
+                "files": "{{n}} ファイル",
+                "empty": "左の目次からページを選んでください。",
+                "page": {
+                    "format": "{{path}} を読めませんでした。",
+                    "unsupported": "{{path}} の圧縮は対応していません。",
+                    "large": "{{path}} は大きすぎて開けません。",
+                    "missing": "{{path}} がこの CHM にありません。"
+                }
             }
         }
     },

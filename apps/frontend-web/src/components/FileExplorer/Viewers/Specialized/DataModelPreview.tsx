@@ -5,7 +5,7 @@ import StatusPane from '../../../common/StatusPane';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import RawText from './hobbyData/RawText';
 import { useParsedFile } from './hobbyData/useParsedFile';
-import { matFlavor, matV73Description, readMatV4 } from './dataModel/mat';
+import { matFlavor, readMatV4 } from './dataModel/mat';
 import { readMatV5, type MatFile } from './matFile/matV5';
 import { readLmdb, type LmdbFile } from './dataModel/lmdb';
 import { readPbi, type PbiFile } from './dataModel/pbix';
@@ -38,7 +38,6 @@ type Opened =
     | { kind: 'lmdb'; db: LmdbFile }
     | { kind: 'r'; file: RFile }
     | { kind: 'mat'; file: MatFile }
-    | { kind: 'mat73'; description: string }
     | { kind: 'pbi'; file: PbiFile }
     | { kind: 'qvd'; table: QvdTable };
 
@@ -64,7 +63,6 @@ function open(bytes: Uint8Array, filename: string): Opened {
             const flavor = matFlavor(bytes.subarray(0, 65536));
             if (flavor === 'v5') return { kind: 'mat', file: readMatV5(bytes) };
             if (flavor === 'v4') return { kind: 'mat', file: readMatV4(bytes) };
-            if (flavor === 'v73') return { kind: 'mat73', description: matV73Description(bytes) };
             throw new Error('format');
         }
         case 'pbix': case 'pbit': return { kind: 'pbi', file: readPbi(bytes) };
@@ -117,10 +115,6 @@ const DataModelPreview: React.FC<DataModelPreviewProps> = (props) => {
             icon = <Sigma size={16} />;
             note = t('preview.dataModel.mat.stats', { n: d.file.variables.length });
             body = <MatView file={d.file} />;
-            break;
-        case 'mat73':
-            icon = <Sigma size={16} />;
-            body = <StatusPane tone="info">{t('preview.dataModel.mat.v73', { description: d.description })}</StatusPane>;
             break;
         case 'pbi':
             icon = <Table2 size={16} />;

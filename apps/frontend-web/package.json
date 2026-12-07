@@ -106,7 +106,6 @@
     "sql.js": "1.17.0",
     "stream-browserify": "^3.0.0",
     "sucrase": "^3.35.1",
-    "svgaplayerweb": "2.3.2",
     "three": "^0.183.1",
     "tone": "^15.1.22",
     "util": "^0.12.5",

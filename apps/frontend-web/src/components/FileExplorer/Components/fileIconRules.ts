@@ -201,6 +201,14 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: FileAudio, tint: 'audio', kinds: ['audioProject', 'audioProjectShared', 'recomposer'] },
     { icon: FileText, tint: 'plainText', kinds: ['docFormat', 'docFormatShared'] },
     { icon: Type, tint: 'font', kinds: ['glyphFont'] },
+    // D2: after the rows that own the extensions they share (`.tif` stays an image, `.h5` a model, `.nc` and `.mat` and `.set` keep theirs, `.gpx` is GPS).
+    { icon: FileVideo, tint: 'video', kinds: ['lottie', 'rive', 'svga'] },
+    { icon: Music, tint: 'music', kinds: ['guitarPro'] },
+    { icon: Database, tint: 'database', kinds: ['duckdbDatabase', 'arrowTable', 'accessDatabase', 'rootFile', 'hdf5', 'logContainer'] },
+    { icon: MapIcon, tint: 'geo', kinds: ['geoTiles'] },
+    { icon: Box, tint: 'cad', kinds: ['cad3d'] },
+    { icon: FileJson, tint: 'config', kinds: ['vegaSpec'] },
+    { icon: FileText, tint: 'plainText', kinds: ['typst', 'hwp', 'chm', 'd2'] },
     // Text that is more than prose, then prose.
     { icon: Captions, tint: 'subtitle', kinds: ['subtitle'] },
     { icon: FileJson, tint: 'config', kinds: ['plist', 'har', 'unity', 'ui'] },

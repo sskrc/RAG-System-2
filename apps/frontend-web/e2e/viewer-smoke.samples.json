@@ -1934,5 +1934,280 @@
   "viewer": "xps",
   "file": "f.xps",
   "path": "~/preview-samples-2026-12-05/V1a/f.xps"
+ },
+ {
+  "viewer": "lottie",
+  "file": "lottie1.json",
+  "path": "~/preview-samples-2026-12-05/D2a/dl/lottie1.json"
+ },
+ {
+  "viewer": "lottie",
+  "file": "selfmade.lottie",
+  "path": "~/preview-samples-2026-12-05/D2a/dl/selfmade.lottie"
+ },
+ {
+  "viewer": "rive",
+  "file": "birb.riv",
+  "path": "~/preview-samples-2026-12-05/D2a/dl/birb.riv"
+ },
+ {
+  "viewer": "svga",
+  "file": "angel.svga",
+  "path": "~/preview-samples-2026-12-05/D2a/dl/angel.svga"
+ },
+ {
+  "viewer": "svga",
+  "file": "hamburger.svga",
+  "path": "~/preview-samples-2026-12-05/D2a/dl/hamburger.svga"
+ },
+ {
+  "viewer": "guitar-pro",
+  "file": "full.gp5",
+  "path": "~/preview-samples-2026-12-05/D2a/dl/full.gp5"
+ },
+ {
+  "viewer": "guitar-pro",
+  "file": "full.gpx",
+  "path": "~/preview-samples-2026-12-05/D2a/dl/full.gpx"
+ },
+ {
+  "viewer": "data-engine",
+  "file": "prim.arrow",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/prim.arrow"
+ },
+ {
+  "viewer": "data-engine",
+  "file": "prim.arrows",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/prim.arrows"
+ },
+ {
+  "viewer": "data-engine",
+  "file": "prim.feather",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/prim.feather"
+ },
+ {
+  "viewer": "data-engine",
+  "file": "decimal.arrow",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/decimal.arrow"
+ },
+ {
+  "viewer": "data-engine",
+  "file": "v2003.mdb",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/v2003.mdb"
+ },
+ {
+  "viewer": "data-engine",
+  "file": "v2010.accdb",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/v2010.accdb"
+ },
+ {
+  "viewer": "data-engine",
+  "file": "storage_version.duckdb",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/storage_version.duckdb"
+ },
+ {
+  "viewer": "vega",
+  "file": "bar.vl.json",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/bar.vl.json"
+ },
+ {
+  "viewer": "vega",
+  "file": "bar-chart.vg.json",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/bar-chart.vg.json"
+ },
+ {
+  "viewer": "vega",
+  "file": "bar-vl.json",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/bar-vl.json"
+ },
+ {
+  "viewer": "vega",
+  "file": "url.vl.json",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/url.vl.json"
+ },
+ {
+  "viewer": "root",
+  "file": "hsimple.root",
+  "path": "~/preview-samples-2026-12-05/D2b/dl/hsimple.root"
+ },
+ {
+  "viewer": "geomap",
+  "file": "fixture1.pmtiles",
+  "path": "~/preview-samples-2026-12-05/D2c/dl/fixture1.pmtiles"
+ },
+ {
+  "viewer": "geomap",
+  "file": "world_cities.mbtiles",
+  "path": "~/preview-samples-2026-12-05/D2c/dl/world_cities.mbtiles"
+ },
+ {
+  "viewer": "geomap",
+  "file": "14-8801-5371.vector.pbf",
+  "path": "~/preview-samples-2026-12-05/D2c/dl/14-8801-5371.vector.pbf"
+ },
+ {
+  "viewer": "geomap",
+  "file": "gdal_sample.gpkg",
+  "path": "~/preview-samples-2026-12-05/D2c/dl/gdal_sample.gpkg"
+ },
+ {
+  "viewer": "geomap",
+  "file": "self-4326.tif",
+  "path": "~/preview-samples-2026-12-05/D2c/src/self-4326.tif"
+ },
+ {
+  "viewer": "geomap",
+  "file": "stations.tle",
+  "path": "~/preview-samples-2026-12-05/D2c/dl/stations.tle"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "CMU-1-Small-Region.svs",
+  "path": "~/preview-samples-2026-12-05/D2c/dl/CMU-1-Small-Region.svs"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "self-lsm-like.lsm",
+  "path": "~/preview-samples-2026-12-05/D2c/src/self-lsm-like.lsm"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "simple.laz",
+  "path": "~/preview-samples-2026-12-05/Q4/dl/simple.laz"
+ },
+ {
+  "viewer": "cad3d",
+  "file": "example.ifc",
+  "path": "~/preview-samples-2026-12-05/D2c/dl/example.ifc"
+ },
+ {
+  "viewer": "cad3d",
+  "file": "Rhino_Logo.3dm",
+  "path": "~/preview-samples-2026-12-05/D2c/dl/Rhino_Logo.3dm"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "adata114.h5ad",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/adata114.h5ad"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "test.nwb",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/test.nwb"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "series.nwb",
+  "path": "~/preview-samples-2026-12-05/D2d/src/series.nwb"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "test.snirf",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/test.snirf"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "test.loom",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/test.loom"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "batch0.fast5",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/batch0.fast5"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "test.cgns",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/test.cgns"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "nc4_compat2.nc",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/nc4_compat2.nc"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "vars.mat",
+  "path": "~/preview-samples-2026-12-05/D2d/src/vars.mat"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "cube.ims",
+  "path": "~/preview-samples-2026-12-05/D2d/src/cube.ims"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "eeglab73.set",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/eeglab73.set"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "plain.hdf5",
+  "path": "~/preview-samples-2026-12-05/D2d/src/plain.hdf5"
+ },
+ {
+  "viewer": "log-container",
+  "file": "demo.mcap",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/demo.mcap"
+ },
+ {
+  "viewer": "log-container",
+  "file": "v3.pod5",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/v3.pod5"
+ },
+ {
+  "viewer": "hwp",
+  "file": "noori.hwp",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/noori.hwp"
+ },
+ {
+  "viewer": "chm",
+  "file": "putty.chm",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/putty.chm"
+ },
+ {
+  "viewer": "chm",
+  "file": "ru1c.chm",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/ru1c.chm"
+ },
+ {
+  "viewer": "typst",
+  "file": "sample.typ",
+  "path": "~/preview-samples-2026-12-05/D2d/src/sample.typ"
+ },
+ {
+  "viewer": "d2",
+  "file": "sample.d2",
+  "path": "~/preview-samples-2026-12-05/D2d/src/sample.d2"
+ },
+ {
+  "viewer": "hdf5",
+  "file": "adata-lzf.h5ad",
+  "path": "~/preview-samples-2026-12-05/V3a/adata.h5ad"
+ },
+ {
+  "viewer": "typst",
+  "file": "ja.typ",
+  "path": "~/preview-samples-2026-12-05/V3a/ja.typ"
+ },
+ {
+  "viewer": "vega",
+  "file": "csv.vl.json",
+  "path": "~/preview-samples-2026-12-05/V3a/csv.vl.json"
+ },
+ {
+  "viewer": "netron",
+  "file": "keras_like.h5",
+  "path": "~/preview-samples-2026-12-05/D2d/src/keras_like.h5"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "air.nc",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/air.nc"
+ },
+ {
+  "viewer": "edf",
+  "file": "eeglab_v5.set",
+  "path": "~/preview-samples-2026-12-05/D2d/dl/eeglab_v5.set"
  }
 ]

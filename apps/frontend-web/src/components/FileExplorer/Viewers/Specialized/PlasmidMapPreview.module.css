@@ -68,6 +68,28 @@
 .label {
   fill: var(--text-primary);
   font-size: var(--text-2);
+  pointer-events: none;
+}
+
+.labelSelected {
+  fill: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  pointer-events: none;
+}
+
+.leader {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.leaderSelected {
+  fill: none;
+  stroke: var(--text-primary);
+  stroke-width: 1.5;
+  pointer-events: none;
 }
 
 .primer {
@@ -96,6 +118,12 @@
 }
 
 .barText {
+  fill: var(--text-primary);
+  font-size: var(--text-2);
+  pointer-events: none;
+}
+
+.barTextOutside {
   fill: var(--text-primary);
   font-size: var(--text-2);
   pointer-events: none;

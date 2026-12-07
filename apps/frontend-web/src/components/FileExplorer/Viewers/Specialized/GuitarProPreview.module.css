@@ -1,0 +1,29 @@
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.viewport {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: auto;
+}
+
+.score {
+  position: relative;
+  padding: var(--space-5);
+}
+
+.rowButton {
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+}

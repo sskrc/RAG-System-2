@@ -67,6 +67,9 @@ import { isInstrumentSignal } from './Specialized/signalPlot/industrial';
 import { looksLikeDirector, looksLikeGimpBrush, looksLikeScribus } from './Specialized/media2/sniff';
 import { sniffAudioProject, sniffRecomposer } from './Specialized/audioProject/sniff';
 import { DOC_FORMAT_SHARED_EXTENSIONS, GLYPH_FONT_SHARED_EXTENSIONS, sniffDocFormat, sniffGlyphFont } from './Specialized/docFont/sniff';
+import { looksLikeGuitarProGpx, looksLikeLottieJson } from './Specialized/animScore/sniff';
+import { looksLikeJetDatabase, looksLikeRootFile, looksLikeVegaJson } from './Specialized/dataEngine/sniff';
+import { HDF5_SHARED_EXTENSIONS, sniffHdf5 } from './Specialized/hdf5/sniff';
 
 /**
  * What every viewer is given, whatever its row says: the file, and the share
@@ -387,6 +390,20 @@ const CdgPreview = React.lazy(() => import('./Specialized/CdgPreview'));
 const CaptionPreview = React.lazy(() => import('./Specialized/CaptionPreview'));
 const NetworkGraphPreview = React.lazy(() => import('./Specialized/NetworkGraphPreview'));
 const DiagramPreview = React.lazy(() => import('./Specialized/DiagramPreview'));
+const LottiePreview = React.lazy(() => import('./Specialized/LottiePreview'));
+const RivePreview = React.lazy(() => import('./Specialized/RivePreview'));
+const SvgaPreview = React.lazy(() => import('./Specialized/SvgaPreview'));
+const GuitarProPreview = React.lazy(() => import('./Specialized/GuitarProPreview'));
+const DataEnginePreview = React.lazy(() => import('./Specialized/DataEnginePreview'));
+const VegaPreview = React.lazy(() => import('./Specialized/VegaPreview'));
+const RootPreview = React.lazy(() => import('./Specialized/RootPreview'));
+const Cad3dPreview = React.lazy(() => import('./Specialized/Cad3dPreview'));
+const Hdf5Preview = React.lazy(() => import('./Specialized/Hdf5Preview'));
+const TypstPreview = React.lazy(() => import('./Specialized/TypstPreview'));
+const HwpPreview = React.lazy(() => import('./Specialized/HwpPreview'));
+const ChmPreview = React.lazy(() => import('./Specialized/ChmPreview'));
+const D2Preview = React.lazy(() => import('./Specialized/D2Preview'));
+const LogContainerPreview = React.lazy(() => import('./Specialized/LogContainerPreview'));
 
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
@@ -459,6 +476,16 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isGlyphFontFile(name),
         sniff: { extensions: GLYPH_FONT_SHARED_EXTENSIONS, test: sniffGlyphFont },
         component: GlyphFontPreview,
+    }),
+    // before edf (`.set`, which it takes unseen), data-model (a MATLAB v7.3 `.mat`), netron (`.h5`, which it takes unseen), molecule-sim and earthSci (`.nc`):
+    // `.nc` `.mat` `.set` `.h5` `.hdf5` `.hd5` are its only by the HDF5 signature (a Keras `.h5` stays Netron's), the others are taken unseen
+    defineViewer({
+        id: 'hdf5',
+        extensions: fromKinds('hdf5'),
+        test: (name) => utils.isHdf5File(name),
+        sniff: { extensions: HDF5_SHARED_EXTENSIONS, test: (head, name) => sniffHdf5(head, name) },
+        component: Hdf5Preview,
+        props: fileSize,
     }),
     // before phylogeny (`.nex`), msa-alignment (`.sto`) and automotive (`.trc`): their sniffs say no and the file falls through
     defineViewer({
@@ -1074,8 +1101,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'microscopy',
         extensions: fromKinds('microscopy'),
         test: (name) => utils.isMicroscopyFile(name),
-        // `.lif` is also a Life pattern, `.fda` a floppy image, `.fds` a fire simulation input / Famicom disk: the reader's own mark decides
-        sniff: { extensions: ['lif', 'fda', 'fds'], test: sniffMicroscopy },
+        // `.lif` is also a Life pattern, `.fda` a floppy image, `.fds` a fire simulation input / Famicom disk, `.scn` a Godot scene (TIFF only here), `.oif` any ini: the reader's own mark decides
+        sniff: { extensions: ['lif', 'fda', 'fds', 'scn', 'oif'], test: sniffMicroscopy },
         component: MicroscopyPreview,
     }),
     defineViewer({
@@ -1258,12 +1285,21 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isPlaylistFile(name),
         component: PlaylistPreview,
     }),
+    // before geomap: a `.gpx` that starts BCFZ / BCFS is Guitar Pro 6's, an XML one falls through to GPS
+    defineViewer({
+        id: 'guitar-pro',
+        extensions: fromKinds('guitarPro'),
+        test: (name) => utils.isGuitarProFile(name),
+        sniff: { extensions: ['gpx'], test: (head) => looksLikeGuitarProGpx(head) },
+        component: GuitarProPreview,
+    }),
     defineViewer({
         id: 'geomap',
-        extensions: fromKinds('gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit', 'geoExtra', 'geoEarth'),
-        test: (name) => utils.isGeoMapFile(name) || utils.isGeoTrackExtraFile(name) || utils.isGeoEarthFile(name),
+        extensions: fromKinds('gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit', 'geoExtra', 'geoEarth', 'geoTiles'),
+        test: (name) => utils.isGeoMapFile(name) || utils.isGeoTrackExtraFile(name) || utils.isGeoEarthFile(name) || utils.isGeoTilesFile(name),
         fromBytes: true,
-        sniff: { extensions: ['gml', 'obs', 'nav', 'sim', 'crs', 'apa', 'osm', '000', 'xml', 'mif'], test: (head, name) => sniffGeoExtra(head, name) },
+        // `.tif` / `.tiff` are an image unless a GeoTIFF's GeoKeys are in the head; `.pbf` / `.mvt` only a vector tile, `.gpkg` / `.pmtiles` only their own header
+        sniff: { extensions: ['gml', 'obs', 'nav', 'sim', 'crs', 'apa', 'osm', '000', 'xml', 'mif', 'gpkg', 'pbf', 'mvt', 'pmtiles', 'tif', 'tiff'], test: (head, name) => sniffGeoExtra(head, name) },
         component: GeoMapPreview,
     }),
     defineViewer({
@@ -1430,6 +1466,31 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         sniff: { extensions: ['nc', 'cdf', 'las', 'ptx', 'pts', 'mid', 'tab', 'qml'], test: (head, name) => sniffEarthSci(head, name) },
         component: EarthSciPreview,
     }),
+    // D2a-D2d: viewers that read with a bundled library (Lottie's and Vega's `.json` rows follow Netron's)
+    defineViewer({ id: 'rive', extensions: fromKinds('rive'), test: (name) => utils.isRiveFile(name), component: RivePreview }),
+    defineViewer({ id: 'svga', extensions: fromKinds('svga'), test: (name) => utils.isSvgaFile(name), component: SvgaPreview }),
+    defineViewer({
+        id: 'data-engine',
+        extensions: fromKinds('duckdbDatabase', 'arrowTable', 'accessDatabase'),
+        test: (name) => utils.isDuckdbDatabaseFile(name) || utils.isArrowTableFile(name) || utils.isAccessDatabaseFile(name),
+        // `.mdb` is also Mono's debug-symbol file: Access's own files start 00 01 00 00 "Standard Jet DB" / "Standard ACE DB"
+        sniff: { extensions: ['mdb', 'eap'], test: (head) => looksLikeJetDatabase(head) },
+        component: DataEnginePreview,
+        props: fileSize,
+    }),
+    defineViewer({
+        id: 'root',
+        extensions: fromKinds('rootFile'),
+        test: (name) => utils.isRootFile(name),
+        sniff: { extensions: ['root'], test: (head) => looksLikeRootFile(head) },
+        component: RootPreview,
+    }),
+    defineViewer({ id: 'cad3d', extensions: fromKinds('cad3d'), test: (name) => utils.isCad3dFile(name), component: Cad3dPreview }),
+    defineViewer({ id: 'typst', extensions: fromKinds('typst'), test: (name) => utils.isTypstFile(name), component: TypstPreview }),
+    defineViewer({ id: 'hwp', extensions: fromKinds('hwp'), test: (name) => utils.isHwpFile(name), component: HwpPreview }),
+    defineViewer({ id: 'chm', extensions: fromKinds('chm'), test: (name) => utils.isChmFile(name), component: ChmPreview }),
+    defineViewer({ id: 'd2', extensions: fromKinds('d2'), test: (name) => utils.isD2File(name), component: D2Preview }),
+    defineViewer({ id: 'log-container', extensions: fromKinds('logContainer'), test: (name) => utils.isLogContainerFile(name), component: LogContainerPreview }),
     defineViewer({
         id: 'gcode',
         extensions: fromKinds('gCode'),
@@ -1527,6 +1588,23 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         sniff: { extensions: ['meta'], test: (head) => !/^\uFEFF?\s*(%YAML|fileFormatVersion:)/.test(headText(head)) },
         component: NetronPreview,
         props: fileSize,
+    }),
+    // `.json` is Lottie's or Vega's only by the head (the sniffs are exclusive: `v` + `fr` against a vega.github.io `$schema`); after netron and dcc, which own
+    // the names they declare (`safetensors.index.json`, `model3.json`), so a scan in registry order and the index agree. `.vl.json` / `.vg.json` are Vega's unseen.
+    defineViewer({
+        id: 'lottie',
+        extensions: [...fromKinds('lottie'), 'json'],
+        test: (name) => utils.isLottieFile(name) || (name.toLowerCase().endsWith('.json') && !utils.isVegaSpecFile(name)),
+        sniff: { extensions: ['json'], test: (head) => looksLikeLottieJson(head) },
+        component: LottiePreview,
+    }),
+    defineViewer({
+        id: 'vega',
+        extensions: [...fromKinds('vegaSpec'), 'json'],
+        test: (name) => utils.isVegaSpecFile(name) || name.toLowerCase().endsWith('.json'),
+        // `.vl.json` / `.vg.json` name the format themselves (taken unseen); a plain `.json` only with a vega.github.io `$schema`
+        sniff: { extensions: ['json'], test: (head) => looksLikeVegaJson(head) },
+        component: VegaPreview,
     }),
     defineViewer({
         id: 'scratch',

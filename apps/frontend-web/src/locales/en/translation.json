@@ -2757,7 +2757,6 @@
             "firstRows": "first {{shown}} of {{total}}",
             "note": {
                 "noPosition": "This file has no positions: only the heart-rate curve is shown.",
-                "approxOrbit": "Approximate track: two-body motion with J2 drift, not SGP4. Good for the shape of the orbit; off by tens of km after a day.",
                 "truncated": "Only the first part is drawn.",
                 "unsupportedCrs": "The coordinate system is not one this viewer converts, so the geometry is drawn as a plan.",
                 "planar": "The coordinates could not be placed on the earth, so the geometry is drawn as a plan.",
@@ -2767,7 +2766,12 @@
                 "frameGuess": "Unknown reference frame: treated as inertial (J2000).",
                 "headerOnly": "Header only: the per-satellite table could not be read for this version.",
                 "simaPlane": "Japan plane rectangular coordinates, zone unknown: drawn as a plan (X north, Y east).",
-                "s101NoGeometry": "S-101 cells use other record names: only the record counts are shown, the geometry is not drawn"
+                "s101NoGeometry": "S-101 cells use other record names: only the record counts are shown, the geometry is not drawn",
+                "tilePlaced": "The tile's place on the map comes from its z/x/y in the file name.",
+                "tilePlan": "A lone tile has no place of its own: it is drawn as a plan in tile units. Name the file z-x-y.pbf (for example 14-8801-5371.pbf) to place it on the map.",
+                "geotiffCrs": "The coordinate system of this GeoTIFF is not one this viewer can place on the map (it handles geographic, Web Mercator, UTM and the Japan plane systems). The facts are shown.",
+                "geotiffNoTransform": "This GeoTIFF has no simple georeferencing (a rotated or tie-point-only image), so it cannot be placed on the map. The facts are shown.",
+                "gpkgTiles": "Raster tile tables in the GeoPackage are listed but not drawn."
             },
             "fact": {
                 "pilot": "Pilot",
@@ -2832,7 +2836,25 @@
                 "delimiter": "Delimiter",
                 "units": "Units",
                 "edges": "Edges",
-                "recordFields": "Record fields"
+                "recordFields": "Record fields",
+                "tileType": "Tile type",
+                "zoomRange": "Zoom levels",
+                "tiles": "Tiles",
+                "size": "Size",
+                "name": "Name",
+                "description": "Description",
+                "attribution": "Attribution",
+                "type": "Type",
+                "layers": "Layers",
+                "tile": "Tile (z/x/y)",
+                "features": "Features",
+                "citation": "Citation",
+                "bands": "Bands",
+                "overviews": "Overviews",
+                "noData": "No-data value",
+                "extent": "Extent",
+                "resolution": "Resolution",
+                "shown": "Shown at"
             },
             "series": {
                 "altitude": "Altitude",
@@ -2859,7 +2881,9 @@
                 "navRecords": "Navigation records per satellite",
                 "obsEpochs": "Epochs per satellite",
                 "osmTags": "Common tags",
-                "landxmlContent": "Content"
+                "landxmlContent": "Content",
+                "mvtLayers": "Vector layers",
+                "gpkgLayers": "GeoPackage contents"
             },
             "col": {
                 "time": "Time",
@@ -2884,7 +2908,16 @@
                 "eccentricity": "Eccentricity",
                 "satellite": "Satellite",
                 "tag": "Tag",
-                "content": "Content"
+                "content": "Content",
+                "layer": "Layer",
+                "fields": "Fields",
+                "features": "Features",
+                "extent": "Extent",
+                "geometry": "Geometry",
+                "table": "Table",
+                "identifier": "Identifier",
+                "srs": "SRS",
+                "rows": "Rows"
             },
             "dem": {
                 "failed": "Could not read the elevation model",
@@ -4903,7 +4936,11 @@
                 "y": "Y",
                 "z": "Z",
                 "t": "T",
-                "not_shown": "Axes not shown"
+                "not_shown": "Axes not shown",
+                "microns_per_pixel": "Microns per pixel",
+                "levels": "Pyramid levels",
+                "not_opened": "Not opened",
+                "scale": "Scale"
             }
         },
         "earthSci": {
@@ -5667,8 +5704,7 @@
                 "ndim": "More than 2 dimensions: shown as a matrix",
                 "complexNote": "Complex: the plot shows the real part",
                 "skipped": "Not read: {{list}}",
-                "opaque": "This value ({{cls}}) is not read",
-                "v73": "This is a MATLAB v7.3 file (HDF5 inside), which is not read yet.\n{{description}}"
+                "opaque": "This value ({{cls}}) is not read"
             },
             "pbix": {
                 "stats": "{{pages}} pages · {{tables}} tables",
@@ -6036,6 +6072,254 @@
                 "classes": "Classes",
                 "battle_animations": "Battle animations",
                 "hex_dump": "Hex dump"
+            }
+        },
+        "animScore": {
+            "play": "Play",
+            "pause": "Pause",
+            "position": "Position",
+            "loop": "Loop",
+            "speed": "Playback speed",
+            "togglePanel": "Toggle panel",
+            "info": "Info",
+            "size": "Size",
+            "fps": "Frame rate",
+            "frames": "Frames",
+            "duration": "Duration",
+            "seconds": "{{value}} s",
+            "layers": "Layers",
+            "assets": "Assets",
+            "version": "Version",
+            "name": "Name",
+            "fileSize": "File size",
+            "animations": "Animations",
+            "artboards": "Artboards",
+            "stateMachines": "State machines",
+            "inputs": "Inputs",
+            "sprites": "Sprites",
+            "images": "Images",
+            "parsing": "Loading...",
+            "tooLarge": "The file is too large to open.",
+            "loadFailed": "Could not load the file.",
+            "notLottie": "Not a Lottie animation (wrong format or damaged).",
+            "notSvga": "Cannot read this as an SVGA file (wrong format or damaged).",
+            "lottieFailed": "Could not draw the animation.",
+            "riveFailed": "Could not open the Rive file.",
+            "svgaFailed": "Could not play the SVGA.",
+            "rendering": "Rendering the score...",
+            "scoreFailed": "Could not load the score (wrong format or damaged).",
+            "profileAuto": "Standard",
+            "profileTab": "Tab",
+            "profileScore": "Staff",
+            "track": "Track",
+            "tracks": "Tracks",
+            "songTitle": "Title",
+            "artist": "Artist",
+            "album": "Album",
+            "tempo": "Tempo"
+        },
+        "dataEngine": {
+            "reading": "Reading...",
+            "errors": {
+                "feather1": "Feather v1 is not supported (v2 / Arrow IPC only)",
+                "notArrow": "Cannot read this as Arrow IPC (wrong format, damaged, or compressed)",
+                "password": "Wrong password",
+                "missingRuntime": "The component for this format is not installed on this server",
+                "notDatabase": "Cannot open this as a database",
+                "tooLarge": "The file is too large to open (limit {{mb}} MiB)",
+                "generic": "Could not open the file",
+                "notVega": "Not a readable Vega / Vega-Lite spec",
+                "noCsv": "Embedded CSV / TSV data cannot be read (use JSON values)",
+                "notRoot": "Cannot open this as a ROOT file",
+                "renderFailed": "Could not draw the chart"
+            },
+            "passwordLabel": "Password",
+            "unlock": "Open",
+            "noTables": "No tables",
+            "group": {
+                "table": "Tables ({{count}})",
+                "view": "Views ({{count}})",
+                "system": "System tables ({{count}})"
+            },
+            "stats": "{{rows}} rows · {{cols}} columns",
+            "tabData": "Data",
+            "tabSql": "SQL",
+            "tabInfo": "Info",
+            "emptyTable": "No rows",
+            "selectTable": "Select a table",
+            "prevPage": "Previous page",
+            "nextPage": "Next page",
+            "readOnly": "Read only: the database cannot be changed and queries cannot reach files or the network",
+            "sqlLabel": "SQL",
+            "sqlPlaceholder": "SELECT * FROM ...",
+            "run": "Run",
+            "running": "Running...",
+            "resultTruncated": "Only the first {{count}} rows are shown",
+            "noRows": "The result has 0 rows",
+            "meta": {
+                "rows": "Rows",
+                "columns": "Columns",
+                "batches": "Batches",
+                "tables": "Tables",
+                "views": "Views",
+                "engine": "Engine",
+                "created": "Created"
+            },
+            "dialect": {
+                "vega": "Vega",
+                "vegaLite": "Vega-Lite"
+            },
+            "tabChart": "Chart",
+            "tabSpec": "Spec (JSON)",
+            "blockedUrls": "Data from external URLs is not loaded: {{urls}}",
+            "noKeys": "No keys",
+            "selectKey": "Select a key",
+            "treeNotDrawn": "Trees are listed by branch, not drawn",
+            "formulaOnly": "Functions defined only by a formula are not drawn (no saved points)",
+            "notDrawn": "This kind is shown as its contents, not drawn",
+            "root": {
+                "entries": "Entries",
+                "branches": "Branches"
+            }
+        },
+        "geo3d": {
+            "loading": "Reading the model…",
+            "failed": "Could not read the model: {{message}}",
+            "tooLarge": "Too large to open (over {{limit}} bytes).",
+            "webglUnavailable": "WebGL is not available, so the model cannot be drawn.",
+            "nothingToDraw": "Nothing to draw: the file has no meshes or curves this viewer can show.",
+            "orbitHint": "Drag to rotate, scroll to zoom, right-drag to pan",
+            "togglePanel": "Toggle panel",
+            "spatialTree": "Spatial structure",
+            "layers": "Layers",
+            "showGroup": "Show {{name}}",
+            "info": "Info",
+            "note": {
+                "truncated": "The model is large: only the first part is drawn.",
+                "noRenderMesh": "Some solids carry no render mesh in the file, so they are not drawn (this viewer does not mesh them)."
+            },
+            "label": {
+                "schema": "Schema",
+                "project": "Project",
+                "elements": "Elements",
+                "triangles": "Triangles",
+                "objects": "Objects",
+                "layers": "Layers",
+                "curves": "Curves",
+                "breps_without_a_render_mesh": "Solids without a render mesh"
+            }
+        },
+        "sciDoc": {
+            "reading": "Reading…",
+            "h5": {
+                "tooLarge": "HDF5 is held whole in memory, so files over {{mb}} MiB are not opened.",
+                "notHdf5": "Could not open this as HDF5.",
+                "openFailed": "Could not read the HDF5 file: {{detail}}",
+                "flavor": {
+                    "nwb": "NWB (neurophysiology)",
+                    "snirf": "SNIRF (near-infrared spectroscopy)",
+                    "h5ad": "AnnData (single cell)",
+                    "loom": "Loom (single cell)",
+                    "fast5": "FAST5 (nanopore)",
+                    "netcdf4": "NetCDF-4",
+                    "cgns": "CGNS (CFD)",
+                    "mat73": "MATLAB v7.3",
+                    "ims": "Imaris",
+                    "eeglab": "EEGLAB v7.3",
+                    "generic": "HDF5"
+                },
+                "filterMissing": "This dataset is stored with a compression the browser does not have (LZF, Blosc, VBZ and others), so it cannot be read.",
+                "readFailed": "Could not read this dataset.",
+                "noPreviewType": "This type ({{type}}) cannot be shown.",
+                "mode": {
+                    "line": "Line",
+                    "traces": "Traces",
+                    "heat": "Heat map",
+                    "table": "Table"
+                },
+                "axisColumns": "Columns as traces",
+                "axisRows": "Rows as traces",
+                "lineStats": "min {{min}} / max {{max}} / mean {{mean}} ({{n}} points)",
+                "strided": "(long, so every {{step}}th point was read)",
+                "stridedPlane": "Every {{y}}th row and {{x}}th column was read.",
+                "slice": "Slice {{i}} / {{n}}",
+                "tracesShown": "{{shown}} of {{total}} traces shown",
+                "firstRows": "First {{n}} rows of {{total}}",
+                "blockedColumns": "Columns with a compression that cannot be read ({{filters}}) show –.",
+                "moreChildren": "{{n}} more are not listed.",
+                "attributes": "Attributes",
+                "colName": "Name",
+                "colType": "Type",
+                "colShape": "Shape",
+                "colValue": "Value",
+                "scalar": "scalar",
+                "chunks": "Chunks",
+                "filters": "Filters",
+                "openFirst": "Pick a dataset in the tree on the left to see its contents.",
+                "tables": "Tables",
+                "tableFailed": "Could not read this table."
+            },
+            "logs": {
+                "failed": "Could not read the file: {{detail}}",
+                "format": "The format of this file could not be read.",
+                "large": "Too large to read.",
+                "reads": "Reads",
+                "software": "Software",
+                "version": "Version",
+                "firstReads": "First {{n}} of {{total}}",
+                "profile": "Profile",
+                "library": "Library",
+                "messages": "Messages",
+                "start": "Start",
+                "end": "End",
+                "duration": "Duration",
+                "chunks": "Chunks",
+                "attachments": "Attachments",
+                "scanned": "There is no summary at the end, so the file was scanned from the start to count.",
+                "unreadChunks": "{{n}} chunks could not be read and are not counted.",
+                "topic": "Topic",
+                "schema": "Schema",
+                "encoding": "Encoding",
+                "rate": "Rate"
+            },
+            "d2": {
+                "tooLarge": "D2 sources over {{mb}} MiB are not opened.",
+                "failed": "Could not read the source.",
+                "tabDiagram": "Diagram",
+                "tabSource": "Source",
+                "rendering": "Drawing…",
+                "renderFailed": "Could not draw the diagram: {{detail}}"
+            },
+            "hwp": {
+                "tooLarge": "HWP files over {{mb}} MiB are not opened.",
+                "format": "Could not read this as HWP.",
+                "version": "Version {{version}}",
+                "figures": "{{n}} figures and drawing objects are not shown.",
+                "empty": "No body text was found."
+            },
+            "typst": {
+                "tooLarge": "Typst sources over {{mb}} MiB are not opened.",
+                "failed": "Could not read the source.",
+                "pages": "{{n}} pages",
+                "tabDocument": "Document",
+                "tabSource": "Source",
+                "compiling": "Typesetting…",
+                "missing": "The parts typesetting needs (/libs/typst/) are not on this server.",
+                "stopped": "Typesetting stopped. Open the file again.",
+                "compileFailed": "Could not typeset the document."
+            },
+            "chm": {
+                "tooLarge": "CHM files over {{mb}} MiB are not opened.",
+                "format": "Could not read this as CHM.",
+                "unsupported": "The compression of this CHM is not supported.",
+                "files": "{{n}} files",
+                "empty": "Pick a page in the contents on the left.",
+                "page": {
+                    "format": "Could not read {{path}}.",
+                    "unsupported": "The compression of {{path}} is not supported.",
+                    "large": "{{path}} is too large to open.",
+                    "missing": "{{path}} is not in this CHM."
+                }
             }
         }
     },

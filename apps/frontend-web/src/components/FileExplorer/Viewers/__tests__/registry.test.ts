@@ -93,7 +93,8 @@ describe('viewer registry index', () => {
         expect(findViewer('weights/pytorch_model.bin')?.id).toBe('netron');
         expect(findViewer('m.safetensors.index.json')?.id).toBe('netron');
         // Netron used to declare every .json, .bin and .data for these names.
-        expect(findViewer('package.json')).toBeNull();
+        // A plain .json is Lottie's or Vega's only by its head: package.json is neither.
+        expect(chosen('package.json', text('{"name":"x","version":"1.0.0"}'))).toBeNull();
         expect(findViewer('firmware.bin')?.id).not.toBe('netron');
     });
 
@@ -167,17 +168,23 @@ describe('viewer registry index', () => {
             "gbs: gerber-layer > fm-music",
             "gdf: edf > network-graph",
             "gml: network-graph > geomap",
+            "gpx: guitar-pro > geomap",
+            "h5: hdf5 > netron",
+            "hd5: hdf5 > netron",
+            "hdf5: hdf5 > netron",
             "img: archive-listing > v86",
             "iso: archive-listing > v86",
+            "json: lottie > vega",
             "key: embedded-image > certificate",
             "las: signalPlot > earthSci",
             "lbr: eda-ecad > eda-xschem",
             "lib: eda-ecad > eda-xschem",
+            "mat: hdf5 > data-model",
             "mdf: signalPlot > archive-listing",
             "mdl: industrial > source-asset > vensim",
             "mid: earthSci > midi",
             "mod: industrial > tracker",
-            "nc: molecule-sim > earthSci > gcode",
+            "nc: hdf5 > molecule-sim > earthSci > gcode",
             "net: eda-ecad > eda-xschem",
             "nex: edf > phylogeny",
             "pal: palette > tile-graphics",
@@ -188,7 +195,9 @@ describe('viewer registry index', () => {
             "rst: cae2d > docMarkup",
             "sav: dataTable > game-data",
             "sch: eda-ecad > eda-xschem",
+            "scn: game-report > microscopy",
             "sdf: circuit-doc > robotModel > molecule",
+            "set: hdf5 > edf",
             "smi: chemDrawing > caption",
             "spc: signalPlot > fm-music",
             "sto: motionCapture > msa-alignment",

@@ -436,3 +436,22 @@ export const isAudioProjectFile = (name: string) => hasKind(name, 'audioProject'
 export const isRecomposerFile = (name: string) => hasKind(name, 'recomposer');
 export const isDocFormatFile = (name: string) => hasKind(name, 'docFormat') || hasKind(name, 'docFormatShared');
 export const isGlyphFontFile = (name: string) => hasKind(name, 'glyphFont');
+
+// D2: animation / tablature, data engines, map tiles and 3D CAD, HDF5, documents and containers.
+export const isLottieFile = (name: string) => hasKind(name, 'lottie');
+export const isRiveFile = (name: string) => hasKind(name, 'rive');
+export const isSvgaFile = (name: string) => hasKind(name, 'svga');
+export const isGuitarProFile = (name: string) => hasKind(name, 'guitarPro');
+export const isDuckdbDatabaseFile = (name: string) => hasKind(name, 'duckdbDatabase');
+export const isArrowTableFile = (name: string) => hasKind(name, 'arrowTable');
+export const isAccessDatabaseFile = (name: string) => hasKind(name, 'accessDatabase');
+export const isRootFile = (name: string) => hasKind(name, 'rootFile');
+export const isVegaSpecFile = (name: string) => hasKind(name, 'vegaSpec');
+export const isGeoTilesFile = (name: string) => hasKind(name, 'geoTiles');
+export const isCad3dFile = (name: string) => hasKind(name, 'cad3d');
+export const isHdf5File = (name: string) => hasKind(name, 'hdf5');
+export const isTypstFile = (name: string) => hasKind(name, 'typst');
+export const isHwpFile = (name: string) => hasKind(name, 'hwp');
+export const isChmFile = (name: string) => hasKind(name, 'chm');
+export const isD2File = (name: string) => hasKind(name, 'd2');
+export const isLogContainerFile = (name: string) => hasKind(name, 'logContainer');

@@ -1,0 +1,5 @@
+.slider {
+  flex: 1 1 160px;
+  min-width: 0;
+  accent-color: var(--accent-primary);
+}

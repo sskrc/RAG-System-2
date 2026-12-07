@@ -28,6 +28,8 @@ export interface MicroSeries {
     channels: MicroChannel[];
     /** Bits per sample as stored. */
     bits: number;
+    /** The channels are the red, green and blue of a picture (8 bits each): drawn as they are, over 0..255, not window by window. */
+    rgb?: boolean;
     /** What the Z axis is: a focal step, or the B-scan of an OCT volume. */
     zLabel: 'z' | 'bscan';
     info: InfoRows;

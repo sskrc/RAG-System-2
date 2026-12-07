@@ -168,7 +168,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | --- | --- | --- |
 | バイナリ | `bin` `exe` `so` `dll` `elf` `o` `class` など + 内容から自動判定 | 仮想スクロールの HEX ダンプ。実行ファイル (`exe` `dll` `so` `dylib` `elf` `o` `obj` `out` か、PE / ELF / Mach-O の先頭) には Capstone による x86 / x86-64 の逆アセンブラのタブが付く。WebAssembly には WABT によるテキスト表示のタブが付く |
 | SQLite | `db` `sqlite` `sqlite3` `db3` (ROS 2) `aup3` (Audacity) `sut` (Clip Studio のブラシ) `anki2` | テーブル一覧と内容 (先頭 100 行) をテーブル表示 (サーバー API 経由) |
-| ML モデル | `onnx` `tflite` `safetensors` `gguf` `pt` `pth` `h5` `pb` など約 70 パターン | ローカル同梱の Netron でモデルのグラフ構造を可視化 |
+| ML モデル | `onnx` `tflite` `safetensors` `gguf` `pt` `pth` `h5` `pb` など約 70 パターン | ローカル同梱の Netron でモデルのグラフ構造を可視化 (`.h5` は HDF5 の署名があり Keras の印 (`keras_version` など) が無いときは HDF5 のビューアが先に取る) |
 | Parquet | `parquet` | hyparquet によるテーブル表示 (100 行ごとのページング。Range で要る列だけを読む) |
 | 証明書 | `pem` `crt` `cer` `der` `csr` | X.509 証明書 / CSR のフィールド表示 (サブジェクト、発行者、有効期間、SAN、期限切れ警告)。マルチブロック PEM 対応 |
 | メール | `eml` `mbox` / `msg` (Outlook) | ヘッダ・本文 (HTML はサンドボックス表示)・添付ファイルのダウンロード。mbox はメッセージ一覧から選択 |
@@ -263,10 +263,10 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 地図・軌跡 | CityJSON / CityGML | `city.json` `citygml` `gml` | 建物の足跡を地図に。EPSG は 4326 系・3857・UTM・日本の平面直角を自前で逆変換。ほかは平面図。`.gml` は中身で判定 (グラフの GML と共有) |
 | 地図・軌跡 | 数値標高モデル | `hgt` `bil` `flt` `asc` | 陰影段彩の画像 + 標高の凡例。位置が分かれば (hgt はファイル名、bil/flt は .hdr/.prj、asc はヘッダ) 地図に重ねる。`.asc` は ASCII グリッドの中身で判定 |
 | 地図・軌跡 | SIMA | `sim` `sima` `apa` | 点と区画を平面図に (系番号が不明なので地図には載せない) |
-| 地球科学・GIS | NetCDF-3 | `.nc` `.cdf` (CDF\x01/\x02) | 変数・属性の表と、2 次元以上の変数をフィールドの図 (先頭の次元はスライダー、scale_factor/add_offset/_FillValue を適用)。NetCDF-4 (HDF5) は対象外 |
+| 地球科学・GIS | NetCDF-3 | `.nc` `.cdf` (CDF\x01/\x02) | 変数・属性の表と、2 次元以上の変数をフィールドの図 (先頭の次元はスライダー、scale_factor/add_offset/_FillValue を適用)。NetCDF-4 (HDF5) は HDF5 のビューアが取る (HDF5 の行が先) |
 | 地球科学・GIS | GRIB / GRIB2 | `.grib` `.grib2` `.grb` `.grb2` | メッセージの一覧 (要素・面・予報・格子・圧縮方式) と格子のフィールドの図。単純・複合 (5.2/5.3)・PNG・JPEG 2000・IEEE の圧縮。CCSDS (5.42)・GRIB1 の複合は一覧のみ |
 | 地球科学・GIS | BUFR | `.bufr` | メッセージと節 (版・センター・種別・時刻・サブセット) と記述子の一覧 (値は復号しない) |
-| 地球科学・GIS | 点群 | `.las` `.e57` `.pts` `.ptx` | three.js の点 (最大 60 万点を均等に間引き)。高さ・色・反射強度・分類で色分け。LAS 1.0-1.4 (形式 0-10、LAZ は頭だけ)・E57 (圧縮ベクトルの固定幅の項目)・PTS・PTX |
+| 地球科学・GIS | 点群 | `.las` `.e57` `.pts` `.ptx` | three.js の点 (最大 60 万点を均等に間引き)。高さ・色・反射強度・分類で色分け。LAS 1.0-1.4 (形式 0-10)・LAZ (`.laz`: laz-perf で間引き展開し、最大 約 120 万点を表示、全点数は情報に)・E57 (圧縮ベクトルの固定幅の項目)・PTS・PTX |
 | 地球科学・GIS | OpenStreetMap | `.osm` `.osm.pbf` `.o5m` | GeoMap に道・建物・点 (先頭 5000 本)・件数・主なタグ |
 | 地球科学・GIS | MapInfo | `.mif` / `.tab` `.mid` | `.mif` は GeoMap に図形 (経緯度なら地図、他は平面図)。`.tab` は定義 (項目・座標系)、`.mid` は属性の表 |
 | 地球科学・GIS | ArcGIS | `.lyrx` `.aprx` | レイヤの木 (データソース・定義クエリ・レンダラと分類の色・縮尺・ラベル)。aprx は zip の CIM JSON の一覧と木 |
@@ -274,7 +274,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 地球科学・GIS | 電子海図 | `.000` `.s57` `.s101` / `.bsb` `.kap` | S-57 は GeoMap に点・線・面 (物標の種類つき)。S-101 はレコード数だけ。BSB/KAP はラスタを復号して絵 + 基準点・縮尺・図法 |
 | 地球科学・GIS | LandXML | `.landxml` `.xml` (根が LandXML) | GeoMap の平面図に TIN の三角形 (最大 2500 面)・線形 (線・曲線・スパイラル)・区画・CgPoint |
 | 地図・軌跡 | FlatGeobuf | `fgb` | 自前の FlatBuffers 読みで地図に + 属性表 |
-| 地図・軌跡 | 衛星軌道 | `tle` `3le` `omm` `oem` | TLE/OMM は二体運動 + J2 の近似 (SGP4 ではない。画面に明記) で今から ±1 周回の地上軌跡。OEM は状態ベクトルから地上軌跡 |
+| 地図・軌跡 | 衛星軌道 | `tle` `3le` `omm` `oem` | TLE/OMM は satellite.js の SGP4 で今から ±1 周回の地上軌跡。OEM は状態ベクトルから地上軌跡 |
 | 地図・軌跡 | RINEX / SP3 | `rinex` `rnx` `obs` `nav` `sp3` | ヘッダ + 衛星ごとのエポック数の表、観測局の位置、SP3 は先頭 12 機の地上軌跡。`.obs` `.nav` は中身で判定 |
 | 開発 | プロファイル | `cpuprofile` `heapprofile` `pprof` `pb.gz` `folded` `speedscope.json` `perf.data` `jfr` | V8 / pprof のフレームグラフ (icicle、箱のクリックで拡大、検索で強調) と関数ごとの self/total の表。pprof は sample_type を選べる。folded・speedscope・perf.data (callchain 付き。module+offset で出し、シンボルはファイルに無い) も読む。JFR はイベントの種類ごとに 1 つのプロファイル (ExecutionSample は標本数、ObjectAllocationSample は割り当てバイト、JavaMonitorEnter/Wait などは時間)。スタックを持つイベントが無い JFR は、フォレンジックの要約 (ヘッダとイベントの種類ごとの件数) に切り替わる |
 | 開発 | カバレッジ | `lcov` `gcov` `jacoco` `info` | ファイルごとの行・関数・分岐の率の表と行ごとの当たり。`.info` は先頭が `TN:` か `SF:` のとき (lcov) |
@@ -294,7 +294,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | 脳画像 | 線維束 | `trk` `tck` | three.js で流線を表示、局所の向きで RGB に色付け。多いときは間引き (スライダーで増減) |
 | 医用ボリューム (NIfTI と同じ 3 断面ビューア) | FreeSurfer MGH / MGZ | `mgh` `mgz` | 284 バイトの頭 (大きさ・型・向き) と体積 (gzip は頭が示す所まで展開)。向きは頭の方向余弦と中心から RAS に。FreeSurfer 既定の LIA を向きが無いときに仮定 |
 | 脳表 (3D ビューア) | FreeSurfer の面 / 曲率 / 注釈 | `pial` `inflated` `smoothwm` `sphere` `curv` `annot` | 三角形の面を 3D で。同じ場所の `lh.curv`・`thickness`・`sulc` と `../label/lh.aparc.annot` があれば色付けの選択肢に (値の色 / 領域の色)。`curv`・`annot` だけを開いたときは隣の面 (`pial` など、`../surf` も) に載せ、無ければ説明付きのエラー。`annot`・`curv` は先頭で他の形式と分ける |
-| 顕微鏡・OCT | Zeiss CZI / Leica LIF / Nikon ND2 / Olympus OIB / PixInsight XISF | `czi` `lif` `nd2` `oib` `xisf` | 範囲指定の読み出しで 1 面ずつ。チャンネルを色付きの層として足し合わせ、チャンネルごとの表示範囲・Z と時間のスライダ・シーン/系列の切り替え・メタ情報。CZI は非圧縮と JPEG (モザイクはタイルを貼る)、LZW・JPEG XR・Zstd は名指しの説明付きエラー。LIF は BytesInc で面を引く。ND2 は v3 (無圧縮・zlib)。OIB は OLE の中の TIFF (`cfb/` の読み手) |
+| 顕微鏡・OCT | Zeiss CZI / Leica LIF / Nikon ND2 / Olympus OIB・OIF / PixInsight XISF / WSI (Aperio SVS・Hamamatsu NDPI・Leica SCN)・Zeiss LSM | `czi` `lif` `nd2` `oib` `oif` `xisf` `svs` `ndpi` `scn` `lsm` | 範囲指定の読み出しで 1 面ずつ。チャンネルを色付きの層として足し合わせ、チャンネルごとの表示範囲・Z と時間のスライダ・シーン/系列の切り替え・メタ情報。CZI は非圧縮と JPEG (モザイクはタイルを貼る)、LZW・JPEG XR・Zstd は名指しの説明付きエラー。LIF は BytesInc で面を引く。ND2 は v3 (無圧縮・zlib)。OIB は OLE の中の TIFF (`cfb/` の読み手)。OIF は設定の ini と隣の `<名前>.oif.files/` の TIFF の面 (C/Z/T。兄弟のフォルダを読むので 1 ファイルだけでは開けない。`.oif` は FluoView の ini の頭のときだけ)。WSI はピラミッドの段 (JPEG 2000 は非対応。NDPI は未確認)、RGB はそのままの色で。`.scn` は TIFF のときだけ (Godot のシーンと共有)。LSM は Z/T/チャンネル |
 | 眼科 OCT | Topcon FDA / FDS・Heidelberg E2E | `fda` `fds` `e2e` | B スキャンを Z スライダで (16 ビット)、眼底写真を別の系列で。患者名・生年月日は出さない |
 | OLE (CFB) の読み手 | — | — | `Specialized/cfb/cfbReader.ts`: ディレクトリ木とストリーム (ミニストリーム込み)。Q7・Q10・Q11 が使う |
 | 映像・音楽・合成 | プロジェクトのタイムライン | `prproj` `fcpxml` `fcpxmld` `edl` `ale` `otio` `otioz` `ymmp` `kdenlive` `mlt` `osp` `als` `alc` `adg` `rpp` `dawproject` | 形式ごとのパーサが共通のモデルに直し、横がタイム・縦がトラックのタイムライン (ズーム・クリックで詳細・マーカー・MIDI はピアノロール) と、表 (EDL の行・ALE の列・ymmp の台詞・DAW のデバイスの連なり)・素材の一覧・メタデータ・元のテキストを出す。ALE は clip の記録なので一列に並べて見せる。Premiere は ObjectRef をたどれる範囲でシーケンスを出し、たどれなければ素材と要素の数だけ。`.veg` `.vep` は未対応 |
@@ -340,7 +340,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | データモデル | UML | `xmi` `uml` `mdj` | XMI 1.x (Umbrello・ArgoUML)・2.x (Eclipse UML2・Papyrus・EA・StarUML)・StarUML の JSON のクラス・属性・操作・継承・実現・関連・依存を Graphviz のクラス図に (パッケージごとに絞れる)。モデルの木。元のテキスト。ファイルの中の配置は使わない。`.uml` は PlantUML と共有なので頭で判定 |
 | データモデル | LMDB | `lmdb` (と `data.mdb`) | メタページから B+木をたどり、名前付き DB の一覧とキー・値の表 (オーバーフローページ・テキストか 16 進)。`data.mdb` は LMDB の頭のときだけ (`.mdb` は Access) |
 | データモデル | R | `rdata` `rds` `rda` | gzip・bzip2・xz・無圧縮の XDR/native 直列化と ASCII 形式 (版 2・3、ALTREP・バイトコードは読み飛ばす)。data.frame・行列・因子・日付を表に、リスト・環境を木に |
-| データモデル | MATLAB | `mat` | Level 5 (`matFile/matV5.ts`) と Level 4 の変数の一覧・数値の表・折れ線か熱地図・文字・cell/struct の木。v7.3 (HDF5) は「まだ読めない」と出す。Unity のマテリアル・テキストは頭で判定して今までどおり |
+| データモデル | MATLAB | `mat` | Level 5 (`matFile/matV5.ts`) と Level 4 の変数の一覧・数値の表・折れ線か熱地図・文字・cell/struct の木。v7.3 (HDF5) は HDF5 のビューアが先に取る。Unity のマテリアル・テキストは頭で判定して今までどおり |
 | データモデル | Power BI | `pbix` `pbit` | `Report/Layout` (UTF-16) と `Report/definition/` の頁と視覚エフェクトの配置を SVG に (種類・題・フィールド)、`.pbit` の DataModelSchema のテーブル・列・メジャー (DAX)・リレーション。`DataModel` (データ本体) は読まない |
 | データモデル | Qlik | `qvd` | XML の頭・記号表・ビット詰めの行を読み、フィールドの一覧と表 (必要な行だけ復号) |
 | バイナリ JSON | MessagePack / CBOR / BSON / UBJSON | `msgpack` `cbor` `bson` `ubjson` `ubj` | 折りたためる木と JSON テキストの切り替え (バイト列・日付・大きい整数・タグ付き値はそのまま表示) |
@@ -444,6 +444,25 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | GNOME Dia | `.dia` | gzip / 素の XML から SVG。Standard の箱・楕円・線・折れ線・多角形・文字、Flowchart、UML クラスと UML の線。ほかのオブジェクトは座標があれば箱 |
 | WaveDrom | `.wavedrom` `.wd` | JSON5 のタイミング図と `{reg: [...]}` のビットフィールド図を SVG に (p n P N h l 0 1 x z = 2-9 u d | . 、data、group、node/edge、head/foot の tick と text、hscale) |
 | Ditaa | `.ditaa` | ASCII の箱 (`+` `/` `\` の角、`cRED` 等の色タグ)・線 (`-` `=` `|` `:`)・矢印 (`<` `>` `^` `v`)・文字を SVG に |
+| Lottie | `.lottie`、`.json` (頭に `v` `fr` `layers` などがあるとき) | 再生・一時停止・コマのスライダー・繰り返し・速度。パネルに大きさ・fps・コマ数・長さ・レイヤー数。`.lottie` (dotLottie の zip) は中の画像を埋め込み、複数のアニメーションは選べる。`lottie_light` (式のエンジン無し) なので式を使うアニメーションは式なしで動く |
+| Rive | `.riv` | Rive のランタイム (WASM は /libs/rive/) で再生。アートボード・ステートマシン (入力の名前つき)・アニメーションの一覧と切り替え、再生・一時停止 |
+| SVGA | `.svga` | SVGA 2.x (zlib の protobuf) と 1.x (zip の movie.spec) を自前で読み、公式のプレイヤーの写し (public/libs/svga。eval を使う 2 か所を直した。理由は README) で描く。再生・一時停止・コマのスライダー・繰り返し。音声は鳴らさない |
+| Guitar Pro | `.gp3` `.gp4` `.gp5` `.gpx` `.gp` | alphaTab (public/libs/alphatab) で楽譜とタブ譜。標準 / タブ譜のみ / 五線譜のみ、トラックの選択、再生 (SoundFont: Sonivox)・位置・繰り返し・速度。`.gpx` は先頭 BCFZ/BCFS のときだけ (GPS Exchange と共有)。Power Tab `.ptb` と TuxGuitar `.tg` は alphaTab に読み手が無いので対応しない |
+| DuckDB | `.duckdb` | DuckDB-Wasm (public/libs/duckdb/、git に入らない付きもの) で読み取り専用に開く。表・ビューの一覧、100 行ずつのページ、SQL の入力欄 (結果は先頭 1000 行)。`ATTACH ... (READ_ONLY)` のあとで外部アクセスを切り、`INSTALL` で始まる文は入口で拒む。付きものが無いサーバーでは「この形式の部品がこのサーバーに入っていません」。256 MiB まで |
+| Apache Arrow・Feather | `.arrow` `.arrows` `.feather` | `tableFromIPC` で読み、列の型つきの表をページで。辞書・入れ子・decimal・日時を文字にする。Feather v1 と圧縮した Arrow は読めない。256 MiB まで |
+| Access | `.mdb` `.accdb` `.eap` | mdb-reader (Jet 3/4・ACE)。表の一覧 (システム表は別の見出し)・先頭からのページ。パスワード付きは入力欄。`.mdb` `.eap` は先頭の `Standard Jet DB` / `Standard ACE DB` のときだけ (Mono のデバッグ記号と共有) |
+| Vega・Vega-Lite | `.vl.json` `.vg.json` `.vega` `.vegalite`、`.json` (先頭の `$schema` が vega.github.io のとき) | vega + vega-interpreter (式を文字列から作らない) で SVG に描き、サニタイズして表示。仕様 (JSON) への切り替え。データの URL は読まない (一覧を注意書きに出す)。CSV/TSV の埋め込みデータは自前の読み手で読む |
+| CERN ROOT | `.root` | jsroot の `io` でキーの木、ヒストグラム・プロファイル・グラフ・キャンバスを `draw` で。TTree はブランチの一覧 (描かない)。数式だけの関数 (TF1) は描かない。3D は描かない。128 MiB までは丸ごと、それ以上は Range で読む |
+| PMTiles・MBTiles・MVT | `.pmtiles` `.mbtiles` `.mvt` `.pbf` | GeoMap にタイルの層として (ラスタ・ベクタ)。MVT 1 枚はファイル名 z-x-y から位置を決める。ベクタータイルは層の表付き。`.pbf` `.mvt` はベクタータイルの頭のときだけ (OSM の `.pbf` は今までの行) |
+| GeoTIFF | `.tif` `.tiff` (GeoKey あり) | GeoMap に重ねる (4326/3857/UTM/日本の平面直角)。それ以外の座標系は情報だけ。GeoKey が無い TIFF は画像のまま。最初の IFD が先頭 64 KiB に入るときだけ検出 |
+| GeoPackage | `.gpkg` | 層の一覧と地物を GeoMap に (ラスタータイル表は一覧のみ) |
+| IFC・3DM | `.ifc` `.3dm` | 3D (Cad3dPreview): 空間の木 / レイヤの表示切替。3DM は unsafe-eval を許す worker で読む (STEP と同じ形。`/assets/rhino3dm.worker-*` の応答だけ) |
+| Typst | `.typ` | ブラウザの中で組版して SVG の頁にする (worker・フォントは public/libs/typst/fonts、日本語と絵文字は Noto を文書に漢字・絵文字があるときだけ読む。`@preview/` のパッケージは取れない)。文書/ソースの切り替え、頁数付き。worker は unsafe-eval を許す (STEP と同じ形。`/assets/typstRender.worker-*`) |
+| HWP | `.hwp` (旧い 5.x) | 本文と表を読む (版面・図・描画オブジェクトは出さない、HWPX は別) |
+| CHM | `.chm` | 目次と頁。LZX を自前で解く。頁は DOMPurify で洗い、画像は blob にし、内部リンクは中で辿る。128 MiB まで |
+| D2 | `.d2` | 図にする (dagre/ELK の切り替え)。SVG は `<img>` で見せる |
+| HDF5 系 | `.h5` `.hd5` `.hdf5` `.nwb` `.snirf` `.h5ad` `.loom` `.fast5` `.cgns` `.ims`、および `.nc` (NetCDF-4)・`.mat` (MATLAB v7.3)・`.set` (EEGLAB v7.3) | 木・属性・形式ごとの要約・データの線/波形/ヒートマップ/表。128 MiB まで。deflate に加え LZF・Blosc 1・LZ4・Zstd・bzip2・Bitshuffle・VBZ を解く (layout v5・拡張配列/B 木 v2 の索引・Blosc2・Snappy は読めない旨を出す)。順序は edf・netron・data-model・molecule-sim・earthSci より前。`.nc` `.mat` `.set` `.h5` `.hdf5` `.hd5` は先頭 64 KiB の HDF5 署名 (512・1024… の位置も) のときだけ、Keras の `.h5` は Netron のまま |
+| MCAP・POD5 | `.mcap` `.pod5` | 概要とトピック/リードの表 (zstd は fzstd、POD5 は Arrow) |
 
 ![GPX表示](./assets/GPX.png)
 

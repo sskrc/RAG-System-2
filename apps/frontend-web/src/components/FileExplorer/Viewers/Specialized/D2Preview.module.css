@@ -1,0 +1,26 @@
+.stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-6);
+  background: var(--viewer-canvas);
+}
+
+/* D2 draws its own page (a light theme with its own fonts): the sheet is light in every theme. */
+.paper {
+  display: inline-block;
+  min-width: 100%;
+  padding: var(--space-5);
+  background: var(--bg-elevated);
+  border-radius: var(--radius-2);
+}
+
+.image {
+  display: block;
+  margin: 0 auto;
+}
+
+.fit {
+  max-width: 100%;
+  height: auto;
+}

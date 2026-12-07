@@ -8,7 +8,7 @@ import { CHANNEL_TINTS, GRAY_TINT, tintCss } from './microscopy/palette';
 import { compositeLayers, planeStats, type Layer, type PlaneStats } from './microscopy/render';
 import { MicroscopyError, type MicroFile, type MicroPlane, type MicroSeries } from './microscopy/types';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
-import { useContentUrl } from '../Common/ShareContext';
+import { useFileUrls } from '../Common/ShareContext';
 import ViewerPanel from '../Common/ViewerPanel';
 import styles from './MicroscopyPreview.module.css';
 
@@ -21,6 +21,8 @@ interface MicroscopyPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** A slide that is a file and its folder (MIRAX, Hamamatsu VMS) is opened by the caller, which reads it through the folder's routes; keep it stable (useCallback). */
+    open?: (signal: AbortSignal) => Promise<MicroFile>;
 }
 
 type LoadState =
@@ -46,9 +48,10 @@ const labelKey = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '
 const tintOf = (series: MicroSeries, c: number): number =>
     series.sizeC === 1 ? GRAY_TINT : series.channels[c]?.color ?? CHANNEL_TINTS[c % CHANNEL_TINTS.length];
 
-const MicroscopyPreview: React.FC<MicroscopyPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const MicroscopyPreview: React.FC<MicroscopyPreviewProps> = ({ fileUuid, filename, shareToken, open }) => {
     const { t } = useTranslation();
-    const contentUrl = useContentUrl(fileUuid, { shareToken });
+    const urls = useFileUrls({ shareToken });
+    const contentUrl = urls.contentUrl(fileUuid);
     const rootRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const width = useElementWidth(rootRef);
@@ -84,11 +87,11 @@ const MicroscopyPreview: React.FC<MicroscopyPreviewProps> = ({ fileUuid, filenam
     useEffect(() => {
         const abort = new AbortController();
         cache.current.clear();
-        openMicroscopy(contentUrl, filename, abort.signal)
+        (open ? open(abort.signal) : openMicroscopy(contentUrl, filename, abort.signal, (path) => urls.relativeAssetUrl(fileUuid, path)))
             .then((file) => { if (!abort.signal.aborted) setState({ kind: 'ready', file }); })
             .catch((e) => { if (!abort.signal.aborted) setState({ kind: 'error', ...toError(e) }); });
         return () => abort.abort();
-    }, [contentUrl, filename]);
+    }, [contentUrl, filename, urls, fileUuid, open]);
 
     const file = state.kind === 'ready' ? state.file : null;
     const series: MicroSeries | null = file ? file.series[Math.min(seriesIndex, file.series.length - 1)] : null;
@@ -121,7 +124,7 @@ const MicroscopyPreview: React.FC<MicroscopyPreviewProps> = ({ fileUuid, filenam
                 setPlaneError(null);
                 setWindows((prev) => {
                     const next = { ...prev };
-                    for (const { c, hit } of got) if (!next[`${seriesIndex}:${c}`]) next[`${seriesIndex}:${c}`] = { lo: hit.stats.lo, hi: hit.stats.hi };
+                    for (const { c, hit } of got) if (!next[`${seriesIndex}:${c}`]) next[`${seriesIndex}:${c}`] = series.rgb ? { lo: 0, hi: 255 } : { lo: hit.stats.lo, hi: hit.stats.hi };
                     return next;
                 });
                 setExtents((prev) => {
@@ -190,7 +193,7 @@ const MicroscopyPreview: React.FC<MicroscopyPreviewProps> = ({ fileUuid, filenam
             return { ...prev, [winKey(c)]: { ...cur, ...patch } };
         });
     const autoWindow = () => {
-        if (!shown) return;
+        if (!shown || series?.rgb) return;
         setWindows((prev) => {
             const next = { ...prev };
             for (const { channel, plane } of shown.layers) {
@@ -214,7 +217,7 @@ const MicroscopyPreview: React.FC<MicroscopyPreviewProps> = ({ fileUuid, filenam
                 <span className="vw-bar-title">{filename}</span>
                 {file && !narrow && <span className="vw-bar-note ui-text-ellipsis">{file.format}{dims ? ` · ${dims}` : ''}</span>}
                 <div className="vw-bar-actions">
-                    {series && (
+                    {series && !series.rgb && (
                         <button type="button" className="ui-tab-btn" onClick={autoWindow} title={t('preview.microscopy.autoRange')} aria-label={t('preview.microscopy.autoRange')}>
                             <Maximize2 size={13} />{!narrow && <> {t('preview.microscopy.autoRange')}</>}
                         </button>
@@ -290,7 +293,7 @@ const MicroscopyPreview: React.FC<MicroscopyPreviewProps> = ({ fileUuid, filenam
                                         <span className="vw-swatch" style={{ background: tintCss(tintOf(series, c)) }} />
                                         <span className="vw-row-name" title={ch.name}>{ch.name}</span>
                                     </label>
-                                    {on && win && ext && ext.max > ext.min && (
+                                    {on && !series.rgb && win && ext && ext.max > ext.min && (
                                         <div className={styles.windowBlock}>
                                             {(['lo', 'hi'] as const).map((edge) => (
                                                 <React.Fragment key={edge}>

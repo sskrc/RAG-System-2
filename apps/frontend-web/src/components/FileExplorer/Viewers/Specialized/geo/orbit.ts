@@ -1,16 +1,17 @@
 // Satellite ground tracks: TLE / 3LE, OMM (XML, JSON or key-value) and OEM
 // (CCSDS state-vector ephemeris).
 //
-// TLE and OMM tracks are NOT SGP4. They are two-body Kepler motion with the
-// J2 secular drift of the node, the perigee and the mean anomaly, and no drag
-// or deep-space terms: good for the shape and place of one orbit, off by tens
-// of kilometres after a day. The viewer says so (note `approxOrbit`).
+// TLE and OMM tracks are SGP4 / SDP4 (satellite.js, the propagator the element
+// sets are fitted for; positions are TEME, turned to latitude, longitude and
+// height with the Earth's rotation at that instant). The library loads with
+// the first TLE or OMM file (a dynamic import), so the page's first load and
+// the sniff for the other geo formats do not carry it.
+import type { SatRec } from 'satellite.js';
 import { type GeoExtra, type GeoPt, emptyExtra, thin, utf8, isoSeconds } from './types';
 import { formatDuration } from './igc';
 
 const MU = 398600.4418; // km^3/s^2
 const RE = 6378.137;
-const J2 = 1.08262668e-3;
 const F = 1 / 298.257223563;
 const RAD = Math.PI / 180;
 const MAX_SATS = 40;
@@ -26,6 +27,9 @@ interface Elements {
     ma: number;
     /** rad/s */
     n: number;
+    /** The element set as read, for SGP4: the two TLE lines, or the OMM fields. */
+    tle?: [string, string];
+    omm?: Record<string, string>;
 }
 
 const gmst = (ms: number): number => {
@@ -56,32 +60,34 @@ const eciToEcef = (x: number, y: number, z: number, ms: number): [number, number
     return [c * x + s * y, -s * x + c * y, z];
 };
 
-/** Position (km, ECI) of a Kepler orbit with J2 secular drift at `ms`. */
-const propagate = (el: Elements, ms: number): [number, number, number] => {
-    const dt = (ms - el.epochMs) / 1000;
-    const a = Math.cbrt(MU / (el.n * el.n));
-    const p = a * (1 - el.ecc * el.ecc);
-    const k = J2 * (RE / p) ** 2;
-    const ci = Math.cos(el.incl);
-    const raan = el.raan - 1.5 * k * el.n * ci * dt;
-    const argp = el.argp + 0.75 * k * el.n * (5 * ci * ci - 1) * dt;
-    const m = el.ma + el.n * (1 + 0.75 * k * Math.sqrt(1 - el.ecc ** 2) * (3 * ci * ci - 1)) * dt;
-    let e = m;
-    for (let i = 0; i < 12; i += 1) e -= (e - el.ecc * Math.sin(e) - m) / (1 - el.ecc * Math.cos(e));
-    const xp = a * (Math.cos(e) - el.ecc);
-    const yp = a * Math.sqrt(1 - el.ecc ** 2) * Math.sin(e);
-    const cw = Math.cos(argp); const sw = Math.sin(argp);
-    const co = Math.cos(raan); const so = Math.sin(raan);
-    const si = Math.sin(el.incl);
-    const x1 = xp * cw - yp * sw;
-    const y1 = xp * sw + yp * cw;
-    return [x1 * co - y1 * ci * so, x1 * so + y1 * ci * co, y1 * si];
+type SatelliteJs = typeof import('satellite.js');
+
+/** SGP4's SatRec for one element set; null when the set cannot be initialised. */
+const satrecOf = (sat: SatelliteJs, el: Elements): SatRec | null => {
+    try {
+        if (el.tle) return sat.twoline2satrec(el.tle[0], el.tle[1]);
+        const o = el.omm ?? {};
+        return sat.json2satrec({
+            ...o,
+            OBJECT_NAME: o.OBJECT_NAME ?? el.name,
+            OBJECT_ID: o.OBJECT_ID ?? '',
+            NORAD_CAT_ID: o.NORAD_CAT_ID ?? (el.id || '0'),
+            MEAN_MOTION_DOT: o.MEAN_MOTION_DOT ?? '0',
+            MEAN_MOTION_DDOT: o.MEAN_MOTION_DDOT ?? '0',
+            BSTAR: o.BSTAR ?? '0',
+        } as unknown as Parameters<SatelliteJs['json2satrec']>[0]);
+    } catch {
+        return null;
+    }
 };
 
-const toPoint = (eci: [number, number, number], ms: number): GeoPt => {
-    const [x, y, z] = eciToEcef(eci[0], eci[1], eci[2], ms);
-    const g = ecefToGeodetic(x, y, z);
-    return { lat: g.lat, lon: g.lon, alt: g.alt * 1000, time: isoSeconds(ms / 1000) };
+/** The sub-satellite point at `ms` by SGP4, or null where the propagator fails (a decayed orbit). */
+const pointAt = (sat: SatelliteJs, rec: SatRec, ms: number): GeoPt | null => {
+    const date = new Date(ms);
+    const pv = sat.propagate(rec, date);
+    if (!pv) return null;
+    const g = sat.eciToGeodetic(pv.position, sat.gstime(date));
+    return { lat: sat.degreesLat(g.latitude), lon: sat.degreesLong(g.longitude), alt: g.height * 1000, time: isoSeconds(ms / 1000) };
 };
 
 /** Splits a track where the longitude wraps, so the line does not cross the map. */
@@ -124,6 +130,7 @@ const parseTle = (text: string): Elements[] => {
             argp: Number(l2.slice(34, 42)) * RAD,
             ma: Number(l2.slice(43, 51)) * RAD,
             n: (n * 2 * Math.PI) / 86400,
+            tle: [l1, l2],
         });
         i += 1;
     }
@@ -146,6 +153,7 @@ const fromKv = (kv: Map<string, string>): Elements | null => {
         argp: g('ARG_OF_PERICENTER') * RAD,
         ma: g('MEAN_ANOMALY') * RAD,
         n: (mm * 2 * Math.PI) / 86400,
+        omm: Object.fromEntries(kv),
     };
 };
 
@@ -187,40 +195,44 @@ const parseOmm = (text: string): Elements[] => {
     return sats;
 };
 
-const trackOf = (el: Elements, centerMs: number): GeoPt[] => {
+const trackOf = (sat: SatelliteJs, rec: SatRec, el: Elements, centerMs: number): GeoPt[] => {
     const period = (2 * Math.PI) / el.n; // s
     const steps = 240;
     const from = centerMs - period;
     const to = centerMs + period;
     const pts: GeoPt[] = [];
     for (let i = 0; i <= steps; i += 1) {
-        const ms = from + ((to - from) * i) / steps;
-        pts.push(toPoint(propagate(el, ms), ms));
+        const p = pointAt(sat, rec, from + ((to - from) * i) / steps);
+        if (p) pts.push(p);
     }
     return pts;
 };
 
-const finishElements = (label: string, rawText: string, sats: Elements[]): GeoExtra => {
+const finishElements = async (label: string, rawText: string, sats: Elements[]): Promise<GeoExtra> => {
     const out = emptyExtra(label, rawText);
     if (sats.length === 0) throw new Error('no element sets');
+    const sat = await import('satellite.js');
     const now = Date.now();
+    let drawn = 0;
     sats.slice(0, MAX_SATS).forEach((el, idx) => {
+        const rec = satrecOf(sat, el);
+        if (!rec) return;
         // A set decades old says nothing about now: show the orbit around its own epoch.
         const stale = Math.abs(now - el.epochMs) > 60 * 86400000;
         const center = stale ? el.epochMs : now;
-        const pts = trackOf(el, center);
-        const segs = splitAtAntimeridian(pts);
+        const segs = splitAtAntimeridian(trackOf(sat, rec, el, center));
         segs.forEach((s, i) => out.features.push({ id: `sat-${idx}-${i}`, kind: 'track', name: el.name, points: s }));
-        const mid = toPoint(propagate(el, center), center);
-        out.features.push({ id: `sat-${idx}-now`, kind: 'waypoint', name: `${el.name} ${stale ? '(epoch)' : '(now)'}`, points: [mid] });
+        const mid = pointAt(sat, rec, center);
+        if (mid) out.features.push({ id: `sat-${idx}-now`, kind: 'waypoint', name: `${el.name} ${stale ? '(epoch)' : '(now)'}`, points: [mid] });
+        drawn += 1;
     });
+    if (drawn === 0) throw new Error('SGP4 could not propagate any element set');
     const el0 = sats[0];
     out.facts.push({ labelKey: 'satellites', value: String(sats.length) });
     out.facts.push({ labelKey: 'epoch', value: isoSeconds(el0.epochMs / 1000) });
     out.facts.push({ labelKey: 'period', value: formatDuration((2 * Math.PI) / el0.n) });
     out.facts.push({ labelKey: 'inclination', value: `${(el0.incl / RAD).toFixed(2)}°` });
     out.facts.push({ labelKey: 'apogeePerigee', value: `${Math.round(Math.cbrt(MU / (el0.n ** 2)) * (1 + el0.ecc) - RE)} / ${Math.round(Math.cbrt(MU / (el0.n ** 2)) * (1 - el0.ecc) - RE)} km` });
-    out.notes.push('approxOrbit');
     if (sats.length > MAX_SATS) out.notes.push('truncated');
     out.tables.push({
         titleKey: 'satellites',
@@ -237,12 +249,12 @@ const finishElements = (label: string, rawText: string, sats: Elements[]): GeoEx
     return out;
 };
 
-export const readTle = (bytes: Uint8Array, label: 'TLE' | '3LE'): GeoExtra => {
+export const readTle = (bytes: Uint8Array, label: 'TLE' | '3LE'): Promise<GeoExtra> => {
     const text = utf8(bytes);
     return finishElements(label, text.length > 2_000_000 ? text.slice(0, 2_000_000) : text, parseTle(text));
 };
 
-export const readOmm = (bytes: Uint8Array): GeoExtra => {
+export const readOmm = (bytes: Uint8Array): Promise<GeoExtra> => {
     const text = utf8(bytes);
     return finishElements('OMM', text.length > 2_000_000 ? text.slice(0, 2_000_000) : text, parseOmm(text));
 };

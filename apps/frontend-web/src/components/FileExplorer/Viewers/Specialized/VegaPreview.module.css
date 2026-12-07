@@ -1,0 +1,15 @@
+.stage {
+  flex: 1;
+  overflow: auto;
+  padding: var(--space-6);
+  background: var(--viewer-canvas);
+}
+
+/* Vega draws its own page: black axes on a transparent ground. The chart sits on a light sheet in every theme,
+   so it is readable in the dark theme: the sheet carries data-theme="light". */
+.paper {
+  display: inline-block;
+  padding: var(--space-5);
+  background: var(--bg-elevated);
+  border-radius: var(--radius-2);
+}

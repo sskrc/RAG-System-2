@@ -306,7 +306,7 @@ export const FILE_KIND_EXTENSIONS = {
     // Diffusion-MRI streamlines (TrackVis / MRtrix).
     tractography: ['trk', 'tck'],
     // Microscopy images and ophthalmic OCT. `.lif` is also a Life pattern, `.fda` a floppy image and `.fds` a fire simulation input or Famicom disk: the viewer sniffs.
-    microscopy: ['czi', 'lif', 'nd2', 'oib', 'e2e', 'fda', 'fds', 'xisf'],
+    microscopy: ['czi', 'lif', 'nd2', 'oib', 'oif', 'e2e', 'fda', 'fds', 'xisf', 'svs', 'ndpi', 'scn', 'lsm'],
     // Video / audio editing and compositing projects, as a timeline.
     projectTimeline: [
         'prproj', 'fcpxml', 'fcpxmld', 'edl', 'ale', 'otio', 'otioz', 'ymmp', 'kdenlive', 'mlt', 'osp',
@@ -429,10 +429,14 @@ export const FILE_KIND_EXTENSIONS = {
     // Earth science and GIS. `.nc` / `.cdf` (NetCDF-3), `.las`, `.pts` / `.ptx`, `.mid`, `.tab` and `.qml` are shared: the viewer sniffs.
     earthSci: [
         'nc', 'cdf', 'grib', 'grib2', 'grb', 'grb2', 'bufr', 'las', 'e57', 'pts', 'ptx', 'tab', 'mid',
-        'lyrx', 'aprx', 'qgz', 'qgs', 'qml', 'qlr', 'bsb', 'kap',
+        'lyrx', 'aprx', 'qgz', 'qgs', 'qml', 'qlr', 'bsb', 'kap', 'laz',
     ],
     // Drawn on the map (GeoMap's extra path). `.osm`, `.000`, `.xml` (LandXML only) and `.mif` are shared: the viewer sniffs.
     geoEarth: ['osm', 'osm.pbf', 'o5m', 'mif', 's57', 's101', '000', 'landxml', 'xml'],
+    // D2c: map tiles, GeoPackage and GeoTIFF (`.tif` / `.tiff` are also images: the sniff takes only a GeoTIFF with GeoKeys; `.pbf` is also OSM data: only a vector tile).
+    geoTiles: ['pmtiles', 'mbtiles', 'mvt', 'pbf', 'gpkg', 'tif', 'tiff'],
+    // D2c: building models (IFC) and Rhino (3DM).
+    cad3d: ['ifc', '3dm'],
     demGrid: ['hgt', 'bil', 'flt', 'asc'],
     // P17: keys, certificates, configs and rules; `.asc` is shared with demGrid (the viewer sniffs for a PGP armor), `.pub` is not taken.
     secureData: [
@@ -542,6 +546,24 @@ export const FILE_KIND_EXTENSIONS = {
         'pf', 'reg', 'hive', 'hve', 'mft', 'usn', 'e01',
     ],
     perfetto: ['pftrace', 'perfetto-trace', 'perfetto'],
+    // D2a: animation and tablature. `.json` is Lottie only by its head (the sniff); `.gpx` is also GPS Exchange: only Guitar Pro 6's BCFZ / BCFS.
+    lottie: ['lottie'],
+    rive: ['riv'],
+    svga: ['svga'],
+    guitarPro: ['gp3', 'gp4', 'gp5', 'gpx', 'gp'],
+    // D2b: data engines. `.mdb` / `.eap` only by Jet's mark (`.mdb` is also Mono's debug symbols); `.json` is Vega only by its `$schema`.
+    duckdbDatabase: ['duckdb'],
+    arrowTable: ['arrow', 'feather', 'arrows'],
+    accessDatabase: ['mdb', 'accdb', 'eap'],
+    rootFile: ['root'],
+    vegaSpec: ['vg.json', 'vl.json', 'vega', 'vegalite'],
+    // D2d: HDF5 and its dialects (`.h5` `.hdf5` `.hd5` are also Keras models, `.nc` NetCDF-3 / G-code / Amber, `.mat` Unity / MATLAB v5, `.set` EEGLAB v5: the sniff reads the HDF5 signature), Typst, HWP, CHM, D2 and robot / nanopore containers.
+    hdf5: ['h5', 'hd5', 'hdf5', 'nwb', 'snirf', 'h5ad', 'loom', 'fast5', 'cgns', 'ims', 'nc', 'mat', 'set'],
+    typst: ['typ'],
+    hwp: ['hwp'],
+    chm: ['chm'],
+    d2: ['d2'],
+    logContainer: ['mcap', 'pod5'],
     // Q14: game data. `.3ds` is also 3D Studio, `.sav` SPSS, `.xtc` GROMACS, `.vb` Visual Basic: the registry sniff takes them by their head.
     gameData: [
         'uasset', 'umap', 'uproject', 'uplugin', 'unitypackage', 'unity3d', 'assets', 'bundle', 'ab',

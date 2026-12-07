@@ -236,7 +236,7 @@ CONTENT_SECURITY_POLICIES="${RAG_TREE:-/opt/rag-system}/deploy/content-security-
 # and no Referer. No page is sent COOP/COEP: with COEP on the app, the frames of
 # Collabora, Scratch and WebVensim would stop loading. The separate apps (v86,
 # EmulatorJS, Scratch, Netron) bring their own scripts and are left as they
-# are; the preview frames and the STEP worker have policies of their own. Each
+# are; the preview frames and the STEP, 3DM and Typst workers have policies of their own. Each
 # is a handle of its own with no fallback, so a missing file there is a 404.
 # WebVensim's editor is vendored too but has a policy (no network, eval only in
 # its simulation worker); Caddy puts the longer path's handle first.
@@ -249,6 +249,8 @@ FRONTEND_OWN_POLICY_FILES=(
   "/simulation-frame.html SIMULATION_FRAME_CONTENT_SECURITY_POLICY isolated"
   "/swf-frame.html SWF_FRAME_CONTENT_SECURITY_POLICY"
   "/assets/stepImport.worker-* STEP_WORKER_CONTENT_SECURITY_POLICY"
+  "/assets/rhino3dm.worker-* STEP_WORKER_CONTENT_SECURITY_POLICY"
+  "/assets/typstRender.worker-* STEP_WORKER_CONTENT_SECURITY_POLICY"
   "/v86.html -"
   "/lib/v86/* -"
   "/emulator.html -"

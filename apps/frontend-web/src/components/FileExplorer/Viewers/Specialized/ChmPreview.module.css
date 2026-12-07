@@ -1,0 +1,61 @@
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.bodyNarrow {
+  flex-direction: column;
+}
+
+.toc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.tocNarrow {
+  flex: 0 0 35%;
+  width: auto;
+  border-right: none;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.node {
+  justify-content: flex-start;
+}
+
+.nodeTitle {
+  min-width: 0;
+}
+
+.chevron {
+  flex: 0 0 auto;
+  width: var(--space-5);
+  color: var(--text-muted);
+}
+
+.stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-6);
+  background: var(--viewer-canvas);
+}
+
+/* A help page is the author's document: dark ink on a light page in every theme. */
+.page {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: var(--space-8);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-radius: var(--radius-2);
+  overflow-wrap: anywhere;
+  line-height: var(--leading-normal);
+}
+
+.empty {
+  color: var(--text-muted);
+}
