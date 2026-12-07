@@ -31,34 +31,19 @@
 | Q12 | 図・UML・DB・データ: tldr・xmi/uml/mdj・lmdb・rdata/rds/rda・mat・pbix/pbit・qvd | ✅ 12-07 (prs `preview-format-candidates-q12-q14-2026-12-07.md`) |
 | Q13 | 開発・フォレンジック: folded/speedscope/perf.data/jfr・Perfetto・ミニダンプ/core・MSVC pdb/map・class/dex/odex/vdex/apk/aab/ipa・journal・asl・Prefetch/reg/hive/NTUSER.DAT/$MFT/usn・E01 の頭 | ✅ 12-07 (prs `preview-format-candidates-q12-q14-2026-12-07.md`) |
 | Q14 | ゲーム: uasset/umap・uproject/uplugin・unitypackage・UnityFS・rpgmvp・rvdata2/rxdata・lmu/ldb/lmt・xp3/ks/tjs/rpa/rpy/nsa/sar・ROM (EmulatorJS のコアがあるものは ROM の道、無いものは頭の情報)・セーブとメモリーカード・XTrackCAD | ✅ 12-07 (prs `preview-format-candidates-q12-q14-2026-12-07.md`)。Unreal の pak・MV の音声は行っていない |
-| Q15 | サーバーのアーカイブの追い (R2 の続き): shar・hqx・arc・zoo・arj・sit・pak・ISO 9660 の光ディスク (mdf/nrg/cdi/ccd)・msi・pkg (xar)・pst/ost/olm | 12-05 実装・コミット (prs `preview-format-candidates-q15-2026-12-05.md`)。12-07 に StuffIt の方式 3・13 と SIT5・PST の ANSI と cyclic (prs `preview-format-candidates-s1-2026-12-07.md`)。画面の台本では未確認 |
+| Q15 | サーバーのアーカイブの追い (R2 の続き): shar・hqx・arc・zoo・arj・sit・pak・ISO 9660 の光ディスク (mdf/nrg/cdi/ccd)・msi・pkg (xar)・pst/ost/olm | 12-05 実装 (prs `preview-format-candidates-q15-2026-12-05.md`)。12-07 に StuffIt の方式 3・13 と SIT5・PST の ANSI と cyclic (prs `preview-format-candidates-s1-2026-12-07.md`)。画面の確かめ (サーバーが要る) は user-actions の U38 へ移した |
 | D1 | 依存の取り込み (R1 と B の行): 許すライセンスのものを 1 つずつ入れ、`pnpm audit` 0・本番の CSP・別のチャンクを確かめる | ✅ 12-05 (prs `preview-format-candidates-d1-2026-12-05.md`)。DuckDB と Typst の付きものを Release の資産にするのは user-actions の U37 |
 | D2 | 依存を使うビューア: Lottie/Rive/SVGA・alphaTab・DuckDB・Arrow/Feather・Access (+ eap)・jsroot・PMTiles/MBTiles/MVT/GeoTIFF/GeoPackage・IFC・3DM・Vega・Typst・HWP・CHM (自前の LZX)・SGP4 (R6)・HDF5 の行 (nwb・snirf・h5ad・loom・fast5・NetCDF-4・cgns・MAT v7.3・ims)・WSI と lsm (geotiff)・LAZ・mcap/pod5 (fzstd) | ✅ 12-07 (prs `preview-format-candidates-d2-2026-12-07.md`)。DuckDB と Typst の付きものは U37 |
-| V1 | 束の中で省いた変種 (R5) | 12-07: V1a・V2b はコミット (prs `preview-format-candidates-q12-q14-2026-12-07.md`)、V3a と oif もコミット (prs `preview-format-candidates-d2-2026-12-07.md`、oif の画面は未確認)。V1b・V2a もコミット (prs `preview-format-candidates-v1b-v2a-w1-2026-12-07.md`) |
-| S1 | サーバーの行 (記号 S): カメラ RAW の派生・WPS/Works を Office で・Bink を ffmpeg で・PostScript・ディスクイメージ・フォルダの形式 (R2 の Zarr の調べ次第) | 12-07: ディスクイメージ (SquashFS・ext・FAT・UDF・JFFS2・CHD・HFS+・DMG・APFS・NTFS・WIM ほか) のサーバーの読み手はコミット (prs `preview-format-candidates-s1-2026-12-07.md`)。カメラ RAW 15 個と WPS/Works もコミット (prs `preview-format-candidates-v1b-v2a-w1-2026-12-07.md`、dev の画面は未確認)。ディスクイメージの画面の側とフォルダの形式 (UFO・MFF・dSYM・sparsebundle・logarchive・dra・OpenFOAM・GDB・LevelDB/RocksDB・Agilent・MIRAX/VMS) もコミット (prs `preview-format-candidates-folders-2026-12-07.md`)。PostScript は SR-29 で Ghostscript を閉じているので利用者の判断。Bink 2 は ffmpeg に復号器が無い |
+| V1 | 束の中で省いた変種 (R5) | ✅ 12-07: V1a・V2b (prs `preview-format-candidates-q12-q14-2026-12-07.md`)・V3a と oif (prs `preview-format-candidates-d2-2026-12-07.md`)・V1b・V2a (prs `preview-format-candidates-v1b-v2a-w1-2026-12-07.md`)。耳での確かめは user-actions の U41、本物の見本は U34 へ移した。`.clr`・Vegas・圧縮の DirectX `.x`・CTB の AES の版は行わない (各 prs に理由) |
+| S1 | サーバーの行 (記号 S): カメラ RAW の派生・WPS/Works を Office で・Bink を ffmpeg で・PostScript・ディスクイメージ・フォルダの形式 (R2 の Zarr の調べ次第) | 12-07: ディスクイメージ・StuffIt・PST のサーバーの読み手 (prs `preview-format-candidates-s1-2026-12-07.md`)・カメラ RAW 15 種と WPS/Works (prs `preview-format-candidates-v1b-v2a-w1-2026-12-07.md`)・フォルダの形式とディスクイメージの画面の側 (prs `preview-format-candidates-folders-2026-12-07.md`)。dev の画面は user-actions の U38、PostScript (SR-29 で Ghostscript を閉じている) は U39 へ移した。Bink 2 (ffmpeg に復号器が無い)・`.x3f`・`.gpr` (LibRaw が復号できない) は行わない |
+| W3 | 数え直しで見つかった拾い漏れ: 一覧の「高」なのにどの kind にも無い拡張子 (W3a 既存のビューアへ: GeoTIFF の `.geotiff` `.cog`・`.tgs`・`.ifczip`・`.gp7`・ILBM・`.nc4`・`.bif`・`.ddb` `.ipc` `.eapx`・dBase のメモ・`.mdoc`・`known_hosts`・`.cal`・`.pro`・`.dem`・`.usd`・刺繍の `.shv` `.csd`・ROM の頭ほか / W3b 新しいビューア: 脚本・Twine・ledger・IDL・`.binpb`・Ion/Smile/FlexBuffers・gcno・Minecraft のパック・sc・Seamly2D・FSB5・logicdata・JBIG2 / W3c サーバー: `.oci`・`.snappy` `.lzo`・`.cso`・`.mds` `.ccd`・`.dsk` `.woz`・`.sea`) | 12-07 着手 |
 
-## 利用者の判断を待つもの
+## 状態 (12-07)
 
-- 条件付きのライセンスの依存: verovio (LGPL-3.0、MEI)・openscad-wasm (GPL-2.0)・webmscore (GPL、MuseScore)・Spine (Spine Runtimes License)・
-  bpmn-js/dmn-js/cmmn-js (bpmn.io のライセンス、ロゴを残す条件)・pikchr-wasm (ライセンスの記載なし)・PSF/SID ほかのエミュレータ (GPL が多い)・
-  LibreDWG (GPL、DWG を描く)・Ghostscript (AGPL)・LilyPond (GPL、サーバーで動かす)・flif/bpg の復号器。
-- 記号 X の行 (research の表)。
+12-05 に一時停止し、12-07 に再開して Q12〜Q15・D2・V1・S1 の残りを全部取り込んだ。
 
-## 中断時の状態 (12-05、利用者の指示で一時停止)
-
-コミット済み: Q1〜Q11・D1 (Q15 は画面の確かめが残る)。**作業ツリーにあってコミットしていないもの** (各担当の manifest は会話の scratchpad にあったので、
-再開したら新しく取り込みの指示を書く。ファイルは下のとおり作業ツリーにある):
-
-- Q12 (`DataModelPreview`・`dataModel/`)・Q13 (`DevForensicPreview`・`PerfettoPreview`・`devForensic/`・`devArtifact/profileExtra.ts`・`ProfilePreview.tsx`・`ArchiveViewer.*`・`archivePackageInfo.ts`)・
-  Q14 (`GameDataPreview`・`gameData/`)。Q13 の journal の見本は公開の試験用のものに替える (この機械のログの写しは消した)。
-- D2a (`LottiePreview`・`RivePreview`・`SvgaPreview`・`GuitarProPreview`・`animScore/`・`public/libs/svga/`)・D2b (`DataEnginePreview`・`VegaPreview`・`RootPreview`・`dataEngine/`)・
-  D2c (`Cad3dPreview`・`cad3d/`・`geo3d/`・`microscopy/wsi.ts`・`geo/orbit.ts` の SGP4 (R6)・`geo/index.ts`・`GeoMapPreview.tsx`・`EarthSciPreview.tsx`)・
-  D2d (`Hdf5Preview`・`DatasetView`・`LogContainerPreview`・`TypstPreview`・`HwpPreview`・`D2Preview`・`ChmPreview`・`hdf5/`・`sciDoc/`・`chm/`・`typst/`)。
-  rhino3dm と Typst の worker は STEP の worker と同じ CSP の行 (`80-caddy.sh`・`caddyFrontendPolicy.test.ts`・worker の番人) が要る。
-- V1a・V1b (R5 の変種。既存のビューアの補助ディレクトリ)・V2a (HCA・Wwise の Vorbis・`.gig` の再生と鍵盤・Anycubic。ww2ogg の表を同梱したので THIRD_PARTY_NOTICES に 1 行)・
-  V2b (DLIS・PKCS#12 の旧 PBE・JFR のフレームグラフ (スタックが無い JFR はフォレンジックの要約に戻す形にする)・R の xz/ASCII・tldraw v1・oif・Godot の scn)・
-  V3a (HDF5 の LZF/Blosc/VBZ・Typst の日本語フォント (git に入らない `public/libs/typst/fonts/`)・Vega の CSV・WSI の RGB・プラスミドの地図のラベル)。
-
-まだ始めていないもの: fst と Tektronix/Rigol の wfm (V3a が公開の見本と BSD の参考を見つけた)・ghw・StuffIt の方式 3/13 と SIT5・PST の ANSI と cyclic・S1・最後の集計 (`chooseViewer` で数え直す)。
-利用者に確かめてもらうもの (HCA を耳で・自作の見本だけの形式を本物で) は、最後に user-actions へ写す。
-
+- 数え直し (`FILE_KIND_EXTENSIONS` と `FILE_NAME_KINDS` への所属。research の 12-05 の表と同じ数え方): 一覧の拡張子 1246 のうち、専用のビューアあり 949 (12-05 は 581)・
+  汎用の経路だけ 87・無し 210。実現性「高」の 729 では 602・30・97。
+- 「高」の無し 97 は、条件付きのライセンスの依存 (MEI・MuseScore・OpenSCAD・BPMN・Spine・Pikchr・SID ほか、U40) のほかに、既存のビューアの別名の拡張子や小さな形式の拾い漏れがあった。それを W3 の行にした。
+- 利用者に残すもの: dev の実画面 (U38)・PostScript の判断 (U39)・条件付きのライセンスの依存と X の行 (U40)・耳 (U41)・本物の見本 (U34)・ACE (U36)・DuckDB と Typst の付きもの (U37)。
+- 行わないもの: lxt・lxt2 (見本も仕様も無い)・Rigol DS2000 以降と DHO の `.wfm`・Bink 2・`.x3f`・`.gpr`・`ghdl_issue_538.ghw` の長さの決まらない配列。
