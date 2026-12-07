@@ -930,12 +930,22 @@ fn sit_packing(method: u8) -> Packing {
 /// 112-byte header and the two forks of each file, folders opened and closed
 /// by methods 32 and 33.
 pub(super) fn walk_sit(file: &mut File, visit: Visit) -> Result<(), String> {
-    let length = file.metadata().map_err(super::io_text)?.len();
+    walk_sit_at(file, 0, visit)
+}
+
+/// A StuffIt archive that starts `base` bytes into the file (a self-extracting
+/// `.sea` has its program in front); every offset in the archive is from there.
+pub(super) fn walk_sit_at(file: &mut File, base: u64, visit: Visit) -> Result<(), String> {
+    let length = file.metadata().map_err(super::io_text)?.len().saturating_sub(base);
+    file.seek(SeekFrom::Start(base)).map_err(super::io_text)?;
     let mut head = [0u8; 22];
     read_exact(file, &mut head)?;
     if &head[10..14] != b"rLau" {
         if head.starts_with(b"StuffIt (c)") {
-            return walk_sit5(file, visit);
+            return walk_sit5(file, base, visit);
+        }
+        if head.starts_with(b"StuffIt!") {
+            return Err("this is StuffIt X (.sitx), whose format its maker never published and which is not read".to_string());
         }
         return Err("not a StuffIt archive".to_string());
     }
@@ -945,7 +955,7 @@ pub(super) fn walk_sit(file: &mut File, visit: Visit) -> Result<(), String> {
         if at + 112 > length {
             return Ok(());
         }
-        file.seek(SeekFrom::Start(at)).map_err(super::io_text)?;
+        file.seek(SeekFrom::Start(base + at)).map_err(super::io_text)?;
         let mut entry = [0u8; 112];
         read_exact(file, &mut entry)?;
         let (rsrc_method, data_method) = (entry[0], entry[1]);
@@ -984,7 +994,7 @@ pub(super) fn walk_sit(file: &mut File, visit: Visit) -> Result<(), String> {
                 continue;
             }
             let packing = if method & 0x10 != 0 { Packing::Refused("this StuffIt entry is encrypted".to_string()) } else { sit_packing(method) };
-            file.seek(SeekFrom::Start(start)).map_err(super::io_text)?;
+            file.seek(SeekFrom::Start(base + start)).map_err(super::io_text)?;
             let item = Item { name: entry_name, size, is_dir: false, last_modified: when.clone() };
             let mut member = open_member(file, packed, packing, size, Check::Crc16(crc));
             let flow = visit(&item, &mut member)?;
@@ -1018,9 +1028,9 @@ fn sit5_packing(method: u8, encrypted: bool) -> Packing {
 /// fork 14 bytes more that describe it), the resource fork and the data fork.
 /// A folder has no forks; an entry of a folder with no first child closes the
 /// folder before it.
-fn walk_sit5(file: &mut File, visit: Visit) -> Result<(), String> {
-    let length = file.metadata().map_err(super::io_text)?.len();
-    file.seek(SeekFrom::Start(0)).map_err(super::io_text)?;
+fn walk_sit5(file: &mut File, base: u64, visit: Visit) -> Result<(), String> {
+    let length = file.metadata().map_err(super::io_text)?.len().saturating_sub(base);
+    file.seek(SeekFrom::Start(base)).map_err(super::io_text)?;
     let mut head = [0u8; 0x64];
     read_exact(file, &mut head)?;
     let mut at = u64::from(be32(&head, 0x58));
@@ -1029,7 +1039,7 @@ fn walk_sit5(file: &mut File, visit: Visit) -> Result<(), String> {
         if at + 48 > length {
             return Ok(());
         }
-        file.seek(SeekFrom::Start(at)).map_err(super::io_text)?;
+        file.seek(SeekFrom::Start(base + at)).map_err(super::io_text)?;
         let mut fixed = [0u8; 48];
         read_exact(file, &mut fixed)?;
         if fixed[..4] != [0xa5; 4] {
@@ -1050,7 +1060,7 @@ fn walk_sit5(file: &mut File, visit: Visit) -> Result<(), String> {
         if header_size < (48 + iv + name_len) as u64 || at + header_size + system_size > length {
             return Err("a StuffIt 5 entry has a header that runs past the end of the file".to_string());
         }
-        file.seek(SeekFrom::Start(at + 48)).map_err(super::io_text)?;
+        file.seek(SeekFrom::Start(base + at + 48)).map_err(super::io_text)?;
         let mut tail = vec![0u8; iv + name_len];
         read_exact(file, &mut tail)?;
         let name = mac_name(&tail[iv..]).replace('/', ":");
@@ -1071,7 +1081,7 @@ fn walk_sit5(file: &mut File, visit: Visit) -> Result<(), String> {
         let (data_size, data_packed) = (u64::from(be32(&fixed, 34)), u64::from(be32(&fixed, 38)));
         let (data_crc, data_method) = (be16(&fixed, 42), fixed[46]);
         let mut system_header = vec![0u8; system_size as usize];
-        file.seek(SeekFrom::Start(at + header_size)).map_err(super::io_text)?;
+        file.seek(SeekFrom::Start(base + at + header_size)).map_err(super::io_text)?;
         read_exact(file, &mut system_header)?;
         // The resource fork's own header, when the system header says there is one.
         let (mut rsrc_size, mut rsrc_packed, mut rsrc_crc, mut rsrc_method, mut rsrc_iv) = (0u64, 0u64, 0u16, 0u8, 0u64);
@@ -1096,7 +1106,7 @@ fn walk_sit5(file: &mut File, visit: Visit) -> Result<(), String> {
             if !listed {
                 continue;
             }
-            file.seek(SeekFrom::Start(start)).map_err(super::io_text)?;
+            file.seek(SeekFrom::Start(base + start)).map_err(super::io_text)?;
             let item = Item { name: entry_name, size, is_dir: false, last_modified: when.clone() };
             let mut member = open_member(file, packed, sit5_packing(method, locked), size, Check::Crc16(crc));
             let flow = visit(&item, &mut member)?;
@@ -1140,4 +1150,34 @@ pub(super) fn walk_pak(file: &mut File, visit: Visit) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Where the StuffIt archive of a self-extracting file starts: the first
+/// StuffIt 1.x header (`SIT!`, `ST46`… and the `rLau` mark ten bytes in) or
+/// StuffIt 5 mark after the program. Looked for through at most 128 MiB.
+pub(super) fn find_sit(file: &mut File) -> Result<Option<u64>, String> {
+    const SCAN_MAX: u64 = 128 * 1024 * 1024;
+    const CHUNK: usize = 1024 * 1024;
+    let mut position = 0u64;
+    let mut carry: Vec<u8> = Vec::new();
+    file.seek(SeekFrom::Start(0)).map_err(super::io_text)?;
+    let mut chunk = vec![0u8; CHUNK];
+    while position < SCAN_MAX {
+        let read = file.read(&mut chunk).map_err(super::io_text)?;
+        if read == 0 {
+            break;
+        }
+        let mut window = std::mem::take(&mut carry);
+        let window_start = position - window.len() as u64;
+        window.extend_from_slice(&chunk[..read]);
+        for index in 0..window.len().saturating_sub(21) {
+            let here = &window[index..];
+            if (here[10..14] == *b"rLau" && here[0] == b'S') || here.starts_with(b"StuffIt (c)1997") {
+                return Ok(Some(window_start + index as u64));
+            }
+        }
+        carry = window[window.len().saturating_sub(21)..].to_vec();
+        position += read as u64;
+    }
+    Ok(None)
 }

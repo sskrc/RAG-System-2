@@ -14,9 +14,13 @@
 //! with another and shown, never opened, so a `..` in it reaches nothing.
 
 use super::archive::{ArchiveListing, ARCHIVE_ENTRY_TOO_LARGE, ARCHIVE_SKIP_TOO_LARGE};
+mod codecs;
+mod discfile;
 mod diskimage;
+mod floppy;
 mod fsimage;
 mod msi;
+mod oci;
 mod optical;
 mod package;
 mod retro;
@@ -55,10 +59,14 @@ pub enum Codec {
     Compress,
     /// A macOS installer payload's chunks of xz.
     Pbzx,
+    /// The framed Snappy stream (`sNaPpY`).
+    Snappy,
+    /// lzop's blocks of LZO.
+    Lzop,
 }
 
 impl Codec {
-    const NAMES: [(&'static str, Codec); 9] = [
+    const NAMES: [(&'static str, Codec); 11] = [
         ("gzip", Codec::Gzip),
         ("bzip2", Codec::Bzip2),
         ("zstd", Codec::Zstd),
@@ -68,6 +76,8 @@ impl Codec {
         ("brotli", Codec::Brotli),
         ("compress", Codec::Compress),
         ("pbzx", Codec::Pbzx),
+        ("snappy", Codec::Snappy),
+        ("lzop", Codec::Lzop),
     ];
 
     fn token(self) -> &'static str {
@@ -90,6 +100,8 @@ impl Codec {
             ".lz4" => Some(Codec::Lz4),
             ".br" => Some(Codec::Brotli),
             ".z" => Some(Codec::Compress),
+            ".sz" => Some(Codec::Snappy),
+            ".lzo" => Some(Codec::Lzop),
             _ => return None,
         })
     }
@@ -128,6 +140,8 @@ pub enum Format {
     Zoo,
     Arj,
     Sit,
+    /// A self-extracting StuffIt (`.sea`): the archive after the program.
+    Sea,
     /// Quake's PACK.
     Pak,
     /// The ISO 9660 filesystem of an optical disc image (`.iso`, `.mdf`, `.nrg`, `.cdi`, a raw `.img`).
@@ -136,6 +150,12 @@ pub enum Format {
     Msi,
     /// A xar, which a macOS installer package is.
     Xar,
+    /// An OCI image layout in a tar.
+    Oci,
+    /// A compressed disc image (CSO), or the description of a disc (`.mds`, `.ccd`).
+    DiscFile(discfile::Kind),
+    /// A floppy image of the 8-bit machines (`.dsk`, `.woz`).
+    Floppy,
     /// A filesystem image: SquashFS, cramfs, romfs, ext, FAT, UDF, JFFS2 or a CHD's disc (`fsimage`).
     Fs(fsimage::Kind),
     /// An HFS+, DMG, sparse image, APFS or NTFS image, or a WIM (`diskimage`).
@@ -174,6 +194,10 @@ impl Format {
             Format::Single(Codec::Lz4)
         } else if ends(&[".br"]) {
             Format::Single(Codec::Brotli)
+        } else if ends(&[".snappy", ".sz"]) {
+            Format::Single(Codec::Snappy)
+        } else if ends(&[".lzo"]) {
+            Format::Single(Codec::Lzop)
         } else if ends(&[".z"]) {
             Format::Single(Codec::Compress)
         } else if ends(&[".cpio"]) {
@@ -194,8 +218,10 @@ impl Format {
             Format::Zoo
         } else if ends(&[".arj"]) {
             Format::Arj
-        } else if ends(&[".sit"]) {
+        } else if ends(&[".sit", ".sitx"]) {
             Format::Sit
+        } else if ends(&[".sea"]) {
+            Format::Sea
         } else if ends(&[".pak"]) {
             Format::Pak
         } else if ends(&[".iso", ".img", ".mdf", ".nrg", ".cdi"]) {
@@ -204,6 +230,12 @@ impl Format {
             Format::Msi
         } else if ends(&[".pkg", ".xar"]) {
             Format::Xar
+        } else if ends(&[".oci"]) {
+            Format::Oci
+        } else if ends(&[".dsk", ".woz"]) {
+            Format::Floppy
+        } else if let Some(kind) = discfile::Kind::of_name(name) {
+            Format::DiscFile(kind)
         } else if let Some(kind) = fsimage::Kind::of_name(name) {
             Format::Fs(kind)
         } else if let Some(image) = diskimage::Image::of_name(name) {
@@ -229,10 +261,14 @@ impl Format {
             Format::Zoo => "zoo".to_string(),
             Format::Arj => "arj".to_string(),
             Format::Sit => "sit".to_string(),
+            Format::Sea => "sea".to_string(),
             Format::Pak => "pak".to_string(),
             Format::Optical => "optical".to_string(),
             Format::Msi => "msi".to_string(),
             Format::Xar => "xar".to_string(),
+            Format::Oci => "oci".to_string(),
+            Format::Floppy => "floppy".to_string(),
+            Format::DiscFile(kind) => format!("disc:{}", kind.token()),
             Format::Fs(kind) => format!("fs:{}", kind.token()),
             Format::Disk(image) => format!("disk:{}", image.token()),
         }
@@ -243,6 +279,7 @@ impl Format {
             Some(("single", codec)) => Format::Single(Codec::parse(codec)?),
             Some(("tar", codec)) => Format::Tar(Some(Codec::parse(codec)?)),
             Some(("fs", kind)) => Format::Fs(fsimage::Kind::parse(kind)?),
+            Some(("disc", kind)) => Format::DiscFile(discfile::Kind::parse(kind)?),
             Some(("disk", image)) => Format::Disk(diskimage::Image::parse(image)?),
             Some(_) => return None,
             None => match token {
@@ -257,10 +294,13 @@ impl Format {
                 "zoo" => Format::Zoo,
                 "arj" => Format::Arj,
                 "sit" => Format::Sit,
+                "sea" => Format::Sea,
                 "pak" => Format::Pak,
                 "optical" => Format::Optical,
                 "msi" => Format::Msi,
                 "xar" => Format::Xar,
+                "oci" => Format::Oci,
+                "floppy" => Format::Floppy,
                 _ => return None,
             },
         })
@@ -353,6 +393,8 @@ fn decode<'a, R: Read + 'a>(codec: Option<Codec>, reader: R, budget: u64, cut: &
         Some(Codec::Brotli) => Box::new(brotli_decompressor::Decompressor::new(reader, BROTLI_BUFFER)),
         Some(Codec::Compress) => Box::new(super::lzw_z::LzwReader::new(reader)),
         Some(Codec::Pbzx) => Box::new(package::Pbzx::new(reader)),
+        Some(Codec::Snappy) => Box::new(codecs::SnappyFramed::new(reader)),
+        Some(Codec::Lzop) => Box::new(codecs::Lzop::new(reader)),
     };
     Ok(Decoded { inner, left: budget, cut: cut.clone() })
 }
@@ -714,6 +756,10 @@ fn walk(format: Format, file: &mut File, only: Option<&str>, budget: u64, cut: &
         Format::Zoo => retro::walk_zoo(file, visit),
         Format::Arj => retro::walk_arj(file, visit),
         Format::Sit => retro::walk_sit(file, visit),
+        Format::Sea => match retro::find_sit(file)? {
+            Some(start) => retro::walk_sit_at(file, start, visit),
+            None => Err("this self-extracting file holds no StuffIt archive that is read".to_string()),
+        },
         Format::Pak => retro::walk_pak(file, visit),
         Format::Optical => match optical::walk_optical(file, only, true, &mut *visit) {
             // A disc with no ISO 9660 volume: a UDF one, or a disk image of another filesystem.
@@ -723,6 +769,9 @@ fn walk(format: Format, file: &mut File, only: Option<&str>, budget: u64, cut: &
         Format::Fs(kind) => fsimage::walk(kind, file, only, visit),
         Format::Msi => msi::walk_msi(file, only, visit),
         Format::Xar => package::walk_xar(file, only, budget, cut, visit),
+        Format::Oci => oci::walk_oci(file, cut, visit),
+        Format::Floppy => floppy::walk(file, only, visit),
+        Format::DiscFile(kind) => discfile::walk(kind, file, only, budget, cut, visit),
         Format::Disk(image) => diskimage::walk(image, file, only, budget, cut, visit),
     }
 }

@@ -18,6 +18,15 @@ pub(super) fn looks_like_fat(sector: &[u8]) -> bool {
         && (1..=4).contains(&le(sector, 16, 1))
 }
 
+/// The sizes of the floppy disks a FAT12 volume is on (in bytes).
+const FLOPPY_SIZES: [u64; 8] = [163_840, 184_320, 327_680, 368_640, 737_280, 1_228_800, 1_474_560, 2_949_120];
+
+/// Whether a boot sector of a disk of `length` bytes is a FAT12 floppy's. Of
+/// those, the MSX-DOS and early PC ones do not carry the 0x55 0xAA mark.
+pub(super) fn looks_like_floppy(sector: &[u8], length: u64) -> bool {
+    sector.len() >= 512 && FLOPPY_SIZES.contains(&length) && looks_like_fat(sector)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Variant {
     Fat12,
@@ -59,7 +68,7 @@ impl<'a, D: Read + Seek> Fat<'a, D> {
     fn open(file: &'a mut D) -> Result<Self, String> {
         let mut span = Span::new(file, 0)?;
         let boot = span.read(0, 512).map_err(|_| "this is not a FAT image".to_string())?;
-        if boot[510] != 0x55 || boot[511] != 0xaa {
+        if (boot[510] != 0x55 || boot[511] != 0xaa) && !looks_like_floppy(&boot, span.len) {
             return Err("this is not a FAT image".to_string());
         }
         if &boot[3..11] == b"EXFAT   " {

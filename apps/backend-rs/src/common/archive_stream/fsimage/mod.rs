@@ -28,6 +28,11 @@ mod udf;
 
 pub(super) use udf::{find_udf, walk_udf};
 
+/// An LZO1X block decoded into at most `max` bytes (lzop's blocks are the same code).
+pub(in crate::common::archive_stream) fn lzo_block(src: &[u8], max: usize) -> Result<Vec<u8>, String> {
+    lzo::decompress(src, max)
+}
+
 /// The FAT or exFAT volume that `disk` is, to `visit` (a volume of a bigger disk).
 pub(in crate::common::archive_stream) fn walk_fat<D: Read + Seek>(disk: &mut D, only: Option<&str>, visit: Visit) -> Result<(), String> {
     fat::walk(disk, only, visit)
@@ -41,6 +46,11 @@ pub(in crate::common::archive_stream) fn walk_ext<D: Read + Seek>(disk: &mut D, 
 /// Whether a boot sector (512 bytes) is a FAT or an exFAT one.
 pub(in crate::common::archive_stream) fn is_fat_boot(sector: &[u8]) -> bool {
     sector.len() >= 512 && sector[510] == 0x55 && sector[511] == 0xaa && (&sector[3..11] == b"EXFAT   " || fat::looks_like_fat(sector))
+}
+
+/// Whether a boot sector of a disk of `length` bytes is a FAT floppy's, with or without the 0x55 0xAA mark.
+pub(in crate::common::archive_stream) fn is_floppy_fat(sector: &[u8], length: u64) -> bool {
+    is_fat_boot(sector) || fat::looks_like_floppy(sector, length)
 }
 
 /// The most entries one image may list.
