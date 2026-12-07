@@ -1,0 +1,102 @@
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.search {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.padded {
+  padding: var(--space-3);
+}
+
+.countColumn {
+  text-align: right;
+}
+
+.colorCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.partCell {
+  font-family: var(--font-mono);
+}
+
+.stepsRow {
+  flex-direction: row;
+}
+
+.stepsColumn {
+  flex-direction: column;
+}
+
+.stepList {
+  flex: 0 0 280px;
+  min-height: 0;
+  overflow: auto;
+  border-inline-start: 1px solid var(--border-color);
+}
+
+.stepListNarrow {
+  flex: 0 0 40%;
+  border-inline-start: 0;
+  border-block-start: 1px solid var(--border-color);
+}
+
+.slider {
+  flex: 1 1 160px;
+  min-width: 0;
+  accent-color: var(--on-media-accent);
+}
+
+.sliderWide {
+  width: 320px;
+}
+
+.sliderNarrow {
+  width: 140px;
+}
+
+.picture {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.source {
+  margin: 0;
+  padding: var(--space-5);
+  white-space: pre;
+  tab-size: 4;
+}
+
+.treeRow {
+  text-align: start;
+}

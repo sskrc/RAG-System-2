@@ -138,7 +138,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: Activity, tint: 'signal', kinds: ['edf', 'vcd', 'touchstone', 'trace', 'mff', 'agilentRun'] },
     { icon: Box, tint: 'model3d', kinds: ['threeD', 'x3d', 'vox'] },
     { icon: Printer, tint: 'gcode', kinds: ['gCode'] },
-    { icon: Blocks, tint: 'scratch', kinds: ['scratch'] },
+    { icon: Blocks, tint: 'scratch', kinds: ['scratch', 'lego'] },
     // Diagrams.
     { icon: Workflow, tint: 'drawio', kinds: ['drawio', 'excalidraw', 'vensimModel'] },
     // Science and engineering.
@@ -146,7 +146,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: CircuitBoard, tint: 'circuit', kinds: ['kicad', 'edaSchematic', 'xschem', 'gds'] },
     { icon: Atom, tint: 'molecule', kinds: ['molecule', 'moleculeSim'] },
     { icon: Dna, tint: 'sequence', kinds: ['bioSequence'] },
-    { icon: Telescope, tint: 'astronomy', kinds: ['fits'] },
+    { icon: Telescope, tint: 'astronomy', kinds: ['fits', 'serVideo'] },
     { icon: Network, tint: 'network', kinds: ['pcap'] },
     { icon: MapIcon, tint: 'geo', kinds: ['gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit'] },
     // Models, fonts.

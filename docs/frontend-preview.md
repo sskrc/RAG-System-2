@@ -245,6 +245,8 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | デジタル回路 | VCD (Value Change Dump) | `vcd` `fst` `ghw` | iverilog / Verilator / GHDL などの波形。スコープ別の信号ツリー、バスの値表示 (16 / 2 / 10 進・符号付き)、x / z の色分け、時間軸ズーム・パン、カーソル位置の値一覧。FST (GTKWave。zlib・LZ4・fastlz・二重 LZ4・gzip の包み、エイリアスの表 1・2) と GHW (GHDL。型の表・レコード・配列・列挙の名前・整数・実数) も同じ画面で開く。1 ビットは線、バスは値の帯、列挙と文字列は名前、実数は数値 |
 | 化学・構造生物 | PDB / mmCIF / 小分子 CIF / SDF / MOL / MOL2 / PQR / GRO | `pdb` `ent` `cif` `mmcif` `sdf` `mol` `mol2` `pqr` `gro` | 分子を 3D 表示 (球棒 / 空間充填 / スティック / 線)。元素・鎖・残基・B 因子の色分け、結合の自動推定、モデル / SDF レコード切替と SDF の属性、原子クリックで情報、結晶は単位格子を表示 |
 | 生命情報 | FASTA / FASTQ / GenBank | `fasta` `fa` `fna` `faa` `ffn` `frn` `fas` `fastq` `fq` `gb` `gbk` `genbank` | レコード一覧と統計 (N50 / GC / 組成 / 長さ分布)、塩基着色の配列表示、相補鎖・6 フレーム翻訳、IUPAC モチーフ検索、FASTQ の位置別品質、GenBank の特徴マップと表 |
+| 天文 | SER 動画 | `ser` | 先頭 `LUCAM-RECORDER` で判定 (Java の直列化と重なる)。枠の送り・再生 (末尾の時刻の表からレート)・ヒストグラムと引き伸ばし (自動 / 手動の黒点・白点・ガンマ)・8/16 ビットのモノクロ・ベイヤー 4 種 (双線形)・RGB/BGR。必要な枠だけを範囲読み。観測者・機材・望遠鏡・開始時刻。ADV (IOTA) は見送り |
+| 玩具・模型 | LEGO | `ldr` `mpd` `io` `lxf` `lxfml` | LDraw のテキスト (`ldr` `mpd`、頭で判定): 部品の一覧 (部品番号 × 色 × 個数、色は LDraw の標準色表)・部分模型の木・組み立ての段ごとの部品と置き場所の箱 (three.js、部品の形は LDraw の部品ライブラリが要るので描かない)・元のテキスト。LDD の `lxf` (zip の `IMAGE100.LXFML` と絵) と `lxfml`、Studio の `io` (zip の `model.ldr` と絵。パスワード付きは理由を出して開かない) |
 | 天文 | FITS | `fits` `fts` | 画像 (zscale / パーセンタイル切り、linear / log / sqrt / asinh / 平坦化、カラーマップ、キューブの面送り)、TAN の WCS で赤経・赤緯を表示、ヘッダ表、BINTABLE / TABLE |
 | ゲノム | VCF / BCF | `vcf.gz` `bcf` | ヘッダ定義・変異の表・染色体ごとの件数・区間のトラック描画 (`.vcf` 単体は vCard なので対象外) |
 | ゲノム | BED / bedGraph / WIG / bigWig / bigBed | `bed` `bedgraph` `wig` `bigwig` `bigbed` `bb` `bw` | 染色体を選びズーム・パンするトラック。bigWig はズームレベルの要約と R ツリーで範囲読み。`.bw` `.bb` は中身で判定 (`.bw` は SGI 画像と共有。先にこちらが見る) |

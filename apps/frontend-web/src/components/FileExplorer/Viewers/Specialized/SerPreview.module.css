@@ -1,0 +1,85 @@
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+.slider {
+  flex: 1 1 160px;
+  min-width: 0;
+  accent-color: var(--on-media-accent);
+}
+
+.sliderWide {
+  width: 360px;
+}
+
+.sliderNarrow {
+  width: 160px;
+}
+
+.panelSlider {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--accent-primary);
+}
+
+.control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-2);
+}
+
+.controlLabel {
+  flex: 0 0 64px;
+  color: var(--text-muted);
+}
+
+.controlValue {
+  flex: 0 0 auto;
+  min-width: 48px;
+  text-align: right;
+  font-family: var(--font-mono);
+}
+
+.modes {
+  padding: var(--space-2) var(--space-4);
+}
+
+.histogram {
+  display: block;
+  width: calc(100% - 2 * var(--space-4));
+  height: 72px;
+  margin: var(--space-3) var(--space-4);
+  background: var(--bg-inset);
+  border-radius: var(--radius-1);
+}
+
+.histogramBars {
+  fill: var(--text-muted);
+}
+
+.histogramPoint {
+  stroke: var(--accent-primary);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-2);
+}

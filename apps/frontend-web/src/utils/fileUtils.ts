@@ -346,6 +346,8 @@ export const isMoleculeSimFile = (name: string) => hasKind(name, 'moleculeSim');
 export const isBioSequenceFile = (name: string) => hasKind(name, 'bioSequence');
 
 export const isFitsFile = (name: string) => hasKind(name, 'fits');
+export const isSerVideoFile = (name: string) => hasKind(name, 'serVideo');
+export const isLegoFile = (name: string) => hasKind(name, 'lego');
 
 export const isNiftiFile = (name: string) => hasKind(name, 'nifti');
 export const isTractographyFile = (name: string) => hasKind(name, 'tractography');

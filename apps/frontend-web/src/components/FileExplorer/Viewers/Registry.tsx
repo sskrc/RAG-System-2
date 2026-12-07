@@ -15,6 +15,8 @@ import {
     sniffFantasyConsole, sniffGameReport, sniffRetroArchive, sniffSourceAsset,
 } from './Specialized/gameAsset/sniff';
 import { looksLikeAbcScore } from './Specialized/abcScore/abcSniff';
+import { LEGO_SHARED_EXTENSIONS, sniffLego } from './Specialized/lego/sniff';
+import { SER_SHARED_EXTENSIONS, sniffSer } from './Specialized/ser/sniff';
 import { BIOSIGNAL_SHARED_EXTENSIONS, sniffBiosignal } from './Specialized/edf/biosignalSniff';
 import { looksLikeRetroImage, RETRO_IMAGE_SNIFF_EXTENSIONS } from './Image/retro/sniff';
 import { looksLikeSpssSav } from './Specialized/dataTable/spssCommon';
@@ -289,6 +291,8 @@ const AniPreview = React.lazy(() => import('./Image/AniPreview'));
 const TorrentPreview = React.lazy(() => import('./Specialized/TorrentPreview'));
 const MusicXmlViewer = React.lazy(() => import('./Specialized/MusicXmlViewer'));
 const AbcScoreViewer = React.lazy(() => import('./Specialized/AbcScoreViewer'));
+const SerPreview = React.lazy(() => import('./Specialized/SerPreview'));
+const LegoPreview = React.lazy(() => import('./Specialized/LegoPreview'));
 const V86Preview = React.lazy(() => import('./Specialized/V86Preview'));
 const EpubPreview = React.lazy(() => import('./Specialized/EpubPreview'));
 const GeoMapPreview = React.lazy(() => import('./Specialized/GeoMapPreview'));
@@ -1106,6 +1110,22 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isFitsFile(name),
         fromBytes: true,
         component: FitsPreview,
+    }),
+    defineViewer({
+        id: 'ser-video',
+        extensions: fromKinds('serVideo'),
+        test: (name) => utils.isSerVideoFile(name),
+        // `.ser` is also a Java serialized object; SER video begins `LUCAM-RECORDER`
+        sniff: { extensions: SER_SHARED_EXTENSIONS, test: sniffSer },
+        component: SerPreview,
+    }),
+    defineViewer({
+        id: 'lego',
+        extensions: fromKinds('lego'),
+        test: (name) => utils.isLegoFile(name),
+        // `.io` `.mpd` `.ldr` `.lxf` are other formats' too: LDraw is text of line types 0-5, Studio's and LDD's are zip files
+        sniff: { extensions: LEGO_SHARED_EXTENSIONS, test: sniffLego },
+        component: LegoPreview,
     }),
     defineViewer({
         id: 'touchstone',

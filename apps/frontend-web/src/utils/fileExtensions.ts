@@ -317,6 +317,10 @@ export const FILE_KIND_EXTENSIONS = {
     ],
     // Astronomy images and tables. Not `.fit`, which is Garmin FIT above.
     fits: ['fits', 'fts'],
+    // SER planetary-imaging video (FireCapture, SharpCap). `.ser` is also a Java serialized object: the viewer sniffs `LUCAM-RECORDER`.
+    serVideo: ['ser'],
+    // LEGO models: LDraw text, LEGO Digital Designer, BrickLink Studio. `.io` `.mpd` `.ldr` `.lxf` are used for other things too: the viewer sniffs.
+    lego: ['ldr', 'mpd', 'io', 'lxf', 'lxfml'],
     // NIfTI brain volumes, also gzipped (the viewer inflates them itself), and
     // NRRD / MetaImage volumes, which the same three-plane viewer reads.
     nifti: ['nii', 'nii.gz', 'nrrd', 'nhdr', 'mha', 'mhd', 'mgh', 'mgz'],

@@ -96,6 +96,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/touchstone/palette.ts']: 'S-parameter trace colours and dashes, and the stability traces',
     [VIEWERS + 'Specialized/boardGame/palette.ts']: 'chess, go, shogi and mahjong board, stone, piece and tile colours; the crossword grid (drawn data, theme-independent)',
     [VIEWERS + 'Specialized/fits/palette.ts']: 'FITS image colormaps (viridis / inferno / ds9 heat)',
+    [VIEWERS + 'Specialized/lego/palette.ts']: 'LDraw standard colour table: the colour a LEGO brick is (drawn data, theme-independent)',
     [VIEWERS + 'Specialized/genomics/bed.ts']: 'the itemRgb a BED record carries: the file\'s own colour for its feature',
     [VIEWERS + 'Specialized/genomics/bigwig.ts']: 'the itemRgb a bigBed record carries: the file\'s own colour for its feature',
     [VIEWERS + 'Specialized/genomics/palette.ts']: 'genomic track, gene model, alignment and tree data colours',

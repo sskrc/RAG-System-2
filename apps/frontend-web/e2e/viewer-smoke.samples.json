@@ -2615,5 +2615,45 @@
   "viewer": "jbig2",
   "file": "annex-h.jb2",
   "path": "~/preview-samples-2026-12-05/W3b/dl/annex-h.jb2"
+ },
+ {
+  "viewer": "ser-video",
+  "file": "mono8.ser",
+  "path": "~/preview-samples-2026-12-05/M/src/mono8.ser"
+ },
+ {
+  "viewer": "ser-video",
+  "file": "bayer16.ser",
+  "path": "~/preview-samples-2026-12-05/M/src/bayer16.ser"
+ },
+ {
+  "viewer": "ser-video",
+  "file": "rgb12.ser",
+  "path": "~/preview-samples-2026-12-05/M/src/rgb12.ser"
+ },
+ {
+  "viewer": "lego",
+  "file": "tractor.mpd",
+  "path": "~/preview-samples-2026-12-05/M/dl/tractor.mpd"
+ },
+ {
+  "viewer": "lego",
+  "file": "fll.mpd",
+  "path": "~/preview-samples-2026-12-05/M/dl/fll.mpd"
+ },
+ {
+  "viewer": "lego",
+  "file": "car_0.ldr",
+  "path": "~/preview-samples-2026-12-05/M/dl/car_0.ldr"
+ },
+ {
+  "viewer": "lego",
+  "file": "tractor-studio.io",
+  "path": "~/preview-samples-2026-12-05/M/src/tractor-studio.io"
+ },
+ {
+  "viewer": "lego",
+  "file": "valid-ldd.lxf",
+  "path": "~/preview-samples-2026-12-05/M/src/valid-ldd.lxf"
  }
 ]
