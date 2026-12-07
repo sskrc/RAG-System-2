@@ -17,7 +17,7 @@ import { isE57, isLas, looksLikePts, looksLikePtx } from './pointCloud';
 export function sniffEarthSci(head: Uint8Array, filename: string): boolean {
     const ext = filename.toLowerCase().slice(filename.lastIndexOf('.') + 1);
     switch (ext) {
-        case 'nc': case 'cdf': return isNetcdf3(head);
+        case 'nc': case 'nc4': case 'cdf': return isNetcdf3(head);
         case 'las': return isLas(head);
         case 'ptx': return looksLikePtx(head);
         case 'pts': return looksLikePts(head);

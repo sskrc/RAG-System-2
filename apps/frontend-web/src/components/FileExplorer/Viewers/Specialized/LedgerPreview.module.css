@@ -1,0 +1,171 @@
+.date {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.desc {
+  overflow-wrap: anywhere;
+}
+
+.unbalancedRow {
+  color: var(--danger);
+}
+
+.detail {
+  padding: var(--space-3) var(--space-6);
+  background: var(--bg-inset);
+}
+
+.posting {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-6);
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+}
+
+.postingAccount {
+  overflow-wrap: anywhere;
+}
+
+.postingAmount {
+  white-space: nowrap;
+}
+
+.inferred {
+  color: var(--text-muted);
+}
+
+.tree {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--text-3);
+}
+
+.summary {
+  cursor: pointer;
+}
+
+.nested {
+  margin-left: var(--space-6);
+}
+
+.leaf {
+  padding-left: var(--space-5);
+}
+
+.accountRow {
+  display: inline-flex;
+  width: calc(100% - var(--space-5));
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding: var(--space-1) 0;
+}
+
+.accountName {
+  overflow-wrap: anywhere;
+}
+
+.accountBalance {
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  text-align: right;
+}
+
+.months {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-5);
+}
+
+.legend {
+  display: flex;
+  gap: var(--space-6);
+  margin-bottom: var(--space-5);
+  font-size: var(--text-2);
+}
+
+.keyIncome::before,
+.keyExpense::before {
+  content: '';
+  display: inline-block;
+  width: var(--space-4);
+  height: var(--space-4);
+  margin-right: var(--space-3);
+  border-radius: var(--radius-1);
+}
+
+.keyIncome::before {
+  background: var(--success);
+}
+
+.keyExpense::before {
+  background: var(--danger);
+}
+
+.month {
+  display: grid;
+  grid-template-columns: 5em 1fr 7em;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: var(--text-2);
+}
+
+.monthLabel {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.barRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.income {
+  display: block;
+  height: var(--space-4);
+  min-width: var(--space-1);
+  border-radius: var(--radius-1);
+  background: var(--success);
+}
+
+.expense {
+  display: block;
+  height: var(--space-4);
+  min-width: var(--space-1);
+  border-radius: var(--radius-1);
+  background: var(--danger);
+}
+
+.value {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.net {
+  text-align: right;
+  font-family: var(--font-mono);
+}
+
+.loss {
+  color: var(--danger);
+}
+
+.source {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  white-space: pre;
+}

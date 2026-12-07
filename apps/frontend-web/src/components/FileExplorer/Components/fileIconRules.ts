@@ -209,6 +209,14 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: Box, tint: 'cad', kinds: ['cad3d', 'openFoam'] },
     { icon: FileJson, tint: 'config', kinds: ['vegaSpec'] },
     { icon: FileText, tint: 'plainText', kinds: ['typst', 'hwp', 'chm', 'd2'] },
+    // W3b: small formats.
+    { icon: FileText, tint: 'plainText', kinds: ['script'] },
+    { icon: Workflow, tint: 'drawio', kinds: ['twine'] },
+    { icon: FileSpreadsheet, tint: 'spreadsheet', kinds: ['ledger', 'scSheet'] },
+    { icon: FileCode, tint: 'otherCode', kinds: ['idl'] },
+    { icon: FileJson, tint: 'config', kinds: ['protoWire'] },
+    { icon: Gamepad2, tint: 'rom', kinds: ['minecraftPack'] },
+    { icon: FileImage, tint: 'image', kinds: ['seamly', 'jbig2'] },
     // Text that is more than prose, then prose.
     { icon: Captions, tint: 'subtitle', kinds: ['subtitle'] },
     { icon: FileJson, tint: 'config', kinds: ['plist', 'har', 'unity', 'ui'] },

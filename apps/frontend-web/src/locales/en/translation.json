@@ -2390,7 +2390,9 @@
                 "dataset": "Dataset",
                 "modified": "Modified",
                 "bits": "Bits",
-                "stripes": "Stripes"
+                "stripes": "Stripes",
+                "blockSize": "Block size",
+                "nextBlock": "Next free block"
             },
             "warn": {
                 "memoMissing": "The memo file (.fpt / .dbt) is not next to the table, so memo columns are empty",
@@ -2425,7 +2427,8 @@
                 "notStruct": "The ORC root is not a table of columns",
                 "unsupportedCodec": "Unsupported ORC compression",
                 "codecLzo": "LZO compression cannot be read",
-                "badLz4": "The LZ4 data is damaged"
+                "badLz4": "The LZ4 data is damaged",
+                "notMemo": "Not a dBase / FoxPro memo file"
             },
             "binaryJson": {
                 "tree": "Tree",
@@ -2940,7 +2943,13 @@
                     "byteOrder": "Byte order",
                     "bands": "Bands",
                     "noData": "No-data value",
-                    "missingCells": "Missing cells"
+                    "missingCells": "Missing cells",
+                    "name": "Name",
+                    "referenceSystem": "Reference system",
+                    "zone": "Zone",
+                    "groundUnit": "Ground unit",
+                    "elevationUnit": "Elevation unit",
+                    "profiles": "Profiles"
                 }
             }
         },
@@ -3004,7 +3013,8 @@
                 "notGcda": "Not a gcda file",
                 "notEvt": "Not a legacy Windows event log",
                 "notTfplan": "Not a Terraform plan file",
-                "jfrNoStacks": "No event in this recording carries a stack trace"
+                "jfrNoStacks": "No event in this recording carries a stack trace",
+                "notGcno": "Not a gcno file"
             },
             "note": {
                 "samplesCut": "Only the first samples were read",
@@ -3019,7 +3029,8 @@
                 "headOnly": "The file is large; only its beginning was read",
                 "perfNoSymbols": "The file holds no symbols: code is shown as module and offset",
                 "perfFirstEvent": "The file records more than one event; the first one's samples are shown",
-                "gcdaNeedsGcno": "File names and line numbers are in the .gcno written at compile time; this lists the counters per function"
+                "gcdaNeedsGcno": "File names and line numbers are in the .gcno written at compile time; this lists the counters per function",
+                "gcnoPartial": "The file could not be read to the end; the functions read so far are shown"
             },
             "format": {
                 "cyclonedx": "CycloneDX SBOM",
@@ -3040,7 +3051,8 @@
                 "tap": "TAP",
                 "gcda": "GCC coverage counters (gcda)",
                 "evt": "Windows event log (legacy .evt)",
-                "tfplan": "Terraform plan"
+                "tfplan": "Terraform plan",
+                "gcno": "GCC coverage notes (gcno)"
             },
             "status": {
                 "pass": "Passed",
@@ -3075,7 +3087,8 @@
                 "constructors": "Constructors",
                 "changes": "Changes",
                 "drift": "Drift",
-                "variables": "Variables"
+                "variables": "Variables",
+                "sourceLines": "Source lines"
             },
             "sum": {
                 "samples": "Samples",
@@ -3151,7 +3164,9 @@
                 "backend": "Backend",
                 "targets": "Targets",
                 "checks": "Checks",
-                "errored": "Errored"
+                "errored": "Errored",
+                "blocks": "Blocks",
+                "cwd": "Working directory"
             },
             "col": {
                 "name": "Name",
@@ -3227,7 +3242,11 @@
                 "counters": "Counters",
                 "executed": "Executed",
                 "maxCount": "Max count",
-                "reason": "Reason"
+                "reason": "Reason",
+                "blocks": "Blocks",
+                "arcs": "Arcs",
+                "lineCount": "Lines",
+                "block": "Block"
             }
         },
         "hobbyData": {
@@ -4642,7 +4661,8 @@
                 "hcaKeyUsed": "Decoded with the key entered",
                 "hcaWrongKey": "The key entered does not decode this HCA",
                 "wwiseVorbisRebuilt": "The Wwise Vorbis stream was rebuilt as standard Ogg Vorbis",
-                "wwiseNotDecoded": "This Wwise codec is not decoded"
+                "wwiseNotDecoded": "This Wwise codec is not decoded",
+                "fsbNotDecoded": "Sounds in formats that cannot be played here (Vorbis, MPEG, GC ADPCM and others) are listed only"
             },
             "k": {
                 "name": "Name",
@@ -4693,7 +4713,10 @@
                 "objects": "Objects",
                 "unit": "Unit",
                 "form": "Form",
-                "author": "Author"
+                "author": "Author",
+                "fsbVersion": "FSB version",
+                "sounds": "Sounds",
+                "dataSize": "Data size"
             },
             "featureMap": "Features (x: frame, y: dimension)",
             "analysisChannel": "Analyse channel",
@@ -5273,7 +5296,8 @@
                 "motions": "Motions",
                 "duration": "Duration",
                 "loop": "Loop",
-                "curves": "Curves"
+                "curves": "Curves",
+                "tokens": "Tokens"
             },
             "note": {
                 "cutShort": "The file is large; only the first part is listed",
@@ -5292,7 +5316,9 @@
                 "dependencies": "Packages it uses",
                 "expressions": "Expressions",
                 "hitAreas": "Hit areas",
-                "groups": "Groups"
+                "groups": "Groups",
+                "usdSections": "Sections",
+                "usdTokens": "Tokens (names, attributes, paths)"
             },
             "tree": {
                 "alembicObjects": "Object hierarchy",
@@ -6598,6 +6624,197 @@
                 "raster": "A raster field: rows are not read.",
                 "tooManyPoints": "A shape has too many points.",
                 "fieldSection": "The field definitions could not be read."
+            }
+        },
+        "smallFormats": {
+            "source": "Source",
+            "truncated": "The file is large; only its beginning was read",
+            "more": "Show {{n}} more",
+            "rowsShown": "Showing {{shown}} of {{total}}",
+            "script": {
+                "summary": "{{scenes}} scenes · {{characters}} characters · about {{pages}} pages",
+                "tabs": {
+                    "layout": "Script",
+                    "characters": "Characters",
+                    "scenes": "Scenes"
+                },
+                "col": {
+                    "name": "Character",
+                    "blocks": "Speeches",
+                    "words": "Words",
+                    "scene": "Heading"
+                },
+                "err": {
+                    "notFdx": "Not a Final Draft document",
+                    "noScript": "No script found",
+                    "notZip": "Cannot read it as a zip",
+                    "generic": "Could not read the file"
+                }
+            },
+            "twine": {
+                "summary": "{{passages}} passages · {{links}} links",
+                "tabs": {
+                    "passages": "Passages",
+                    "map": "Story map"
+                },
+                "problems": "{{broken}} broken links · {{unreachable}} passages not reachable from the start ({{start}})",
+                "filter": "Filter by name or tag",
+                "col": {
+                    "name": "Name",
+                    "tags": "Tags",
+                    "words": "Words",
+                    "out": "Out",
+                    "in": "In"
+                },
+                "pick": "Pick a passage to read it",
+                "mapCapped": "The map shows the first {{n}} passages (of {{total}})",
+                "err": {
+                    "noPassages": "No passages"
+                }
+            },
+            "ledger": {
+                "summary": "{{transactions}} transactions · {{accounts}} accounts",
+                "tabs": {
+                    "transactions": "Transactions",
+                    "accounts": "Accounts",
+                    "months": "By month"
+                },
+                "unbalanced": "{{n}} transactions do not balance",
+                "filter": "Filter by description or account",
+                "col": {
+                    "date": "Date",
+                    "description": "Description",
+                    "postings": "Postings"
+                },
+                "noMonths": "No income or expense accounts (Income / Expenses)",
+                "income": "Income",
+                "expense": "Expenses",
+                "err": {
+                    "noTransactions": "No transactions"
+                }
+            },
+            "idl": {
+                "language": {
+                    "proto": "Protocol Buffers",
+                    "thrift": "Thrift",
+                    "fbs": "FlatBuffers",
+                    "avro": "Avro schema"
+                },
+                "summary": "{{n}} definitions",
+                "tabs": {
+                    "structure": "Structure"
+                },
+                "col": {
+                    "name": "Name",
+                    "type": "Type",
+                    "label": "Label",
+                    "extra": "Notes"
+                },
+                "empty": "No definitions",
+                "err": {
+                    "noDefinitions": "No definitions found",
+                    "notJson": "Cannot read it as JSON",
+                    "tooDeep": "Nested too deeply"
+                }
+            },
+            "wire": {
+                "summary": "{{n}} fields",
+                "guess": "Read without a schema. Which values are nested messages, strings or packed numbers is a guess",
+                "tabs": {
+                    "tree": "Tree",
+                    "text": "Text"
+                },
+                "err": {
+                    "empty": "Empty file",
+                    "notProtobuf": "Cannot read it as Protocol Buffers"
+                }
+            },
+            "minecraft": {
+                "kind": {
+                    "world": "World",
+                    "pack": "Pack",
+                    "addon": "Add-on"
+                },
+                "files": "{{n}} files",
+                "worldIcon": "World icon",
+                "version": "Version",
+                "minEngine": "Minimum engine",
+                "authors": "Authors",
+                "module": "Module",
+                "dependency": "Dependency",
+                "contents": "Contents",
+                "err": {
+                    "tooBig": "The file is too large",
+                    "notZip": "Cannot read it as a zip",
+                    "noManifest": "No manifest.json found"
+                }
+            },
+            "sc": {
+                "summary": "{{cells}} cells · {{formulas}} formulas",
+                "tabs": {
+                    "grid": "Grid",
+                    "formulas": "Formulas"
+                },
+                "capped": "The grid shows up to {{rows}} rows × {{cols}} columns",
+                "col": {
+                    "cell": "Cell",
+                    "formula": "Formula",
+                    "value": "Value"
+                },
+                "err": {
+                    "noCells": "No cells"
+                }
+            },
+            "seamly": {
+                "nothing": "Nothing to draw yet. Enter values for the measurements on the right",
+                "drawingLabel": "Pattern drawing",
+                "drawn": "Drawing {{drawn}} of {{total}} points",
+                "tabs": {
+                    "drawing": "Drawing",
+                    "points": "Points",
+                    "increments": "Increments",
+                    "measurements": "Measurements"
+                },
+                "patternSummary": "{{points}} points · unit {{unit}}",
+                "measurementsSummary": "{{n}} measurements · unit {{unit}}",
+                "variables": "Measurements (values)",
+                "measurementsFile": "Measurement file: {{file}}",
+                "col": {
+                    "name": "Name",
+                    "type": "Type",
+                    "length": "Length",
+                    "angle": "Angle",
+                    "position": "Position",
+                    "formula": "Formula",
+                    "description": "Description",
+                    "fullName": "Full name",
+                    "value": "Value"
+                },
+                "err": {
+                    "notXml": "Cannot read it as XML",
+                    "notSeamly": "Not a Seamly2D / Valentina file",
+                    "noMeasurements": "No measurements",
+                    "noPoints": "No points"
+                }
+            },
+            "jbig2": {
+                "summary": "{{pages}} pages · {{segments}} segments",
+                "downloadPdf": "Save as PDF",
+                "noViewer": "This device has no built-in PDF viewer. Save it as a PDF and open that",
+                "col": {
+                    "page": "Page",
+                    "size": "Size",
+                    "resolution": "Resolution",
+                    "segment": "Segment",
+                    "bytes": "Size"
+                },
+                "err": {
+                    "notJbig2": "Not a JBIG2 file",
+                    "truncated": "The file ends early",
+                    "badSegment": "A segment header is damaged",
+                    "noSegments": "No segments",
+                    "noPage": "No page information"
+                }
             }
         }
     },

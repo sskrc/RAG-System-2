@@ -1,6 +1,9 @@
 # 未対応形式のプレビュー: 残り (2026-12-05)
 
 `preview-format-candidates-2026-12-05.md` (done) から分けた残り。元の一覧は `preview-format-candidates.md` (docs/ 直下)。
+
+12-07: 全部の行が済むか利用者の操作へ移った。残りのコードの作業は `preview-format-candidates-remaining-2026-12-07.md` に分けた。
+
 実現性「高」で依存の要らない 21 束は取り込み済み。ここに残すのは、コードの作業が要るものだけ
 (画面と本物のファイルでの確認は user-actions の U33〜U35)。R1・R3・R5 の束は plan の `preview-format-candidates-r3-2026-12-05.md`。行わないと決めるのは利用者で、ここでは決めない。
 

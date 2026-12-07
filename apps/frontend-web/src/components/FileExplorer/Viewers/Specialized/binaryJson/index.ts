@@ -6,11 +6,15 @@ import { readBson } from './bson';
 import { readCbor } from './cbor';
 import { readMsgpack } from './msgpack';
 import { readUbjson } from './ubjson';
+import { readIon } from './ion';
+import { readSmile } from './smile';
+import { readFlexbuffers } from './flexbuffers';
 
-export type BinaryJsonFormat = 'msgpack' | 'cbor' | 'bson' | 'ubjson';
+export type BinaryJsonFormat = 'msgpack' | 'cbor' | 'bson' | 'ubjson' | 'ion' | 'smile' | 'flexbuffers';
 
 const BY_EXTENSION: Record<string, BinaryJsonFormat> = {
     msgpack: 'msgpack', cbor: 'cbor', bson: 'bson', ubj: 'ubjson', ubjson: 'ubjson',
+    ion: 'ion', smile: 'smile', flexbuffers: 'flexbuffers',
 };
 
 export function binaryJsonFormatOf(filename: string): BinaryJsonFormat | null {
@@ -49,6 +53,9 @@ export function decodeBinaryJson(format: BinaryJsonFormat, bytes: Uint8Array): B
             const value = readBson(bytes);
             return { value, count: Array.isArray(value) ? value.length : 1, damaged: false };
         }
+        case 'ion': return readIon(bytes);
+        case 'smile': return readSmile(bytes);
+        case 'flexbuffers': return { value: readFlexbuffers(bytes), count: 1, damaged: false };
         default: return { value: readUbjson(bytes), count: 1, damaged: false };
     }
 }

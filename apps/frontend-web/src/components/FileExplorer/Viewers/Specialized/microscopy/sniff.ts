@@ -13,7 +13,7 @@ export function looksLikeFoct(head: Uint8Array): boolean {
     return head.length >= 7 && head[0] === 0x46 && head[1] === 0x4f && head[2] === 0x43 && head[3] === 0x54;
 }
 
-/** A classic TIFF or BigTIFF header (`.scn` is also a Godot scene). */
+/** A classic TIFF or BigTIFF header (`.scn` is also a Godot scene, `.bif` a Bayesian-network text). */
 function looksLikeTiff(head: Uint8Array): boolean {
     return head.length >= 8 && ((head[0] === 0x49 && head[1] === 0x49 && (head[2] === 42 || head[2] === 43) && head[3] === 0) || (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0 && (head[3] === 42 || head[3] === 43)));
 }
@@ -29,7 +29,7 @@ export function sniffMicroscopy(head: Uint8Array, filename: string): boolean {
     const ext = filename.slice(filename.lastIndexOf('.') + 1).toLowerCase();
     if (ext === 'lif') return looksLikeLif(head);
     if (ext === 'fda' || ext === 'fds') return looksLikeFoct(head);
-    if (ext === 'scn') return looksLikeTiff(head);
+    if (ext === 'scn' || ext === 'bif') return looksLikeTiff(head);
     if (ext === 'oif') return looksLikeOif(head);
     return true;
 }

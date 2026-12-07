@@ -48,8 +48,8 @@ export function parseDocument(bytes: Uint8Array, filename: string): ParsedDoc {
     const ext = filename.slice(filename.lastIndexOf('.') + 1).toLowerCase();
     const binary = BINARY_PARSERS[ext];
     if (binary) return { doc: binary(bytes), raw: null };
-    // `.1` to `.9` are man sections, but the extensions are shared: the head decides.
-    const parse = TEXT_PARSERS[ext] ?? (/^[1-9]$/.test(ext) && looksLikeManPage(bytes) ? parseMan : null);
+    // `.1` to `.9` and `.mdoc` are man pages, but the extensions are shared: the head decides.
+    const parse = TEXT_PARSERS[ext] ?? (/^(?:[1-9]|mdoc)$/.test(ext) && looksLikeManPage(bytes) ? parseMan : null);
     if (!parse) throw new Error('format');
     const raw = decodeText(bytes);
     if (!raw.trim()) throw new Error('empty');

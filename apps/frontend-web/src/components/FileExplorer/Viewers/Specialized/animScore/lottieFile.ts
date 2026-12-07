@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync, type Unzipped } from 'fflate';
+import { gunzipSync, strFromU8, unzipSync, type Unzipped } from 'fflate';
 
 export interface LottieInfo {
     width: number;
@@ -133,8 +133,21 @@ function readDotLottie(bytes: Uint8Array): LottieAnimation[] {
     return out;
 }
 
-/** The animations in a `.json` (one) or a `.lottie` file. Throws `LottieError` whose message says why not. */
+/** A Telegram sticker (`.tgs`) is a Lottie JSON under gzip; the gzip trailer's own size says what it unpacks to, so a bomb is refused before it is inflated. */
+function gunzipSticker(bytes: Uint8Array): Uint8Array {
+    if (bytes.length < 18) throw new LottieError('shape');
+    const size = new DataView(bytes.buffer, bytes.byteOffset + bytes.length - 4, 4).getUint32(0, true);
+    if (size > MAX_UNZIPPED_BYTES) throw new LottieError('large');
+    try {
+        return gunzipSync(bytes);
+    } catch {
+        throw new LottieError('shape');
+    }
+}
+
+/** The animations in a `.json` (one), a `.tgs` (gzip, told by its 1f 8b head) or a `.lottie` file. Throws `LottieError` whose message says why not. */
 export function readLottie(bytes: Uint8Array, dotLottie: boolean): LottieAnimation[] {
     if (dotLottie) return readDotLottie(bytes);
-    return [parseAnimation('', new TextDecoder('utf-8').decode(bytes))];
+    const json = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSticker(bytes) : bytes;
+    return [parseAnimation('', new TextDecoder('utf-8').decode(json))];
 }

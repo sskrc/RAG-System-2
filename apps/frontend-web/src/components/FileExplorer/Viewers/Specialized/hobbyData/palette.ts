@@ -56,7 +56,17 @@ const HUS_CHART: ReadonlyArray<string | null> = [
     '#ff9c5a', '#ff52b5', '#ffc6de', '#523100', '#b5a584',
 ];
 
-export const CHARTS = { pec: PEC_CHART, jef: JEF_CHART, sew: SEW_CHART, hus: HUS_CHART } as const;
+/** Husqvarna Viking SHV: the machine's 43-colour chart, in file order (unused codes are black). */
+const SHV_CHART: ReadonlyArray<string | null> = [
+    '#000000', '#0000ff', '#33cc66', '#ff0000', '#ff00ff', '#ffff00', '#7f7f7f', '#339aff',
+    '#00ff00', '#ff7f00', '#ffa0b4', '#994b00', '#ffffff', '#000000', '#000000', '#000000',
+    '#000000', '#000000', '#000000', '#ff7f7f', '#ff7fff', '#ffff99', '#c0c0c0', '#000000',
+    '#000000', '#ffa541', '#ffcccc', '#af5a0a', '#000000', '#000000', '#000000', '#000000',
+    '#000000', '#00007f', '#007f00', '#7f0000', '#7f007f', '#c8c800', '#3c3c3c', '#000000',
+    '#000000', '#e83f00', '#ff667a',
+];
+
+export const CHARTS = { pec: PEC_CHART, jef: JEF_CHART, sew: SEW_CHART, hus: HUS_CHART, shv: SHV_CHART } as const;
 
 /** Used for formats without colours: each colour change moves to the next. */
 export const DEFAULT_THREADS: ReadonlyArray<string> = [

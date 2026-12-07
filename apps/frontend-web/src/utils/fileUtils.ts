@@ -415,6 +415,15 @@ export const isDevArtifactFile = (name: string) => hasKind(name, 'devArtifact');
 export const isDataTableFile = (name: string) => hasKind(name, 'dataTable');
 
 export const isBinaryJsonFile = (name: string) => hasKind(name, 'binaryJson');
+export const isScriptFile = (name: string) => hasKind(name, 'script');
+export const isTwineFile = (name: string) => hasKind(name, 'twine');
+export const isLedgerFile = (name: string) => hasKind(name, 'ledger');
+export const isIdlFile = (name: string) => hasKind(name, 'idl');
+export const isProtoWireFile = (name: string) => hasKind(name, 'protoWire');
+export const isMinecraftPackFile = (name: string) => hasKind(name, 'minecraftPack');
+export const isScSheetFile = (name: string) => hasKind(name, 'scSheet');
+export const isSeamlyFile = (name: string) => hasKind(name, 'seamly');
+export const isJbig2File = (name: string) => hasKind(name, 'jbig2');
 
 export const isTableauFile = (name: string) => hasKind(name, 'tableau');
 

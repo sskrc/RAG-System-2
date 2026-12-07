@@ -6,6 +6,7 @@ import { parseGraphql, parseOpenApiLike } from './apiSchema';
 import { parseTfstate } from './tfstate';
 import { parseEvtx } from './evtx';
 import { parseGcda } from './gcda';
+import { parseGcno } from './gcno';
 import { parseEvt } from './evt';
 import { parseTfplan } from './tfplan';
 import { parseBytecode } from './bytecode';
@@ -21,6 +22,7 @@ export function parseDevArtifact(bytes: Uint8Array, filename: string, truncated:
     if (name.endsWith('.evt')) return parseEvt(bytes);
     if (name.endsWith('.tfplan')) return parseTfplan(bytes);
     if (name.endsWith('.gcda')) return parseGcda(bytes);
+    if (name.endsWith('.gcno')) return parseGcno(bytes);
     if (/\.(pyc|pyo|luac|beam)$/.test(name)) return parseBytecode(bytes, name);
     // A JSON text cut off in the middle cannot be read.
     if (truncated) throw new FormatError('tooBig');

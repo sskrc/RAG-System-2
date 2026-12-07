@@ -74,6 +74,7 @@ describe('iframe sandboxing', () => {
             'components/FileExplorer/Viewers/Image/EmbeddedImagePreview.tsx',
             'components/FileExplorer/Viewers/Specialized/AiPdfPreview.tsx',
             'components/FileExplorer/Viewers/Specialized/DocumentPreview.tsx',
+            'components/FileExplorer/Viewers/Specialized/Jbig2Preview.tsx',
             'components/FileExplorer/Viewers/Specialized/PdfPreview.tsx',
             'components/FileExplorer/Viewers/Specialized/ScratchPreview.tsx',
             'components/FileExplorer/Viewers/Specialized/VensimPreview.tsx',

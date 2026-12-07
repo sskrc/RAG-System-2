@@ -35,12 +35,19 @@ const looksLikeSerialized = (h: Uint8Array): boolean => {
     return version >= 22 ? h[16] <= 1 && d.getUint32(20) > 0 : d.getUint32(0) > 0 && d.getUint32(0) < d.getUint32(12) && d.getUint32(4) >= d.getUint32(12) && h[16] <= 1;
 };
 
+const looksLikeColeco = (h: Uint8Array): boolean => h.length >= 0x24 && ((h[0] === 0xaa && h[1] === 0x55) || (h[0] === 0x55 && h[1] === 0xaa)) && h[0x0b] >= 0x80 && h[0x0b] < 0xa0;
+const looksLikeKickstart = (h: Uint8Array): boolean => h.length >= 16 && h[2] === 0x4e && h[3] === 0xf9 && h[0] === 0x11 && (h[1] === 0x11 || h[1] === 0x14);
+/** An MSX cartridge: AB (or CD) with the INIT / STATEMENT / DEVICE / TEXT words after it, at the start of the file or of its second 16 KB page. */
+const looksLikeMsx = (h: Uint8Array): boolean => [0, 0x4000].some((at) => h.length >= at + 10 && ((h[at] === 0x41 && h[at + 1] === 0x42) || (h[at] === 0x43 && h[at + 1] === 0x44))
+    && [2, 4, 6, 8].every((n) => { const v = h[at + n] | (h[at + n + 1] << 8); return v === 0 || (v >= 0x4000 && v < 0xc000); }));
+
 /** Extensions of the row that are taken without a look: JSON, and scripts that are plain text. */
 const UNSEEN = new Set(['uproject', 'uplugin', 'ks', 'tjs', 'rpy']);
 
 export const GAME_DATA_SNIFF_EXTENSIONS = [
     'uasset', 'umap', 'unitypackage', 'unity3d', 'assets', 'bundle', 'ab', 'rpgmvp', 'png_', 'rvdata2', 'rvdata', 'rxdata', 'lmu', 'ldb', 'lmt', 'xp3', 'rpa', 'nsa', 'sar',
     'nds', '3ds', 'cci', 'cia', 'nsp', 'xci', 'gcm', 'wbfs', 'rvz', 'vb', 'mcr', 'mcd', 'gci', 'vmp', 'ps2', 'srm', 'sram', 'sav', 'xtc',
+    'a78', 'lnx', 'col', 'vec', 'rom',
 ] as const;
 
 /** `.3ds` must be asked before the 3D row, `.sav` and `.xtc` are refused to SPSS and GROMACS by their own marks. */
@@ -77,6 +84,11 @@ export function sniffGameData(head: Uint8Array, filename: string): boolean {
         case 'srm': case 'sram': return headLooksBinary(head);
         case 'sav': return !magic(head, '$FL') && headLooksBinary(head);
         case 'xtc': return looksLikeXtrackcad(head);
+        case 'a78': return magic(head, 'ATARI7800', 1);
+        case 'lnx': return magic(head, 'LYNX');
+        case 'col': return looksLikeColeco(head);
+        case 'vec': return magic(head, 'g GCE');
+        case 'rom': return looksLikeKickstart(head) || looksLikeMsx(head);
         default: return true;
     }
 }

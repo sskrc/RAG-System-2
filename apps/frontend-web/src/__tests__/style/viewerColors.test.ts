@@ -107,6 +107,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/metafile/palette.ts']: 'the white paper a Windows metafile is replayed on, and the default pen and stock-brush colours (fixed GDI colours)',
     [VIEWERS + 'Specialized/icc/palette.ts']: 'tone-curve and primary R / G / B line colours (the channel itself is the colour)',
     [VIEWERS + 'Specialized/chemDraw/palette.ts']: 'structure-formula hetero-atom label colours (CPK as mid tones that read on both themes)',
+    [VIEWERS + 'Specialized/twine/palette.ts']: 'Graphviz fills, outlines and arrows of the passage-branch figure (light fills with dark ink so it reads on both themes; start, unreachable and broken-link marks)',
     [VIEWERS + 'Specialized/sciData/palette.ts']: 'Graphviz fills for reaction boxes and event vertices',
     [VIEWERS + 'Specialized/embedded/palette.ts']: 'robot 3D scene: link-shape hues for links without a colour, and the selected-link glow (fixed, on STAGE.ground)',
     [VIEWERS + 'Specialized/chartScore/palette.ts']: 'rhythm-chart lanes, notes, go-go bands, bar lines and piano-roll voice colours (drawn data on a fixed dark STAGE.ground)',

@@ -14,7 +14,7 @@ export const layerKindOf = (filename: string): LayerKind | null => {
     if (ext === 'pmtiles') return 'pmtiles';
     if (ext === 'mbtiles') return 'mbtiles';
     if (ext === 'mvt' || ext === 'pbf') return 'mvt';
-    if (ext === 'tif' || ext === 'tiff') return 'geotiff';
+    if (ext === 'tif' || ext === 'tiff' || ext === 'geotiff' || ext === 'cog') return 'geotiff';
     return null;
 };
 

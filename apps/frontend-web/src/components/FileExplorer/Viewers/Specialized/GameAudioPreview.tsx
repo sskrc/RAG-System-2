@@ -11,14 +11,15 @@ import { fmtSeconds, type DecodedAudio, type FeatureMatrix, type RawOptions } fr
 import { decodeNintendoStream } from './audioExtra/nintendo';
 import { decodeAdxFile, describeAcb, describeAwb, describeHca, parseHcaKey } from './audioExtra/cri';
 import { describeBnk, describeWem } from './audioExtra/wwise';
+import { describeFsb } from './audioExtra/fsb';
 import { decodeResearchAudio } from './audioExtra/research';
 import { heatColor } from './audioExtra/palette';
 import type { PcmClip } from './audioExtra/pcm';
 import styles from './GameAudioPreview.module.css';
 
 // Audio that the browser cannot play on its own, decoded here to PCM: Nintendo streams (BRSTM,
-// BCSTM, BFSTM), CRI ADX, Wwise wem, and the research formats (SPHERE, IRCAM, PARIS, PVF, AVR,
-// SD2, HTK), and CRI HCA (a keyed one asks for its key). Containers (AWB, ACB, BNK) list what they
+// BCSTM, BFSTM), CRI ADX, Wwise wem, FMOD fsb, and the research formats (SPHERE, IRCAM, PARIS, PVF, AVR,
+// SD2, HTK), and CRI HCA (a keyed one asks for its key). Containers (AWB, ACB, BNK, FSB) list what they
 // hold and play what this can decode; HTK parameter files are drawn as a heat map.
 
 interface GameAudioPreviewProps {
@@ -40,6 +41,7 @@ function decodeByExt(bytes: Uint8Array, ext: string, raw: RawOptions): DecodedAu
         case 'acb': return describeAcb(bytes, parseHcaKey(raw.hcaKey));
         case 'wem': return describeWem(bytes);
         case 'bnk': return describeBnk(bytes);
+        case 'fsb': return describeFsb(bytes);
         default: return decodeResearchAudio(bytes, ext, raw);
     }
 }

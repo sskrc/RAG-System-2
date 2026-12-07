@@ -27,7 +27,7 @@ const BY_EXTENSION: Record<string, Decoder> = {
     sgi: decodeSgi, rgb: decodeSgi, rgba: decodeSgi, bw: decodeSgi,
     ras: decodeRas, sun: decodeRas,
     pict: decodePict, pct: decodePict,
-    iff: decodeIff,
+    iff: decodeIff, ilbm: decodeIff, lbm: decodeIff,
     pi: decodePi, mag: decodeMag, mki: decodeMaki, pic: decodeJapanese, q0: decodeJapanese, q4: decodeJapanese,
     farbfeld: decodeFarbfeld, ff: decodeFarbfeld,
     pfm: decodePfm, cin: decodeCineon, dpx: decodeDpx,

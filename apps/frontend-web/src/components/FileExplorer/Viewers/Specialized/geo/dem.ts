@@ -23,7 +23,7 @@ export interface DemGrid {
 
 const MAX_CELLS = 40_000_000;
 
-const finish = (partial: Omit<DemGrid, 'min' | 'max' | 'voids'>): DemGrid => {
+export const finish = (partial: Omit<DemGrid, 'min' | 'max' | 'voids'>): DemGrid => {
     let min = Infinity;
     let max = -Infinity;
     let voids = 0;
@@ -37,7 +37,7 @@ const finish = (partial: Omit<DemGrid, 'min' | 'max' | 'voids'>): DemGrid => {
     return { ...partial, min: Number.isFinite(min) ? min : 0, max: Number.isFinite(max) ? max : 0, voids };
 };
 
-const degreeCells = (extent: { west: number; south: number; east: number; north: number }, w: number, h: number) => {
+export const degreeCells = (extent: { west: number; south: number; east: number; north: number }, w: number, h: number) => {
     const midLat = (extent.north + extent.south) / 2;
     return {
         cellX: ((extent.east - extent.west) / w) * 111_320 * Math.cos((midLat * Math.PI) / 180),

@@ -1,0 +1,36 @@
+.pane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-size: var(--text-2);
+}
+
+.leaf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.branchHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+}
+
+.wire {
+  font-size: var(--text-1);
+}
+
+.more {
+  display: block;
+  padding: var(--space-2) var(--space-6);
+}
+
+.text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

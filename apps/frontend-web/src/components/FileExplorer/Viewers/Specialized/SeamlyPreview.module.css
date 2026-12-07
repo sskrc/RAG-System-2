@@ -1,0 +1,107 @@
+.split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.stageBody {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.stage {
+  flex: 1 1 0;
+}
+
+.content {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform-origin: center;
+}
+
+.paper {
+  display: block;
+}
+
+.controls {
+  z-index: 10;
+}
+
+.line {
+  stroke: var(--text-secondary);
+  stroke-width: 1;
+}
+
+.dashed {
+  stroke-dasharray: 5 4;
+}
+
+.faint {
+  stroke: var(--text-muted);
+  stroke-width: 0.6;
+}
+
+.curve {
+  fill: none;
+  stroke: var(--accent-primary);
+  stroke-width: 1.4;
+}
+
+.dot {
+  fill: var(--text-primary);
+}
+
+.label {
+  fill: var(--text-secondary);
+  font-size: var(--text-1);
+}
+
+.variables {
+  flex: 0 0 18em;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4) var(--space-5);
+  border-left: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.variablesTitle {
+  font-weight: var(--weight-semibold);
+}
+
+.variable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--text-2);
+}
+
+.variableName {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.desc {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.source {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  white-space: pre;
+}

@@ -1,4 +1,5 @@
-import { MAX_TRIANGLES, type Cad3dGroup, type Cad3dMesh, type Cad3dModel } from './types';
+import { unzipSync } from 'fflate';
+import { MAX_FILE_BYTES, MAX_TRIANGLES, type Cad3dGroup, type Cad3dMesh, type Cad3dModel } from './types';
 
 // IFC (STEP text): web-ifc (WASM, from /libs/web-ifc/, single thread so no
 // cross-origin isolation is needed) meshes the elements; the spatial
@@ -14,7 +15,30 @@ interface Node { expressID: number; type: string; children?: Node[] }
 interface Acc { pos: number[]; nor: number[]; col: number[]; idx: number[] }
 const newAcc = (): Acc => ({ pos: [], nor: [], col: [], idx: [] });
 
-export async function readIfc(bytes: Uint8Array): Promise<Cad3dModel> {
+/** `.ifczip` is a zip around one `.ifc`; only that entry is inflated, and only if it stays under the file limit. */
+function ifcFromZip(bytes: Uint8Array): Uint8Array {
+    let found: Uint8Array | undefined;
+    let taken = false;
+    let tooLarge = false;
+    try {
+        const files = unzipSync(bytes, {
+            filter: (file) => {
+                if (!/\.ifc$/i.test(file.name) || taken) return false;
+                if (file.originalSize > MAX_FILE_BYTES) { tooLarge = true; return false; }
+                taken = true;
+                return true;
+            },
+        });
+        found = Object.values(files)[0];
+    } catch {
+        throw new Error('not an IFC zip');
+    }
+    if (!found) throw new Error(tooLarge ? 'IFC in the zip is too large' : 'no .ifc in the zip');
+    return found;
+}
+
+export async function readIfc(input: Uint8Array): Promise<Cad3dModel> {
+    const bytes = input[0] === 0x50 && input[1] === 0x4b ? ifcFromZip(input) : input;
     const { IfcAPI } = await import('web-ifc');
     const api = new IfcAPI();
     api.SetWasmPath('/libs/web-ifc/', true);

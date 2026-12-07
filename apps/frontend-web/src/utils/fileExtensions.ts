@@ -196,7 +196,7 @@ export const FILE_KIND_EXTENSIONS = {
     motionCapture: ['bvh', 'amc', 'c3d', 'trc', 'mot', 'sto', 'osim'],
     splat: ['splat', 'ksplat', 'spz'],
     docMarkup: ['rst', 'rest', 'org', 'wiki', 'mediawiki', 'textile', 'creole', 'pod', 'man', 'texi', 'texinfo', 'docbook', 'dbk', 'abw', 'zabw', 'hwpx', 'enex'],
-    manSection: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
+    manSection: ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'mdoc'],
     bibliography: ['bib', 'ris', 'enw', 'nbib', 'csl'],
     jsonCanvas: ['canvas'],
     mindMap: ['opml', 'mm', 'xmind', 'smmx', 'mmap'],
@@ -288,7 +288,7 @@ export const FILE_KIND_EXTENSIONS = {
     cae2d: ['jww', 'jwc', 'sfc', 'p21', 'fcm', 'dsn', 'ipc2581', 'cvg', 'rst', 'op2', 'sat', 'sab'],
     // Q6: DCC scenes (DccPreview). `abc` is also an ABC-notation score (`abcScore`): Alembic starts `Ogawa`.
     // `model3.json` and `motion3.json` are compound suffixes, longer than the `json` of text.
-    dcc: ['blend', 'usda', 'abc', 'ma', 'mb', 'hip', 'hiplc', 'hipnc', 'bgeo', 'lwo', 'lws', 'mtlx', 'sbs', 'model3.json', 'motion3.json'],
+    dcc: ['blend', 'usda', 'abc', 'ma', 'mb', 'hip', 'hiplc', 'hipnc', 'bgeo', 'lwo', 'lws', 'mtlx', 'sbs', 'model3.json', 'motion3.json', 'usd', 'usdc'],
     // Q7: the preview image a CAD / design file carries itself (EmbeddedThumbPreview). `pub`, `max`, `fig` and `mxd` are shared and sniffed.
     embeddedThumb: ['max', 'sldprt', 'sldasm', 'slddrw', 'ipt', 'iam', 'idw', 'f3d', 'f3z', 'skp', 'rvt', 'rfa', 'dwg', 'mxd', 'afdesign', 'afphoto', 'afpub', 'fig', 'cdr', 'cmx', 'indd', 'pub', 'graffle', 'fla'],
     // xschem schematic / symbol (text)
@@ -323,7 +323,7 @@ export const FILE_KIND_EXTENSIONS = {
     // Diffusion-MRI streamlines (TrackVis / MRtrix).
     tractography: ['trk', 'tck'],
     // Microscopy images and ophthalmic OCT. `.lif` is also a Life pattern, `.fda` a floppy image and `.fds` a fire simulation input or Famicom disk: the viewer sniffs.
-    microscopy: ['czi', 'lif', 'nd2', 'oib', 'oif', 'e2e', 'fda', 'fds', 'xisf', 'svs', 'ndpi', 'scn', 'lsm'],
+    microscopy: ['czi', 'lif', 'nd2', 'oib', 'oif', 'e2e', 'fda', 'fds', 'xisf', 'svs', 'ndpi', 'scn', 'lsm', 'bif'],
     // Video / audio editing and compositing projects, as a timeline.
     projectTimeline: [
         'prproj', 'fcpxml', 'fcpxmld', 'edl', 'ale', 'otio', 'otioz', 'ymmp', 'kdenlive', 'mlt', 'osp',
@@ -367,20 +367,20 @@ export const FILE_KIND_EXTENSIONS = {
     // `.bw` (bigWig) and `.ase` (Adobe ASEF) are shared; the viewer sniffs.
     retroImage: [
         'qoi', 'pcx', 'sgi', 'rgb', 'rgba', 'bw', 'ras', 'sun', 'pict', 'pct', 'iff', 'pi', 'mag', 'mki',
-        'pic', 'farbfeld', 'ff', 'pfm', 'cin', 'dpx', 'ase', 'aseprite', 'pyxel', 'piskel',
+        'pic', 'farbfeld', 'ff', 'pfm', 'cin', 'dpx', 'ase', 'aseprite', 'pyxel', 'piskel', 'ilbm', 'lbm',
     ],
     // P19b: hobby data. `.mmf` (also Yamaha SMAF), `.cp` and `.recipe` are shared; the viewer sniffs.
     genealogy: ['ged', 'gedcom', 'gedx'],
     timetable: ['oud', 'oud2'],
-    embroidery: ['dst', 'exp', 'jef', 'sew', 'xxx', 'pes', 'pec', 'vp3', 'hus', 'vip'],
+    embroidery: ['dst', 'exp', 'jef', 'sew', 'xxx', 'pes', 'pec', 'vp3', 'hus', 'vip', 'shv'],
     hobbyData: [
         'cook', 'mmf', 'mx2', 'recipe', 'ofx', 'qfx', 'qif', 'mt940', 'camt', 'beancount', 'gnucash',
-        'vcs', 'vnt', 'ldif', 'fold', 'cp', 'oxs',
+        'vcs', 'vnt', 'ldif', 'fold', 'cp', 'oxs', 'cal',
     ],
     // P11: sound banks, game / research audio, impulse responses, phonetic annotations.
     // `.bnk` `.acb` `.awb` `.sph` `.avr` `.paf` `.adx` `.ir` `.ki` `.sdir` `.lab` are shared with other formats; the viewers sniff.
     soundBank: ['sf2', 'sf3', 'sfz', 'dls', 'gig', 'nki', 'nkm', 'exs'],
-    gameAudio: ['brstm', 'bfstm', 'bcstm', 'adx', 'hca', 'acb', 'awb', 'wem', 'bnk', 'sph', 'nist', 'ircam', 'paf', 'pvf', 'htk', 'avr', 'sd2'],
+    gameAudio: ['brstm', 'bfstm', 'bcstm', 'adx', 'hca', 'acb', 'awb', 'wem', 'bnk', 'sph', 'nist', 'ircam', 'paf', 'pvf', 'htk', 'avr', 'sd2', 'fsb'],
     impulseResponse: ['ir', 'sdir', 'ki'],
     phoneticAnnotation: ['textgrid', 'eaf', 'lab'],
     // P18: game assets, retro disks, virtual machines. `.mdl` is shared with vensimModel (source-asset sniffs `IDPO`),
@@ -446,15 +446,15 @@ export const FILE_KIND_EXTENSIONS = {
     // Earth science and GIS. `.nc` / `.cdf` (NetCDF-3), `.las`, `.pts` / `.ptx`, `.mid`, `.tab` and `.qml` are shared: the viewer sniffs.
     earthSci: [
         'nc', 'cdf', 'grib', 'grib2', 'grb', 'grb2', 'bufr', 'las', 'e57', 'pts', 'ptx', 'tab', 'mid',
-        'lyrx', 'aprx', 'qgz', 'qgs', 'qml', 'qlr', 'bsb', 'kap', 'laz',
+        'lyrx', 'aprx', 'qgz', 'qgs', 'qml', 'qlr', 'bsb', 'kap', 'laz', 'nc4',
     ],
     // Drawn on the map (GeoMap's extra path). `.osm`, `.000`, `.xml` (LandXML only) and `.mif` are shared: the viewer sniffs.
     geoEarth: ['osm', 'osm.pbf', 'o5m', 'mif', 's57', 's101', '000', 'landxml', 'xml'],
     // D2c: map tiles, GeoPackage and GeoTIFF (`.tif` / `.tiff` are also images: the sniff takes only a GeoTIFF with GeoKeys; `.pbf` is also OSM data: only a vector tile).
-    geoTiles: ['pmtiles', 'mbtiles', 'mvt', 'pbf', 'gpkg', 'tif', 'tiff'],
+    geoTiles: ['pmtiles', 'mbtiles', 'mvt', 'pbf', 'gpkg', 'tif', 'tiff', 'geotiff', 'cog'],
     // D2c: building models (IFC) and Rhino (3DM).
-    cad3d: ['ifc', '3dm'],
-    demGrid: ['hgt', 'bil', 'flt', 'asc'],
+    cad3d: ['ifc', '3dm', 'ifczip'],
+    demGrid: ['hgt', 'bil', 'flt', 'asc', 'dem'],
     // P17: keys, certificates, configs and rules; `.asc` is shared with demGrid (the viewer sniffs for a PGP armor), `.pub` is not taken.
     secureData: [
         'pfx', 'p12', 'jks', 'keystore', 'bks',
@@ -473,11 +473,11 @@ export const FILE_KIND_EXTENSIONS = {
     testReport: ['junit', 'trx', 'tap'],
     devArtifact: [
         'spdx', 'cdx.json', 'sbom', 'js.map', 'css.map', 'sourcemap', 'openapi', 'swagger', 'asyncapi', 'graphql', 'gql',
-        'tfstate', 'evtx', 'pyc', 'pyo', 'luac', 'beam', 'heapsnapshot', 'tfplan', 'gcda', 'evt',
+        'tfstate', 'evtx', 'pyc', 'pyo', 'luac', 'beam', 'heapsnapshot', 'tfplan', 'gcda', 'evt', 'gcno',
     ],
     // Statistical / columnar data tables. `.sav` is also a game's save file; the viewer sniffs.
-    dataTable: ['avro', 'orc', 'dbf', 'sav', 'zsav', 'por', 'sas7bdat', 'xpt', 'dta', 'arff', 'tsv', 'psv', 'ssv', 'fwf'],
-    binaryJson: ['msgpack', 'cbor', 'bson', 'ubjson', 'ubj'],
+    dataTable: ['avro', 'orc', 'dbf', 'sav', 'zsav', 'por', 'sas7bdat', 'xpt', 'dta', 'arff', 'tsv', 'psv', 'ssv', 'fwf', 'fpt', 'dbt'],
+    binaryJson: ['msgpack', 'cbor', 'bson', 'ubjson', 'ubj', 'ion', 'smile', 'flexbuffers'],
     tableau: ['twb', 'twbx'],
     // Board games and puzzles: chess, go, shogi, mahjong, crosswords.
     boardGame: [
@@ -530,7 +530,7 @@ export const FILE_KIND_EXTENSIONS = {
         'mar',                                         // MXNet Model Archive
     ],
     // P12: chord sheets, rhythm-game charts, score tables, CD+G and captions. `.sm .sus .usc .chart` and `.smi .sub .idx .sup` are shared (the viewer sniffs).
-    chordPro: ['chordpro', 'cho', 'crd'],
+    chordPro: ['chordpro', 'cho', 'crd', 'pro'],
     rhythmChart: ['bms', 'bme', 'bml', 'pms', 'bmson', 'ssc', 'tja'],
     rhythmChartShared: ['sm', 'sus', 'usc', 'chart'],
     scoreTable: ['krn', 'mml'],
@@ -549,6 +549,8 @@ export const FILE_KIND_EXTENSIONS = {
         'jar', 'war', 'ear', 'nupkg', 'whl', 'egg', 'vsix', 'xpi', 'crx', 'apk', 'aab', 'ipa', 'msix', 'appx', 'gem', 'crate',
         // Older archives and packages.
         'cpio', 'ar', 'deb', 'rpm', 'pax',
+        // W3c: one compressed file (Snappy framed, lzop), an OCI image, optical image catalogues, floppy images (Apple II / CPC / MSX), a self-extracting StuffIt, a compressed ISO (CISO).
+        'snappy', 'lzo', 'oci', 'mds', 'ccd', 'dsk', 'woz', 'sea', 'cso',
         // Q15: shell and BinHex archives, ZOO, ARJ, StuffIt, installer packages (a Windows Installer, a macOS xar), and the optical images nobody else claims.
         'shar', 'hqx', 'zoo', 'arj', 'sit', 'msi', 'pkg', 'xar', 'nrg', 'cdi',
         // S1a: file-system images the server lists (`common/archive_stream/fsimage`). `.appimage` is an ELF with a SquashFS behind it, `.snap` a SquashFS.
@@ -570,18 +572,18 @@ export const FILE_KIND_EXTENSIONS = {
     ],
     perfetto: ['pftrace', 'perfetto-trace', 'perfetto'],
     // D2a: animation and tablature. `.json` is Lottie only by its head (the sniff); `.gpx` is also GPS Exchange: only Guitar Pro 6's BCFZ / BCFS.
-    lottie: ['lottie'],
+    lottie: ['lottie', 'tgs'],
     rive: ['riv'],
     svga: ['svga'],
-    guitarPro: ['gp3', 'gp4', 'gp5', 'gpx', 'gp'],
+    guitarPro: ['gp3', 'gp4', 'gp5', 'gpx', 'gp', 'gp7', 'gp8'],
     // D2b: data engines. `.mdb` / `.eap` only by Jet's mark (`.mdb` is also Mono's debug symbols); `.json` is Vega only by its `$schema`.
-    duckdbDatabase: ['duckdb'],
-    arrowTable: ['arrow', 'feather', 'arrows'],
-    accessDatabase: ['mdb', 'accdb', 'eap'],
+    duckdbDatabase: ['duckdb', 'ddb'],
+    arrowTable: ['arrow', 'feather', 'arrows', 'ipc'],
+    accessDatabase: ['mdb', 'accdb', 'eap', 'eapx'],
     rootFile: ['root'],
     vegaSpec: ['vg.json', 'vl.json', 'vega', 'vegalite'],
     // D2d: HDF5 and its dialects (`.h5` `.hdf5` `.hd5` are also Keras models, `.nc` NetCDF-3 / G-code / Amber, `.mat` Unity / MATLAB v5, `.set` EEGLAB v5: the sniff reads the HDF5 signature), Typst, HWP, CHM, D2 and robot / nanopore containers.
-    hdf5: ['h5', 'hd5', 'hdf5', 'nwb', 'snirf', 'h5ad', 'loom', 'fast5', 'cgns', 'ims', 'nc', 'mat', 'set'],
+    hdf5: ['h5', 'hd5', 'hdf5', 'nwb', 'snirf', 'h5ad', 'loom', 'fast5', 'cgns', 'ims', 'nc', 'mat', 'set', 'nc4'],
     typst: ['typ'],
     hwp: ['hwp'],
     chm: ['chm'],
@@ -594,9 +596,20 @@ export const FILE_KIND_EXTENSIONS = {
         'xp3', 'ks', 'tjs', 'rpa', 'rpy', 'nsa', 'sar',
         'nds', '3ds', 'cci', 'cia', 'nsp', 'xci', 'gcm', 'wbfs', 'rvz', 'vb',
         'mcr', 'mcd', 'gci', 'vmp', 'ps2', 'srm', 'sram', 'sav', 'xtc',
+        'a26', 'a78', 'lnx', 'pce', 'col', 'vec', 'rom',
     ],
     // Q15: Outlook data files and Outlook for Mac's export; the server reads the folders and messages.
     mailArchive: ['pst', 'ost', 'olm'],
+    // W3b: small formats. `.sc` (also Scala / SuperCollider) and `.ion` (also the Ion shell) are shared: the registry sniff takes them by their head.
+    script: ['fountain', 'fdx', 'celtx'],
+    twine: ['tw', 'twee'],
+    ledger: ['ledger', 'hledger'],
+    idl: ['proto', 'thrift', 'avsc', 'fbs'],
+    protoWire: ['binpb'],
+    minecraftPack: ['mcworld', 'mcpack', 'mcaddon'],
+    scSheet: ['sc'],
+    seamly: ['val', 'vit'],
+    jbig2: ['jb2', 'jbig2'],
     // A single gzipped file (`.svgz` too); a compound suffix with a kind of its
     // own (`.tar.gz`, `.nii.gz`) is that kind instead.
     gzip: ['gz', 'svgz'],

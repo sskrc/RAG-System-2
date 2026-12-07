@@ -9,6 +9,23 @@ export function looksLikeJetDatabase(head: Uint8Array): boolean {
     return text === 'Standard Jet DB' || text === 'Standard ACE DB';
 }
 
+/** A DuckDB database file: an 8-byte checksum, then the magic `DUCK` (`.ddb` is also other tools' data files). */
+export function looksLikeDuckDb(head: Uint8Array): boolean {
+    return head.length >= 16 && head[8] === 0x44 && head[9] === 0x55 && head[10] === 0x43 && head[11] === 0x4b;
+}
+
+/**
+ * An Arrow IPC file (and Feather v2) starts and ends with `ARROW1`; an IPC stream (`.ipc` / `.arrows`) starts with the
+ * 0xFFFFFFFF continuation marker and the metadata length, which is padded to 8 bytes.
+ */
+export function looksLikeArrowIpc(head: Uint8Array): boolean {
+    if (head.length < 8) return false;
+    if (head[0] === 0x41 && head[1] === 0x52 && head[2] === 0x52 && head[3] === 0x4f && head[4] === 0x57 && head[5] === 0x31) return true;
+    if (head[0] !== 0xff || head[1] !== 0xff || head[2] !== 0xff || head[3] !== 0xff) return false;
+    const length = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(4, true);
+    return length >= 8 && length <= 1 << 20 && length % 8 === 0;
+}
+
 /** A ROOT file begins with the four bytes `root`. */
 export function looksLikeRootFile(head: Uint8Array): boolean {
     return head.length >= 4 && head[0] === 0x72 && head[1] === 0x6f && head[2] === 0x6f && head[3] === 0x74;

@@ -32,7 +32,7 @@ const BY_EXTENSION: Record<string, GeoExtraKind> = {
     tle: 'tle', '3le': '3le', omm: 'omm', oem: 'oem',
     rinex: 'rinex', rnx: 'rinex', obs: 'rinex', nav: 'rinex', sp3: 'rinex',
     osm: 'osm', o5m: 'o5m', mif: 'mif', s57: 's57', s101: 's57', '000': 's57', landxml: 'landxml', xml: 'landxml',
-    gpkg: 'gpkg', pmtiles: 'pmtiles', mbtiles: 'mbtiles', mvt: 'mvt', pbf: 'mvt', tif: 'geotiff', tiff: 'geotiff',
+    gpkg: 'gpkg', pmtiles: 'pmtiles', mbtiles: 'mbtiles', mvt: 'mvt', pbf: 'mvt', tif: 'geotiff', tiff: 'geotiff', geotiff: 'geotiff', cog: 'geotiff',
 };
 
 const geoExtraKindOf = (filename: string): GeoExtraKind | null => {

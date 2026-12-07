@@ -11,6 +11,7 @@ import { formatTileUrl, useExternalService } from '../../../../config';
 import { useFileUrls } from '../Common/ShareContext';
 import { MAX_ZOOM, MIN_ZOOM, TILE_SIZE, getFitView, project, unproject, visibleTiles } from './geomap/mercator';
 import { type DemGrid, epsgFromPrj, looksLikeAsciiGrid, readAsciiGrid, readBilFlt, readHgt, renderDem } from './geo/dem';
+import { readUsgsDem } from './geo/usgsDem';
 import { DEM_RAMP, demRampCss } from './geo/palette';
 import { MAX_TEXT_BYTES } from './geo/limits';
 import styles from './DemPreview.module.css';
@@ -49,6 +50,8 @@ const DemPreview: React.FC<DemPreviewProps> = ({ fileUuid, filename, shareToken,
                 let hdr = false;
                 if (lower.endsWith('.hgt')) {
                     grid = readHgt(buffer, filename);
+                } else if (lower.endsWith('.dem')) {
+                    grid = readUsgsDem(buffer);
                 } else if (lower.endsWith('.asc')) {
                     if (!looksLikeAsciiGrid(buffer)) throw new Error('ASC: not an ESRI ASCII grid');
                     grid = readAsciiGrid(buffer);

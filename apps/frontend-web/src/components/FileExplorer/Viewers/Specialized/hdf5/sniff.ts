@@ -1,5 +1,5 @@
 /**
- * Which `.nc`, `.mat`, `.set`, `.h5`, `.hdf5` and `.hd5` files are the HDF5 viewer's.
+ * Which `.nc`, `.nc4`, `.mat`, `.set`, `.h5`, `.hdf5` and `.hd5` files are the HDF5 viewer's.
  *
  * All of them share the extension with something else: NetCDF-3 and G-code (`.nc`), MATLAB levels 4 and 5 and a
  * Unity material (`.mat`), EEGLAB's MAT v5 (`.set`), a Keras model (`.h5`, Netron's). What decides is the HDF5 signature, which
@@ -27,7 +27,7 @@ const looksLikeKeras = (head: Uint8Array): boolean => {
 };
 
 /** The extensions the registry's sniff applies to; the others (`nwb`, `snirf`, `h5ad`, ...) are taken unseen. */
-export const HDF5_SHARED_EXTENSIONS = ['nc', 'mat', 'set', 'h5', 'hdf5', 'hd5'];
+export const HDF5_SHARED_EXTENSIONS = ['nc', 'nc4', 'mat', 'set', 'h5', 'hdf5', 'hd5'];
 
 export function sniffHdf5(head: Uint8Array, filename: string): boolean {
     if (!hasHdf5Signature(head)) return false;

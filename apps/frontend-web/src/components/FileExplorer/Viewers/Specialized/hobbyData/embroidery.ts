@@ -4,7 +4,7 @@ import { CHARTS, DEFAULT_THREADS, chartColor } from './palette';
 // Machine embroidery files: a list of needle penetrations and commands.
 //   DST (Tajima), EXP (Melco), JEF (Janome), SEW (Janome), XXX (Singer),
 //   PES / PEC (Brother; the PEC block is what is read), VP3 (Pfaff / Husqvarna),
-//   HUS / VIP (Husqvarna Viking; three compressed streams: command, x, y).
+//   HUS / VIP (Husqvarna Viking; three compressed streams: command, x, y), SHV (Husqvarna Viking).
 // Positions are in tenths of a millimetre, y down.
 
 export const STITCH = 0;
@@ -233,6 +233,66 @@ function readXxx(d: Uint8Array): Embroidery {
     return b.finish('XXX');
 }
 
+// ---- SHV (Husqvarna Viking) --------------------------------------------------------------
+
+/**
+ * A 0x56-byte header text, the design's name, its size, a preview bitmap (half a byte per pixel, rows
+ * paired), then the colour table (a stitch count and a chart code per colour) and the stitches: pairs of
+ * signed bytes, with `80 01` followed by two big-endian words for a jump and `80 02` / `80 03` as markers.
+ * A colour change falls where the stitch count of the colour is reached.
+ */
+function readShv(d: Uint8Array): Embroidery {
+    const b = new Builder();
+    if (d.length < 0x60) throw new Error('format');
+    let p = 0x56;
+    const nameLength = d[p++];
+    b.name = new TextDecoder('latin1').decode(d.subarray(p, p + nameLength));
+    p += nameLength;
+    const width = d[p];
+    const height = d[p + 1];
+    p += 2 + 4 + Math.ceil(height / 2) * width;
+    const colors = d[p++];
+    p += 18;
+    const counts: number[] = [];
+    for (let c = 0; c < colors && p + 14 <= d.length; c++, p += 14) {
+        counts.push(be32(d, p) >>> 0);
+        b.colors.push(chartColor(CHARTS.shv, d[p + 4], c));
+    }
+    p -= 2;
+    let inJump = false;
+    let sinceStop = 0;
+    let index = 0;
+    let limit = counts[0] ?? 0;
+    const s16 = (o: number) => { const v = be16(d, o); return v > 0x7fff ? v - 0x10000 : v; };
+    while (p + 1 < d.length && b.xs.length < MAX_STITCHES) {
+        const b0 = d[p++];
+        const b1 = d[p++];
+        if (sinceStop >= limit) {
+            b.colorChange();
+            sinceStop = 0;
+            index++;
+            limit = counts[index] ?? 0xffffffff;
+        }
+        if (b0 === 0x80) {
+            sinceStop++;
+            if (b1 === 3) continue;
+            if (b1 === 2) { inJump = false; continue; }
+            if (b1 === 1) {
+                if (p + 4 > d.length) break;
+                sinceStop += 2;
+                b.move(s16(p), s16(p + 2));
+                p += 4;
+                inJump = true;
+                continue;
+            }
+        }
+        sinceStop++;
+        if (inJump) b.move(s8(b0), s8(b1));
+        else b.stitch(s8(b0), s8(b1));
+    }
+    return b.finish('SHV');
+}
+
 // ---- PEC / PES ---------------------------------------------------------------------------
 
 const signed12 = (v: number) => { const x = v & 0xfff; return x > 0x7ff ? x - 0x1000 : x; };
@@ -432,6 +492,7 @@ export function parseEmbroidery(d: Uint8Array, filename: string): Embroidery {
         case 'jef': return readJef(d);
         case 'sew': return readSew(d);
         case 'xxx': return readXxx(d);
+        case 'shv': return readShv(d);
         case 'pes': return readPec(d, 'PES');
         case 'pec': return readPec(d, 'PEC');
         case 'vp3': return readVp3(d);

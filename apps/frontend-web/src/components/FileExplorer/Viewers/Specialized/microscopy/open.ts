@@ -59,7 +59,7 @@ export async function openMicroscopy(url: string, filename: string, signal?: Abo
         case 'e2e': return openE2e(src);
         case 'fda': case 'fds': return openFoct(src);
         // TIFF-based: whole-slide images (the pyramid levels are series) and the Zeiss LSM (geotiff reads the directories)
-        case 'svs': case 'ndpi': case 'scn': case 'lsm': return (await import('./wsi')).openWsi(src, ext);
+        case 'svs': case 'ndpi': case 'scn': case 'bif': case 'lsm': return (await import('./wsi')).openWsi(src, ext);
         default: throw new MicroscopyError('NOT_FORMAT', ext);
     }
 }

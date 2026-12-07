@@ -43,7 +43,7 @@ const numberAt = (src: H5Source, path: string): number | undefined => {
 /** The format, from the file name and, for the generic extensions, from the layout. */
 export function flavorOf(filename: string, src: H5Source): Hdf5Flavor {
     const ext = /\.([^./\\]+)$/.exec(filename)?.[1]?.toLowerCase() ?? '';
-    const byExt: Record<string, Hdf5Flavor> = { nwb: 'nwb', snirf: 'snirf', h5ad: 'h5ad', loom: 'loom', fast5: 'fast5', nc: 'netcdf4', cgns: 'cgns', mat: 'mat73', ims: 'ims', set: 'eeglab' };
+    const byExt: Record<string, Hdf5Flavor> = { nwb: 'nwb', snirf: 'snirf', h5ad: 'h5ad', loom: 'loom', fast5: 'fast5', nc: 'netcdf4', nc4: 'netcdf4', cgns: 'cgns', mat: 'mat73', ims: 'ims', set: 'eeglab' };
     if (byExt[ext]) return byExt[ext];
     if (has(src, '/obs') && has(src, '/X')) return 'h5ad';
     if (has(src, '/matrix') && has(src, '/row_attrs')) return 'loom';

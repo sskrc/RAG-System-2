@@ -8,7 +8,7 @@ import { DccError, MAX_DCC_BYTES, type DccDoc } from './types';
 export type DccKind = 'blend' | 'usda' | 'abc' | 'ma' | 'mb' | 'hip' | 'bgeo' | 'lwo' | 'lws' | 'mtlx' | 'sbs' | 'model3' | 'motion3';
 
 const BY_EXTENSION: Record<string, DccKind> = {
-    blend: 'blend', usda: 'usda', abc: 'abc', ma: 'ma', mb: 'mb', hip: 'hip', hiplc: 'hip', hipnc: 'hip', bgeo: 'bgeo',
+    blend: 'blend', usda: 'usda', usd: 'usda', usdc: 'usda', abc: 'abc', ma: 'ma', mb: 'mb', hip: 'hip', hiplc: 'hip', hipnc: 'hip', bgeo: 'bgeo',
     lwo: 'lwo', lws: 'lws', mtlx: 'mtlx', sbs: 'sbs',
 };
 
@@ -37,7 +37,8 @@ export async function loadDcc(kind: DccKind, url: string, signal: AbortSignal): 
     const bytes = read.bytes;
     switch (kind) {
         case 'blend': return (await import('./blend')).parseBlend(bytes);
-        case 'usda': return (await import('./usd')).parseUsda(bytes);
+        // `.usd` is the text form or the crate: the head says which
+        case 'usda': return bytes[0] === 0x50 && bytes[1] === 0x58 ? (await import('./usdc')).parseUsdc(bytes) : (await import('./usd')).parseUsda(bytes);
         case 'ma': return (await import('./maya')).parseMayaAscii(bytes);
         case 'mb': return (await import('./maya')).parseMayaBinary(bytes);
         case 'hip': return (await import('./hip')).parseHip(bytes);

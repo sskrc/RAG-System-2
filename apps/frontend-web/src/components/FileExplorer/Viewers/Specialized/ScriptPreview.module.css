@@ -1,0 +1,143 @@
+.page {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-6) var(--space-4);
+}
+
+.paper {
+  max-width: 44em;
+  margin: 0 auto;
+  padding: var(--space-8);
+  font-family: var(--font-mono);
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-2);
+}
+
+.line {
+  margin: 0 0 var(--space-5);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.scene {
+  margin: var(--space-8) 0 var(--space-5);
+  font-size: inherit;
+  font-weight: var(--weight-bold);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sceneNo {
+  margin-right: var(--space-4);
+  color: var(--text-muted);
+}
+
+.section {
+  margin: 0 0 var(--space-5);
+  font-family: inherit;
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.synopsis {
+  margin: 0 0 var(--space-5);
+  color: var(--text-muted);
+  font-style: italic;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.action {
+  text-align: left;
+}
+
+.character {
+  margin: var(--space-6) 0 0;
+  padding-left: 38%;
+  text-transform: uppercase;
+}
+
+.parenthetical {
+  margin: 0;
+  padding-left: 30%;
+  padding-right: 25%;
+}
+
+.dialogue {
+  padding-left: 18%;
+  padding-right: 18%;
+}
+
+.transition {
+  text-align: right;
+  text-transform: uppercase;
+}
+
+.centered {
+  text-align: center;
+}
+
+.shot {
+  text-transform: uppercase;
+}
+
+.pageBreak {
+  margin: var(--space-6) 0;
+  border: 0;
+  border-top: 1px dashed var(--border-color);
+}
+
+.titlePage {
+  margin-bottom: var(--space-9);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px dashed var(--border-color);
+  text-align: center;
+}
+
+.titleLine {
+  margin: 0 0 var(--space-3);
+  white-space: pre-wrap;
+}
+
+.titleKey {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.more {
+  display: block;
+  margin: var(--space-4) auto 0;
+}
+
+.meterCell {
+  width: 40%;
+}
+
+.meter {
+  display: block;
+  height: var(--space-2);
+  background: var(--border-hairline);
+  border-radius: var(--radius-1);
+  overflow: hidden;
+}
+
+.meterFill {
+  display: block;
+  height: 100%;
+  background: var(--accent-solid);
+}
+
+.source {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+}

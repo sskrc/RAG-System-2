@@ -3,6 +3,7 @@
 import { parseArff } from './arff';
 import { parseAvro } from './avro';
 import { parseDbf } from './dbf';
+import { parseMemoFile } from './memo';
 import { parseOrc } from './orc';
 import { type DelimitedOptions, parseDelimited } from './delimited';
 import { type DataTable, DataFormatError, type ParseOptions } from './model';
@@ -12,10 +13,10 @@ import { parseSav } from './sav';
 import { parseDta } from './stata';
 import { parseXpt } from './xpt';
 
-export type DataTableFormat = 'avro' | 'orc' | 'dbf' | 'sav' | 'por' | 'sas7bdat' | 'xpt' | 'dta' | 'arff' | 'tsv' | 'psv' | 'ssv' | 'fwf';
+export type DataTableFormat = 'avro' | 'orc' | 'dbf' | 'memo' | 'sav' | 'por' | 'sas7bdat' | 'xpt' | 'dta' | 'arff' | 'tsv' | 'psv' | 'ssv' | 'fwf';
 
 const BY_EXTENSION: Record<string, DataTableFormat> = {
-    avro: 'avro', orc: 'orc', dbf: 'dbf', sav: 'sav', zsav: 'sav', por: 'por', sas7bdat: 'sas7bdat', xpt: 'xpt',
+    avro: 'avro', orc: 'orc', dbf: 'dbf', fpt: 'memo', dbt: 'memo', sav: 'sav', zsav: 'sav', por: 'por', sas7bdat: 'sas7bdat', xpt: 'xpt',
     dta: 'dta', arff: 'arff', tsv: 'tsv', psv: 'psv', ssv: 'ssv', fwf: 'fwf',
 };
 
@@ -29,6 +30,7 @@ export function parseDataTable(format: DataTableFormat, bytes: Uint8Array, opts:
         case 'avro': return parseAvro(bytes, opts);
         case 'orc': return parseOrc(bytes, opts);
         case 'dbf': return parseDbf(bytes, opts);
+        case 'memo': return parseMemoFile(bytes, opts.filename ?? '');
         case 'sav': return parseSav(bytes, opts);
         case 'por': return parsePor(bytes, opts);
         case 'sas7bdat': return parseSas7bdat(bytes, opts);

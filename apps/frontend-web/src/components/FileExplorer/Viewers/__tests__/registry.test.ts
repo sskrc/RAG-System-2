@@ -184,6 +184,7 @@ describe('viewer registry index', () => {
             "mdl: industrial > source-asset > vensim",
             "mid: earthSci > midi",
             "mod: industrial > tracker",
+            "nc4: hdf5 > earthSci",
             "nc: hdf5 > molecule-sim > earthSci > gcode",
             "net: eda-ecad > eda-xschem",
             "nex: edf > phylogeny",

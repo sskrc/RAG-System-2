@@ -2390,7 +2390,9 @@
                 "dataset": "データセット",
                 "modified": "更新",
                 "bits": "ビット幅",
-                "stripes": "ストライプ数"
+                "stripes": "ストライプ数",
+                "blockSize": "ブロックの大きさ",
+                "nextBlock": "次の空きブロック"
             },
             "warn": {
                 "memoMissing": "メモファイル (.fpt / .dbt) が同じ場所に無いため、メモ列は空です",
@@ -2425,7 +2427,8 @@
                 "notStruct": "ORC の根が列の表ではありません",
                 "unsupportedCodec": "対応していない ORC の圧縮です",
                 "codecLzo": "LZO 圧縮は読めません",
-                "badLz4": "LZ4 のデータが壊れています"
+                "badLz4": "LZ4 のデータが壊れています",
+                "notMemo": "dBase / FoxPro のメモファイルではありません"
             },
             "binaryJson": {
                 "tree": "木",
@@ -2940,7 +2943,13 @@
                     "byteOrder": "バイト順",
                     "bands": "バンド数",
                     "noData": "欠測値",
-                    "missingCells": "不足セル"
+                    "missingCells": "不足セル",
+                    "name": "名前",
+                    "referenceSystem": "座標系",
+                    "zone": "ゾーン",
+                    "groundUnit": "平面の単位",
+                    "elevationUnit": "標高の単位",
+                    "profiles": "プロファイル数"
                 }
             }
         },
@@ -3004,7 +3013,8 @@
                 "notGcda": "gcda ファイルではありません",
                 "notEvt": "旧形式の Windows イベントログではありません",
                 "notTfplan": "Terraform の計画ファイルではありません",
-                "jfrNoStacks": "スタックトレースを持つイベントがありません"
+                "jfrNoStacks": "スタックトレースを持つイベントがありません",
+                "notGcno": "gcno ファイルではありません"
             },
             "note": {
                 "samplesCut": "先頭のサンプルだけを読みました",
@@ -3019,7 +3029,8 @@
                 "headOnly": "大きなファイルなので先頭だけを読みました",
                 "perfNoSymbols": "ファイルにシンボルはなく、コードはモジュール名とオフセットで出しています",
                 "perfFirstEvent": "ファイルには複数のイベントがあり、最初のイベントのサンプルを出しています",
-                "gcdaNeedsGcno": "ファイル名と行番号はコンパイル時の .gcno にあります。ここでは関数ごとのカウンタを並べます"
+                "gcdaNeedsGcno": "ファイル名と行番号はコンパイル時の .gcno にあります。ここでは関数ごとのカウンタを並べます",
+                "gcnoPartial": "途中で読めなくなったため、読めた関数までを表示しています"
             },
             "format": {
                 "cyclonedx": "CycloneDX SBOM",
@@ -3040,7 +3051,8 @@
                 "tap": "TAP",
                 "gcda": "GCC カバレッジのカウンタ (gcda)",
                 "evt": "Windows イベントログ (旧 .evt)",
-                "tfplan": "Terraform の計画"
+                "tfplan": "Terraform の計画",
+                "gcno": "GCC カバレッジの注記 (gcno)"
             },
             "status": {
                 "pass": "成功",
@@ -3075,7 +3087,8 @@
                 "constructors": "コンストラクタ",
                 "changes": "変更",
                 "drift": "ドリフト",
-                "variables": "変数"
+                "variables": "変数",
+                "sourceLines": "ソースの行"
             },
             "sum": {
                 "samples": "サンプル数",
@@ -3151,7 +3164,9 @@
                 "backend": "バックエンド",
                 "targets": "対象",
                 "checks": "チェック数",
-                "errored": "エラー"
+                "errored": "エラー",
+                "blocks": "ブロック数",
+                "cwd": "作業ディレクトリ"
             },
             "col": {
                 "name": "名前",
@@ -3227,7 +3242,11 @@
                 "counters": "カウンタ数",
                 "executed": "実行済み",
                 "maxCount": "最大回数",
-                "reason": "理由"
+                "reason": "理由",
+                "blocks": "ブロック",
+                "arcs": "弧",
+                "lineCount": "行数",
+                "block": "ブロック"
             }
         },
         "hobbyData": {
@@ -4642,7 +4661,8 @@
                 "hcaKeyUsed": "入れた鍵で復号した",
                 "hcaWrongKey": "入れた鍵ではこの HCA を復号できない",
                 "wwiseVorbisRebuilt": "Wwise の Vorbis を標準の Ogg Vorbis に組み直した",
-                "wwiseNotDecoded": "この Wwise のコーデックは復号しない"
+                "wwiseNotDecoded": "この Wwise のコーデックは復号しない",
+                "fsbNotDecoded": "鳴らせない形式 (Vorbis・MPEG・GC ADPCM ほか) の音は、一覧だけです"
             },
             "k": {
                 "name": "名前",
@@ -4693,7 +4713,10 @@
                 "objects": "オブジェクト数",
                 "unit": "単位",
                 "form": "書式",
-                "author": "作者"
+                "author": "作者",
+                "fsbVersion": "FSB の版",
+                "sounds": "音の数",
+                "dataSize": "データの大きさ"
             },
             "featureMap": "特徴量 (横: フレーム、縦: 次元)",
             "analysisChannel": "解析する ch",
@@ -5273,7 +5296,8 @@
                 "motions": "モーション",
                 "duration": "長さ",
                 "loop": "ループ",
-                "curves": "曲線数"
+                "curves": "曲線数",
+                "tokens": "トークン数"
             },
             "note": {
                 "cutShort": "大きいため途中までです",
@@ -5292,7 +5316,9 @@
                 "dependencies": "依存するパッケージ",
                 "expressions": "表情",
                 "hitAreas": "当たり判定",
-                "groups": "グループ"
+                "groups": "グループ",
+                "usdSections": "セクション",
+                "usdTokens": "トークン (名前・属性・パス)"
             },
             "tree": {
                 "alembicObjects": "オブジェクトの階層",
@@ -6598,6 +6624,197 @@
                 "raster": "ラスターのフィールドがあるため、行は読みません。",
                 "tooManyPoints": "点が多すぎる形があります。",
                 "fieldSection": "フィールド定義を読めません。"
+            }
+        },
+        "smallFormats": {
+            "source": "元のテキスト",
+            "truncated": "ファイルが大きいため先頭だけを読みました",
+            "more": "さらに {{n}} 件を表示",
+            "rowsShown": "{{total}} 件中 {{shown}} 件を表示",
+            "script": {
+                "summary": "{{scenes}} 場 · {{characters}} 人物 · 約 {{pages}} 頁",
+                "tabs": {
+                    "layout": "組版",
+                    "characters": "人物",
+                    "scenes": "場"
+                },
+                "col": {
+                    "name": "人物",
+                    "blocks": "セリフの数",
+                    "words": "語数",
+                    "scene": "柱"
+                },
+                "err": {
+                    "notFdx": "Final Draft の文書ではありません",
+                    "noScript": "脚本が見つかりません",
+                    "notZip": "zip として読めません",
+                    "generic": "読み込めませんでした"
+                }
+            },
+            "twine": {
+                "summary": "{{passages}} パッセージ · リンク {{links}} 本",
+                "tabs": {
+                    "passages": "パッセージ",
+                    "map": "分岐の図"
+                },
+                "problems": "リンク切れ {{broken}} 件 · 開始 ({{start}}) から行けないパッセージ {{unreachable}} 件",
+                "filter": "名前・タグで絞り込む",
+                "col": {
+                    "name": "名前",
+                    "tags": "タグ",
+                    "words": "語数",
+                    "out": "出",
+                    "in": "入"
+                },
+                "pick": "パッセージを選ぶと本文を表示します",
+                "mapCapped": "図は先頭の {{n}} 件だけです (全 {{total}} 件)",
+                "err": {
+                    "noPassages": "パッセージがありません"
+                }
+            },
+            "ledger": {
+                "summary": "取引 {{transactions}} 件 · 勘定 {{accounts}}",
+                "tabs": {
+                    "transactions": "取引",
+                    "accounts": "勘定",
+                    "months": "月ごと"
+                },
+                "unbalanced": "貸借が合わない取引が {{n}} 件あります",
+                "filter": "摘要・勘定で絞り込む",
+                "col": {
+                    "date": "日付",
+                    "description": "摘要",
+                    "postings": "仕訳"
+                },
+                "noMonths": "収入・費用の勘定 (Income / Expenses) がありません",
+                "income": "収入",
+                "expense": "費用",
+                "err": {
+                    "noTransactions": "取引がありません"
+                }
+            },
+            "idl": {
+                "language": {
+                    "proto": "Protocol Buffers",
+                    "thrift": "Thrift",
+                    "fbs": "FlatBuffers",
+                    "avro": "Avro スキーマ"
+                },
+                "summary": "定義 {{n}} 個",
+                "tabs": {
+                    "structure": "構造"
+                },
+                "col": {
+                    "name": "名前",
+                    "type": "型",
+                    "label": "修飾",
+                    "extra": "補足"
+                },
+                "empty": "定義がありません",
+                "err": {
+                    "noDefinitions": "定義が見つかりません",
+                    "notJson": "JSON として読めません",
+                    "tooDeep": "入れ子が深すぎます"
+                }
+            },
+            "wire": {
+                "summary": "フィールド {{n}} 個",
+                "guess": "スキーマなしで読んでいます。入れ子・文字列・数列の区別は推定です",
+                "tabs": {
+                    "tree": "木",
+                    "text": "テキスト"
+                },
+                "err": {
+                    "empty": "中身がありません",
+                    "notProtobuf": "Protocol Buffers として読めません"
+                }
+            },
+            "minecraft": {
+                "kind": {
+                    "world": "ワールド",
+                    "pack": "パック",
+                    "addon": "アドオン"
+                },
+                "files": "ファイル {{n}} 個",
+                "worldIcon": "ワールドのアイコン",
+                "version": "版",
+                "minEngine": "最小のエンジン",
+                "authors": "作者",
+                "module": "モジュール",
+                "dependency": "依存",
+                "contents": "中身",
+                "err": {
+                    "tooBig": "ファイルが大きすぎます",
+                    "notZip": "zip として読めません",
+                    "noManifest": "manifest.json が見つかりません"
+                }
+            },
+            "sc": {
+                "summary": "セル {{cells}} · 式 {{formulas}}",
+                "tabs": {
+                    "grid": "表",
+                    "formulas": "式"
+                },
+                "capped": "表は {{rows}} 行 × {{cols}} 列までです",
+                "col": {
+                    "cell": "セル",
+                    "formula": "式",
+                    "value": "値"
+                },
+                "err": {
+                    "noCells": "セルがありません"
+                }
+            },
+            "seamly": {
+                "nothing": "描ける点がありません。右の寸法に値を入れてください",
+                "drawingLabel": "型紙の図",
+                "drawn": "{{total}} 点中 {{drawn}} 点を描いています",
+                "tabs": {
+                    "drawing": "図",
+                    "points": "点",
+                    "increments": "増分",
+                    "measurements": "採寸"
+                },
+                "patternSummary": "点 {{points}} · 単位 {{unit}}",
+                "measurementsSummary": "採寸 {{n}} 項目 · 単位 {{unit}}",
+                "variables": "寸法 (採寸の値)",
+                "measurementsFile": "採寸ファイル: {{file}}",
+                "col": {
+                    "name": "名前",
+                    "type": "種類",
+                    "length": "長さ",
+                    "angle": "角度",
+                    "position": "位置",
+                    "formula": "式",
+                    "description": "説明",
+                    "fullName": "正式名",
+                    "value": "値"
+                },
+                "err": {
+                    "notXml": "XML として読めません",
+                    "notSeamly": "Seamly2D / Valentina のファイルではありません",
+                    "noMeasurements": "採寸がありません",
+                    "noPoints": "点がありません"
+                }
+            },
+            "jbig2": {
+                "summary": "{{pages}} 頁 · セグメント {{segments}} 個",
+                "downloadPdf": "PDF として保存",
+                "noViewer": "この端末には PDF の組み込みビューアがありません。PDF として保存して開いてください",
+                "col": {
+                    "page": "頁",
+                    "size": "大きさ",
+                    "resolution": "解像度",
+                    "segment": "セグメント",
+                    "bytes": "大きさ"
+                },
+                "err": {
+                    "notJbig2": "JBIG2 のファイルではありません",
+                    "truncated": "ファイルが途中で終わっています",
+                    "badSegment": "セグメントの見出しが壊れています",
+                    "noSegments": "セグメントがありません",
+                    "noPage": "頁の情報がありません"
+                }
             }
         }
     },

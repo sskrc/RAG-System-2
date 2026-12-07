@@ -2,6 +2,7 @@
 
 import { cstr, fail, hasMagic, sizeText, type Io } from '../gameAsset/binary';
 import { kv } from '../gameAsset/report';
+import { describeAtari2600, describeAtari7800, describeColeco, describeLynx, describePcEngine, describeRomImage, describeVectrex } from './consoleRom';
 import { describeCia, describe3dsCart, describeGcm, describeNds, describeNsp, describeRvz, describeVirtualBoy, describeWbfs, describeXci } from './rom';
 import { describeGcCard, describeGcGci, describePs2Card, describePsCard, describeRawSave } from './saves';
 import { describeLcf, describeMarshal, describeRpgMvPicture } from './rpgMaker';
@@ -64,6 +65,13 @@ export async function describeGameData(io: Io, filename: string): Promise<GameRe
         case 'ps2': return describePs2Card(io);
         case 'srm': case 'sram': case 'sav': return describeRawSave(io);
         case 'xtc': return describeXtrackcad(io);
+        case 'a26': return describeAtari2600(io);
+        case 'a78': return describeAtari7800(io);
+        case 'lnx': return describeLynx(io);
+        case 'pce': return describePcEngine(io);
+        case 'col': return describeColeco(io);
+        case 'vec': return describeVectrex(io);
+        case 'rom': return describeRomImage(io);
         default: return fail(`unknown format .${ext}`);
     }
 }

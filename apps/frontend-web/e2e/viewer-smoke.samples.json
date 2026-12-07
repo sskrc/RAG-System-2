@@ -2355,5 +2355,265 @@
    "~/preview-samples-2026-12-05/S1e/vms/CMU-1-40x - 2010-01-12 13.24.05_map2.jpg",
    "~/preview-samples-2026-12-05/S1e/vms/CMU-1-40x - 2010-01-12 13.24.05_macro.jpg"
   ]
+ },
+ {
+  "viewer": "demgrid",
+  "file": "39109h1_truncated.dem",
+  "path": "~/preview-samples-2026-12-05/W3a/dl/dem/39109h1_truncated.dem"
+ },
+ {
+  "viewer": "demgrid",
+  "file": "crlf.dem",
+  "path": "~/preview-samples-2026-12-05/W3a/dl/dem/crlf.dem"
+ },
+ {
+  "viewer": "dcc",
+  "file": "hello_crate.usd",
+  "path": "~/preview-samples-2026-12-05/W3a/dl/usd/hello_crate.usd"
+ },
+ {
+  "viewer": "dcc",
+  "file": "root.usdc",
+  "path": "~/preview-samples-2026-12-05/W3a/dl/usd/root.usdc"
+ },
+ {
+  "viewer": "dcc",
+  "file": "Bishop.usd",
+  "path": "~/preview-samples-2026-12-05/W3a/dl/usd/Bishop.usd"
+ },
+ {
+  "viewer": "dataTable",
+  "file": "dbase_30.fpt",
+  "path": "~/preview-samples-2026-12-05/W3a/dl/memo/dbase_30.fpt"
+ },
+ {
+  "viewer": "dataTable",
+  "file": "dbase_83.dbt",
+  "path": "~/preview-samples-2026-12-05/W3a/dl/memo/dbase_83.dbt"
+ },
+ {
+  "viewer": "dataTable",
+  "file": "dbase_8b.dbt",
+  "path": "~/preview-samples-2026-12-05/W3a/dl/memo/dbase_8b.dbt"
+ },
+ {
+  "viewer": "lottie",
+  "file": "sticker.tgs",
+  "path": "~/preview-samples-2026-12-05/W3a/src/sticker.tgs"
+ },
+ {
+  "viewer": "cad3d",
+  "file": "example.ifczip",
+  "path": "~/preview-samples-2026-12-05/W3a/src/example.ifczip"
+ },
+ {
+  "viewer": "earthSci",
+  "file": "air.nc4",
+  "path": "~/preview-samples-2026-12-05/W3a/src/air.nc4"
+ },
+ {
+  "viewer": "microscopy",
+  "file": "slide.bif",
+  "path": "~/preview-samples-2026-12-05/W3a/src/slide.bif"
+ },
+ {
+  "viewer": "geomap",
+  "file": "utm.geotiff",
+  "path": "~/preview-samples-2026-12-05/W3a/src/utm.geotiff"
+ },
+ {
+  "viewer": "guitar-pro",
+  "file": "full.gp7",
+  "path": "~/preview-samples-2026-12-05/W3a/src/full.gp7"
+ },
+ {
+  "viewer": "docMarkup",
+  "file": "ls.mdoc",
+  "path": "~/preview-samples-2026-12-05/W3a/src/ls.mdoc"
+ },
+ {
+  "viewer": "hobbyData",
+  "file": "x.cal",
+  "path": "~/preview-samples-2026-12-05/W3a/src/x.cal"
+ },
+ {
+  "viewer": "chordpro",
+  "file": "song.pro",
+  "path": "~/preview-samples-2026-12-05/W3a/src/song.pro"
+ },
+ {
+  "viewer": "game-data",
+  "file": "test.a26",
+  "path": "~/preview-samples-2026-12-05/W3a/src/test.a26"
+ },
+ {
+  "viewer": "game-data",
+  "file": "test.a78",
+  "path": "~/preview-samples-2026-12-05/W3a/src/test.a78"
+ },
+ {
+  "viewer": "game-data",
+  "file": "test.lnx",
+  "path": "~/preview-samples-2026-12-05/W3a/src/test.lnx"
+ },
+ {
+  "viewer": "game-data",
+  "file": "test.pce",
+  "path": "~/preview-samples-2026-12-05/W3a/src/test.pce"
+ },
+ {
+  "viewer": "game-data",
+  "file": "test.col",
+  "path": "~/preview-samples-2026-12-05/W3a/src/test.col"
+ },
+ {
+  "viewer": "game-data",
+  "file": "test.vec",
+  "path": "~/preview-samples-2026-12-05/W3a/src/test.vec"
+ },
+ {
+  "viewer": "game-data",
+  "file": "msx.rom",
+  "path": "~/preview-samples-2026-12-05/W3a/src/msx.rom"
+ },
+ {
+  "viewer": "script",
+  "file": "bigfish.fountain",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/bigfish.fountain"
+ },
+ {
+  "viewer": "script",
+  "file": "cold-eggs.fdx",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/cold-eggs.fdx"
+ },
+ {
+  "viewer": "script",
+  "file": "self.celtx",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/self.celtx"
+ },
+ {
+  "viewer": "twine",
+  "file": "story.twee",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/story.twee"
+ },
+ {
+  "viewer": "twine",
+  "file": "ach.twee",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/ach.twee"
+ },
+ {
+  "viewer": "ledger",
+  "file": "dnd.ledger",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/dnd.ledger"
+ },
+ {
+  "viewer": "ledger",
+  "file": "main.ledger",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/main.ledger"
+ },
+ {
+  "viewer": "idl",
+  "file": "descriptor.proto",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/descriptor.proto"
+ },
+ {
+  "viewer": "idl",
+  "file": "route_guide.proto",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/route_guide.proto"
+ },
+ {
+  "viewer": "idl",
+  "file": "tutorial.thrift",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/tutorial.thrift"
+ },
+ {
+  "viewer": "idl",
+  "file": "monster.fbs",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/monster.fbs"
+ },
+ {
+  "viewer": "idl",
+  "file": "interop.avsc",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/interop.avsc"
+ },
+ {
+  "viewer": "protoWire",
+  "file": "metadata.binpb",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/metadata.binpb"
+ },
+ {
+  "viewer": "protoWire",
+  "file": "wire2.binpb",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/wire2.binpb"
+ },
+ {
+  "viewer": "binaryJson",
+  "file": "structs-v1.ion",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/structs-v1.ion"
+ },
+ {
+  "viewer": "binaryJson",
+  "file": "item1-binary.ion",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/item1-binary.ion"
+ },
+ {
+  "viewer": "binaryJson",
+  "file": "sm1.smile",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/sm1.smile"
+ },
+ {
+  "viewer": "binaryJson",
+  "file": "fx1.flexbuffers",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/fx1.flexbuffers"
+ },
+ {
+  "viewer": "devArtifact",
+  "file": "t.gcno",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/t.gcno"
+ },
+ {
+  "viewer": "minecraftPack",
+  "file": "self.mcpack",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/self.mcpack"
+ },
+ {
+  "viewer": "minecraftPack",
+  "file": "self.mcworld",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/self.mcworld"
+ },
+ {
+  "viewer": "minecraftPack",
+  "file": "self.mcaddon",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/self.mcaddon"
+ },
+ {
+  "viewer": "scSheet",
+  "file": "self.sc",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/self.sc"
+ },
+ {
+  "viewer": "seamly",
+  "file": "trousers.val",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/trousers.val"
+ },
+ {
+  "viewer": "seamly",
+  "file": "self.vit",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/self.vit"
+ },
+ {
+  "viewer": "gameAudio",
+  "file": "self-pcm.fsb",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/self-pcm.fsb"
+ },
+ {
+  "viewer": "gameAudio",
+  "file": "self-ima.fsb",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/self-ima.fsb"
+ },
+ {
+  "viewer": "jbig2",
+  "file": "annex-h.jb2",
+  "path": "~/preview-samples-2026-12-05/W3b/dl/annex-h.jb2"
  }
 ]

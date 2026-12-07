@@ -45,7 +45,7 @@ function parseAny(bytes: Uint8Array, filename: string): Parsed {
             return { kind: 'recipe', recipes: parseRecipes(bytes, filename) };
         case 'ofx': case 'qfx': case 'qif': case 'mt940': case 'camt': case 'beancount': case 'gnucash':
             return { kind: 'finance', data: parseFinance(bytes, filename) };
-        case 'vcs': case 'vnt':
+        case 'vcs': case 'vnt': case 'cal':
             return { kind: 'vcal', items: parseVcalendar(bytes) };
         case 'ldif':
             return { kind: 'ldif', entries: parseLdif(bytes) };

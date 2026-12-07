@@ -140,5 +140,5 @@ export async function openWsi(src: ByteSource, ext: string): Promise<MicroFile> 
         throw new MicroscopyError('NOT_FORMAT', e instanceof Error ? e.message : 'not a TIFF');
     }
     if (ext === 'lsm') return openLsm(tiff, src);
-    return openSlide(tiff, { svs: 'Aperio SVS', ndpi: 'Hamamatsu NDPI', scn: 'Leica SCN' }[ext] ?? 'TIFF whole-slide image');
+    return openSlide(tiff, { svs: 'Aperio SVS', ndpi: 'Hamamatsu NDPI', scn: 'Leica SCN', bif: 'Ventana BIF' }[ext] ?? 'TIFF whole-slide image');
 }

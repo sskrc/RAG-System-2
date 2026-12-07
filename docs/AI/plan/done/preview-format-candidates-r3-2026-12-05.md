@@ -36,14 +36,13 @@
 | D2 | 依存を使うビューア: Lottie/Rive/SVGA・alphaTab・DuckDB・Arrow/Feather・Access (+ eap)・jsroot・PMTiles/MBTiles/MVT/GeoTIFF/GeoPackage・IFC・3DM・Vega・Typst・HWP・CHM (自前の LZX)・SGP4 (R6)・HDF5 の行 (nwb・snirf・h5ad・loom・fast5・NetCDF-4・cgns・MAT v7.3・ims)・WSI と lsm (geotiff)・LAZ・mcap/pod5 (fzstd) | ✅ 12-07 (prs `preview-format-candidates-d2-2026-12-07.md`)。DuckDB と Typst の付きものは U37 |
 | V1 | 束の中で省いた変種 (R5) | ✅ 12-07: V1a・V2b (prs `preview-format-candidates-q12-q14-2026-12-07.md`)・V3a と oif (prs `preview-format-candidates-d2-2026-12-07.md`)・V1b・V2a (prs `preview-format-candidates-v1b-v2a-w1-2026-12-07.md`)。耳での確かめは user-actions の U41、本物の見本は U34 へ移した。`.clr`・Vegas・圧縮の DirectX `.x`・CTB の AES の版は行わない (各 prs に理由) |
 | S1 | サーバーの行 (記号 S): カメラ RAW の派生・WPS/Works を Office で・Bink を ffmpeg で・PostScript・ディスクイメージ・フォルダの形式 (R2 の Zarr の調べ次第) | 12-07: ディスクイメージ・StuffIt・PST のサーバーの読み手 (prs `preview-format-candidates-s1-2026-12-07.md`)・カメラ RAW 15 種と WPS/Works (prs `preview-format-candidates-v1b-v2a-w1-2026-12-07.md`)・フォルダの形式とディスクイメージの画面の側 (prs `preview-format-candidates-folders-2026-12-07.md`)。dev の画面は user-actions の U38、PostScript (SR-29 で Ghostscript を閉じている) は U39 へ移した。Bink 2 (ffmpeg に復号器が無い)・`.x3f`・`.gpr` (LibRaw が復号できない) は行わない |
-| W3 | 数え直しで見つかった拾い漏れ: 一覧の「高」なのにどの kind にも無い拡張子 (W3a 既存のビューアへ: GeoTIFF の `.geotiff` `.cog`・`.tgs`・`.ifczip`・`.gp7`・ILBM・`.nc4`・`.bif`・`.ddb` `.ipc` `.eapx`・dBase のメモ・`.mdoc`・`known_hosts`・`.cal`・`.pro`・`.dem`・`.usd`・刺繍の `.shv` `.csd`・ROM の頭ほか / W3b 新しいビューア: 脚本・Twine・ledger・IDL・`.binpb`・Ion/Smile/FlexBuffers・gcno・Minecraft のパック・sc・Seamly2D・FSB5・logicdata・JBIG2 / W3c サーバー: `.oci`・`.snappy` `.lzo`・`.cso`・`.mds` `.ccd`・`.dsk` `.woz`・`.sea`) | 12-07 着手 |
+| W3 | 数え直しで見つかった拾い漏れ: 一覧の「高」なのにどの kind にも無い拡張子 (W3a 既存のビューアへ: GeoTIFF の `.geotiff` `.cog`・`.tgs`・`.ifczip`・`.gp7`・ILBM・`.nc4`・`.bif`・`.ddb` `.ipc` `.eapx`・dBase のメモ・`.mdoc`・`known_hosts`・`.cal`・`.pro`・`.dem`・`.usd`・刺繍の `.shv` `.csd`・ROM の頭ほか / W3b 新しいビューア: 脚本・Twine・ledger・IDL・`.binpb`・Ion/Smile/FlexBuffers・gcno・Minecraft のパック・sc・Seamly2D・FSB5・logicdata・JBIG2 / W3c サーバー: `.oci`・`.snappy` `.lzo`・`.cso`・`.mds` `.ccd`・`.dsk` `.woz`・`.sea`) | ✅ 12-07 (prs `preview-format-candidates-w3-2026-12-07.md`)。SER/ADV と LEGO は `preview-format-candidates-remaining-2026-12-07.md` へ分けた |
 
-## 状態 (12-07)
+## 終わり (12-07)
 
-12-05 に一時停止し、12-07 に再開して Q12〜Q15・D2・V1・S1 の残りを全部取り込んだ。
+12-05 に一時停止し、12-07 に再開して Q12〜Q15・D2・V1・S1 の残りと、数え直しで見つかった拾い漏れ (W3) を取り込んだ。残りのコードの作業は `preview-format-candidates-remaining-2026-12-07.md`。
 
-- 数え直し (`FILE_KIND_EXTENSIONS` と `FILE_NAME_KINDS` への所属。research の 12-05 の表と同じ数え方): 一覧の拡張子 1246 のうち、専用のビューアあり 949 (12-05 は 581)・
-  汎用の経路だけ 87・無し 210。実現性「高」の 729 では 602・30・97。
-- 「高」の無し 97 は、条件付きのライセンスの依存 (MEI・MuseScore・OpenSCAD・BPMN・Spine・Pikchr・SID ほか、U40) のほかに、既存のビューアの別名の拡張子や小さな形式の拾い漏れがあった。それを W3 の行にした。
+- 数え直し (`FILE_KIND_EXTENSIONS` と `FILE_NAME_KINDS` への所属。research の 12-05 の表と同じ数え方): 一覧の拡張子 1246 のうち、専用のビューアあり 1002 (12-05 は 581)・
+  汎用の経路だけ 96・無し 148。実現性「高」の 729 では 642・35・52。
 - 利用者に残すもの: dev の実画面 (U38)・PostScript の判断 (U39)・条件付きのライセンスの依存と X の行 (U40)・耳 (U41)・本物の見本 (U34)・ACE (U36)・DuckDB と Typst の付きもの (U37)。
-- 行わないもの: lxt・lxt2 (見本も仕様も無い)・Rigol DS2000 以降と DHO の `.wfm`・Bink 2・`.x3f`・`.gpr`・`ghdl_issue_538.ghw` の長さの決まらない配列。
+- 行わないもの: lxt・lxt2 (見本も仕様も無い)・Rigol DS2000 以降と DHO の `.wfm`・Bink 2・`.x3f`・`.gpr`・`ghdl_issue_538.ghw` の長さの決まらない配列・W3 の prs に書いたもの。

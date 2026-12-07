@@ -29,7 +29,9 @@ import { sniffEvt } from './Specialized/devArtifact/evt';
 import { GAME_DATA_SNIFF_EXTENSIONS, sniffGameData } from './Specialized/gameData/sniff';
 import { sniffEarthSci } from './Specialized/earthSci/sniff';
 import { ARCHIVE_SNIFF_EXTENSIONS, sniffArchive } from './Specialized/archiveSniff/sniff';
-import { looksLikeAsciiGrid } from './Specialized/geo/dem';
+import { sniffDemGrid } from './Specialized/geo/usgsDem';
+import { sniffScSheet } from './Specialized/scSheet/parse';
+import { sniffIon } from './Specialized/binaryJson/sniff';
 import { looksLikePgpArmor } from './Specialized/secureData/pgp';
 import {
     looksLikeCanDbc, looksLikeClinicalDocument, looksLikeFreeMind, looksLikeGCodeText, looksLikeKeePass1,
@@ -51,7 +53,7 @@ import { looksLikeSwatchFile } from './Specialized/palette/sniff';
 import { sniffTile, TILE_SNIFF_EXTENSIONS } from './Specialized/tile/sniff';
 import { looksLikeCubeLut } from './Specialized/lut/parse';
 import { looksLikeSmiles } from './Specialized/chemDraw/sniff';
-import { sniffCaption, sniffRhythmChart } from './Specialized/chartScore/sniff';
+import { looksLikeChordPro, sniffCaption, sniffRhythmChart } from './Specialized/chartScore/sniff';
 import { looksLikeGraphText } from './Specialized/graphDiagram/textGraphs';
 import { looksLikeIntelHex } from './Specialized/embedded/memoryImage';
 import { looksLikeDeviceTree } from './Specialized/embedded/deviceTree';
@@ -68,7 +70,7 @@ import { looksLikeDirector, looksLikeGimpBrush, looksLikeScribus } from './Speci
 import { sniffAudioProject, sniffRecomposer } from './Specialized/audioProject/sniff';
 import { DOC_FORMAT_SHARED_EXTENSIONS, GLYPH_FONT_SHARED_EXTENSIONS, sniffDocFormat, sniffGlyphFont } from './Specialized/docFont/sniff';
 import { looksLikeGuitarProGpx, looksLikeLottieJson } from './Specialized/animScore/sniff';
-import { looksLikeJetDatabase, looksLikeRootFile, looksLikeVegaJson } from './Specialized/dataEngine/sniff';
+import { looksLikeArrowIpc, looksLikeDuckDb, looksLikeJetDatabase, looksLikeRootFile, looksLikeVegaJson } from './Specialized/dataEngine/sniff';
 import { HDF5_SHARED_EXTENSIONS, sniffHdf5 } from './Specialized/hdf5/sniff';
 import { folderExitProps, folderViewerProps, siblingViewerProps } from './folderFormats';
 
@@ -407,6 +409,15 @@ const NetworkGraphPreview = React.lazy(() => import('./Specialized/NetworkGraphP
 const DiagramPreview = React.lazy(() => import('./Specialized/DiagramPreview'));
 const LottiePreview = React.lazy(() => import('./Specialized/LottiePreview'));
 const RivePreview = React.lazy(() => import('./Specialized/RivePreview'));
+const ScriptPreview = React.lazy(() => import('./Specialized/ScriptPreview'));
+const TwinePreview = React.lazy(() => import('./Specialized/TwinePreview'));
+const LedgerPreview = React.lazy(() => import('./Specialized/LedgerPreview'));
+const IdlPreview = React.lazy(() => import('./Specialized/IdlPreview'));
+const ProtoWirePreview = React.lazy(() => import('./Specialized/ProtoWirePreview'));
+const MinecraftPackPreview = React.lazy(() => import('./Specialized/MinecraftPackPreview'));
+const ScSheetPreview = React.lazy(() => import('./Specialized/ScSheetPreview'));
+const SeamlyPreview = React.lazy(() => import('./Specialized/SeamlyPreview'));
+const Jbig2Preview = React.lazy(() => import('./Specialized/Jbig2Preview'));
 const SvgaPreview = React.lazy(() => import('./Specialized/SvgaPreview'));
 const GuitarProPreview = React.lazy(() => import('./Specialized/GuitarProPreview'));
 const DataEnginePreview = React.lazy(() => import('./Specialized/DataEnginePreview'));
@@ -564,8 +575,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'hobbyData',
         extensions: fromKinds('hobbyData'),
         test: (name) => utils.isHobbyDataFile(name),
-        // `.mmf` is also Yamaha SMAF audio; `.cp` and `.recipe` are names other tools use: only text that reads as Meal-Master / crease lines / a schema.org Recipe is this viewer's.
-        sniff: { extensions: ['mmf', 'cp', 'recipe'], test: looksLikeHobbyData },
+        // `.mmf` is also Yamaha SMAF audio; `.cp`, `.recipe` and `.cal` are names other tools use: only text that reads as Meal-Master / crease lines / a schema.org Recipe / a vCalendar is this viewer's.
+        sniff: { extensions: ['mmf', 'cp', 'recipe', 'cal'], test: looksLikeHobbyData },
         component: HobbyDataPreview,
     }),
     defineViewer({
@@ -647,6 +658,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'binaryJson',
         extensions: fromKinds('binaryJson'),
         test: (name) => utils.isBinaryJsonFile(name),
+        // `.ion` is also the Ion shell's script: taken when the head is the Ion version marker
+        sniff: { extensions: ['ion'], test: (head) => sniffIon(head) },
         component: BinaryJsonPreview,
         props: fileSize,
     }),
@@ -841,6 +854,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'chordpro',
         extensions: fromKinds('chordPro'),
         test: (name) => utils.isChordProFile(name),
+        // `.pro` is also a Qt project, Prolog and IDL: only ChordPro's directives / chord lines are this viewer's
+        sniff: { extensions: ['pro'], test: looksLikeChordPro },
         component: ChordProPreview,
     }),
     defineViewer({
@@ -1117,7 +1132,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('microscopy'),
         test: (name) => utils.isMicroscopyFile(name),
         // `.lif` is also a Life pattern, `.fda` a floppy image, `.fds` a fire simulation input / Famicom disk, `.scn` a Godot scene (TIFF only here), `.oif` any ini: the reader's own mark decides
-        sniff: { extensions: ['lif', 'fda', 'fds', 'scn', 'oif'], test: sniffMicroscopy },
+        sniff: { extensions: ['lif', 'fda', 'fds', 'scn', 'oif', 'bif'], test: sniffMicroscopy },
         component: MicroscopyPreview,
     }),
     defineViewer({
@@ -1314,14 +1329,15 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isGeoMapFile(name) || utils.isGeoTrackExtraFile(name) || utils.isGeoEarthFile(name) || utils.isGeoTilesFile(name),
         fromBytes: true,
         // `.tif` / `.tiff` are an image unless a GeoTIFF's GeoKeys are in the head; `.pbf` / `.mvt` only a vector tile, `.gpkg` / `.pmtiles` only their own header
-        sniff: { extensions: ['gml', 'obs', 'nav', 'sim', 'crs', 'apa', 'osm', '000', 'xml', 'mif', 'gpkg', 'pbf', 'mvt', 'pmtiles', 'tif', 'tiff'], test: (head, name) => sniffGeoExtra(head, name) },
+        sniff: { extensions: ['gml', 'obs', 'nav', 'sim', 'crs', 'apa', 'osm', '000', 'xml', 'mif', 'gpkg', 'pbf', 'mvt', 'pmtiles', 'tif', 'tiff', 'geotiff', 'cog'], test: (head, name) => sniffGeoExtra(head, name) },
         component: GeoMapPreview,
     }),
     defineViewer({
         id: 'demgrid',
         extensions: fromKinds('demGrid'),
         test: (name) => utils.isDemGridFile(name),
-        sniff: { extensions: ['asc'], test: (head) => looksLikeAsciiGrid(head) },
+        // `.dem` is also a game's demo recording: only a USGS ASCII DEM's type A record is this viewer's
+        sniff: { extensions: ['asc', 'dem'], test: (head, name) => sniffDemGrid(head, name) },
         component: DemPreview,
     }),
     // after the demgrid row: both sniff `.asc` by its first line (`ncols`, `-----BEGIN PGP`)
@@ -1478,7 +1494,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isEarthSciFile(name),
         // `.nc`/`.cdf` only by the CDF\x01 / \x02 mark (G-code, Amber and NetCDF-4 keep their routes), `.las` only LASF (well-log text keeps its own),
         // `.ptx`/`.pts` only point rows (Pro Tools keeps its own), `.mid` only when it is not MThd, `.tab` only a MapInfo definition, `.qml` only a QGIS style
-        sniff: { extensions: ['nc', 'cdf', 'las', 'ptx', 'pts', 'mid', 'tab', 'qml'], test: (head, name) => sniffEarthSci(head, name) },
+        sniff: { extensions: ['nc', 'nc4', 'cdf', 'las', 'ptx', 'pts', 'mid', 'tab', 'qml'], test: (head, name) => sniffEarthSci(head, name) },
         component: EarthSciPreview,
     }),
     // D2a-D2d: viewers that read with a bundled library (Lottie's and Vega's `.json` rows follow Netron's)
@@ -1488,8 +1504,12 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'data-engine',
         extensions: fromKinds('duckdbDatabase', 'arrowTable', 'accessDatabase'),
         test: (name) => utils.isDuckdbDatabaseFile(name) || utils.isArrowTableFile(name) || utils.isAccessDatabaseFile(name),
-        // `.mdb` is also Mono's debug-symbol file: Access's own files start 00 01 00 00 "Standard Jet DB" / "Standard ACE DB"
-        sniff: { extensions: ['mdb', 'eap'], test: (head) => looksLikeJetDatabase(head) },
+        // `.mdb` is also Mono's debug-symbol file: Access's own files start 00 01 00 00 "Standard Jet DB" / "Standard ACE DB".
+        // `.ddb` is DuckDB only with `DUCK` at offset 8, `.ipc` Arrow only with `ARROW1` or an IPC stream's head
+        sniff: {
+            extensions: ['mdb', 'eap', 'eapx', 'ddb', 'ipc'],
+            test: (head, name) => (/\.ddb$/i.test(name) ? looksLikeDuckDb(head) : /\.ipc$/i.test(name) ? looksLikeArrowIpc(head) : looksLikeJetDatabase(head)),
+        },
         component: DataEnginePreview,
         props: fileSize,
     }),
@@ -1701,6 +1721,23 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         sniff: { extensions: ['json'], test: (head) => looksLikeVegaJson(head) },
         component: VegaPreview,
     }),
+    // W3b: small formats (their extensions are taken by name, `.sc` by its head)
+    defineViewer({ id: 'script', extensions: fromKinds('script'), test: (name) => utils.isScriptFile(name), component: ScriptPreview }),
+    defineViewer({ id: 'twine', extensions: fromKinds('twine'), test: (name) => utils.isTwineFile(name), component: TwinePreview }),
+    defineViewer({ id: 'ledger', extensions: fromKinds('ledger'), test: (name) => utils.isLedgerFile(name), component: LedgerPreview }),
+    defineViewer({ id: 'idl', extensions: fromKinds('idl'), test: (name) => utils.isIdlFile(name), component: IdlPreview }),
+    defineViewer({ id: 'protoWire', extensions: fromKinds('protoWire'), test: (name) => utils.isProtoWireFile(name), component: ProtoWirePreview, props: fileSize }),
+    defineViewer({ id: 'minecraftPack', extensions: fromKinds('minecraftPack'), test: (name) => utils.isMinecraftPackFile(name), component: MinecraftPackPreview }),
+    defineViewer({
+        id: 'scSheet',
+        extensions: fromKinds('scSheet'),
+        test: (name) => utils.isScSheetFile(name),
+        // `.sc` is also a Scala worksheet and a SuperCollider file: taken when the head is sc's commands (`let A0 = ...`, `format A 12 2 0`, the generator comment)
+        sniff: { extensions: ['sc'], test: (head) => sniffScSheet(head) },
+        component: ScSheetPreview,
+    }),
+    defineViewer({ id: 'seamly', extensions: fromKinds('seamly'), test: (name) => utils.isSeamlyFile(name), component: SeamlyPreview }),
+    defineViewer({ id: 'jbig2', extensions: fromKinds('jbig2'), test: (name) => utils.isJbig2File(name), component: Jbig2Preview }),
     defineViewer({
         id: 'scratch',
         extensions: fromKinds('scratch'),

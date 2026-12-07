@@ -17,7 +17,7 @@ const extOf = (filename: string) => filename.toLowerCase().slice(filename.lastIn
  */
 export function readEarthSci(filename: string, bytes: Uint8Array, truncated: boolean): EarthDoc {
     switch (extOf(filename)) {
-        case 'nc': case 'cdf': return readNetcdf(bytes, truncated);
+        case 'nc': case 'nc4': case 'cdf': return readNetcdf(bytes, truncated);
         case 'grib': case 'grib2': case 'grb': case 'grb2': return readGrib(bytes, truncated);
         case 'bufr': return readBufr(bytes, truncated);
         case 'las': return readLas(bytes);
