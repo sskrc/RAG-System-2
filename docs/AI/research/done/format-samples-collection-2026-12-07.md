@@ -29,3 +29,8 @@
   ExifTool の頭だけの試験ファイルだったカメラ RAW 6 つ (cr2 cr3 nef raf rw2 dng) は raw.pixls.us (CC0) の本物に、`heic`/`heif`/`hif` は Nokia の HEIF の見本に替えた。
 - 既存の見本の中の fuzz の種 (gme の `fuzz-seed.*`) は golden の音で鳴ることが確かめてあるので残した。
 - 手で書いた見本・ツールで作った見本は、アプリやその形式の本物の読み手で開けるかを全部は確かめていない (台帳の `note` に書いた)。
+
+## demo に入れた分 (12-07)
+
+再配布できるものだけを demo の `Samples/形式の見本/` に入れた (1711 ファイル)。選び方と数は prs `dev-demo-lan-update-2026-12-07.md`。
+以前の見本の出どころとライセンスは、見本集の `manifests/00-existing.licence.tsv` に調べた (618 個のうち yes 515・no 11・不明 92)。
