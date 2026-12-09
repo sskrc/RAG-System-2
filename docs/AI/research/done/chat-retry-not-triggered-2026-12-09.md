@@ -34,3 +34,14 @@ dev の会話 `92d1e057` (行 `qwen3.8-flash-next-sync-xs`、ボクセルの五�
 - SyncStrata のログ (`~/.config/SyncStrata/run/server.out`、V100 の機械)。入るには利用者のパスワードが要る。
   絵の処理で落ちているのか、ほかの子のプロセス (エンジンの起動・切り替え) なのかは、ログを見るまで分からない。
 - このホストから V100 の行に直接試しの要求を送ることは、権限の判定で止められたので行っていない。
+
+## 追記: 10 回やり直すようにしたあと (16:25 から)
+
+- 16:34 (会話 `bec4df5c`、段 4) と 16:43 (会話 `0239cfc2`、段 3) で、ハーネスは 10 回ずつやり直した (`the step failed; it is asked again` が retry=1〜10)。
+- 11 回とも AI-Router のログは同じ: `row=qwen3.8-flash-next-sync-xs … HTTP 400 … AttributeError: 'NoneType' object has no attribute 'stdin'`。
+  - 利用者の問い (12-09)「リトライするときにモデルの ID を送ってなくない?」への答え: 送っている。AI-Router は行を要求の `model` から選ぶので、
+    ログに行の名前が出るのはモデルの ID が届いている証拠。
+  - AI-Router は毎回、行の `model` から SyncStrata への要求を組み直す (やり直しの間に持ち越すものは無い)。
+  - ハーネスの試験でも、どの回も同じ `model` と同じメッセージで聞くことを見ている (`a_step_that_may_pass_is_asked_again_up_to_ten_times`)。
+- やり直しは、待ちのあと約 40 ms で同じ 400 になっている。SyncStrata が中身を読む前後で、すぐに落ちている。
+  どちらも絵の付いた結果 (デザイン) の次の段なので、絵の処理の不具合という見立ては変わらない (U49)。
