@@ -818,6 +818,86 @@ mod tests {
         assert!(system(&seen[1]).contains("ask_user"));
     }
 
+    /// A step that failed in a way that may pass is asked again: what it
+    /// streamed is taken back, the screen is told which retry it is, and the
+    /// turn ends on the answer of the try that passed. A refusal of the
+    /// request is not asked again, and a failure that goes on is asked ten
+    /// times more and then ends the turn (chat-upstream-errors-2026-12-09.md).
+    #[tokio::test]
+    async fn a_step_that_may_pass_is_asked_again_up_to_ten_times() {
+        use crate::testing::FakeRouter;
+        async fn turn_on(router: &FakeRouter) -> (TurnOutcome, Vec<Value>) {
+            let chat = test_chat();
+            chat.settings.edit(|layer| layer.llm_rows = Some(router.rows(&[("row", false)], None, ai_contract::lease::LeaseClass::Interactive, 1)));
+            let state = &chat.context;
+            let models = TurnModels::resolve(state, Some("row")).unwrap();
+            let approval = ApprovalPolicy::default();
+            let (tx, mut rx) = mpsc::channel(4096);
+            let outcome = run_turn(state, input(&models, &approval, Vec::new(), "こんにちは"), &tx).await;
+            (outcome, events_of(&mut rx).await)
+        }
+        let retries = |events: &[Value]| events.iter().filter(|event| event["type"] == "status" && event["stage"] == "step_retry").map(|event| event["completed"].as_u64().unwrap()).collect::<Vec<_>>();
+
+        // Two breaks, then an answer.
+        let router = FakeRouter::start().await;
+        router.fail_times("upstream_error", 2);
+        let (outcome, events) = turn_on(&router).await;
+        assert_eq!((outcome.end, outcome.final_reply.as_str()), (TurnEnd::Answered, "はい"));
+        assert_eq!(router.seen().len(), 3, "the first try and two more");
+        assert_eq!(retries(&events), [1, 2]);
+        assert!(events.iter().any(|event| event["type"] == "status" && event["stage"] == "step_retry" && event["total"] == 10));
+        let took_back = events.iter().filter(|event| event["type"] == "assistant_text" && event["step"] == 1 && event["content"] == "").count();
+        assert_eq!(took_back, 2, "the text of each broken try leaves the answer");
+
+        // The request refused: asked once.
+        let router = FakeRouter::start().await;
+        router.fail_with("upstream_refused");
+        let (outcome, events) = turn_on(&router).await;
+        assert_eq!(outcome.end, TurnEnd::Failed);
+        assert!(outcome.final_reply.contains("upstream_refused"), "{}", outcome.final_reply);
+        assert_eq!(router.seen().len(), 1);
+        assert!(retries(&events).is_empty());
+
+        // A break that goes on: ten more, then the turn ends on it.
+        let router = FakeRouter::start().await;
+        router.fail_with("upstream_error");
+        let (outcome, events) = turn_on(&router).await;
+        assert_eq!(outcome.end, TurnEnd::Failed);
+        assert!(outcome.final_reply.contains("upstream_error"), "{}", outcome.final_reply);
+        assert_eq!(router.seen().len(), 11);
+        assert_eq!(retries(&events), (1..=10).collect::<Vec<u64>>());
+
+        // AI-Router busy past its wait: asked again too.
+        let router = FakeRouter::start().await;
+        router.fail_times("model_busy", 1);
+        let (outcome, _) = turn_on(&router).await;
+        assert_eq!((outcome.end, router.seen().len()), (TurnEnd::Answered, 2));
+
+        // Stopped while it waits to ask again: no more tries.
+        let router = FakeRouter::start().await;
+        router.fail_with("upstream_error");
+        let chat = test_chat();
+        chat.settings.edit(|layer| layer.llm_rows = Some(router.rows(&[("row", false)], None, ai_contract::lease::LeaseClass::Interactive, 1)));
+        let state = &chat.context;
+        let models = TurnModels::resolve(state, Some("row")).unwrap();
+        let approval = ApprovalPolicy::default();
+        let (tx, mut rx) = mpsc::channel::<Value>(4096);
+        let stop = tokio_util::sync::CancellationToken::new();
+        let stopper = stop.clone();
+        let watcher = tokio::spawn(async move {
+            while let Some(event) = rx.recv().await {
+                if event["type"] == "status" && event["stage"] == "step_retry" {
+                    stopper.cancel();
+                }
+            }
+        });
+        let outcome = run_turn_stoppable(stop, run_turn(state, input(&models, &approval, Vec::new(), "こんにちは"), &tx)).await;
+        drop(tx);
+        watcher.await.unwrap();
+        assert_eq!(outcome.end, TurnEnd::Stopped);
+        assert_eq!(router.seen().len(), 1, "the wait is cut, and nothing is asked after it");
+    }
+
     /// A model that cannot be asked fails the turn: the error is the answer,
     /// and nothing of it is closed (the caller says `done`).
     #[tokio::test]

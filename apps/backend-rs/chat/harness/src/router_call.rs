@@ -30,6 +30,7 @@
 //! the step named): the wire hands the failure over apart ([`said`]).
 
 use super::*;
+use crate::step_retry::StepFailure;
 use ai_contract::lease::LeaseClass;
 use ai_contract::thinking::ThinkingMode;
 use ai_router_client::extensions::{Extensions, Wait};
@@ -135,6 +136,25 @@ fn said(error: &MessageError) -> String {
     }
 }
 
+/// A step's failure in the chat's words ([`said`]), and whether the same step
+/// asked again may pass (chat-upstream-errors-2026-12-09.md): AI-Router not
+/// reached, its stream broken off, a proxy before it that could not reach it
+/// (502, 503, 504 without AI-Router's code), or AI-Router's code of a failure
+/// that may pass (`StepFailure::of_code`). Not a silence of [`ROUTER_IDLE`], an
+/// answer that could not be read, or a refusal of the request.
+fn failure_of(error: &MessageError) -> StepFailure {
+    let said = said(error);
+    match error {
+        MessageError::Unreached(_) | MessageError::BrokeOff(_) => StepFailure::passing(said, Duration::ZERO),
+        MessageError::Refused { status, body } => match code_of(body) {
+            None if matches!(status.as_u16(), 502..=504) => StepFailure::passing(said, Duration::ZERO),
+            code => StepFailure::of_code(said, code.as_deref()),
+        },
+        MessageError::Failed(error) => StepFailure::of_code(said, code_in(error).as_deref()),
+        MessageError::Silent(_) | MessageError::Unreadable(_) => StepFailure::last(said),
+    }
+}
+
 /// The step's sink as the wire fills it: AI-Router's waits are events the wire
 /// does not read, handed on in their place among the pieces, wherever they come
 /// (AI-Router tells the waits of a later step of the same stream too: a
@@ -184,7 +204,7 @@ pub async fn call(
     stream: bool,
     sink: &mut impl RouterSink,
     stop: impl Future<Output = ()>,
-) -> Result<AssistantReply, String> {
+) -> Result<AssistantReply, StepFailure> {
     // The thoughts sent back were made under the name the turn calls
     // (`bind_blocks`): AI-Router keeps the conversation on its row.
     let mut body = ant::build_chat_body_with(&ant::ChatBody { model: ask.model, row: ask.model, messages, tools, max_tokens: None, stream }, ask.drafted);
@@ -202,7 +222,7 @@ pub async fn call(
         window: ask.window,
         drafted: ask.drafted.clone(),
     };
-    let answer = ant::send_message(http, endpoint, &body, &call, &mut Waits { sink }, stop).await.map_err(|error| said(&error))?;
+    let answer = ant::send_message(http, endpoint, &body, &call, &mut Waits { sink }, stop).await.map_err(|error| failure_of(&error))?;
     let mut reply = answer.reply;
     ant::bind_blocks(&mut reply, &body, ask.model);
     Ok(AssistantReply::from_wire(reply, ask.window))
@@ -211,6 +231,26 @@ pub async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is asked again (chat-upstream-errors-2026-12-09.md): a proxy before
+    /// AI-Router that could not reach it, AI-Router's failures that may pass;
+    /// not a refusal of the request, nor a silence.
+    #[test]
+    fn a_failure_is_asked_again_when_it_may_pass() {
+        let refused = |status: u16, body: &str| failure_of(&MessageError::Refused { status: reqwest::StatusCode::from_u16(status).unwrap(), body: body.to_string() }).again.is_some();
+        assert!(refused(502, ""), "a proxy before AI-Router that could not reach it");
+        assert!(refused(504, "<html>gateway</html>"));
+        assert!(refused(502, r#"{"type": "error", "error": {"code": "upstream_error"}}"#));
+        assert!(refused(503, r#"{"type": "error", "error": {"code": "model_busy"}}"#));
+        assert!(!refused(502, r#"{"type": "error", "error": {"code": "upstream_refused"}}"#));
+        assert!(!refused(502, r#"{"type": "error", "error": {"code": "upstream_silent"}}"#));
+        assert!(!refused(400, ""), "a refusal of the request");
+        assert!(!refused(404, r#"{"type": "error", "error": {"code": "model_not_found"}}"#));
+        let failed = |code: &str| failure_of(&MessageError::Failed(json!({"type": "error", "error": {"code": code}}))).again.is_some();
+        assert!(failed("upstream_error") && failed("rows_busy"));
+        assert!(!failed("upstream_refused") && !failed("upstream_silent"));
+        assert_eq!(failure_of(&MessageError::Silent(ROUTER_IDLE)).again, None, "a silence of 900 s is not waited out again");
+    }
 
     #[test]
     fn a_code_is_said_only_when_it_is_one() {

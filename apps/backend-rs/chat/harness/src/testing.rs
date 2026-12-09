@@ -575,6 +575,8 @@ struct Script {
     refuse: Option<(u16, String)>,
     /// An error event in place of the reply's end: its code.
     fail: Option<String>,
+    /// How many requests more `fail` is for; `None`: every one.
+    fail_left: Option<usize>,
     /// What the step read, said at the end (`message_delta`).
     read: u64,
 }
@@ -607,7 +609,15 @@ impl FakeRouter {
                     let stream = body["stream"] == true;
                     let asks_waits = headers.get("x-ai-wait-events").and_then(|value| value.to_str().ok()) == Some("1");
                     kept.lock().unwrap().push(Seen { path: "/v1/messages".to_string(), headers, body });
-                    let script = said.lock().unwrap();
+                    let mut script = said.lock().unwrap();
+                    let fails = match script.fail_left {
+                        None => script.fail.clone(),
+                        Some(0) => None,
+                        Some(left) => {
+                            script.fail_left = Some(left - 1);
+                            script.fail.clone()
+                        }
+                    };
                     if let Some((status, code)) = &script.refuse {
                         let error = json!({"type": "error", "error": {"type": "api_error", "code": code, "message": format!("{code} at http://127.0.0.1:1/secret")}});
                         return axum::response::Response::builder().status(*status).header("content-type", "application/json").body(axum::body::Body::from(error.to_string())).unwrap();
@@ -643,7 +653,7 @@ impl FakeRouter {
                         }
                         text.push_str(&event("content_block_stop", json!({"type": "content_block_stop", "index": index})));
                     }
-                    match &script.fail {
+                    match &fails {
                         Some(code) => text.push_str(&event("error", json!({"type": "error", "error": {"type": "overloaded_error", "code": code, "message": format!("{code} at http://127.0.0.1:1/secret")}}))),
                         None => {
                             text.push_str(&event("message_delta", json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"input_tokens": script.read, "output_tokens": 2}})));
@@ -694,6 +704,14 @@ impl FakeRouter {
     /// The reply ends with an error event of `code`.
     pub fn fail_with(&self, code: &str) {
         self.script.lock().unwrap().fail = Some(code.to_string());
+    }
+
+    /// The next `times` replies end with an error event of `code` (after their
+    /// text), the ones after them as they should.
+    pub fn fail_times(&self, code: &str, times: usize) {
+        let mut script = self.script.lock().unwrap();
+        script.fail = Some(code.to_string());
+        script.fail_left = Some(times);
     }
 
     /// What every step read, as `message_delta` says it.

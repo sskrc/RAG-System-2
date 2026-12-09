@@ -83,6 +83,7 @@ pub mod schema;
 pub mod searxng;
 pub mod simulation;
 pub mod steer;
+pub mod step_retry;
 pub mod subagent;
 pub mod thought_loop;
 pub mod todo_tool;

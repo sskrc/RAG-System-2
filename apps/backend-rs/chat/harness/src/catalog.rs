@@ -35,7 +35,7 @@ impl ChatCatalog {
         stream: bool,
         sink: &mut impl ReplySink,
         stop: impl Future<Output = ()>,
-    ) -> Result<AssistantReply, String> {
+    ) -> Result<AssistantReply, llm_wire::chat_error::ChatError> {
         client.chat(&self.0, messages, tools, stream, sink, stop).await
     }
 

@@ -102,12 +102,14 @@ pub enum LoopEvent {
     /// What the turn waits on before its first word, or while a tool runs.
     Status {
         /// `slot_wait`, `queue_wait`, `inference`, `model_loading`,
-        /// `model_downloading`, `transcribing`.
+        /// `model_downloading`, `transcribing`, `step_retry` (the step failed in
+        /// a way that may pass and is asked again: chat-upstream-errors-2026-12-09.md).
         stage: String,
         /// `slot_wait`, `queue_wait`: how many calls are ahead.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ahead: Option<usize>,
-        /// `model_downloading`: the pulled blob's bytes.
+        /// `model_downloading`: the pulled blob's bytes. `step_retry`: which
+        /// retry this is (1 for the first) of `total`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         completed: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

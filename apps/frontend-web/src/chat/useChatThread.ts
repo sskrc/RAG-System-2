@@ -36,7 +36,8 @@ import {
 } from './chatStreamEvents';
 import { readChatEvents } from './chatStream';
 import { chatErrorMessage, isChatAbort, useChatTransport } from './chatTransport';
-import type { ChatTurnRequest } from './chatTransport';
+import type { ChatEventBody, ChatTurnRequest } from './chatTransport';
+import { isLostOnTheWay, isServerUnreached, RECONNECTS, reconnectWaitMs, waitUnlessAborted } from './turnReconnect';
 import {
     fetchUserMessageSeq,
     hasRunningTurn,
@@ -351,6 +352,78 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         }
     };
 
+    /** The bubble says the screen tries again: the `attempt`-th of `RECONNECTS`. */
+    const showReconnecting = (attempt: number) => updateLastAssistantMessage((message) => ({
+        ...message,
+        statusStage: 'reconnecting',
+        statusAhead: undefined,
+        statusDetail: undefined,
+        statusProgress: { completed: attempt, total: RECONNECTS },
+    }));
+
+    /**
+     * Start `turn` with `request`; sent again while the proxy in front of the
+     * server says the server was not reached (`isServerUnreached`: it never got
+     * the message), up to `RECONNECTS` times (chat-upstream-errors-2026-12-09.md).
+     */
+    const startTurnReaching = async (request: ChatTurnRequest, turn: ChatTurn): Promise<ChatEventBody> => {
+        for (let attempt = 1; ; attempt += 1) {
+            try {
+                return await transport.startTurn(request, turn.controller.signal);
+            } catch (err) {
+                if (!isServerUnreached(err) || attempt > RECONNECTS || !turns.isLive(turn)) throw err;
+                showReconnecting(attempt);
+                if (!(await waitUnlessAborted(reconnectWaitMs(attempt), turn.controller.signal))) throw err;
+            }
+        }
+    };
+
+    /**
+     * The reading of `turn` broke before its end: join it again in the server
+     * (`followTurn` replays its events from the start, so the bubble is drawn
+     * again from `startContent`), up to `RECONNECTS` times. A turn that ended
+     * meanwhile is read from the stored rows. True once its end is drawn; false
+     * when every try failed or the turn was left. `startUnsure`: the start
+     * itself got no answer, so a server with no running turn may never have
+     * got the message, and that is not an end to draw.
+     */
+    const rejoinTurn = async (turn: ChatTurn, startContent: string, startUnsure = false): Promise<boolean> => {
+        const { sessionId } = turn;
+        for (let attempt = 1; attempt <= RECONNECTS; attempt += 1) {
+            if (!turns.isLive(turn)) return false;
+            showReconnecting(attempt);
+            if (!(await waitUnlessAborted(reconnectWaitMs(attempt), turn.controller.signal))) return false;
+            try {
+                const body = await transport.followTurn(sessionId, turn.controller.signal);
+                if (!turns.isLive(turn)) return false;
+                if (body === 'idle') {
+                    if (startUnsure) return false;
+                    // It ended while the screen was away: the stored rows are the answer.
+                    restoreConversation(await transport.fetchSession(sessionId));
+                    return true;
+                }
+                turn.answer.current = { content: startContent, draft: null };
+                updateLastAssistantMessage((message) => ({
+                    ...withoutWait(message),
+                    content: startContent,
+                    thinking: undefined,
+                    toolTrace: [],
+                    sources: [],
+                    presentedFiles: [],
+                    isStreaming: true,
+                }));
+                const finished = await readChatEvents(body, (event) => {
+                    if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
+                });
+                if (finished) return true;
+            } catch (err) {
+                if (isChatAbort(err) || !turns.isLive(turn)) return false;
+                console.warn(`Joining the turn again failed (${attempt}/${RECONNECTS}):`, err);
+            }
+        }
+        return false;
+    };
+
     /**
      * Join a turn that is still running in this conversation — sent from
      * another tab, or from this one before it switched away — instead of
@@ -619,7 +692,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 return turns.isLive(turn) ? giveBack() : undefined;
             }
             if (!turns.isLive(turn)) return undefined;
-            const body = await transport.startTurn(turnRequest({
+            const request = turnRequest({
                 text: requestText,
                 attachments: attachmentPayloads(attachments),
                 sessionId,
@@ -627,10 +700,34 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 hidden: suppressUserBubble,
                 selectedFileId: selectedFileId?.trim() || undefined,
                 editOf: edit?.of,
-            }), turn.controller.signal);
-            await readChatEvents(body, (event) => {
-                if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
             });
+            let body: ChatEventBody | undefined;
+            try {
+                body = await startTurnReaching(request, turn);
+            } catch (err) {
+                // No answer at all: the server may have got it. Not sent twice;
+                // joined below if the server runs it.
+                if (!isLostOnTheWay(err) || !turns.isLive(turn)) throw err;
+                console.warn('The start of the turn got no answer; looking for the turn in the server:', err);
+            }
+            let finished = false;
+            if (body) {
+                try {
+                    finished = await readChatEvents(body, (event) => {
+                        if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
+                    });
+                } catch (err) {
+                    // A stop or a switch: the catch below. A broken connection: joined again.
+                    if (isChatAbort(err) || !turns.isLive(turn)) throw err;
+                    console.warn('The answer stream broke off; joining the turn again:', err);
+                }
+            }
+            // The turn runs on in the server: the screen joins it again before it
+            // says the connection failed (chat-upstream-errors-2026-12-09.md).
+            if (!finished && turns.isLive(turn) && !(await rejoinTurn(turn, streamingContent, body === undefined))) {
+                if (!turns.isLive(turn)) return undefined;
+                throw new Error('the turn could not be joined again');
+            }
             if (turns.isLive(turn)) {
                 updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
                 markAnswered(sessionId);

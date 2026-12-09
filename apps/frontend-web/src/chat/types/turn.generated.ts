@@ -117,7 +117,8 @@ context_length: number | null, estimated?: boolean, } | { "type": "todo",
 items: Array<unknown>, step: number, call_id: string, } | { "type": "status", 
 /**
  * `slot_wait`, `queue_wait`, `inference`, `model_loading`,
- * `model_downloading`, `transcribing`.
+ * `model_downloading`, `transcribing`, `step_retry` (the step failed in
+ * a way that may pass and is asked again: chat-upstream-errors-2026-12-09.md).
  */
 stage: string, 
 /**
@@ -125,7 +126,8 @@ stage: string,
  */
 ahead?: number, 
 /**
- * `model_downloading`: the pulled blob's bytes.
+ * `model_downloading`: the pulled blob's bytes. `step_retry`: which
+ * retry this is (1 for the first) of `total`.
  */
 completed?: number, total?: number, detail?: string, } | { "type": "subagent_start", agent_id: string, description: string, agent: string, model_id: string, model_label: string, group: string, step: number, call_id: string, } | { "type": "subagent_done", agent_id: string, description: string, agent: string, model_id: string, model_label: string, report: string, steps: number, tool_calls: number, error: string | null, 
 /**

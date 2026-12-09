@@ -28,7 +28,7 @@
       "axios>follow-redirects": "^1.16.2",
       "monaco-editor>dompurify": "^3.4.17",
       "katex": "^0.19.1",
-      "@sskrc/ai-router-types": "file:vendor/ai-router-packages/sskrc-ai-router-types-0.11.0.tgz"
+      "@sskrc/ai-router-types": "file:vendor/ai-router-packages/sskrc-ai-router-types-0.11.1.tgz"
     },
     "auditConfig": {
       "ignoreGhsas": [

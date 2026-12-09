@@ -19,6 +19,7 @@
 //! they were called (`Batch`, ai-router-2026-11-01.md A4).
 
 use super::*;
+use crate::step_retry::{pause_before, StepFailure, STEP_RETRIES};
 
 /// Who runs the loop.
 pub enum AgentRole<'a> {
@@ -347,6 +348,25 @@ impl<'a> AgentLoop<'a> {
         }
     }
 
+    /// Step `step` failed in a way that may pass (`StepFailure::again`): what
+    /// it streamed leaves the answer (the screen takes the step's text back by
+    /// its number), the screen is told the step is asked again (`step_retry`,
+    /// the `retry`-th of `STEP_RETRIES`), and the loop waits (`pause_before`).
+    /// False: the turn was stopped while it waited.
+    async fn retry_step(&mut self, step: usize, retry: usize, at_least: Duration) -> bool {
+        let wait = pause_before(retry, at_least);
+        tracing::warn!(step, retry, wait_ms = wait.as_millis() as u64, "AI chat: the step failed in a way that may pass; it is asked again");
+        if self.streams() {
+            self.take_back(step, "", None).await;
+            let status = LoopEvent::Status { stage: "step_retry".to_string(), ahead: None, completed: Some(retry as u64), total: Some(STEP_RETRIES as u64), detail: None };
+            self.send(status.into_value()).await;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(wait) => !turn_stopped(),
+            _ = until_turn_stopped() => false,
+        }
+    }
+
     pub async fn step(&mut self, step: usize) -> StepEnd {
         // The turn was stopped, or the session it runs for ended: no more
         // asking the row, no more tools (PA-194, SE-31).
@@ -389,6 +409,9 @@ impl<'a> AgentLoop<'a> {
         // once more, not to think, with a word of why; its thought is not kept
         // or sent back (chat-thinking-loop-2026-11-30.md).
         let mut unwound = false;
+        // A step that failed in a way that may pass is asked again, up to
+        // `STEP_RETRIES` times (chat-upstream-errors-2026-12-09.md).
+        let mut retries = 0;
         let (reply, speed) = loop {
             let call = if unwound { self.models.call().clone().without_thinking() } else { self.models.call().clone() };
             let mut messages = self.messages.clone();
@@ -408,7 +431,14 @@ impl<'a> AgentLoop<'a> {
             .await
             {
                 Ok(timed) => timed,
-                Err(error) => return StepEnd::Failed(error),
+                Err(StepFailure { again: Some(at_least), .. }) if retries < STEP_RETRIES && !turn_stopped() => {
+                    retries += 1;
+                    if !self.retry_step(step, retries, at_least).await {
+                        return StepEnd::Stopped(None);
+                    }
+                    continue;
+                }
+                Err(failure) => return StepEnd::Failed(failure.said),
             };
             if !timed.wound {
                 break (timed.reply, timed.speed);

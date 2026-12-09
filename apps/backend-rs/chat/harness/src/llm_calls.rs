@@ -12,6 +12,7 @@ use super::*;
 use ai_contract::thinking::{ThinkingAsk, ThinkingLevel, ThinkingMode};
 use llm_wire::llm::{LlmClient, ReplySink};
 use llm_wire::openai_compat as oai;
+use crate::step_retry::StepFailure;
 use ai_router_client::extensions::Wait;
 
 /// The clients an LLM row is called through (`llm_wire::llm::LlmHttp`): the AI
@@ -411,7 +412,7 @@ pub async fn chat_once(
     events: Option<&mpsc::Sender<Value>>,
     step: Option<usize>,
 ) -> Result<AssistantReply, String> {
-    let timed = chat_timed(state, call, messages, tools, drafted, stream, events, step).await?;
+    let timed = chat_timed(state, call, messages, tools, drafted, stream, events, step).await.map_err(|failure| failure.said)?;
     if timed.wound {
         return Err(WOUND_THOUGHT_ERROR.to_string());
     }
@@ -430,7 +431,7 @@ pub async fn chat_timed(
     stream: bool,
     events: Option<&mpsc::Sender<Value>>,
     step: Option<usize>,
-) -> Result<TimedStep, String> {
+) -> Result<TimedStep, StepFailure> {
     let mut sink = StepEvents::new(events, step);
     let cut = sink.cut.clone();
     // The turn's stop, or the step's own cut: either ends the reply where it is.
@@ -444,7 +445,7 @@ pub async fn chat_timed(
         Some(link) => router_step(state, call, link, messages, tools, drafted, stream, &mut sink, stop).await,
         None => {
             let client = call.client().clone().with_drafted(drafted.clone());
-            state.llm_models.chat(&client, messages, tools, stream, &mut sink, stop).await
+            state.llm_models.chat(&client, messages, tools, stream, &mut sink, stop).await.map_err(StepFailure::of_chat)
         }
     }?;
     let wound = sink.thought.wound();
@@ -464,7 +465,7 @@ async fn router_step(
     stream: bool,
     sink: &mut StepEvents<'_>,
     stop: impl std::future::Future<Output = ()>,
-) -> Result<AssistantReply, String> {
+) -> Result<AssistantReply, StepFailure> {
     // AI-Router counts the token's calls at once and refuses one past them: a
     // step waits for a place here instead (the token's `concurrency`).
     let _place = match link.calls.clone().try_acquire_owned() {
@@ -472,7 +473,7 @@ async fn router_step(
         Err(_) => {
             sink.slot_wait(None).await;
             let place = tokio::select! {
-                place = link.calls.clone().acquire_owned() => place.map_err(|_| "the calls to AI-Router were closed".to_string())?,
+                place = link.calls.clone().acquire_owned() => place.map_err(|_| StepFailure::last("the calls to AI-Router were closed"))?,
                 _ = until_turn_stopped() => return Ok(AssistantReply::default()),
             };
             sink.send(LoopEvent::stage("inference")).await;

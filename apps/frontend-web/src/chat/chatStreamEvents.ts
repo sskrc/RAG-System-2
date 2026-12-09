@@ -241,7 +241,7 @@ export const withToolProgress = (message: Message, callId: string, line: string,
     )),
 });
 
-const WAITING_STAGES = ['slot_wait', 'queue_wait', 'model_loading', 'model_downloading'];
+const WAITING_STAGES = ['slot_wait', 'queue_wait', 'model_loading', 'model_downloading', 'step_retry', 'reconnecting'];
 
 /** The wait is over once words arrive: a turn whose `inference` never came does not keep saying it waits. */
 export const withoutWait = (message: Message): Message => (
@@ -269,6 +269,13 @@ export const waitingLabel = (
             return t('chat.stageModelLoading');
         case 'model_downloading':
             return downloadStageLabel(message.statusProgress, t('chat.stageModelDownloading'), formatBytes);
+        // The step failed in a way that may pass and is asked again; the
+        // screen's connection broke and joins the turn again
+        // (chat-upstream-errors-2026-12-09.md).
+        case 'step_retry':
+            return t('chat.stageStepRetry', { n: message.statusProgress?.completed ?? 1, total: message.statusProgress?.total ?? 10 });
+        case 'reconnecting':
+            return t('chat.stageReconnecting', { n: message.statusProgress?.completed ?? 1, total: message.statusProgress?.total ?? 10 });
         default:
             return undefined;
     }

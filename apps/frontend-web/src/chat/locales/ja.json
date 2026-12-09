@@ -62,6 +62,8 @@
         "stageQueueWaitAhead": "順番待ち (前に {{ahead}} 件)",
         "stageSlotWait": "順番待ち (前に {{ahead}} 件)",
         "stageModelLoading": "モデル読み込み中...",
+        "stageStepRetry": "AI の応答が途切れました。やり直しています ({{n}}/{{total}})",
+        "stageReconnecting": "接続が切れました。つなぎ直しています ({{n}}/{{total}})",
         "stageModelDownloading": "モデルをダウンロード中...",
         "stageTranscribing": "文字起こし中",
         "generating": "Generating",
@@ -289,7 +291,7 @@
         },
         "errors": {
             "messageRender": "このメッセージは表示できませんでした。ほかのメッセージはそのままです。",
-            "failedToConnect": "エラー: AI サービスへの接続に失敗しました。",
+            "failedToConnect": "エラー: チャットのサーバーに届かないか、接続が切れて戻りませんでした。答えはサーバーで続いていることがあります。会話を開き直すと表示されます。",
             "turnInProgress": "この会話では前の返答をまだ生成しています。終わってからもう一度送信してください。",
             "chatBusy": "いま混み合っていて、返答を始められません。少し待ってからもう一度送信してください。"
         },
