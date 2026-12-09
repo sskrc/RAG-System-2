@@ -35,8 +35,8 @@
 | A3 | AI-Router: Release `v0.11.1`、ai-router-dev に入れる | ✅ 12-09。Release `v0.11.1` (`c664eaf`、資産を 2 回作り `SHA256SUMS` が一致)。ai-router-dev の `/healthz` は `0.11.1` |
 | R1 | ここ: `ai-router-assets.manifest.json` を `v0.11.1` に (`assets-dist.py pin`)。ビルドが通る | ✅ 12-09。`assets-dist.py pin`・`ensure`。lock と package も合わせた。ビルドが通る |
 | R2 | ハーネス: 段のやり直し (最大 10 回、上の種類だけ、待ちは止められる、流した本文の取り消し、`step_retry` の状態)。試験: 一時的な失敗が 2 回続いたあと通る・`upstream_refused` は繰り返さない・11 回目で諦める・止めたら待たない | ✅ 12-09。`ai-harness` 307 (止めたら待たないも)・backend の workspace 2430・clippy |
-| R3 | 画面: 流れが切れたら走っているターンに付き直す (最大 10 回)。始める要求が proxy の 502/503/504 なら送り直す。`step_retry` の言葉。試験 | ✅ 12-09。`turnReconnect.test.tsx` 8・`src/chat` 917・tsc・ESLint |
-| R4 | dev に入れる。e2e と、dev で長い生成 (10 分を超える) が切れないことを見る | ✅ 12-09 (dev に入れて e2e)。`./async-setup.sh --dev rag-dev.toml` (6 分 31 秒、終了コード 0)。e2e の chat 25 本を dev の画面で通した。10 分を超える生成を目で見るのは user-actions の U45 へ移した |
+| R3 | 画面: 流れが切れたら走っているターンに付き直す (最大 10 回)。始める要求が proxy の 502/503/504 なら送り直す。`step_retry` の言葉。試験 | ✅ 12-09。`turnReconnect.test.tsx` 10 (502 でも走るターンには付く・聞き直した段の考えを消す)・`src` 全体・tsc・ESLint |
+| R4 | dev に入れる。e2e と、dev で長い生成 (10 分を超える) が切れないことを見る | dev に入れて e2e を通した (12-09、`./async-setup.sh --dev rag-dev.toml` 6 分 31 秒・終了コード 0、chat の e2e 25 本)。10 分を超える生成を見るのは user-actions の U45 へ移した |
 
 
 利用者の操作で残るもの (10 分を超える生成・待っている間の言葉を目で・P40 と V100 の proxy のログ・`gemma4-e4b` に 400 を送る呼び手) は、user-actions の U45〜U48 へ移した。変えた内容は prs `chat-upstream-errors-2026-12-09.md`。

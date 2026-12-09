@@ -170,6 +170,23 @@ describe('a broken connection while the turn answers', () => {
         expect(thread.messages.at(-2)?.content).toBe('やあ');
     });
 
+    it('joins the turn a 502 hid instead of sending the message again', async () => {
+        const sent: ChatTurnRequest[] = [];
+        const transport = fakeChatTransport({
+            fetchSession: async (id) => session(id),
+            startTurn: async (request) => {
+                sent.push(request);
+                throw new ChatTransportError({ message: 'Bad Gateway', status: 502 });
+            },
+            followTurn: async () => sse([{ type: 'token', content: 'はい' }, { type: 'done' }]),
+        });
+        await mount(transport);
+        await act(async () => { void thread.send({ text: 'やあ' }); });
+        await settle(1_300);
+        expect(sent).toHaveLength(1);
+        expect(thread.messages.at(-1)?.content).toBe('はい');
+    });
+
     it('does not send again what the server refused itself', async () => {
         const sent: ChatTurnRequest[] = [];
         const transport = fakeChatTransport({
@@ -185,5 +202,30 @@ describe('a broken connection while the turn answers', () => {
         await settle(200);
         expect(sent).toHaveLength(1);
         expect(thread.messages.at(-1)?.content).toBe('chat.errors.failedToConnect');
+    });
+});
+
+describe('a step asked again', () => {
+    it('draws the thinking and text of the try that passed, not of the broken one', async () => {
+        const transport = fakeChatTransport({
+            fetchSession: async (id) => session(id),
+            startTurn: async () => sse([
+                { type: 'thinking', content: '考え', step: 1 },
+                { type: 'draft_token', content: 'は', step: 1 },
+                { type: 'assistant_text', content: '', step: 1 },
+                { type: 'status', stage: 'step_retry', completed: 1, total: 10, step: 1 },
+                { type: 'thinking', content: '考え', step: 1 },
+                { type: 'draft_token', content: 'はい', step: 1 },
+                { type: 'token', content: '' },
+                { type: 'done' },
+            ]),
+            followTurn: async () => 'idle',
+        });
+        await mount(transport);
+        await act(async () => { void thread.send({ text: 'やあ' }); });
+        await settle(200);
+        const answer = thread.messages.at(-1);
+        expect(answer?.content).toBe('はい');
+        expect((answer?.toolTrace ?? []).filter((item) => item.type === 'thinking').map((item) => item.content)).toEqual(['考え']);
     });
 });

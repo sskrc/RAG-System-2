@@ -129,7 +129,12 @@ ahead?: number,
  * `model_downloading`: the pulled blob's bytes. `step_retry`: which
  * retry this is (1 for the first) of `total`.
  */
-completed?: number, total?: number, detail?: string, } | { "type": "subagent_start", agent_id: string, description: string, agent: string, model_id: string, model_label: string, group: string, step: number, call_id: string, } | { "type": "subagent_done", agent_id: string, description: string, agent: string, model_id: string, model_label: string, report: string, steps: number, tool_calls: number, error: string | null, 
+completed?: number, total?: number, detail?: string, 
+/**
+ * `step_retry`: the step asked again. What it streamed (its thinking,
+ * its tool drafts) was not the answer, and leaves the screen.
+ */
+step?: number, } | { "type": "subagent_start", agent_id: string, description: string, agent: string, model_id: string, model_label: string, group: string, step: number, call_id: string, } | { "type": "subagent_done", agent_id: string, description: string, agent: string, model_id: string, model_label: string, report: string, steps: number, tool_calls: number, error: string | null, 
 /**
  * It stopped on a card the user has to answer.
  */

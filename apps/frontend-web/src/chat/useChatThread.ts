@@ -31,6 +31,7 @@ import {
     withoutDrafts,
     withToolDraft,
     withStatus,
+    withoutStepStream,
     withToolProgress,
     withoutWait,
 } from './chatStreamEvents';
@@ -256,9 +257,11 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 if (usage) setContextUsage(usage);
                 return;
             }
-            case 'status':
-                updateLastAssistantMessage((message) => withStatus(message, event));
+            case 'status': {
+                const { stage, step } = event;
+                updateLastAssistantMessage((message) => withStatus(stage === 'step_retry' && step !== undefined ? withoutStepStream(message, step) : message, event));
                 return;
+            }
             case 'tool_draft':
                 updateLastAssistantMessage((message) => withToolDraft(message, event));
                 return;
@@ -363,17 +366,28 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
 
     /**
      * Start `turn` with `request`; sent again while the proxy in front of the
-     * server says the server was not reached (`isServerUnreached`: it never got
-     * the message), up to `RECONNECTS` times (chat-upstream-errors-2026-12-09.md).
+     * server says the server was not reached (`isServerUnreached`), up to
+     * `RECONNECTS` times (chat-upstream-errors-2026-12-09.md). A 502 or 504 can
+     * also come after the server got the message, so before each sending the
+     * screen asks whether the conversation runs a turn, and joins it if so:
+     * the message is not sent twice.
      */
     const startTurnReaching = async (request: ChatTurnRequest, turn: ChatTurn): Promise<ChatEventBody> => {
+        const { signal } = turn.controller;
         for (let attempt = 1; ; attempt += 1) {
             try {
-                return await transport.startTurn(request, turn.controller.signal);
+                return await transport.startTurn(request, signal);
             } catch (err) {
                 if (!isServerUnreached(err) || attempt > RECONNECTS || !turns.isLive(turn)) throw err;
                 showReconnecting(attempt);
-                if (!(await waitUnlessAborted(reconnectWaitMs(attempt), turn.controller.signal))) throw err;
+                if (!(await waitUnlessAborted(reconnectWaitMs(attempt), signal))) throw err;
+                try {
+                    const running = await transport.followTurn(turn.sessionId, signal);
+                    if (running !== 'idle') return running;
+                } catch (probe) {
+                    // Still not reached: sent again below. Stopped: as the failure.
+                    if (isChatAbort(probe)) throw err;
+                }
             }
         }
     };

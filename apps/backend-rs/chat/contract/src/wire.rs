@@ -116,6 +116,10 @@ pub enum LoopEvent {
         total: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
+        /// `step_retry`: the step asked again. What it streamed (its thinking,
+        /// its tool drafts) was not the answer, and leaves the screen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<usize>,
     },
     /// A `task` sub-agent starts. Its tool events come tagged with `agent_id`.
     SubagentStart {
@@ -296,7 +300,7 @@ impl LoopEvent {
 
     /// Only a stage: the others of a status are for the stage that has them.
     pub fn stage(stage: &str) -> Self {
-        Self::Status { stage: stage.to_string(), ahead: None, completed: None, total: None, detail: None }
+        Self::Status { stage: stage.to_string(), ahead: None, completed: None, total: None, detail: None, step: None }
     }
 }
 

@@ -35,10 +35,10 @@ RAG-System のチャットのハーネス (`apps/backend-rs/chat/harness/`、ク
 - 聞き直す: AI-Router に届かない・流れが途中で切れた・`upstream_error` (行の先のサーバーの 5xx・408・429・切断)・`model_busy`・`rows_busy`・`model_down`・`queue_full`・`unavailable`・`too_many_running`・`rate_limited`・`internal`、コードの無い 502〜504 (前の Caddy など)。
 - 聞き直さない: `upstream_refused` (行の先が要求そのものを断った 4xx。同じ要求は何度送っても断られる)・`upstream_silent` (何も返さないまま無応答の上限が過ぎた。もう一度待つと同じだけ待たせる)・ほかの断り (認証・要求の形)。
 - 間は 2・4・8・16 秒、その後は 30 秒ずつ。混んでいるコードでは、AI-Router が `Retry-After` で言う間 (5 秒など。コードごとの表で持つ) より短くは待ちません。ターンの停止は待っている間も効きます。
-- 流れの途中で切れたステップの書きかけは、聞き直す前に画面から取り下げます (空の `assistant_text`)。画面には `status` の `step_retry` (`completed` が何回目か、`total` が 10) が出て、「AI の応答が途切れました。やり直しています (n/10)」と表示されます。
+- 流れの途中で切れたステップの書きかけは、聞き直す前に画面から取り下げます (空の `assistant_text`)。画面には `status` の `step_retry` (`completed` が何回目か、`total` が 10、`step` が段の番号) が出て、画面はその段が流した考えと道具の下書きを消し、「AI の応答が途切れました。やり直しています (n/10)」と表示されます。
 - 10 回とも通らなければ、最後の失敗をそのステップのエラーとしてターンを終えます。
 
-画面とチャットのサーバー (fs) の間が切れたときは、画面の側 (`src/chat/turnReconnect.ts`・`useChatThread.ts`) が、サーバーで走り続けるターンに最大 10 回つなぎ直します (`followTurn`。出来事を初めから読み直す)。ターンを始める要求が届かなかったとき (コードの無い 502〜504) は、始める要求を送り直します。経緯は chat-upstream-errors-2026-12-09.md。
+画面とチャットのサーバー (fs) の間が切れたときは、画面の側 (`src/chat/turnReconnect.ts`・`useChatThread.ts`) が、サーバーで走り続けるターンに最大 10 回つなぎ直します (`followTurn`。出来事を初めから読み直す)。ターンを始める要求に前の proxy がコードの無い 502〜504 を返したときは、ターンが走っていないことを確かめてから送り直します (走っていれば付く)。始める要求に答えが何も無かったときは、送り直さず、走っているターンがあれば付きます。経緯は chat-upstream-errors-2026-12-09.md。
 
 OpenAI 互換では、送信時にメッセージを写像します (user / tool の `images` → `image_url` part、tool 結果の画像は直後の user メッセージに、ツール引数はオブジェクト → JSON 文字列)。
 

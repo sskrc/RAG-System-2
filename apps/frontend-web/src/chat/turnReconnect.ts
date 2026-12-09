@@ -6,11 +6,11 @@
  * again (`ChatTransport.followTurn`, which replays its events from the start)
  * up to `RECONNECTS` times before it says the connection failed. A message
  * whose start the proxy in front of the server could not hand on (502, 503 or
- * 504 with no code of the server's: the server was not reached, as while it
- * restarts) is sent again, as many times: it never reached the server, so it
- * is not sent twice. A start lost on the way (no answer at all) may have
- * reached the server: it is not sent again, but the turn is joined when the
- * server runs it.
+ * 504 with no code of the server's, as while the server restarts) is sent
+ * again, as many times, unless the server turns out to run its turn: then the
+ * turn is joined, so the message is not sent twice. A start lost on the way
+ * (no answer at all) may have reached the server: it is not sent again, but
+ * the turn is joined when the server runs it.
  */
 
 import { isChatTransportError } from './chatTransport';

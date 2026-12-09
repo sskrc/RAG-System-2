@@ -327,6 +327,18 @@ export const withStatus = (message: Message, event: EventOf<'status'>): Message 
     };
 };
 
+/**
+ * Step `step` is asked again (`step_retry`): the thinking and the tool drafts
+ * its broken try streamed were not the answer, so the try that passes does not
+ * draw them twice (chat-upstream-errors-2026-12-09.md). Its text leaves by its
+ * `assistant_text`.
+ */
+export const withoutStepStream = (message: Message, step: number): Message => {
+    const toolTrace = message.toolTrace || [];
+    const kept = toolTrace.filter((item) => !((item.type === 'thinking' || item.type === 'tool_draft') && item.step === step));
+    return kept.length === toolTrace.length ? message : { ...message, toolTrace: kept };
+};
+
 /** A file the tool made or downloaded, and sources it found, on the message as they come. */
 export const withEventFilesAndSources = (message: Message, event: ToolResult): Message => {
     let next = message;

@@ -329,13 +329,13 @@ impl StepEvents<'_> {
 
     /// The step waits for a slot, with `ahead` calls before it when that is known.
     async fn slot_wait(&self, ahead: Option<usize>) {
-        self.send(LoopEvent::Status { stage: "slot_wait".to_string(), ahead, completed: None, total: None, detail: None }).await;
+        self.send(LoopEvent::Status { stage: "slot_wait".to_string(), ahead, completed: None, total: None, detail: None, step: None }).await;
     }
 
 
     /// The step waits for the GPU's turn, with `ahead` calls before it.
     async fn queue_wait(&self, ahead: usize) {
-        self.send(LoopEvent::Status { stage: "queue_wait".to_string(), ahead: Some(ahead), completed: None, total: None, detail: None }).await;
+        self.send(LoopEvent::Status { stage: "queue_wait".to_string(), ahead: Some(ahead), completed: None, total: None, detail: None, step: None }).await;
     }
 }
 

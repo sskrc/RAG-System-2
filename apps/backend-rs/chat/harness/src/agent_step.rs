@@ -358,7 +358,7 @@ impl<'a> AgentLoop<'a> {
         tracing::warn!(step, retry, wait_ms = wait.as_millis() as u64, "AI chat: the step failed in a way that may pass; it is asked again");
         if self.streams() {
             self.take_back(step, "", None).await;
-            let status = LoopEvent::Status { stage: "step_retry".to_string(), ahead: None, completed: Some(retry as u64), total: Some(STEP_RETRIES as u64), detail: None };
+            let status = LoopEvent::Status { stage: "step_retry".to_string(), ahead: None, completed: Some(retry as u64), total: Some(STEP_RETRIES as u64), detail: None, step: Some(step) };
             self.send(status.into_value()).await;
         }
         tokio::select! {

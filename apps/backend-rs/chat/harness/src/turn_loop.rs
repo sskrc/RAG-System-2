@@ -841,11 +841,13 @@ mod tests {
         // Two breaks, then an answer.
         let router = FakeRouter::start().await;
         router.fail_times("upstream_error", 2);
+        router.think("考え", "sig");
         let (outcome, events) = turn_on(&router).await;
         assert_eq!((outcome.end, outcome.final_reply.as_str()), (TurnEnd::Answered, "はい"));
+        assert_eq!(outcome.thinking, "考え", "the thinking of the broken tries is not kept");
         assert_eq!(router.seen().len(), 3, "the first try and two more");
         assert_eq!(retries(&events), [1, 2]);
-        assert!(events.iter().any(|event| event["type"] == "status" && event["stage"] == "step_retry" && event["total"] == 10));
+        assert!(events.iter().any(|event| event["type"] == "status" && event["stage"] == "step_retry" && event["total"] == 10 && event["step"] == 1), "the screen drops the step's streamed thinking by its number");
         let took_back = events.iter().filter(|event| event["type"] == "assistant_text" && event["step"] == 1 && event["content"] == "").count();
         assert_eq!(took_back, 2, "the text of each broken try leaves the answer");
 
