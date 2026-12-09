@@ -202,7 +202,8 @@
                 "browser_screenshot": "Captures a screenshot of the open browser page (or the whole page) for visual inspection.",
                 "browser_preview_html": "Renders a generated HTML simulation in an isolated browser and returns a screenshot for layout checking.",
                 "design_create": "Makes a design (screen mock-up, landing page, slides…) and shows it on the right of the chat.",
-                "design_update": "Revises a design and shows it as a new version."
+                "design_update": "Revises a design and shows it as a new version.",
+                "design_run_script": "Runs a script once in a version of a design and returns its value, the console and a picture (nothing is kept)."
             }
         },
         "attachments": {
@@ -361,7 +362,8 @@
             "browser_screenshot": "Take screenshot",
             "browser_preview_html": "Preview HTML layout",
             "design_create": "Create a design",
-            "design_update": "Update a design"
+            "design_update": "Update a design",
+            "design_run_script": "Run a script in a design"
         },
         "question": {
             "title": "A question from the AI",

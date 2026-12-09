@@ -98,6 +98,20 @@ const MAX_FRAME_SIDE: f64 = 1920.0;
 /// and no socket opens.
 const PREVIEW_POLICY: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'\">";
 
+/// `html` with `lead` (a policy, and what must run before the page) as the first thing its
+/// parser reads after the doctype. The doctype stays first: anything before it puts the page in
+/// quirks mode, laid out unlike the screen's frames, which keep it first too (`withLeadingMeta`).
+/// The page's own doctype is left where it is; a second one is ignored.
+pub(crate) fn under_policy(html: &str, lead: &str) -> String {
+    let start = html.trim_start_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}');
+    let has_doctype = start.get(..9).is_some_and(|head| head.eq_ignore_ascii_case("<!doctype"));
+    if has_doctype {
+        format!("<!DOCTYPE html>{lead}{html}")
+    } else {
+        format!("{lead}{html}")
+    }
+}
+
 /// How long a click or a key waits to see whether it started a navigation, and how
 /// long it then waits for that page; and how long the page is given to settle after.
 const NAVIGATION_START_WAIT: Duration = Duration::from_millis(700);
@@ -1365,6 +1379,11 @@ impl Tab {
     /// the page's own policy refuses what `Fetch` does not see (a WebSocket), and a new
     /// window it opens is closed (`redirect_popup`). The next navigation opens it again.
     pub async fn preview(&self, html: &str) -> Result<Value, TabError> {
+        self.show_offline(html, "").await
+    }
+
+    /// [`Tab::preview`], with `first` (a script of the server's) read before anything of the page.
+    async fn show_offline(&self, html: &str, first: &str) -> Result<Value, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
         self.check()?;
@@ -1377,7 +1396,7 @@ impl Tab {
         self.record_devtools().await?;
         self.open_address("about:blank", Duration::from_secs(10)).await?;
         let frame = self.frame.lock().clone();
-        self.call("Page.setDocumentContent", json!({"frameId": frame, "html": format!("{PREVIEW_POLICY}{html}")})).await?;
+        self.call("Page.setDocumentContent", json!({"frameId": frame, "html": under_policy(html, &format!("{PREVIEW_POLICY}{first}"))})).await?;
         tokio::time::sleep(Duration::from_millis(800)).await;
         self.refresh_title().await;
         let mut page = self.page();
@@ -1393,6 +1412,63 @@ impl Tab {
         self.resize(Viewport { width, height: DEFAULT_VIEWPORT.height, dpr: 1.0, mobile: false }).await?;
         self.preview(html).await?;
         Ok(())
+    }
+
+    /// A page drawn with its scripts running (a design as the design area shows it, for the
+    /// model that made it: design-scripts-run-2026-12-09.md), `width` CSS pixels wide, with its
+    /// network shut as a preview's is. `first` runs before the page's own scripts.
+    pub async fn draw_running(&self, html: &str, width: u32, first: &str) -> Result<(), TabError> {
+        self.resize(Viewport { width, height: DEFAULT_VIEWPORT.height, dpr: 1.0, mobile: false }).await?;
+        self.allow_scripts().await?;
+        self.show_offline(html, first).await?;
+        Ok(())
+    }
+
+    /// Whether the page's thread answers within `wait`: a script that never ends holds it.
+    pub async fn answers_within(&self, wait: Duration) -> bool {
+        if self.check().is_err() {
+            return false;
+        }
+        self.cdp.call_within(Some(&self.session), "Runtime.evaluate", json!({"expression": "1", "returnByValue": true}), wait).await.is_ok()
+    }
+
+    /// Ends the script the page is running and lets no other start, until [`Tab::allow_scripts`]
+    /// (a page that never stops is then drawn as it stands, or replaced).
+    pub async fn stop_scripts(&self) -> Result<(), TabError> {
+        self.check()?;
+        self.cdp.call_within(Some(&self.session), "Runtime.terminateExecution", json!({}), Duration::from_secs(5)).await?;
+        self.cdp.call_within(Some(&self.session), "Emulation.setScriptExecutionDisabled", json!({"value": true}), Duration::from_secs(10)).await?;
+        Ok(())
+    }
+
+    /// Scripts run again in the page (after [`Tab::stop_scripts`]).
+    pub async fn allow_scripts(&self) -> Result<(), TabError> {
+        self.call("Emulation.setScriptExecutionDisabled", json!({"value": false})).await?;
+        Ok(())
+    }
+
+    /// Runs `script` in the page as a console would (a top-level `await`, its last
+    /// expression's value), stopped after `wait`. Its value as JSON, held to a size, or why it failed.
+    pub async fn run_script(&self, script: &str, wait: Duration) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let millis = wait.as_millis().min(u128::from(u32::MAX)) as u64;
+        let answer = self
+            .cdp
+            .call_within(
+                Some(&self.session),
+                "Runtime.evaluate",
+                json!({"expression": script, "replMode": true, "returnByValue": true, "awaitPromise": true, "timeout": millis, "userGesture": true}),
+                wait + Duration::from_secs(5),
+            )
+            .await?;
+        if let Some(exception) = answer.get("exceptionDetails") {
+            let words = exception.pointer("/exception/description").or_else(|| exception.get("text")).and_then(Value::as_str).unwrap_or("the script failed");
+            return Ok(json!({"ok": false, "error": words.chars().take(2_000).collect::<String>()}));
+        }
+        let value = answer.pointer("/result/value").cloned().unwrap_or_else(|| answer.pointer("/result/description").cloned().unwrap_or(Value::Null));
+        Ok(json!({"ok": true, "value": value}))
     }
 
     /// The sheets of the page (`[data-design-page]`), where each is in the document's CSS
@@ -1676,6 +1752,18 @@ pub fn web_address(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The policy goes before the page and after a doctype: one before the doctype is quirks mode
+    /// (design-scripts-run-2026-12-09.md S1).
+    #[test]
+    fn the_policy_comes_after_the_doctype_so_the_page_is_not_in_quirks_mode() {
+        let lead = "<meta x>";
+        assert_eq!(under_policy("<!doctype html><p>a", lead), "<!DOCTYPE html><meta x><!doctype html><p>a");
+        assert_eq!(under_policy("\u{feff}\n <!DOCTYPE HTML PUBLIC \"x\"><p>a", lead), "<!DOCTYPE html><meta x>\u{feff}\n <!DOCTYPE HTML PUBLIC \"x\"><p>a");
+        // A page without one was in quirks mode already, as the screen's frame has it.
+        assert_eq!(under_policy("<p>a", lead), "<meta x><p>a");
+        assert_eq!(under_policy("", lead), "<meta x>");
+    }
 
     #[test]
     fn a_viewport_is_held_to_what_a_screen_has_and_a_frame_to_its_pixels() {

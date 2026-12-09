@@ -77,3 +77,17 @@ export const pageSizeOf = (html: string): PaperSize | null => {
     }
     return null;
 };
+
+/**
+ * The widest sheet (`data-design-page`) whose width is written on it (`style="width: 210mm"`), in pixels, or
+ * null. The running design (DesignRun.tsx) cannot measure its sheets, as the canvas does (its frame is another
+ * origin): it lays them out at this width (design-scripts-run-2026-12-09.md D3).
+ */
+export const sheetWidthOf = (html: string): number | null => {
+    if (!/data-design-page/i.test(html)) return null;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const widths = Array.from(doc.querySelectorAll<HTMLElement>('[data-design-page]'))
+        .map((sheet) => lengthOf(sheet.style.width.trim().toLowerCase()))
+        .filter((width): width is number => width !== null);
+    return widths.length > 0 ? Math.round(Math.max(...widths)) : null;
+};

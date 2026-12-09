@@ -19,6 +19,8 @@ export interface Design {
     id: string;
     /** The title of its newest version. */
     title: string;
+    /** What its first version was made as: a design runs as it opens, a simulation when asked (design-scripts-run-2026-12-09.md). */
+    kind: 'simulation' | 'design';
     /** Oldest first. */
     versions: DesignVersion[];
 }
@@ -33,7 +35,7 @@ export const collectDesigns = (messages: readonly Message[]): Design[] => {
     simulationPagesOf(messages).forEach((page, index) => {
         if (designOf.has(page.id)) return;
         const parent = page.source ? designOf.get(page.source) : undefined;
-        const design = parent ?? { id: page.id, title: page.title, versions: [] };
+        const design: Design = parent ?? { id: page.id, title: page.title, kind: page.kind ?? 'design', versions: [] };
         if (!parent) designs.push(design);
         design.versions.push({ ...page, number: design.versions.length + 1 });
         design.title = page.title || design.title;

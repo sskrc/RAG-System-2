@@ -1,5 +1,5 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
-import { SANDBOX_ATTRIBUTE, documentKey, isReadyFrom } from './sandboxMessage';
+import React, { useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react';
+import { SANDBOX_ATTRIBUTE, SANDBOX_DOCUMENT_MAX_CHARS, documentKey, isReadyFrom, pageErrorFrom, type PageError } from './sandboxMessage';
 
 /**
  * A sandboxed frame showing a document that runs its own inline scripts (a simulation the model wrote).
@@ -23,11 +23,14 @@ interface SandboxFrameProps {
     /** The page that becomes the document: the app's, from `ChatHost.simulationPage`. */
     src: string;
     className?: string;
+    /** The page's errors, as it tells them (`simulation:error`): words to show. */
+    onPageError?: (error: PageError) => void;
 }
 
-const SandboxFrame: React.FC<SandboxFrameProps> = ({ html, title, src, className }) => {
+const SandboxFrame: React.FC<SandboxFrameProps> = ({ html, title, src, className, onPageError }) => {
     const frameRef = useRef<HTMLIFrameElement>(null);
     const key = useMemo(() => documentKey(html), [html]);
+    const tellError = useEffectEvent((error: PageError) => onPageError?.(error));
 
     // A layout effect, so the listener is in place before the frame can load and say it is ready: a message is its own task, and this
     // runs in the commit's.
@@ -38,8 +41,18 @@ const SandboxFrame: React.FC<SandboxFrameProps> = ({ html, title, src, className
         let answered = false;
         const onMessage = (event: MessageEvent) => {
             const frame = frameRef.current?.contentWindow;
+            const error = pageErrorFrom(event, frame);
+            if (error) {
+                tellError(error);
+                return;
+            }
             if (answered || !frame || !isReadyFrom(event, frame)) return;
             answered = true;
+            // The frame takes nothing longer (it would stay blank): say why, as the page's own errors are said.
+            if (html.length > SANDBOX_DOCUMENT_MAX_CHARS) {
+                tellError({ kind: 'error', message: `The page is too large to run (${html.length} characters; at most ${SANDBOX_DOCUMENT_MAX_CHARS}).` });
+                return;
+            }
             frame.postMessage({ type: 'preview-frame:load', html }, '*');
         };
         window.addEventListener('message', onMessage);

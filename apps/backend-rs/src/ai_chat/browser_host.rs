@@ -142,7 +142,7 @@ impl BrowserTool {
             Self::Network => &["browser_network は、開いているページの通信 (アドレス・方法・状態・失敗) を読みます (最初に呼んだ時から記録を始めます。記録を始めたら browser_history の reload で読み直すと全部が見えます)。中身やヘッダは読みません。"],
             Self::Evaluate => &["browser_evaluate は、開いているページで JavaScript の式を実行して値を返します。ログインしたページで動くので、毎回利用者の承認が要ります (常に許可はできません)。値は JSON にして返します。ページの外へ情報を送るコードは書かないでください。"],
             // A design shows its own picture in its result (design-capture-for-model-2026-12-01.md).
-            Self::PreviewHtml => &["browser_preview_html は create_simulation・update_simulation で作成した HTML を、このブラウザのページで開いてスクリプトを動かし、視覚確認用のスクリーンショットを返します。デザイン (design_create・design_update) には使いません: その結果に、デザイン領域が描くとおりの絵が付いています。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューの間はそのページの外との通信を止めます (外のファイル・CDN・外の画像は読めません)。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
+            Self::PreviewHtml => &["browser_preview_html は create_simulation・update_simulation で作成した HTML を、このブラウザのページで開いてスクリプトを動かし、視覚確認用のスクリーンショットを返します。デザイン (design_create・design_update) には使いません: その結果に、デザイン領域が描くとおりの絵とコンソールのエラーが付き、版の上でスクリプトを動かすのは design_run_script です。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューの間はそのページの外との通信を止めます (外のファイル・CDN・外の画像は読めません)。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
         }
     }
 

@@ -52,8 +52,38 @@
         Object.defineProperty(document, 'cookie', { get: function () { return ''; }, set: function () {}, configurable: true });
       }
 
-      // The same limit as the tool's (create_simulation): 200 KB.
-      var MAX_CHARS = 200 * 1024;
+      // A page and the conversation's pictures the design area puts in it as data: URLs
+      // (useDesignPictures.ts): SANDBOX_DOCUMENT_MAX_CHARS of sandboxMessage.ts.
+      var MAX_CHARS = 32 * 1024 * 1024;
+      // What the page's errors are told up as (simulation:error), and how many: the app shows
+      // them (design-scripts-run-2026-12-09.md). The page can say anything under that type too;
+      // it is words to show, never acted on.
+      var MAX_ERRORS = 50;
+      var MAX_ERROR_CHARS = 1000;
+      function reportErrors() {
+        var told = 0;
+        function tell(kind, message) {
+          if (told >= MAX_ERRORS) return;
+          told += 1;
+          window.parent.postMessage({ type: 'simulation:error', kind: kind, message: String(message).slice(0, MAX_ERROR_CHARS) }, '*');
+        }
+        function text(value) {
+          if (value && value.stack) return String(value.stack);
+          try { return typeof value === 'string' ? value : JSON.stringify(value); } catch (e) { return String(value); }
+        }
+        window.addEventListener('error', function (event) {
+          var where = event.lineno ? ' (' + event.lineno + ':' + event.colno + ')' : '';
+          tell('error', (event.error && event.error.stack) ? event.error.stack : event.message + where);
+        });
+        window.addEventListener('unhandledrejection', function (event) {
+          tell('rejection', text(event.reason));
+        });
+        var consoleError = console.error;
+        console.error = function () {
+          tell('console', Array.prototype.map.call(arguments, text).join(' '));
+          return consoleError.apply(console, arguments);
+        };
+      }
       window.addEventListener('message', function (event) {
         // Only the page that framed this one: the host page, which is a
         // sandbox itself and so has no origin to compare.
@@ -61,6 +91,8 @@
         var data = event.data;
         if (!data || data.type !== 'preview-frame:load' || typeof data.html !== 'string' || data.html.length > MAX_CHARS) return;
         document.open();
+        // After open(), which takes the window's listeners away, and before the page's own scripts.
+        reportErrors();
         document.write(data.html);
         document.close();
       });

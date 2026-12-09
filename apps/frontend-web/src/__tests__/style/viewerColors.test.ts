@@ -59,6 +59,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
 
     // The design page's canvas: a web page is drawn on white paper, as a browser draws one, under the design's own colors.
     'components/Design/DesignCanvas.tsx': 'the white paper a web page is drawn on, under the design\'s own colors',
+    'components/Design/DesignRun.tsx': 'the desk and the white paper inside the running design\'s frame, which is another origin the app\'s tokens do not reach',
 
     // Boards, chips and schematics: a layer palette IS the drawing.
     [VIEWERS + 'Specialized/ic/kicadPcb.ts']: 'KiCad copper, mask and silkscreen layers',

@@ -8390,6 +8390,7 @@
             "run": "Run scripts",
             "runNote": "Run scripts (the model's code runs in a frame that cannot reach the app's data)",
             "stop": "Stop scripts",
+            "stopNote": "Stop the scripts and show the copy without them (comments, direct edits, tweaks and printing work on that copy)",
             "edit": "Edit text directly",
             "tweaks": "Tweaks"
         },
@@ -8424,6 +8425,12 @@
         "tweaks": {
             "title": "Tweaks",
             "reset": "Back to the page's values"
+        },
+        "scriptErrors": {
+            "count": "{{count}} script errors",
+            "show": "Show",
+            "hide": "Hide",
+            "send": "Ask the AI to fix them"
         },
         "print": "Print",
         "printNote": "Opens the print dialog. Slides print one per page",

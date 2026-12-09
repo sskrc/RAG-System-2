@@ -1,12 +1,13 @@
 import React, { useContext, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronLeft, ChevronRight, Code2, Download, Eye, FileDown, FolderInput, Monitor, MessageSquarePlus, Pencil, Play, Printer, Send, SlidersHorizontal, Smartphone, Square, Tablet, Trash2, Undo2, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Code2, Download, Eye, FileDown, FolderInput, Monitor, MessageSquarePlus, Pencil, Play, Printer, Send, SlidersHorizontal, Smartphone, Square, Tablet, Trash2, Undo2, X } from 'lucide-react';
 import type { ChatWorkspaceProps } from '../../chat/chatWorkspace';
 import { useSimulationHtml } from '../../chat/useSimulationHtml';
 import { useChatHost } from '../../chat/chatHost';
 import { chatErrorMessage, useChatTransport } from '../../chat/chatTransport';
 import { ChatSessionIdContext } from '../../chat/attachmentUrls';
 import SandboxFrame from '../../chat/ui/SandboxFrame';
+import { documentKey, type PageError } from '../../chat/ui/sandboxMessage';
 import SelectMenu from '../../chat/ui/SelectMenu';
 import { CodeBlock } from '../../chat/CodeBlock';
 import { HostPart } from '../../chat/partScope';
@@ -14,13 +15,15 @@ import { markRun } from '../../chat/simulationReviewed';
 import { controls } from '../../chat/chatControls';
 import DesignCanvas, { VIEWPORT_WIDTHS, type Viewport } from './DesignCanvas';
 import { collectDesigns, type DesignVersion } from './designVersions';
-import { commentMessage, type DesignComment } from './designComments';
+import { commentMessage, scriptErrorMessage, type DesignComment } from './designComments';
 import type { DesignTarget } from './designTarget';
 import { tweakControlsOf, withTextEdits, withTweaks, type TextEdit, type TweakValues } from './designEdits';
 import DesignTweaks from './DesignTweaks';
 import { exportDesign, saveDesignVersion, type DesignExportFormat } from './designApi';
 import { staticDesignDocument } from './designSanitize';
 import { useDesignPictures } from './useDesignPictures';
+import { pageSizeOf, sheetWidthOf } from './designPaper';
+import DesignRun from './DesignRun';
 import styles from './DesignWorkspace.module.css';
 
 type View = 'canvas' | 'run' | 'code';
@@ -57,13 +60,18 @@ const download = (title: string, html: string) => saveOnDevice(new Blob([html], 
 /** The forms the export row offers, in its order. */
 const EXPORT_FORMATS: readonly DesignExportFormat[] = ['pdf', 'png', 'pptx', 'docx'];
 
+/** The most page errors kept for a run of a design. */
+const MAX_SCRIPT_ERRORS = 50;
+
 /**
- * The design page's canvas beside its conversation
+ * The design area beside its conversation
  * (design-workspace-2026-11-23.md D4, D5): the designs the conversation made
- * and their versions, drawn without their scripts at the width of a desktop,
- * a tablet or a phone; a run of the page's scripts in the chat's frames when
- * the user asks; the source; saving; comments on the elements; and the
- * design system the conversation is made with.
+ * and their versions, at the width of a desktop, a tablet or a phone. A design
+ * runs as it opens, in the chat's frames, and its scripts' errors are shown and
+ * can be sent to the AI (design-scripts-run-2026-12-09.md); comments on the
+ * elements, typing over words, the tweaks and printing are done on a copy
+ * without scripts (the canvas). A simulation is shown as that copy until the
+ * user runs it. The source; saving.
  */
 const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, loading, send, notify, compact, focus, reload, onClose }) => {
     const { t } = useTranslation();
@@ -77,7 +85,8 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     const [viewport, setViewport] = useState<Viewport>(compact ? 'mobile' : 'desktop');
     // A design on paper is laid out at the paper's size: the screen widths do nothing for it (P1).
     const [onPaper, setOnPaper] = useState(false);
-    const [view, setView] = useState<View>('canvas');
+    // What is shown, when the user chose: null is the design's own (`home`, below).
+    const [view, setView] = useState<View | null>(null);
     // What a click on the canvas does: nothing of the page's (`view`), point at an element, or type over its words.
     const [tool, setTool] = useState<'view' | 'comment' | 'edit'>('view');
     const commenting = tool === 'comment';
@@ -94,6 +103,22 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     const page = useSimulationHtml(version?.id ?? '', Boolean(version));
     // The conversation's pictures the page names, put in for the canvas and the run (D9).
     const drawn = useDesignPictures(page.status === 'ready' ? page.html : null);
+    const { simulationPage, PlacePicker } = useChatHost();
+    // A design runs as it opens; a simulation is shown without its scripts until the user runs it (RS-28).
+    const home: View = design?.kind === 'design' && simulationPage !== undefined ? 'run' : 'canvas';
+    const shown: View = view ?? home;
+    // The errors of the page running now: a new document is a new frame, and its own errors.
+    const runHtml = drawn ?? (page.status === 'ready' ? page.html : '');
+    const runKey = useMemo(() => documentKey(runHtml), [runHtml]);
+    // A running design made for paper is laid out at the paper's width: the screen widths do nothing for it (P1).
+    const runOnPaper = useMemo(() => runHtml !== '' && (pageSizeOf(runHtml) !== null || sheetWidthOf(runHtml) !== null), [runHtml]);
+    const [scriptErrors, setScriptErrors] = useState<{ key: string; list: PageError[] }>({ key: '', list: [] });
+    const errors = scriptErrors.key === runKey ? scriptErrors.list : [];
+    const [errorsOpen, setErrorsOpen] = useState(false);
+    const onPageError = (error: PageError) => setScriptErrors((held) => {
+        const list = held.key === runKey ? held.list : [];
+        return list.length >= MAX_SCRIPT_ERRORS ? { key: runKey, list } : { key: runKey, list: [...list, error] };
+    });
     const [printRequest, setPrintRequest] = useState(0);
     const [exportOpen, setExportOpen] = useState(false);
     const [exporting, setExporting] = useState<DesignExportFormat | null>(null);
@@ -141,7 +166,6 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
             setSaving(false);
         }
     };
-    const { simulationPage, PlacePicker } = useChatHost();
     const transport = useChatTransport();
     const chatSession = useContext(ChatSessionIdContext);
     const [picking, setPicking] = useState(false);
@@ -154,7 +178,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
         setChosenVersion(null);
         setComments([]);
         setDraft(null);
-        setView('canvas');
+        setView(null);
         setTool('view');
         setEdits([]);
         setTweaks({});
@@ -168,7 +192,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
         if (focus && holder) {
             setChosenDesign(holder.id);
             setChosenVersion(holder.versions[holder.versions.length - 1].id === focus.id ? null : focus.id);
-            setView('canvas');
+            setView(null);
             setComments([]);
             setDraft(null);
         }
@@ -176,6 +200,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
 
     const chooseDesign = (id: string) => {
         setChosenDesign(id);
+        setView(null);
         setChosenVersion(null);
         setComments([]);
         setDraft(null);
@@ -269,7 +294,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                         </span>
                     );
                 })()}
-                {!onPaper && (
+                {!(shown === 'run' && design.kind === 'design' ? runOnPaper : onPaper) && (
                 <span className={styles.group} role="group" aria-label={t('design.viewport.label')}>
                     {(Object.keys(VIEWPORT_WIDTHS) as Viewport[]).map((width) => {
                         const Icon = VIEWPORT_ICONS[width];
@@ -293,12 +318,12 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                 <span className={styles.group} role="group" aria-label={t('design.view.label')}>
                     <button
                         type="button"
-                        className={`${controls.iconButton}${view === 'canvas' && tool === 'view' ? ` ${controls.iconButtonOn}` : ''}`}
+                        className={`${controls.iconButton}${shown === home && tool === 'view' ? ` ${controls.iconButtonOn}` : ''}`}
                         aria-label={t('design.view.canvas')}
                         title={t('design.view.canvas')}
-                        aria-pressed={view === 'canvas' && tool === 'view'}
+                        aria-pressed={shown === home && tool === 'view'}
                         onClick={() => {
-                            setView('canvas');
+                            setView(null);
                             setTool('view');
                         }}
                     >
@@ -347,12 +372,12 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                     )}
                     <button
                         type="button"
-                        className={`${controls.iconButton}${view === 'code' ? ` ${controls.iconButtonOn}` : ''}`}
+                        className={`${controls.iconButton}${shown === 'code' ? ` ${controls.iconButtonOn}` : ''}`}
                         aria-label={t('design.view.code')}
                         title={t('design.view.code')}
-                        aria-pressed={view === 'code'}
+                        aria-pressed={shown === 'code'}
                         onClick={() => {
-                            setView(view === 'code' ? 'canvas' : 'code');
+                            setView(shown === 'code' ? null : 'code');
                             setTool('view');
                         }}
                     >
@@ -361,17 +386,17 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                     {simulationPage !== undefined && (
                         <button
                             type="button"
-                            className={`${controls.iconButton}${view === 'run' ? ` ${controls.iconButtonOn}` : ''}`}
-                            aria-label={view === 'run' ? t('design.view.stop') : t('design.view.run')}
-                            title={view === 'run' ? t('design.view.stop') : t('design.view.runNote')}
-                            aria-pressed={view === 'run'}
+                            className={`${controls.iconButton}${shown === 'run' ? ` ${controls.iconButtonOn}` : ''}`}
+                            aria-label={shown === 'run' ? t('design.view.stop') : t('design.view.run')}
+                            title={shown === 'run' ? t('design.view.stopNote') : t('design.view.runNote')}
+                            aria-pressed={shown === 'run'}
                             onClick={() => {
-                                if (view !== 'run') markRun(version.id);
-                                setView(view === 'run' ? 'canvas' : 'run');
+                                if (shown !== 'run') markRun(version.id);
+                                setView(shown === 'run' ? 'canvas' : 'run');
                                 setTool('view');
                             }}
                         >
-                            {view === 'run' ? <Square size={15} /> : <Play size={15} />}
+                            {shown === 'run' ? <Square size={15} /> : <Play size={15} />}
                         </button>
                     )}
                 </span>
@@ -460,10 +485,42 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                 </div>
             )}
 
+            {shown === 'run' && errors.length > 0 && (
+                <div className={styles.scriptErrors} role="status">
+                    <div className={styles.scriptErrorsHead}>
+                        <AlertTriangle size={14} aria-hidden="true" />
+                        <span className={styles.pendingText}>{t('design.scriptErrors.count', { count: errors.length })}</span>
+                        <button type="button" className={controls.secondaryAction} aria-expanded={errorsOpen} onClick={() => setErrorsOpen((open) => !open)}>
+                            {errorsOpen ? t('design.scriptErrors.hide') : t('design.scriptErrors.show')}
+                        </button>
+                        <button
+                            type="button"
+                            className={controls.primaryAction}
+                            disabled={loading}
+                            onClick={() => {
+                                send(scriptErrorMessage(version.id, errors));
+                                setScriptErrors({ key: runKey, list: [] });
+                            }}
+                        >
+                            <Send size={14} />
+                            {t('design.scriptErrors.send')}
+                        </button>
+                    </div>
+                    {errorsOpen && (
+                        <ol className={styles.scriptErrorList}>
+                            {errors.map((error, index) => (
+                                // The list only grows, in the order the page said them: the place is the key.
+                                <li key={index}><code className={styles.scriptErrorCode}>{error.message}</code></li>
+                            ))}
+                        </ol>
+                    )}
+                </div>
+            )}
+
             <div className={styles.body}>
                 {page.status === 'error' && <p className={styles.error} role="status">{t('design.unreadable')}</p>}
                 {page.status === 'loading' && <p className={styles.hint}>{t('design.loading')}</p>}
-                {page.status === 'ready' && view === 'canvas' && (
+                {page.status === 'ready' && shown === 'canvas' && (
                     <div className={styles.canvasRow}>
                         <DesignCanvas
                             key={`${version.id}:${canvasKey}`}
@@ -491,17 +548,26 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                         )}
                     </div>
                 )}
-                {page.status === 'ready' && view === 'run' && simulationPage !== undefined && (
+                {page.status === 'ready' && shown === 'run' && simulationPage !== undefined && (design.kind === 'design' ? (
+                    <DesignRun
+                        src={simulationPage}
+                        html={runHtml}
+                        title={version.title || design.title}
+                        viewport={viewport}
+                        onPageError={onPageError}
+                    />
+                ) : (
                     <div className={styles.runStage}>
                         <SandboxFrame
                             src={simulationPage}
-                            html={drawn ?? page.html}
+                            html={runHtml}
                             title={version.title || design.title}
                             className={styles.runFrame}
+                            onPageError={onPageError}
                         />
                     </div>
-                )}
-                {page.status === 'ready' && view === 'code' && (
+                ))}
+                {page.status === 'ready' && shown === 'code' && (
                     <div className={styles.code}>
                         <CodeBlock kind="source">{page.html}</CodeBlock>
                     </div>

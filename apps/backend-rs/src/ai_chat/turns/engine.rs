@@ -179,6 +179,10 @@ impl ai_harness::DesignViews for UserDesigns {
     async fn draw(&self, html: &str) -> std::result::Result<ai_harness::DesignShots, String> {
         super::super::design::view::draw_design(&self.app, self.uid, html).await
     }
+
+    async fn run(&self, html: &str, script: &str) -> std::result::Result<ai_harness::DesignRun, String> {
+        super::super::design::view::run_in_design(&self.app, self.uid, html, script).await
+    }
 }
 
 /// What a turn can do as last worked out, and when (`Engine::heard`).

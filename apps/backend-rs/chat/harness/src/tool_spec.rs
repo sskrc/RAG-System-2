@@ -48,6 +48,7 @@ tools! {
     UpdateSimulation,
     CreateDesign,
     UpdateDesign,
+    RunDesignScript,
 }
 
 /// What a call of the tool does with what the user can see.
@@ -402,6 +403,11 @@ impl Tool {
             Tool::UpdateDesign => ToolSpec {
                 guide: &["design_update は、design_create / design_update で出したデザインを source_id 指定で差分更新 (search / replace) して、新しい版として出し直します。"],
                 ..row(UPDATE_DESIGN_TOOL, P::Generate, Bookkeeping, Switch::ALWAYS, defs::update_design, Detail::Args(&["source_id", "title"]), Dropped)
+            },
+            // A script run in a design: the page is the server's, without a login, its network shut (D7).
+            Tool::RunDesignScript => ToolSpec {
+                guide: &["design_run_script は、デザインの版を開いて任意の JavaScript を 1 回動かし、値・コンソール・その後の絵を返します。スクリプトのエラーを調べる・操作の後の姿を見るのに使い、直しは design_update で出します。何も残りません。"],
+                ..row(DESIGN_SCRIPT_TOOL, P::Generate, Bookkeeping, Switch::ALWAYS, defs::design_script, Detail::Args(&["source_id"]), Dropped)
             },
             Tool::Task => ToolSpec {
                 guide: &["task では、多数のファイルを読む探索や互いに独立した調査・編集をサブエージェントに委任できます (agent=explore は読み取り専用、general は編集可)。tasks に複数入れると並列に走ります。委任した結果は報告文として返るので、必要な path や内容は報告から拾って続けてください。単発の検索や 1 ファイルの読み取りは自分で行ってください。"],

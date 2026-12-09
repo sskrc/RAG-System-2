@@ -1,0 +1,25 @@
+/* A design running (DesignRun.tsx): laid out at its width and scaled from the
+   top left to fit, centred, as the canvas lays out the copy without scripts
+   (DesignCanvas.module.css). The page in the frame scrolls itself. */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--chat-x-text-primary) 9%, var(--chat-x-bg-elevated));
+  border-radius: var(--chat-x-radius-3);
+}
+
+.holder {
+  position: absolute;
+  top: 0;
+  transform-origin: top left;
+}
+
+.frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}

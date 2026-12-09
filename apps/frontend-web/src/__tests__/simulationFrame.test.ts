@@ -25,7 +25,7 @@ const sandboxFrame = readChat('ui/SandboxFrame.tsx');
 const sandboxMessage = readChat('ui/sandboxMessage.ts');
 const viteConfig = read('../../vite.config.ts');
 const ragHost = read('../components/RagSystemChat/useRagChatHost.ts');
-const limit = readChat('useSimulationHtml.ts').match(/SIMULATION_MAX_CHARS = (\d+) \* 1024;/)?.[1];
+const limit = sandboxMessage.match(/SANDBOX_DOCUMENT_MAX_CHARS = (\d+) \* 1024 \* 1024;/)?.[1];
 
 const policyOf = (name: string) => {
     const line = policies.split('\n').find((l) => l.startsWith(`${name}=`));
@@ -65,14 +65,19 @@ describe('the simulation frame', () => {
         expect(directives(meta!)).toEqual(served.filter((d) => !d.startsWith('sandbox')));
     });
 
-    it('takes a document only from the page that framed it, up to the tool\'s limit', () => {
+    it('takes a document only from the page that framed it, up to the chat\'s limit', () => {
         expect(page).toContain('event.source !== window.parent');
         expect(page).toContain("data.type !== 'preview-frame:load'");
-        // The chat's limit (`useSimulationHtml.ts`) is the frame's own.
+        // The chat's limit (`sandboxMessage.ts`: a page and the pictures put in it) is the frame's own.
         expect(limit).toBeDefined();
-        expect(page).toContain(`MAX_CHARS = ${limit} * 1024`);
+        expect(page).toContain(`MAX_CHARS = ${limit} * 1024 * 1024`);
         // The only script is the one that waits for the document.
         expect([...page.matchAll(/<script/g)]).toHaveLength(1);
+        // The page's errors are listened for after open() (which takes the window's listeners away) and before its
+        // scripts run, and told up under the one type the host page passes on (design-scripts-run-2026-12-09.md).
+        expect(page.indexOf('document.open();')).toBeLessThan(page.indexOf('reportErrors();\n'));
+        expect(page.indexOf('reportErrors();\n')).toBeLessThan(page.indexOf('document.write(data.html)'));
+        expect(page).toContain("type: 'simulation:error'");
     });
 
     it('is framed by the host page, in a sandbox that leaves out allow-same-origin', () => {

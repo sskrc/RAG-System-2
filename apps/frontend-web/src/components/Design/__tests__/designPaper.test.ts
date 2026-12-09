@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { pageSizeOf, paperSizeOf } from '../designPaper';
+import { pageSizeOf, paperSizeOf, sheetWidthOf } from '../designPaper';
 
 // design-canvas-paper-and-preview-2026-11-23.md P1: the paper a design is made for.
 describe('the paper of a design', () => {
@@ -30,5 +31,13 @@ describe('the paper of a design', () => {
         expect(pageSizeOf('<style>@media print { @page { size: A5 landscape !important } }</style>')).toEqual({ width: 794, height: 559 });
         expect(pageSizeOf('<style>body { size: A4 }</style>')).toBeNull();
         expect(pageSizeOf('<p>no style</p>')).toBeNull();
+    });
+});
+
+describe('the width of a running design\'s sheets', () => {
+    it('is the widest sheet written on it, or none', () => {
+        expect(sheetWidthOf('<section data-design-page style="width:210mm;height:297mm"></section><section data-design-page style="width: 300px"></section>')).toBe(794);
+        expect(sheetWidthOf('<section data-design-page class="a4"></section>')).toBeNull();
+        expect(sheetWidthOf('<section style="width:210mm"></section>')).toBeNull();
     });
 });

@@ -24,6 +24,8 @@ pub const UPDATE_SIMULATION_TOOL: &str = "update_simulation";
 /// its design area beside the conversation as it comes.
 pub const DESIGN_TOOL: &str = "design_create";
 pub const UPDATE_DESIGN_TOOL: &str = "design_update";
+/// A script run once in a design as the design area shows it (design-scripts-run-2026-12-09.md D7).
+pub const DESIGN_SCRIPT_TOOL: &str = "design_run_script";
 
 /// The most a page may be: also the frame's own limit (simulation-frame.html).
 pub const SIMULATION_MAX_BYTES: usize = 200 * 1024;
@@ -59,7 +61,7 @@ pub fn create_design_tool_definition() -> ToolDef {
         DESIGN_TOOL,
         "デザイン (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚ものの資料) を 1 つの HTML として作り、チャットの右のデザイン領域に出します。\
          利用者はそこで要素を指してコメントし、文字を直し、つまみで試し、PDF に書き出します。HTML は 200 KB までです。\
-         結果には、デザイン領域が描くとおり (スクリプトなし) に撮った絵が付きます。",
+         結果には、デザイン領域が描くとおり (スクリプトを動かして) 撮った絵と、ページのコンソールのエラーが付きます。",
         object_schema(
             json!({
                 "title": {"type": "string", "description": "デザインの題 (80 字まで)"},
@@ -73,7 +75,7 @@ pub fn create_design_tool_definition() -> ToolDef {
 pub fn update_design_tool_definition() -> ToolDef {
     tool_def(
         UPDATE_DESIGN_TOOL,
-        "design_create / design_update で出したデザインを差分編集し、新しい版として出し直します (200 KB まで)。結果には、新しい版をデザイン領域が描くとおりに撮った絵が付きます。",
+        "design_create / design_update で出したデザインを差分編集し、新しい版として出し直します (200 KB まで)。結果には、新しい版をデザイン領域が描くとおり (スクリプトを動かして) 撮った絵と、ページのコンソールのエラーが付きます。",
         object_schema(
             json!({
                 "source_id": {"type": "string", "description": "直す版の id (例: file_... または chat:file_...)"},
@@ -92,6 +94,23 @@ pub fn update_design_tool_definition() -> ToolDef {
                 }
             }),
             &["source_id", "edits"],
+        ),
+    )
+}
+
+pub fn design_script_tool_definition() -> ToolDef {
+    tool_def(
+        DESIGN_SCRIPT_TOOL,
+        "デザインの版の上で任意の JavaScript を 1 回だけ動かし、その値・ページのコンソール・その後の絵を返します。\
+         版は、デザイン領域と同じく (スクリプトを動かし、外との通信を止めて) サーバーのブラウザで開きます。\
+         スクリプトのエラーの原因を調べる・ボタンを押した後やタブを切り替えた後の姿を見る・要素の大きさや計算された値を測る、のに使います。\
+         何も残りません (呼ぶたびにページを読み込み直します)。デザインを直すのは design_update です。",
+        object_schema(
+            json!({
+                "source_id": {"type": "string", "description": "動かす版の id (例: file_... または chat:file_...)"},
+                "script": {"type": "string", "description": "ページで動かす JavaScript (コンソールに打つのと同じ。await を使え、最後の式の値が返る)。10 秒で止まる。64 KB まで"},
+            }),
+            &["source_id", "script"],
         ),
     )
 }
@@ -152,7 +171,7 @@ fn title_of_file(name: &str) -> String {
 }
 
 /// What a page is: a simulation, which runs when the user presses the button,
-/// or a design, which the design area draws without its scripts.
+/// or a design, which the design area runs as it opens (design-scripts-run-2026-12-09.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageKind {
     Simulation,
@@ -280,6 +299,30 @@ async fn create_page_impl(
     save_simulation_page(state, uid, kind, call, step, turn, &title, html, None).await
 }
 
+/// The page `source_id` (a simulation's or a design's version) of the conversation, and its row.
+pub(crate) async fn read_page(state: &ChatContext, uid: u32, turn: &TurnRecord, source_id: &str) -> Result<(String, FileRow), ToolError> {
+    let (src_session, row) = state
+        .chat_files
+        .find_in(uid, Some(&turn.session_id), source_id)
+        .map_err(|_| ToolError::final_error("元のページを読み込めませんでした"))?
+        .ok_or_else(|| ToolError::from(format!("source_id '{source_id}' が見つかりません")))?;
+    if row.mime != "text/html" && !row.name.ends_with(".html") {
+        return Err(ToolError::from(format!("'{source_id}' は HTML のページ (デザイン・シミュレーション) ではありません")));
+    }
+    if row.size < 0 || row.size > SIMULATION_MAX_BYTES as i64 {
+        return Err(ToolError::from("元のページが大きすぎます"));
+    }
+    let path = state
+        .chat_files
+        .path_of(&src_session, &row.id)
+        .ok_or_else(|| ToolError::from(format!("source_id '{source_id}' の実体が見つかりません")))?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| ToolError::final_error("元のページを読み込めませんでした"))?;
+    let html = String::from_utf8(bytes).map_err(|_| ToolError::from("元の HTML が UTF-8 ではありません"))?;
+    Ok((html, row))
+}
+
 async fn update_page_impl(
     state: &ChatContext,
     uid: u32,
@@ -300,25 +343,7 @@ async fn update_page_impl(
     if edits.is_empty() {
         return Err("edits must not be empty".into());
     }
-    let (src_session, row) = state
-        .chat_files
-        .find_in(uid, Some(&turn_ref.session_id), source_id)
-        .map_err(|_| ToolError::final_error("更新元のシミュレーションを読み込めませんでした"))?
-        .ok_or_else(|| ToolError::from(format!("source_id '{source_id}' が見つかりません")))?;
-    if row.mime != "text/html" && !row.name.ends_with(".html") {
-        return Err(ToolError::from(format!("'{source_id}' は HTML シミュレーションではありません")));
-    }
-    if row.size < 0 || row.size > SIMULATION_MAX_BYTES as i64 {
-        return Err(ToolError::from("更新元のシミュレーションが大きすぎます"));
-    }
-    let path = state
-        .chat_files
-        .path_of(&src_session, &row.id)
-        .ok_or_else(|| ToolError::from(format!("source_id '{source_id}' の実体が見つかりません")))?;
-    let bytes = tokio::fs::read(&path)
-        .await
-        .map_err(|_| ToolError::final_error("更新元のシミュレーションを読み込めませんでした"))?;
-    let mut html = String::from_utf8(bytes).map_err(|_| ToolError::from("更新元の HTML が UTF-8 ではありません"))?;
+    let (mut html, row) = read_page(state, uid, turn_ref, source_id).await?;
     for (idx, edit) in edits.iter().enumerate() {
         let search = edit.get("search").and_then(Value::as_str).unwrap_or("");
         let replace = edit.get("replace").and_then(Value::as_str).ok_or_else(|| ToolError::from(format!("edits[{idx}].replace is required")))?;
@@ -397,8 +422,43 @@ mod tests {
             if self.fails {
                 return Err("ブラウザが無効です".to_string());
             }
-            Ok(DesignShots { pictures: vec![b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec()], shown: "ページ全体".to_string() })
+            Ok(DesignShots { pictures: vec![b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec()], shown: "ページ全体".to_string(), console: vec!["[error] Uncaught TypeError: x".to_string()], ..Default::default() })
         }
+
+        async fn run(&self, html: &str, script: &str) -> Result<DesignRun, String> {
+            self.asked.lock().unwrap().push(format!("{html}\n--\n{script}"));
+            let shots = DesignShots { pictures: vec![b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec()], shown: "ページ全体".to_string(), console: vec!["[log] ran".to_string()], ..Default::default() };
+            Ok(DesignRun { value: if script.contains("throw") { Err("Error: no".to_string()) } else { Ok("5".to_string()) }, shots })
+        }
+    }
+
+    /// design-scripts-run-2026-12-09.md D7: a script run once in a version, its value, its console and
+    /// its picture told, nothing filed; a failing script says why.
+    #[tokio::test]
+    async fn a_script_is_run_once_in_a_design_and_nothing_is_kept() {
+        let mut chat = test_chat();
+        let designs = Arc::new(DrawnDesigns { asked: Default::default(), fails: false });
+        chat.context.designs = designs.clone();
+        chat.context.images = Arc::new(crate::testing::FakeImages);
+        let turn = TurnRecord { session_id: "s1".to_string(), assistant_message_id: "s1".to_string() };
+        let design = ToolCall { id: "d1".to_string(), name: DESIGN_TOOL.to_string(), arguments: json!({"title": "LP", "html": "<!doctype html><h1>LP</h1>"}) };
+        let made = create_design_impl(&chat.context, 0, &design, 1, Some(&turn)).await.unwrap();
+        assert!(made.content.contains("スクリプトを動かして") && made.content.contains("[error] Uncaught TypeError: x"), "the drawing's errors are told: {}", made.content);
+        let id = made.into_event()["simulation"]["id"].as_str().unwrap().to_string();
+        let files = chat.files.made();
+        let run = ToolCall { id: "r1".to_string(), name: DESIGN_SCRIPT_TOOL.to_string(), arguments: json!({"source_id": format!("chat:{id}"), "script": "document.querySelectorAll('h1').length"}) };
+        let ran = crate::design_view::run_design_script_impl(&chat.context, 0, &run, 2, Some(&turn)).await.unwrap();
+        assert_eq!(ran.llm_images.len(), 1, "{}", ran.content);
+        assert!(ran.content.contains("値:\n5") && ran.content.contains("[log] ran") && ran.content.contains("何も残っていません"), "{}", ran.content);
+        assert!(designs.asked.lock().unwrap()[1].ends_with("<h1>LP</h1>\n--\ndocument.querySelectorAll('h1').length"));
+        assert_eq!(chat.files.made(), files, "nothing is filed");
+        let failing = ToolCall { arguments: json!({"source_id": id, "script": "throw new Error('no')"}), ..run.clone() };
+        let failed = crate::design_view::run_design_script_impl(&chat.context, 0, &failing, 3, Some(&turn)).await.unwrap();
+        assert!(failed.content.contains("失敗しました: Error: no"), "{}", failed.content);
+        let missing = ToolCall { arguments: json!({"source_id": "file_none", "script": "1"}), ..run.clone() };
+        assert!(crate::design_view::run_design_script_impl(&chat.context, 0, &missing, 4, Some(&turn)).await.is_err());
+        let empty = ToolCall { arguments: json!({"source_id": id, "script": " "}), ..run };
+        assert!(crate::design_view::run_design_script_impl(&chat.context, 0, &empty, 5, Some(&turn)).await.is_err());
     }
 
     /// design-capture-for-model-2026-12-01.md: a design comes back with its picture as

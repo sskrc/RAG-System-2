@@ -95,18 +95,70 @@ async fn with_pictures(state: &ChatContext, uid: u32, session: &str, html: &str)
 
 /// What the model is shown of the design `html` it made in `turn`: the
 /// pictures (base64 copies, for `ToolResult::llm_images`) and the words that
-/// say what they are, or why there are none.
+/// say what they are, what the page's console said, or why there are none.
 pub async fn design_view(state: &ChatContext, uid: u32, turn: &TurnRecord, html: &str) -> (Vec<String>, String) {
     let (html, missed) = with_pictures(state, uid, &turn.session_id, html).await;
     let shots = match state.designs.draw(&html).await {
-        Ok(shots) if !shots.pictures.is_empty() => shots,
-        Ok(_) => return (Vec::new(), "デザイン領域の絵は撮れませんでした (描くものがありませんでした)。".to_string()),
+        Ok(shots) => shots,
         Err(why) => return (Vec::new(), format!("デザイン領域の絵は撮れませんでした ({why})。見た目は確かめられていません。")),
     };
+    let (images, mut words) = pictures_for_model(state, &shots, "デザイン領域が描くとおり (ページのスクリプトを動かして) 撮った絵").await;
+    if !images.is_empty() {
+        words.push_str("重なり・はみ出し・文字の切れ・読みにくい色が無いか見て、あれば design_update で直してから答えてください。");
+    }
+    words.push_str(&troubles_of(&shots, missed));
+    (images, words)
+}
+
+/// `design_run_script`: a script of the model's run once in a version of a design (or a
+/// simulation) as the design area shows it, and what came of it: its value, what the
+/// console said, and the page drawn after. Nothing is kept (design-scripts-run-2026-12-09.md D7).
+pub async fn run_design_script_impl(state: &ChatContext, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
+    let Some(turn_ref) = turn else {
+        return Err(ToolError::final_error("この会話は保存されていないので、デザインを動かせません"));
+    };
+    let raw_id = field_str(&call.arguments, "source_id").unwrap_or("").trim();
+    let source_id = raw_id.strip_prefix("chat:").unwrap_or(raw_id).trim();
+    if source_id.is_empty() {
+        return Err("source_id is required".into());
+    }
+    let script = field_str(&call.arguments, "script").unwrap_or("");
+    if script.trim().is_empty() {
+        return Err("script is required".into());
+    }
+    if script.len() > SCRIPT_MAX_BYTES {
+        return Err(ToolError::from(format!("script が長すぎます ({} バイトまで)", SCRIPT_MAX_BYTES)));
+    }
+    let (html, _) = crate::simulation::read_page(state, uid, turn_ref, source_id).await?;
+    let (html, missed) = with_pictures(state, uid, &turn_ref.session_id, &html).await;
+    let run = state.designs.run(&html, script).await.map_err(|why| ToolError::from(format!("デザインを動かせませんでした: {why}")))?;
+    let mut content = match &run.value {
+        Ok(value) if value.is_empty() || value == "null" => "スクリプトは終わりました (値はありません)。".to_string(),
+        Ok(value) => format!("スクリプトは終わりました。値:\n{value}\n"),
+        Err(why) => format!("スクリプトは失敗しました: {why}\n"),
+    };
+    let (images, words) = pictures_for_model(state, &run.shots, "スクリプトの後のページを撮った絵").await;
+    content.push_str(&words);
+    content.push_str(&troubles_of(&run.shots, missed));
+    content.push_str(" この実行は一時のもので、デザインには何も残っていません (直すときは design_update で)。");
+    let mut result = ToolResult::ok(&call.name, &call.id, step, content);
+    result.llm_images = images;
+    Ok(result)
+}
+
+/// The most a script of `design_run_script` may be.
+const SCRIPT_MAX_BYTES: usize = 64 * 1024;
+
+/// The pictures of `shots` as the model is given them, and words that say what they are
+/// (`what`: what was taken), or why there are none.
+async fn pictures_for_model(state: &ChatContext, shots: &DesignShots, what: &str) -> (Vec<String>, String) {
+    if shots.pictures.is_empty() {
+        return (Vec::new(), "デザイン領域の絵は撮れませんでした (描くものがありませんでした)。".to_string());
+    }
     let mut images = Vec::new();
     let mut dropped = 0usize;
-    for png in shots.pictures {
-        match state.images.copy_bytes(png, "image/png").await {
+    for png in &shots.pictures {
+        match state.images.copy_bytes(png.clone(), "image/png").await {
             Ok(copy) if copy.bytes.len() <= state.chat.deployment.direct_image_max_bytes() => images.push(BASE64_STANDARD.encode(&copy.bytes)),
             Ok(_) => dropped += 1,
             Err(error) => {
@@ -118,18 +170,35 @@ pub async fn design_view(state: &ChatContext, uid: u32, turn: &TurnRecord, html:
     if images.is_empty() {
         return (Vec::new(), "デザイン領域の絵は撮れましたが、モデルに渡せる画像にできませんでした。見た目は確かめられていません。".to_string());
     }
-    let mut words = format!(
-        "デザイン領域が描くとおり (スクリプトは動かさずに) 撮った絵を {} 枚、この tool 結果に添付しました ({})。重なり・はみ出し・文字の切れ・読みにくい色が無いか見て、あれば design_update で直してから答えてください。",
-        images.len(),
-        shots.shown
-    );
+    let mut words = format!("{what}を {} 枚、この tool 結果に添付しました ({})。", images.len(), shots.shown);
     if dropped > 0 {
-        words.push_str(&format!(" ({dropped} 枚は画像にできず、渡していません。)"));
+        words.push_str(&format!("({dropped} 枚は画像にできず、渡していません。)"));
+    }
+    (images, words)
+}
+
+/// What went wrong while the page was drawn, in words: its scripts stopped, its console's
+/// errors and warnings (a script run's logs too), the pictures it names that were not put in.
+fn troubles_of(shots: &DesignShots, missed: usize) -> String {
+    let mut words = String::new();
+    if let Some(why) = &shots.stopped {
+        words.push_str(&format!(" 注意: {why}。スクリプトを止めて、スクリプトなしの姿を撮りました。終わらないスクリプト (無限ループなど) を直してください。"));
+    }
+    if !shots.console.is_empty() {
+        words.push_str(&format!("\nページのコンソール ({} 行):\n", shots.console.len()));
+        for line in &shots.console {
+            words.push_str("- ");
+            words.push_str(line);
+            words.push('\n');
+        }
+        if shots.console.iter().any(|line| line.starts_with("[error]") || line.starts_with("[exception]")) {
+            words.push_str("エラーがあれば design_update で直してください。");
+        }
     }
     if missed > 0 {
         words.push_str(&format!(" (ページが chat:<id> で使う画像のうち {missed} 件は見つからないか大きすぎて、絵に入っていません。)"));
     }
-    (images, words)
+    words
 }
 
 #[cfg(test)]

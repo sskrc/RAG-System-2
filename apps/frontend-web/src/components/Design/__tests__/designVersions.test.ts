@@ -49,3 +49,22 @@ describe('the designs of a conversation', () => {
         expect(designs[0].versions).toHaveLength(1);
     });
 });
+
+describe('what a design is made as', () => {
+    it('is a design when the design tools made it, a simulation when the simulation tools did, and its first version says (design-scripts-run-2026-12-09.md)', () => {
+        const made = (tool: string, id: string, source?: string): Message => ({
+            role: 'assistant',
+            content: '',
+            toolTrace: [{ type: 'tool_result', tool, call_id: id, simulation: { id, title: '', size: 1, ...(source ? { source } : {}) } }],
+        });
+        const designs = collectDesigns([
+            made('design_create', 'd1'),
+            made('create_simulation', 's1'),
+            // A version kept on the design area of a simulation stays with its simulation.
+            made('canvas_edit', 's2', 's1'),
+            made('design_update', 'd2', 'd1'),
+        ]);
+        expect(designs.map((design) => [design.id, design.kind])).toEqual([['d1', 'design'], ['s1', 'simulation']]);
+        expect(designs[0].versions.map((version) => version.kind)).toEqual(['design', 'design']);
+    });
+});

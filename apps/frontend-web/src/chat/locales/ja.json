@@ -202,7 +202,8 @@
                 "browser_screenshot": "開いているページ (またはページ全体) のスクリーンショットを撮影して確認します。",
                 "browser_preview_html": "生成した HTML を外部通信遮断済みのブラウザで描画し、レイアウト確認用スクリーンショットを返します。",
                 "design_create": "画面の試作・LP・スライドなどのデザインを作り、チャットの右側に出します。",
-                "design_update": "デザインを直して、新しい版として出し直します。"
+                "design_update": "デザインを直して、新しい版として出し直します。",
+                "design_run_script": "デザインの版の上で JavaScript を 1 回動かし、値・コンソール・その後の姿を確かめます (何も残しません)。"
             }
         },
         "attachments": {
@@ -361,7 +362,8 @@
             "browser_screenshot": "スクリーンショット撮影",
             "browser_preview_html": "HTML レイアウト検証",
             "design_create": "デザインを作成",
-            "design_update": "デザインを更新"
+            "design_update": "デザインを更新",
+            "design_run_script": "デザインでスクリプトを実行"
         },
         "question": {
             "title": "AI からの質問",

@@ -3,10 +3,12 @@ import { withLeadingMeta } from '../../utils/htmlPreviewSrcDoc';
 import { offlineDocumentPolicy } from '../../utils/offlineSrcDoc';
 
 /**
- * The design page's canvas draws a design without its scripts
+ * The design area's canvas draws a design without its scripts
  * (design-workspace-2026-11-23.md, decision 4): the page is the model's,
- * written from whatever it had read, and its code runs only when the user
- * presses Run, in the chat's two frames. What the canvas shows is this copy:
+ * written from whatever it had read, and its code runs only in the chat's two
+ * frames (a design runs there as it opens, design-scripts-run-2026-12-09.md).
+ * The canvas is where the app reaches into the page (comments, typing over
+ * words, the tweaks, printing, the export), so what it shows is this copy:
  *
  * - DOMPurify cleans it (no script, no handler, no frame, no plugin, no
  *   `<base>`, `<meta>` or `<link>`), and lets through only addresses that stay

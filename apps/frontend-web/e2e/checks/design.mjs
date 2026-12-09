@@ -1,8 +1,10 @@
 // node e2e/checks/design.mjs <label> [test ...]
 // The canvas beside the chat (design-workspace-2026-11-23.md D4, D4s, D5;
 // chat-design-memory-schedule-2026-11-23.md I2) on the mocked API: it opens
-// from the chat's header, the canvas draws a design without its scripts,
-// what that copy may reach (nothing), and comments on its elements.
+// from the chat's header, the canvas draws a page without its scripts,
+// what that copy may reach (nothing), and comments on its elements. A page the
+// design tools made runs as it opens, and its errors can be sent to the AI
+// (design-scripts-run-2026-12-09.md); a simulation's does not.
 import { launch, mockApi, evaluate, waitFor, sleep, shot, join, writeFileSync, mkdirSync } from '../lib.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
@@ -19,6 +21,7 @@ const byLabel = (text) => `[...document.querySelectorAll('[aria-label]')].find((
 const byButtonText = (text) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
 const FRAME = `document.querySelector('iframe[sandbox="allow-same-origin allow-modals"]')`;
 const FRAME_DOC = `${FRAME}?.contentDocument`;
+const RUN_FRAME = `document.querySelector('iframe[sandbox="allow-scripts"]')`;
 
 /** A version of the design that tries every way out it can without scripts, and a script that marks the page if it runs. */
 const page = (heading) => `<!doctype html><html><head>
@@ -36,15 +39,18 @@ section { padding: 40px; } p { background-image: image-set("https://x.example/im
 
 const summary = { id: 'd-1', title: 'LP の試作', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
   created_at: T, updated_at: T + 60, message_count: 3, preview: '2 つ目の版です', unread: false };
-const trace = (id, title, source) => [{ type: 'tool_result', tool: source ? 'update_simulation' : 'create_simulation', call_id: `c-${id}`, step: 1, label: 'x', content: 'ok',
+// What the pages were made with: the simulation tools (shown without scripts until run) or the design tools (run as they open).
+let madeAs = 'simulation';
+const toolOf = (source) => (madeAs === 'design' ? (source ? 'design_update' : 'design_create') : (source ? 'update_simulation' : 'create_simulation'));
+const trace = (id, title, source) => [{ type: 'tool_result', tool: toolOf(source), call_id: `c-${id}`, step: 1, label: 'x', content: 'ok',
   simulation: { id, title, size: 1200, ...(source ? { source } : {}) } }];
 const message = (i, role, content, extra = {}) => ({ id: `d-1-m${i}`, seq: i, role, content, thinking_chars: 0, thinking_tail: null, tool_trace: null, sources: null,
   presented_files: null, todos: null, status: 'complete', created_at: T + i, updated_at: T + i, attachments: [], ...extra });
-const detail = { ...summary, has_more: false, messages: [
+const detailOf = () => ({ ...summary, has_more: false, messages: [
   message(1, 'user', 'LP を作って'),
   message(2, 'assistant', '1 つ目の版です', { tool_trace: trace('att-v1', 'LP', null) }),
   message(3, 'assistant', '2 つ目の版です', { tool_trace: trace('att-v2', 'LP 改', 'att-v1') }),
-] };
+] });
 
 const turns = [];
 const versions = [];
@@ -53,7 +59,7 @@ const routes = async (url, request) => {
   const p = url.pathname;
   if (p === '/api/fs/ai/chat/sessions' && request.method === 'GET') return json({ sessions: [summary] });
   if (p === '/api/fs/ai/chat/sessions' && request.method === 'POST') return json({ ...summary, id: 'new', title: '', message_count: 0, preview: null }, 201);
-  if (p === '/api/fs/ai/chat/sessions/d-1' && request.method === 'GET') { detailReads += 1; return json(detail); }
+  if (p === '/api/fs/ai/chat/sessions/d-1' && request.method === 'GET') { detailReads += 1; return json(detailOf()); }
   if (p === '/api/fs/ai/chat/sessions/d-1/designs' && request.method === 'POST') {
     versions.push(JSON.parse(request.postData || '{}'));
     return json({ simulation: { id: 'att-v3', title: 'LP 改', size: 10, source: 'att-v2' } }, 201);
@@ -72,7 +78,7 @@ const routes = async (url, request) => {
   return undefined;
 };
 
-const openDesign = async () => {
+const openDesign = async (drawn = `!!${FRAME_DOC}?.querySelector('h1')`) => {
   const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
   const log = await mockApi(cdp, { shell: SHELL, routes });
@@ -87,7 +93,7 @@ const openDesign = async () => {
   // A conversation with designs opens with the design area on the right by itself (as the browser's panel
   // does); its pages are lines in the thread.
   if (!(await waitFor(cdp, `[...document.querySelectorAll('[data-row-key] button')].some((b) => b.textContent.trim() === '右に開く')`, 40000))) throw new Error('thread not drawn');
-  if (!(await waitFor(cdp, `!!${FRAME_DOC}?.querySelector('h1')`, 40000))) throw new Error('design area not drawn');
+  if (!(await waitFor(cdp, drawn, 40000))) throw new Error('design area not drawn');
   await sleep(600);
   return { cdp, log };
 };
@@ -172,6 +178,40 @@ const TESTS = {
         && closed && reopened;
       return { ok, detail: { heading, asked, blocked: cdp.blocked, refusedByPolicy, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, closed, reopened } };
     } finally { cdp.close(); }
+  },
+
+  // A page the design tools made runs as it opens, in the chat's two frames, at the screen's width; what its scripts
+  // throw comes up through both frames and goes to the AI as one message; stopping shows the copy without scripts.
+  'design-runs-as-it-opens': async () => {
+    madeAs = 'design';
+    const { cdp, log } = await openDesign(`!!${RUN_FRAME}`);
+    try {
+      turns.length = 0;
+      const noCopy = await evaluate(cdp, `!${FRAME}`);
+      const holderWidth = await evaluate(cdp, `${RUN_FRAME}.parentElement.style.width`);
+      // The page's fetch is refused by the frame's policy: its promise is rejected and nobody catches it.
+      const errors = await waitFor(cdp, `/スクリプトのエラー \\d+ 件/.test(document.body.innerText)`, 15000);
+      await jsClick(cdp, byButtonText('見る'));
+      const listed = await waitFor(cdp, `[...document.querySelectorAll('li code')].some((c) => /fetch|Failed|x\\.example/i.test(c.textContent))`, 4000);
+      await shot(cdp, 'design-run');
+      await jsClick(cdp, byButtonText('AI に直してもらう'));
+      for (let i = 0; i < 40 && turns.length === 0; i++) await sleep(150);
+      const text = turns[0]?.text ?? '';
+      const sent = text.includes('chat:att-v2') && text.includes('スクリプトのエラー');
+      await jsClick(cdp, byLabel('タブレットの幅 (834px)'));
+      const tablet = await waitFor(cdp, `${RUN_FRAME}?.parentElement.style.width === '834px'`, 4000);
+      await jsClick(cdp, byLabel('スクリプトを止める'));
+      const stopped = await waitFor(cdp, `!${RUN_FRAME} && !!${FRAME_DOC}?.querySelector('h1')`, 8000);
+      const ranInCopy = await evaluate(cdp, `${FRAME_DOC}.documentElement.getAttribute('data-ran')`);
+      await jsClick(cdp, byLabel('見る'));
+      const runsAgain = await waitFor(cdp, `!!${RUN_FRAME} && !${FRAME}`, 8000);
+      const outside = log.filter((line) => line.includes('x.example'));
+      const ok = noCopy && holderWidth === '1280px' && errors && listed && sent && tablet && stopped && ranInCopy === null && runsAgain && outside.length === 0;
+      return { ok, detail: { noCopy, holderWidth, errors, listed, sent, text: text.slice(0, 300), tablet, stopped, ranInCopy, runsAgain, outside } };
+    } finally {
+      madeAs = 'simulation';
+      cdp.close();
+    }
   },
 
   // An older version can be put on show, and the newest comes back.

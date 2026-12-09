@@ -1,31 +1,42 @@
-//! A design drawn as the design area draws it, for the model that made it
-//! (design-capture-for-model-2026-12-01.md): what `design_create` and
-//! `design_update` show the model (`ai_harness::DesignViews`), so it checks
-//! its work without opening the page in the conversation's browser.
+//! A design drawn as the design area shows it, for the model that made it
+//! (design-capture-for-model-2026-12-01.md, design-scripts-run-2026-12-09.md):
+//! what `design_create` and `design_update` show the model
+//! (`ai_harness::DesignViews`), so it checks its work without opening the
+//! page in the conversation's browser; and where `design_run_script` runs a
+//! script of the model's in the design once.
 //!
-//! The copy drawn is the screen's own (`staticDesignDocument`: the design
-//! without its scripts, cleaned by DOMPurify), not one made again here, so
-//! the picture is what the user sees. Two steps, in a page of the user's
-//! browser on the server that is not the conversation's ([`PAGE`]):
+//! The design area runs the page's scripts (in the chat's two frames), so the
+//! page is drawn here with them running too. Three steps, in a page of the
+//! user's browser on the server that is not the conversation's ([`PAGE`]):
 //!
 //! 1. The screen's `/design-view` (`pages/DesignView.tsx`) is opened with
 //!    every request answered by the server (`Tab::serve`): the screen's files
 //!    from the app's site, the design from [`PAGE_PATH`], anything else
-//!    refused. It makes the copy and holds it.
-//! 2. The copy is drawn as the export draws it (`Tab::draw_static`: the
-//!    network shut, nothing of it runs) and its sheets are taken.
+//!    refused. It makes the copy without scripts (`staticDesignDocument`) and
+//!    says what paper the design area lays the design out at.
+//! 2. The design itself is drawn at that width with its scripts running and
+//!    its network shut (`Tab::draw_running`: every request fails, no socket
+//!    opens), after the storage the frame gives a page ([`FIRST`]). It is
+//!    given [`SETTLE`] to draw itself. A page whose script never ends is
+//!    stopped and the copy without scripts drawn in its place, and the model
+//!    is told so.
+//! 3. Its sheets are taken, and what its console said while it was drawn.
 //!
 //! Nothing here asks the user: the page is the user's own browser's, the
-//! conversation's page is left as it is, nothing reaches the network, and
-//! the model's scripts do not run.
+//! conversation's page is left as it is, it holds no login, and every request
+//! it makes is answered by the server or refused. What its scripts could still
+//! reach is WebRTC's TURN over TCP through the browser's proxy, as the design
+//! area's frame in the user's own browser can (design-scripts-run-2026-12-09.md,
+//! decision 7): the user chose to have designs run.
 
 use crate::ai_chat::view_page::{is_screen_file, not_found, screen_file};
 use crate::services::browser::tab::{Answered, Answerer, Asked, Tab, Viewport};
 use crate::services::browser::Limits;
 use crate::services::context::AppContext;
-use ai_harness::DesignShots;
+use ai_harness::{DesignRun, DesignShots};
 use bytes::Bytes;
 use serde_json::Value;
+use std::ops::AsyncFnOnce;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -43,6 +54,18 @@ const LOAD_WAIT: Duration = Duration::from_secs(30);
 /// How long the screen may take to make the copy.
 const COPY_WAIT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(200);
+/// How long a design's scripts are given to draw it, after it is shown (`Tab::preview` waits 0.8 s).
+const SETTLE: Duration = Duration::from_millis(700);
+/// How long the page's thread may be held by a script before the page is taken as stopped.
+const ANSWER_WAIT: Duration = Duration::from_secs(3);
+/// How long a script of `design_run_script` may run, and how long the page is given after it.
+const SCRIPT_WAIT: Duration = Duration::from_secs(10);
+const AFTER_SCRIPT: Duration = Duration::from_millis(400);
+/// The most console lines told the model, and the most of each.
+const MAX_CONSOLE_LINES: usize = 20;
+const MAX_CONSOLE_CHARS: usize = 400;
+/// The most of a script's value told the model.
+const MAX_VALUE_CHARS: usize = 4_000;
 /// The most pictures one call shows the model: a picture is a thousand or two of the
 /// window's tokens (a small window, as dev's 16k, holds a few of them with the prompt).
 const MAX_PICTURES: usize = 3;
@@ -52,6 +75,41 @@ const PIECE: f64 = 1280.0;
 const EDGE: f64 = 1024.0;
 /// The most a design posted may be, its pictures in it (the export's).
 const MAX_HTML_BYTES: usize = super::export::EXPORT_HTML_MAX_BYTES;
+
+/// What runs before the design's own scripts: the storage the design area's frame gives a
+/// page (`simulation-frame.html`), so a page that keeps a value in `localStorage` draws here
+/// as it draws there. The page is an opaque origin, where reading the real ones throws.
+const FIRST: &str = r#"<script>(function () {
+  function memoryStorage() {
+    var items = new Map();
+    var api = {
+      get length() { return items.size; },
+      key: function (i) { var k = Array.from(items.keys())[i]; return k === undefined ? null : k; },
+      getItem: function (k) { k = String(k); return items.has(k) ? items.get(k) : null; },
+      setItem: function (k, v) { items.set(String(k), String(v)); },
+      removeItem: function (k) { items.delete(String(k)); },
+      clear: function () { items.clear(); },
+    };
+    return new Proxy(api, {
+      get: function (t, p) { return p in t || typeof p !== 'string' ? t[p] : items.has(p) ? items.get(p) : undefined; },
+      set: function (t, p, v) { if (typeof p === 'string' && !(p in t)) items.set(p, String(v)); return true; },
+      has: function (t, p) { return p in t || items.has(p); },
+      deleteProperty: function (t, p) { items.delete(p); return true; },
+      ownKeys: function () { return Array.from(items.keys()); },
+      getOwnPropertyDescriptor: function (t, p) {
+        return items.has(p) ? { value: items.get(p), writable: true, enumerable: true, configurable: true } : undefined;
+      },
+    });
+  }
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try { void window[name]; } catch (e) {
+      Object.defineProperty(window, name, { value: memoryStorage(), configurable: true });
+    }
+  });
+  try { void document.cookie; } catch (e) {
+    Object.defineProperty(document, 'cookie', { get: function () { return ''; }, set: function () {}, configurable: true });
+  }
+})();</script>"#;
 
 /// What the screen's page says of the copy.
 const READ_COPY: &str = r#"() => ({
@@ -69,9 +127,16 @@ struct Copy {
     paper: Option<[f64; 2]>,
 }
 
-/// `html` drawn for `uid` as the design area draws it: the first sheets, or the top of
-/// a page without them, and what of it they show.
-pub(crate) async fn draw_design(app: &AppContext, uid: u32, html: &str) -> Result<DesignShots, String> {
+/// What the console lines kept are: for a drawing its errors and warnings, for a script
+/// run everything it said.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Heard {
+    Troubles,
+    All,
+}
+
+/// The tab of `uid`'s browser a design is drawn in, held for the call.
+async fn with_page<T>(app: &AppContext, uid: u32, html: &str, work: impl AsyncFnOnce(&Arc<Tab>, &str) -> Result<T, String>) -> Result<T, String> {
     if html.len() > MAX_HTML_BYTES {
         return Err("デザインが大きすぎて描けません".to_string());
     }
@@ -85,34 +150,153 @@ pub(crate) async fn draw_design(app: &AppContext, uid: u32, html: &str) -> Resul
     let _held = turn.lock().await;
     let tab = app.browsers.tab(uid, PAGE, limits).await.map_err(|error| error.to_string())?;
     let site = crate::common::deployment::app_internal_url();
-    let drawn = draw_in(&tab, html, site.trim_end_matches('/'), app.clients.support.clone()).await;
-    // The page lets go of the design.
+    let done = work(&tab, site.trim_end_matches('/')).await;
+    // The page lets go of the design, and runs scripts again (the screen's page needs them).
+    let _ = tab.allow_scripts().await;
     let _ = tab.preview("").await;
-    drawn
+    done
+}
+
+/// `html` drawn for `uid` as the design area shows it: the first sheets, or the top of
+/// a page without them, what of it they show, and what its console said.
+pub(crate) async fn draw_design(app: &AppContext, uid: u32, html: &str) -> Result<DesignShots, String> {
+    let client = app.clients.support.clone();
+    with_page(app, uid, html, async |tab, site| draw_in(tab, html, site, client).await).await
+}
+
+/// `html` drawn for `uid` as [`draw_design`] draws it, `script` run in it once, and the page
+/// taken after: the script's value, and what the console said from the start.
+pub(crate) async fn run_in_design(app: &AppContext, uid: u32, html: &str, script: &str) -> Result<DesignRun, String> {
+    let client = app.clients.support.clone();
+    with_page(app, uid, html, async |tab, site| run_in(tab, html, script, site, client).await).await
 }
 
 async fn draw_in(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::Client) -> Result<DesignShots, String> {
-    let Copy { html: copy, paper } = copy_of(tab, html, site, client).await?;
+    let shown = show_running(tab, html, site, client).await?;
+    let mut shots = shots_of(tab, &shown).await?;
+    shots.console = console_of(tab, Heard::Troubles).await;
+    shots.stopped = shown.stopped;
+    Ok(shots)
+}
+
+async fn run_in(tab: &Arc<Tab>, html: &str, script: &str, site: &str, client: reqwest::Client) -> Result<DesignRun, String> {
+    let shown = show_running(tab, html, site, client).await?;
+    if let Some(why) = shown.stopped {
+        return Err(format!("{why}。スクリプトは動かせませんでした"));
+    }
+    // A script stopped by its time is answered by the browser with an error of its own ("Internal error").
+    let said = tab.run_script(script, SCRIPT_WAIT).await.unwrap_or_else(|error| {
+        serde_json::json!({"ok": false, "error": format!("スクリプトが {} 秒のうちに終わらなかったか、ブラウザが答えませんでした ({error})", SCRIPT_WAIT.as_secs())})
+    });
+    let value = if said.get("ok").and_then(Value::as_bool) == Some(true) {
+        let value = said.get("value").cloned().unwrap_or(Value::Null);
+        let text = match value {
+            Value::String(text) => text,
+            other => other.to_string(),
+        };
+        Ok(clipped(&text, MAX_VALUE_CHARS))
+    } else {
+        Err(said.get("error").and_then(Value::as_str).unwrap_or("スクリプトが失敗しました").to_string())
+    };
+    tokio::time::sleep(AFTER_SCRIPT).await;
+    // A script that set something going that never ends: the page is drawn as it stands.
+    let stopped = (!tab.answers_within(ANSWER_WAIT).await).then(|| "スクリプトの後、ページが止まったので、その時の姿を撮りました".to_string());
+    if stopped.is_some() {
+        tab.stop_scripts().await.map_err(|error| error.to_string())?;
+    }
+    let mut shots = shots_of(tab, &shown).await?;
+    shots.console = console_of(tab, Heard::All).await;
+    shots.stopped = stopped;
+    Ok(DesignRun { value, shots })
+}
+
+/// A design shown in the page: the copy the screen made (for its paper), and whether its
+/// scripts had to be stopped.
+struct Shown {
+    copy: Copy,
+    stopped: Option<String>,
+}
+
+/// `html` shown with its scripts running at the width the design area lays it out at; a page
+/// whose script never ends is stopped and the copy without scripts shown in its place.
+async fn show_running(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::Client) -> Result<Shown, String> {
+    // A page stopped before (`Tab::stop_scripts`) left scripts off; the screen's page needs them.
+    tab.allow_scripts().await.map_err(|error| error.to_string())?;
+    let copy = copy_of(tab, html, site, client).await?;
+    // What the console holds from here on is the design's.
+    tab.console(true).await.map_err(|error| error.to_string())?;
     // The width the design area lays it out at: its paper's, else a desktop's.
-    let width = paper.map_or(WIDTH, |[width, _]| width.round().clamp(200.0, 4000.0) as u32);
-    tab.draw_static(&copy, width).await.map_err(|error| error.to_string())?;
+    let width = paper_width(&copy);
+    let drawn = tab.draw_running(html, width, FIRST).await;
+    tokio::time::sleep(SETTLE).await;
+    if drawn.is_ok() && tab.answers_within(ANSWER_WAIT).await {
+        return Ok(Shown { copy, stopped: None });
+    }
+    // A script that never ends holds the page: it is stopped, and the copy without scripts drawn.
+    tab.stop_scripts().await.map_err(|error| error.to_string())?;
+    tab.draw_static(&copy.html, width).await.map_err(|error| error.to_string())?;
+    let why = match drawn {
+        Err(error) => format!("ページを描く途中で止まりました ({error})"),
+        Ok(()) => format!("ページのスクリプトが {} 秒たっても終わらず、ページが止まっていました", ANSWER_WAIT.as_secs()),
+    };
+    Ok(Shown { copy, stopped: Some(why) })
+}
+
+fn paper_width(copy: &Copy) -> u32 {
+    copy.paper.map_or(WIDTH, |[width, _]| width.round().clamp(200.0, 4000.0) as u32)
+}
+
+/// The pictures of the page shown: its first sheets, or its top in pieces.
+async fn shots_of(tab: &Arc<Tab>, shown: &Shown) -> Result<DesignShots, String> {
     let sheets = tab.sheets().await.map_err(|error| error.to_string())?;
-    let papers = copy.contains("data-design-page") && !sheets.is_empty();
-    let (areas, shown) = if papers {
+    let found = tab.ask_page("() => !!document.querySelector('[data-design-page]')", &Value::Null).await.ok().and_then(|found| found.as_bool()).unwrap_or(false);
+    let papers = found && !sheets.is_empty();
+    let (areas, words) = if papers {
         let areas: Vec<[f64; 4]> = sheets.iter().take(MAX_PICTURES).map(|sheet| sheet.area).collect();
-        let shown = if sheets.len() > areas.len() { format!("紙 {} 枚のうち初めの {} 枚", sheets.len(), areas.len()) } else { format!("紙 {} 枚の全部", sheets.len()) };
-        (areas, shown)
+        let words = if sheets.len() > areas.len() { format!("紙 {} 枚のうち初めの {} 枚", sheets.len(), areas.len()) } else { format!("紙 {} 枚の全部", sheets.len()) };
+        (areas, words)
     } else {
         let whole = sheets.first().map(|sheet| sheet.area).ok_or("描くものがありません")?;
         // A page made for paper is shown a paper's height at a time.
-        pieces_of(whole, paper.map_or(PIECE, |[_, height]| height.max(100.0)))
+        pieces_of(whole, shown.copy.paper.map_or(PIECE, |[_, height]| height.max(100.0)))
     };
     let mut pictures = Vec::with_capacity(areas.len());
     for area in areas {
         let scale = (EDGE / area[2].max(area[3]).max(1.0)).min(1.0);
         pictures.push(tab.shot_of_area(area, scale).await.map_err(|error| error.to_string())?);
     }
-    Ok(DesignShots { pictures, shown })
+    Ok(DesignShots { pictures, shown: words, ..DesignShots::default() })
+}
+
+/// What the page's console said since it was shown: as lines for the model, the last
+/// [`MAX_CONSOLE_LINES`] of them.
+async fn console_of(tab: &Arc<Tab>, heard: Heard) -> Vec<String> {
+    let Ok(said) = tab.console(false).await else {
+        return Vec::new();
+    };
+    let lines: Vec<String> = said
+        .get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|message| {
+            let level = message.get("level").and_then(Value::as_str).unwrap_or("log");
+            let text = message.get("text").and_then(Value::as_str).unwrap_or_default();
+            let trouble = matches!(level, "error" | "exception" | "assert" | "warning" | "warn");
+            (heard == Heard::All || trouble).then(|| format!("[{level}] {}", clipped(text, MAX_CONSOLE_CHARS)))
+        })
+        .collect();
+    let skip = lines.len().saturating_sub(MAX_CONSOLE_LINES);
+    lines.into_iter().skip(skip).collect()
+}
+
+fn clipped(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut cut: String = text.chars().take(max).collect();
+    cut.push('…');
+    cut
 }
 
 /// The copy the screen makes of `html` (`staticDesignDocument`).
@@ -216,11 +400,13 @@ mod tests {
 
     /// The whole drawing with a real Chromium and the screen of a running site
     /// (`RAG_TEST_CHROMIUM`; `RAG_TEST_APP_SITE`, the app's site, as dev's Caddy): the
-    /// screen makes the copy, its scripts do not run, its sheets are taken (four of five),
-    /// and a page without sheets is taken from its top in pieces. The pictures are
-    /// written to `RAG_TEST_VIEW_OUT` when it names a folder.
+    /// screen makes the copy, the page's scripts run (design-scripts-run-2026-12-09.md),
+    /// its sheets are taken (three of five), a page without sheets is taken from its top in
+    /// pieces, its errors are told, a page that never stops is drawn without its scripts, and
+    /// a script is run in a design. The pictures are written to `RAG_TEST_VIEW_OUT` when it
+    /// names a folder.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_design_is_drawn_as_the_design_area_draws_it() {
+    async fn a_design_is_drawn_as_the_design_area_shows_it() {
         let (Some(program), Some(site)) = (std::env::var_os("RAG_TEST_CHROMIUM"), std::env::var("RAG_TEST_APP_SITE").ok()) else {
             rag_core::converter::skipped("RAG_TEST_CHROMIUM and RAG_TEST_APP_SITE name no Chromium and site");
             return;
@@ -231,26 +417,34 @@ mod tests {
         let limits = Limits { idle: Duration::from_secs(600), max_running: 1, memory_mb: 2048 };
         let tab = browsers.tab(OWNER, PAGE, limits).await.unwrap();
         let out = std::env::var_os("RAG_TEST_VIEW_OUT").map(std::path::PathBuf::from);
-        // Each sheet red; a script that ran would make them blue.
-        let sheet = r#"<section data-design-page style="width:600px;height:400px;background:#ff0000;margin:0"><h1>Slide</h1></section>"#;
-        let papers = format!("<!doctype html><html><head><style>body{{margin:0;background:#888}}</style></head><body>{}<script>document.querySelectorAll('section').forEach((s) => s.style.background = '#0000ff')</script></body></html>", sheet.repeat(5));
+        let site = site.trim_end_matches('/');
         let client = reqwest::Client::new();
-        let drawn = draw_in(&tab, &papers, site.trim_end_matches('/'), client.clone()).await.unwrap();
+        // Each sheet red; the page's script makes them blue, keeps a value, and says one error.
+        let sheet = r#"<section data-design-page style="width:600px;height:400px;background:#ff0000;margin:0"><h1>Slide</h1></section>"#;
+        let script = "localStorage.setItem('k', 'v'); document.querySelectorAll('section').forEach((s) => s.style.background = localStorage.getItem('k') === 'v' ? '#0000ff' : '#00ff00'); \
+                      console.log('quiet'); console.error('boom ' + document.compatMode); fetch('https://example.com/x').catch(() => {});";
+        let papers = format!("<!doctype html><html><head><style>body{{margin:0;background:#888}}</style></head><body>{}<script>{script}</script></body></html>", sheet.repeat(5));
+        let drawn = draw_in(&tab, &papers, site, client.clone()).await.unwrap();
         assert_eq!(drawn.pictures.len(), MAX_PICTURES);
         assert_eq!(drawn.shown, "紙 5 枚のうち初めの 3 枚");
+        assert_eq!(drawn.stopped, None);
         for (at, png) in drawn.pictures.iter().enumerate() {
             let picture = image::load_from_memory(png).unwrap().to_rgb8();
             assert_eq!((picture.width(), picture.height()), (600, 400));
             let corner = picture.get_pixel(590, 390);
-            assert!(corner[0] > 200 && corner[2] < 60, "the sheet is drawn without the page's script: {corner:?}");
+            assert!(corner[2] > 200 && corner[0] < 60 && corner[1] < 60, "the sheet is drawn after the page's script, with storage: {corner:?}");
             if let Some(out) = &out {
                 std::fs::write(out.join(format!("design-sheet-{at}.png")), png).unwrap();
             }
         }
+        // Its error is told (in standards mode: the policy is put after the doctype), not its log.
+        assert!(drawn.console.iter().any(|line| line == "[error] boom CSS1Compat"), "{:?}", drawn.console);
+        assert!(!drawn.console.iter().any(|line| line.contains("quiet")), "{:?}", drawn.console);
         let tall = r#"<!doctype html><html><body style="margin:0"><div style="height:3000px;background:linear-gradient(#fff,#000)"><h1>LP</h1></div></body></html>"#;
-        let drawn = draw_in(&tab, tall, site.trim_end_matches('/'), client.clone()).await.unwrap();
+        let drawn = draw_in(&tab, tall, site, client.clone()).await.unwrap();
         assert_eq!(drawn.pictures.len(), 3, "{}", drawn.shown);
         assert!(drawn.shown.starts_with("ページ全体"), "{}", drawn.shown);
+        assert!(drawn.console.is_empty(), "{:?}", drawn.console);
         let top = image::load_from_memory(&drawn.pictures[0]).unwrap();
         assert_eq!((top.width(), top.height()), (1024, 1024), "a desktop's width at 0.8");
         if let Some(out) = &out {
@@ -258,12 +452,37 @@ mod tests {
         }
         // A page made for A4 with no sheets is laid out at the paper's width, as the design area lays it out.
         let a4 = r#"<!doctype html><html><head><style>@page { size: A4; margin: 0 } body{margin:0} p{width:100%;height:20px;background:#00ff00}</style></head><body><p></p><div style="height:1500px"></div></body></html>"#;
-        let drawn = draw_in(&tab, a4, site.trim_end_matches('/'), client).await.unwrap();
+        let drawn = draw_in(&tab, a4, site, client.clone()).await.unwrap();
         let first = image::load_from_memory(&drawn.pictures[0]).unwrap();
         // 794 x 1123 at 1024 / 1123.
         assert_eq!(first.height(), 1024, "{}", drawn.shown);
         assert!(first.width().abs_diff(724) <= 1, "laid out at the paper's width: {}", first.width());
         assert_eq!(drawn.pictures.len(), 2, "{}", drawn.shown);
+        // A page that never stops is drawn without its scripts, and said to be.
+        let stuck = r#"<!doctype html><html><body style="margin:0;background:#ff0000"><div style="height:500px"></div><script>setTimeout(() => { document.body.style.background = '#0000ff'; for (;;) {} }, 50)</script></body></html>"#;
+        let started = Instant::now();
+        let drawn = draw_in(&tab, stuck, site, client.clone()).await.unwrap();
+        assert!(drawn.stopped.is_some(), "{drawn:?}");
+        assert!(started.elapsed() < Duration::from_secs(40), "{:?}", started.elapsed());
+        let picture = image::load_from_memory(&drawn.pictures[0]).unwrap().to_rgb8();
+        assert!(picture.get_pixel(10, 10)[0] > 200, "the copy without scripts: {:?}", picture.get_pixel(10, 10));
+        // The page after it draws with its scripts again.
+        let drawn = draw_in(&tab, &papers, site, client.clone()).await.unwrap();
+        assert_eq!(drawn.stopped, None);
+        let picture = image::load_from_memory(&drawn.pictures[0]).unwrap().to_rgb8();
+        assert!(picture.get_pixel(590, 390)[2] > 200, "{:?}", picture.get_pixel(590, 390));
+        // A script run once: its value (a top-level await), what it logged, and the page after it.
+        let run = run_in(&tab, &papers, "document.querySelector('section').style.background = '#00ff00'; console.log('ran'); await Promise.resolve(document.querySelectorAll('section').length)", site, client.clone()).await.unwrap();
+        assert_eq!(run.value, Ok("5".to_string()));
+        assert!(run.shots.console.iter().any(|line| line == "[log] ran") && run.shots.console.iter().any(|line| line == "[log] quiet"), "{:?}", run.shots.console);
+        let picture = image::load_from_memory(&run.shots.pictures[0]).unwrap().to_rgb8();
+        assert!(picture.get_pixel(590, 390)[1] > 200 && picture.get_pixel(590, 390)[2] < 60, "{:?}", picture.get_pixel(590, 390));
+        // One that fails says why; one that never ends is stopped by its time.
+        let run = run_in(&tab, &papers, "null.x", site, client.clone()).await.unwrap();
+        assert!(run.value.as_ref().is_err_and(|why| why.contains("TypeError")), "{:?}", run.value);
+        let run = run_in(&tab, &papers, "for (;;) {}", site, client.clone()).await.unwrap();
+        assert!(run.value.as_ref().is_err_and(|why| why.contains("10 秒")), "{:?}", run.value);
+        assert_eq!(run.shots.pictures.len(), MAX_PICTURES, "the page is drawn after it");
         browsers.stop_all().await;
         let _ = std::fs::remove_dir_all(homes);
     }

@@ -61,6 +61,7 @@ pub async fn dispatch_tool(
         // and shown to the model as the design area draws it.
         Tool::CreateDesign => create_design_impl(state, uid, call, step, turn).await,
         Tool::UpdateDesign => update_design_impl(state, uid, call, step, turn).await,
+        Tool::RunDesignScript => crate::design_view::run_design_script_impl(state, uid, call, step, turn).await,
         // The turn's own tools run in its loop (`AgentLoop`).
         Tool::TodoWrite | Tool::AskUser | Tool::Task | Tool::SearchTools => Err(ToolError::final_error(format!("{} is the conversation's own tool", tool.name()))),
     }
@@ -150,7 +151,8 @@ async fn execute_card(state: &ChatContext, uid: u32, operation: &Value, turn: Op
             | Tool::CreateSimulation
             | Tool::UpdateSimulation
             | Tool::CreateDesign
-            | Tool::UpdateDesign => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
+            | Tool::UpdateDesign
+            | Tool::RunDesignScript => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
         };
     }
     match kind {

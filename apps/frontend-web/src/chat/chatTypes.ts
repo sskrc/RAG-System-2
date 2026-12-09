@@ -419,6 +419,12 @@ export interface SimulationRef {
     size: number;
     /** The version it was made from (`update_simulation`); a new page has none (design-workspace-2026-11-23.md D1). */
     source?: string;
+    /**
+     * A simulation (`create_simulation`, `update_simulation`), which runs when the reader asks, or a design (the
+     * design tools, a version kept on the design area), which runs as it opens (design-scripts-run-2026-12-09.md).
+     * Read from the trace's tool by `simulationPagesOf`.
+     */
+    kind?: 'simulation' | 'design';
 }
 
 /** A browser viewport snapshot (`browser_*`): URL, title and attachment id of the screenshot. */

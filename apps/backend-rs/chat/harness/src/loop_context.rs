@@ -206,10 +206,11 @@ pub trait ImageCopies: Send + Sync {
     async fn copy_thumbnail(&self, bytes: Vec<u8>, coder: &'static str) -> Result<ImageCopy, String>;
 }
 
-/// The pictures of a design as the user sees it on the design area: the copy
-/// the screen draws (without its scripts), drawn by the app's browser in a
-/// page of its own (design-capture-for-model-2026-12-01.md). What
-/// `design_create` and `design_update` show the model of the page they made.
+/// The pictures of a design as the user sees it on the design area: the page
+/// with its scripts running, drawn by the app's browser in a page of its own
+/// (design-capture-for-model-2026-12-01.md, design-scripts-run-2026-12-09.md).
+/// What `design_create` and `design_update` show the model of the page they
+/// made, and where `design_run_script` runs the model's script.
 /// Made for the turn's user by the app (the loop's `uid` is its own number for
 /// the holder, not the app's user).
 #[async_trait::async_trait]
@@ -217,6 +218,12 @@ pub trait DesignViews: Send + Sync {
     /// `html`, its `chat:<id>` pictures already put in as `data:` URLs, drawn
     /// in the turn's user's browser. The error is why it could not be (said to the model).
     async fn draw(&self, html: &str) -> Result<DesignShots, String>;
+
+    /// `html` drawn as [`DesignViews::draw`] draws it, then `script` run in it once, and
+    /// the page drawn again. Nothing of it is kept: the next call loads the page anew.
+    async fn run(&self, _html: &str, _script: &str) -> Result<DesignRun, String> {
+        Err("この環境にはデザインを動かすブラウザがありません".to_string())
+    }
 }
 
 /// A design drawn: its pictures (PNG, the first sheets or the top of the
@@ -225,6 +232,20 @@ pub trait DesignViews: Send + Sync {
 pub struct DesignShots {
     pub pictures: Vec<Vec<u8>>,
     pub shown: String,
+    /// What the page said in its console while it was drawn (its errors and
+    /// warnings; for a script run, its logs too), oldest first.
+    pub console: Vec<String>,
+    /// Why the page's scripts were stopped and it was drawn without them (a
+    /// script that never ended), when they were.
+    pub stopped: Option<String>,
+}
+
+/// A script run in a design (`design_run_script`): its value as JSON text, or
+/// why it failed, and the page drawn after it.
+#[derive(Debug, Clone)]
+pub struct DesignRun {
+    pub value: Result<String, String>,
+    pub shots: DesignShots,
 }
 
 /// Where the app lends no browser: a design is made, and not drawn.
