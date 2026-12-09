@@ -37,3 +37,10 @@
   - `turn_in_progress` は送り直さない。
   - 判定の表。
 - 画面: `src/chat` の 920 件と、`tsc`・ESLint も通った。
+- dev: 走っているターンが 0 なのを別の呼び出しで見てから、コンテナの中で release をビルドし (5 分 38 秒)、`rag-backend` だけを
+  16:24:59 に再起動した (コンテナは止めていない)。journal に err は無い。画面は Vite がリポジトリをそのまま配るので、もう新しい。
+- 落ちた試験: backend の workspace で `a_full_wal_is_checkpointed_off_the_writer` (WAL の 5 秒の時間の検査) が負荷で 1 回落ちた。単独では通る。
+
+## 残り
+
+- SyncStrata の不具合そのもの (中の例外を 400 で返す) は user-actions の U49。毎回同じに落ちるなら、10 回やり直しても通らない。

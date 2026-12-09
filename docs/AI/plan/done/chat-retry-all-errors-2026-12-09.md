@@ -26,4 +26,6 @@
 | E2 | backend の試験 (`test-support` で組む fs の試験) でも待ちを 1/1000 にする (でないと失敗する模擬のモデルの試験が 3.5 分待つ) | ✅ 12-09。backend の workspace の試験 (WAL の時間の検査 1 件が負荷で落ち、単独で通る)・clippy |
 | E3 | 画面: ターンを始める要求が状態つきで失敗したら、どの状態でも (`turn_in_progress` を除く) 走るターンを確かめてから最大 10 回送り直す。試験 | ✅ 12-09。`turnReconnect.test.tsx` 11・`src/chat` 920・tsc・ESLint |
 | E4 | 文書 (`docs/chat-harness.md`)・prs | ✅ 12-09 |
-| E5 | dev の backend を入れ替える (走っているターンが 0 のときに `rag-backend` だけ再起動。画面は Vite がリポジトリをそのまま配る) | |
+| E5 | dev の backend を入れ替える (走っているターンが 0 のときに `rag-backend` だけ再起動。画面は Vite がリポジトリをそのまま配る) | ✅ 12-09。走っているターンが 0 なのを別に見てから、コンテナの中で release をビルド (5 分 38 秒) し、`rag-backend` だけ 16:24:59 に再起動。err なし |
+
+利用者の操作で残るもの (SyncStrata の不具合そのもの) は user-actions の U49 へ移した。
