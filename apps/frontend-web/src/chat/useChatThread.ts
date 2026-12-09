@@ -38,7 +38,7 @@ import {
 import { readChatEvents } from './chatStream';
 import { chatErrorMessage, isChatAbort, useChatTransport } from './chatTransport';
 import type { ChatEventBody, ChatTurnRequest } from './chatTransport';
-import { isLostOnTheWay, isServerUnreached, RECONNECTS, reconnectWaitMs, waitUnlessAborted } from './turnReconnect';
+import { isLostOnTheWay, isStartSentAgain, RECONNECTS, reconnectWaitMs, waitUnlessAborted } from './turnReconnect';
 import {
     fetchUserMessageSeq,
     hasRunningTurn,
@@ -365,12 +365,12 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
     }));
 
     /**
-     * Start `turn` with `request`; sent again while the proxy in front of the
-     * server says the server was not reached (`isServerUnreached`), up to
-     * `RECONNECTS` times (chat-upstream-errors-2026-12-09.md). A 502 or 504 can
-     * also come after the server got the message, so before each sending the
-     * screen asks whether the conversation runs a turn, and joins it if so:
-     * the message is not sent twice.
+     * Start `turn` with `request`; sent again while it fails with an answer
+     * (`isStartSentAgain`), up to `RECONNECTS` times
+     * (chat-upstream-errors-2026-12-09.md, chat-retry-not-triggered-2026-12-09.md).
+     * A 502 or 504 can also come after the server got the message, so before
+     * each sending the screen asks whether the conversation runs a turn, and
+     * joins it if so: the message is not sent twice.
      */
     const startTurnReaching = async (request: ChatTurnRequest, turn: ChatTurn): Promise<ChatEventBody> => {
         const { signal } = turn.controller;
@@ -378,7 +378,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             try {
                 return await transport.startTurn(request, signal);
             } catch (err) {
-                if (!isServerUnreached(err) || attempt > RECONNECTS || !turns.isLive(turn)) throw err;
+                if (!isStartSentAgain(err) || attempt > RECONNECTS || !turns.isLive(turn)) throw err;
                 showReconnecting(attempt);
                 if (!(await waitUnlessAborted(reconnectWaitMs(attempt), signal))) throw err;
                 try {

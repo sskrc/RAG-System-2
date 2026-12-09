@@ -5,14 +5,18 @@
  * The turn runs on in the server; only the reading broke. The screen joins it
  * again (`ChatTransport.followTurn`, which replays its events from the start)
  * up to `RECONNECTS` times before it says the connection failed. A message
- * whose start the proxy in front of the server could not hand on (502, 503 or
- * 504 with no code of the server's, as while the server restarts) is sent
- * again, as many times, unless the server turns out to run its turn: then the
- * turn is joined, so the message is not sent twice. A start lost on the way
- * (no answer at all) may have reached the server: it is not sent again, but
- * the turn is joined when the server runs it.
+ * whose start failed with an answer (any status: the proxy that could not
+ * reach the server, the server's own failure or refusal; the user's
+ * "すべてのエラーで 10 回やり直して", chat-retry-not-triggered-2026-12-09.md) is
+ * sent again, as many times, unless the server turns out to run its turn:
+ * then the turn is joined, so the message is not sent twice. Not a message
+ * the server held back because the conversation still answers the one before
+ * (`turn_in_progress`: it is given back). A start lost on the way (no answer
+ * at all) may have reached the server: it is not sent again, but the turn is
+ * joined when the server runs it.
  */
 
+import { isTurnInProgress } from './chatSessionsApi';
 import { isChatTransportError } from './chatTransport';
 
 /** How many times the screen tries again: the user's "about ten times" (12-09). */
@@ -26,14 +30,14 @@ const LONGEST_WAIT_MS = 10_000;
 export const reconnectWaitMs = (attempt: number): number => WAITS_MS[attempt - 1] ?? LONGEST_WAIT_MS;
 
 /**
- * The proxy in front of the chat's server answered for it: the server was not
- * reached (it restarts, or is down). The server's own refusals carry its code.
+ * The start of a turn failed with an answer (a status): sent again. Not the
+ * conversation still answering the message before (`turn_in_progress`).
  */
-export const isServerUnreached = (error: unknown): boolean => (
+export const isStartSentAgain = (error: unknown): boolean => (
     isChatTransportError(error)
     && error.status !== undefined
-    && [502, 503, 504].includes(error.status)
-    && !error.code
+    && !error.canceled
+    && !isTurnInProgress(error)
 );
 
 /**

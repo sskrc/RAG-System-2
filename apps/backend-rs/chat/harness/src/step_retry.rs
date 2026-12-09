@@ -1,20 +1,16 @@
-//! A step that failed on its way to the model, and whether it is asked again
-//! (chat-upstream-errors-2026-12-09.md).
-//!
-//! A step is asked again only when the same step may pass: AI-Router not
-//! reached or its answer broken off, a row that failed in a way that may not
-//! happen again (`upstream_error`), a row or model busy for now. Never when the
-//! model's server refused the request itself (`upstream_refused`) or said
-//! nothing for its whole limit (`upstream_silent`, AI-Router's 900 s silence),
-//! which a step asked again meets the same. The tries are one place, here: an
+//! A step that failed on its way to the model is asked again, whatever the
+//! failure (chat-upstream-errors-2026-12-09.md, and the user's "すべてのエラーで
+//! 10 回やり直して" of 12-09: a model's server answered its own crash as a
+//! refusal, HTTP 400, and the step was not asked again;
+//! chat-retry-not-triggered-2026-12-09.md). The tries are one place, here: an
 //! AI-Router asks its row once (stream-whole-timeout-2026-12-09.md in its
 //! repository), so a failure is not tried ten times ten.
 
-use llm_wire::chat_error::{ChatError, ChatFailure};
+use llm_wire::chat_error::ChatError;
 use std::time::Duration;
 
 /// How many times one step is asked again at most, after its first try: the
-/// user's "about ten times" (12-09).
+/// user's "10 回" (12-09).
 pub const STEP_RETRIES: usize = 10;
 
 /// The waits before the retries: 2, 4, 8, 16 seconds, then 30 each (about 3.5
@@ -22,11 +18,10 @@ pub const STEP_RETRIES: usize = 10;
 const WAITS: [u64; 4] = [2, 4, 8, 16];
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
-/// AI-Router's codes of a failure the same step asked again may pass, and how
-/// long it says to wait at least (its `Retry-After`, which the wire does not
-/// hand on: the values AI-Router sends with them).
-const PASSING_CODES: [(&str, u64); 9] = [
-    ("upstream_error", 0),
+/// AI-Router's codes of a wait it says to keep before asking again (its
+/// `Retry-After`, which the wire does not hand on: the values AI-Router sends
+/// with them).
+const BUSY_WAITS: [(&str, u64); 7] = [
     ("model_busy", 5),
     ("rows_busy", 5),
     ("model_down", 5),
@@ -34,54 +29,40 @@ const PASSING_CODES: [(&str, u64); 9] = [
     ("unavailable", 5),
     ("too_many_running", 1),
     ("rate_limited", 5),
-    ("internal", 0),
 ];
 
-/// Why a step failed, and whether it is asked again.
+/// Why a step failed, and how long to wait at least before it is asked again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepFailure {
-    /// The words the turn ends with when it is not asked again (`shown_error`
-    /// reads them).
+    /// The words the turn ends with when the retries are used up
+    /// (`shown_error` reads them).
     pub said: String,
-    /// `Some(at_least)`: the same step asked again may pass, after this at
-    /// least. `None`: it fails the same.
-    pub again: Option<Duration>,
+    /// The wait the failure itself asks for, before the schedule's
+    /// ([`wait_before`]).
+    pub at_least: Duration,
 }
 
 impl StepFailure {
-    /// A failure the same step meets again.
-    pub fn last(said: impl Into<String>) -> Self {
-        Self { said: said.into(), again: None }
+    /// A failure with no wait of its own.
+    pub fn new(said: impl Into<String>) -> Self {
+        Self { said: said.into(), at_least: Duration::ZERO }
     }
 
-    /// A failure the same step asked again may not meet.
-    pub fn passing(said: impl Into<String>, at_least: Duration) -> Self {
-        Self { said: said.into(), again: Some(at_least) }
-    }
-
-    /// What AI-Router said with `code`: a failure that may pass when its code is one
-    /// of [`PASSING_CODES`].
+    /// What AI-Router said with `code`: a busy code keeps AI-Router's wait.
     pub fn of_code(said: impl Into<String>, code: Option<&str>) -> Self {
-        match code.and_then(|code| PASSING_CODES.iter().find(|(passing, _)| *passing == code)) {
-            Some((_, wait)) => Self::passing(said, Duration::from_secs(*wait)),
-            None => Self::last(said),
-        }
+        let wait = code.and_then(|code| BUSY_WAITS.iter().find(|(busy, _)| *busy == code)).map_or(0, |(_, wait)| *wait);
+        Self { said: said.into(), at_least: Duration::from_secs(wait) }
     }
 
-    /// A step on a model's server of its own (not AI-Router): a connection that
-    /// broke may pass, a refusal or a silence does not.
+    /// A step on a model's server of its own (not AI-Router).
     pub fn of_chat(error: ChatError) -> Self {
-        match error.failure {
-            ChatFailure::Broken => Self::passing(error.said, Duration::ZERO),
-            ChatFailure::Refused | ChatFailure::Silent => Self::last(error.said),
-        }
+        Self::new(error.said)
     }
 }
 
-/// A failure of no known kind: not asked again.
 impl From<String> for StepFailure {
     fn from(said: String) -> Self {
-        Self::last(said)
+        Self::new(said)
     }
 }
 
@@ -92,12 +73,13 @@ pub fn wait_before(retry: usize, at_least: Duration) -> Duration {
     wait.max(at_least)
 }
 
-/// The wait the loop sleeps: [`wait_before`]. In this crate's tests a second of
-/// it is a millisecond, so a turn that is asked again ten times does not take
-/// minutes; the schedule is the same (`the_waits_grow_to_half_a_minute_and_keep_a_longer_one`).
+/// The wait the loop sleeps: [`wait_before`]. In the tests (this crate's, and
+/// the backend's, which build it with `test-support`) a second of it is a
+/// millisecond, so a turn whose fake model fails does not take minutes; the
+/// schedule is the same (`the_waits_grow_to_half_a_minute_and_keep_a_longer_one`).
 pub fn pause_before(retry: usize, at_least: Duration) -> Duration {
     let wait = wait_before(retry, at_least);
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-support")) {
         wait / 1000
     } else {
         wait
@@ -109,22 +91,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_failure_that_may_pass_is_one_of_its_codes() {
-        for code in ["upstream_error", "model_busy", "rows_busy", "queue_full", "too_many_running", "internal"] {
-            assert!(StepFailure::of_code("x", Some(code)).again.is_some(), "{code}");
+    fn a_busy_code_keeps_its_wait_and_any_other_failure_waits_the_schedule() {
+        for code in ["model_busy", "rows_busy", "queue_full", "rate_limited"] {
+            assert_eq!(StepFailure::of_code("x", Some(code)).at_least, Duration::from_secs(5), "{code}: AI-Router's Retry-After");
         }
-        for code in ["upstream_refused", "upstream_silent", "model_not_found", "invalid_request", "window_required"] {
-            assert_eq!(StepFailure::of_code("x", Some(code)).again, None, "{code}");
+        for code in [Some("upstream_error"), Some("upstream_refused"), Some("upstream_silent"), Some("invalid_request"), None] {
+            assert_eq!(StepFailure::of_code("x", code).at_least, Duration::ZERO, "{code:?}");
         }
-        assert_eq!(StepFailure::of_code("x", None).again, None, "no code, no knowing");
-        assert_eq!(StepFailure::of_code("x", Some("model_busy")).again, Some(Duration::from_secs(5)), "AI-Router's Retry-After");
-    }
-
-    #[test]
-    fn a_step_of_its_own_server_is_asked_again_when_its_connection_broke() {
-        assert_eq!(StepFailure::of_chat(ChatError::broken("reset")).again, Some(Duration::ZERO));
-        assert_eq!(StepFailure::of_chat(ChatError::refused("HTTP 400")).again, None);
-        assert_eq!(StepFailure::of_chat(ChatError::silent("nothing came")).again, None);
+        assert_eq!(StepFailure::of_chat(ChatError::refused("HTTP 400")), StepFailure::new("HTTP 400"));
     }
 
     #[test]

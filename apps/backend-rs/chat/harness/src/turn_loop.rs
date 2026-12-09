@@ -820,9 +820,10 @@ mod tests {
 
     /// A step that failed in a way that may pass is asked again: what it
     /// streamed is taken back, the screen is told which retry it is, and the
-    /// turn ends on the answer of the try that passed. A refusal of the
-    /// request is not asked again, and a failure that goes on is asked ten
-    /// times more and then ends the turn (chat-upstream-errors-2026-12-09.md).
+    /// turn ends on the answer of the try that passed. Every failure is asked
+    /// again, a refusal of the request too, and a failure that goes on is
+    /// asked ten times more and then ends the turn
+    /// (chat-upstream-errors-2026-12-09.md, chat-retry-not-triggered-2026-12-09.md).
     #[tokio::test]
     async fn a_step_that_may_pass_is_asked_again_up_to_ten_times() {
         use crate::testing::FakeRouter;
@@ -851,14 +852,14 @@ mod tests {
         let took_back = events.iter().filter(|event| event["type"] == "assistant_text" && event["step"] == 1 && event["content"] == "").count();
         assert_eq!(took_back, 2, "the text of each broken try leaves the answer");
 
-        // The request refused: asked once.
+        // The request refused (a model's server that answers its own crash as
+        // HTTP 400 too): asked again all the same (chat-retry-not-triggered-2026-12-09.md).
         let router = FakeRouter::start().await;
-        router.fail_with("upstream_refused");
+        router.fail_times("upstream_refused", 1);
         let (outcome, events) = turn_on(&router).await;
-        assert_eq!(outcome.end, TurnEnd::Failed);
-        assert!(outcome.final_reply.contains("upstream_refused"), "{}", outcome.final_reply);
-        assert_eq!(router.seen().len(), 1);
-        assert!(retries(&events).is_empty());
+        assert_eq!((outcome.end, outcome.final_reply.as_str()), (TurnEnd::Answered, "はい"));
+        assert_eq!(router.seen().len(), 2);
+        assert_eq!(retries(&events), [1]);
 
         // A break that goes on: ten more, then the turn ends on it.
         let router = FakeRouter::start().await;

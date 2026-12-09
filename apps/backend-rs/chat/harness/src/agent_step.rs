@@ -19,7 +19,7 @@
 //! they were called (`Batch`, ai-router-2026-11-01.md A4).
 
 use super::*;
-use crate::step_retry::{pause_before, StepFailure, STEP_RETRIES};
+use crate::step_retry::{pause_before, STEP_RETRIES};
 
 /// Who runs the loop.
 pub enum AgentRole<'a> {
@@ -348,14 +348,14 @@ impl<'a> AgentLoop<'a> {
         }
     }
 
-    /// Step `step` failed in a way that may pass (`StepFailure::again`): what
+    /// Step `step` failed (any failure: `step_retry.rs`): what
     /// it streamed leaves the answer (the screen takes the step's text back by
     /// its number), the screen is told the step is asked again (`step_retry`,
     /// the `retry`-th of `STEP_RETRIES`), and the loop waits (`pause_before`).
     /// False: the turn was stopped while it waited.
     async fn retry_step(&mut self, step: usize, retry: usize, at_least: Duration) -> bool {
         let wait = pause_before(retry, at_least);
-        tracing::warn!(step, retry, wait_ms = wait.as_millis() as u64, "AI chat: the step failed in a way that may pass; it is asked again");
+        tracing::warn!(step, retry, wait_ms = wait.as_millis() as u64, "AI chat: the step failed; it is asked again");
         if self.streams() {
             self.take_back(step, "", None).await;
             let status = LoopEvent::Status { stage: "step_retry".to_string(), ahead: None, completed: Some(retry as u64), total: Some(STEP_RETRIES as u64), detail: None, step: Some(step) };
@@ -431,9 +431,9 @@ impl<'a> AgentLoop<'a> {
             .await
             {
                 Ok(timed) => timed,
-                Err(StepFailure { again: Some(at_least), .. }) if retries < STEP_RETRIES && !turn_stopped() => {
+                Err(failure) if retries < STEP_RETRIES && !turn_stopped() => {
                     retries += 1;
-                    if !self.retry_step(step, retries, at_least).await {
+                    if !self.retry_step(step, retries, failure.at_least).await {
                         return StepEnd::Stopped(None);
                     }
                     continue;

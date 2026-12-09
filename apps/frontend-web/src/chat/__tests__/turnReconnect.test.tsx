@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatTransportError, type ChatTransport, type ChatTurnRequest } from '../chatTransport';
 import { fakeChatTransport } from '../testing/fakeChatTransport';
 import { WithChatHost } from '../testing/WithChatHost';
-import { isLostOnTheWay, isServerUnreached, RECONNECTS, reconnectWaitMs } from '../turnReconnect';
+import { isLostOnTheWay, isStartSentAgain, RECONNECTS, reconnectWaitMs } from '../turnReconnect';
 import { useChatThread } from '../useChatThread';
 
 // chat-upstream-errors-2026-12-09.md: the connection to the chat's server
@@ -72,12 +72,15 @@ describe('the waits and what is sent again', () => {
         expect(Array.from({ length: RECONNECTS }, (_, index) => reconnectWaitMs(index + 1) / 1000)).toEqual([1, 2, 4, 8, 10, 10, 10, 10, 10, 10]);
     });
 
-    it('sends again only what the proxy says never reached the server', () => {
-        expect(isServerUnreached(new ChatTransportError({ message: 'x', status: 502 }))).toBe(true);
-        expect(isServerUnreached(new ChatTransportError({ message: 'x', status: 504 }))).toBe(true);
-        expect(isServerUnreached(new ChatTransportError({ message: 'x', status: 503, code: 'chat_busy' }))).toBe(false);
-        expect(isServerUnreached(new ChatTransportError({ message: 'x', status: 500 }))).toBe(false);
-        expect(isServerUnreached(new TypeError('Failed to fetch'))).toBe(false);
+    it('sends again every start that failed with an answer, but the one held back for the answer before', () => {
+        expect(isStartSentAgain(new ChatTransportError({ message: 'x', status: 502 }))).toBe(true);
+        expect(isStartSentAgain(new ChatTransportError({ message: 'x', status: 500, code: 'internal' }))).toBe(true);
+        expect(isStartSentAgain(new ChatTransportError({ message: 'x', status: 429, code: 'chat_busy' }))).toBe(true);
+        expect(isStartSentAgain(new ChatTransportError({ message: 'x', status: 400 }))).toBe(true);
+        expect(isStartSentAgain(new ChatTransportError({ message: 'x', status: 409, code: 'turn_in_progress' }))).toBe(false);
+        expect(isStartSentAgain(new ChatTransportError({ message: 'x', canceled: true }))).toBe(false);
+        expect(isStartSentAgain(new ChatTransportError({ message: 'Network Error' }))).toBe(false);
+        expect(isStartSentAgain(new TypeError('Failed to fetch'))).toBe(false);
     });
 
     it('reads a start with no answer at all as lost on the way', () => {
@@ -187,21 +190,38 @@ describe('a broken connection while the turn answers', () => {
         expect(thread.messages.at(-1)?.content).toBe('はい');
     });
 
-    it('does not send again what the server refused itself', async () => {
+    it('sends again what the server failed itself', async () => {
         const sent: ChatTurnRequest[] = [];
         const transport = fakeChatTransport({
             fetchSession: async (id) => session(id),
             startTurn: async (request) => {
                 sent.push(request);
-                throw new ChatTransportError({ message: 'x', status: 500, code: 'internal' });
+                if (sent.length === 1) throw new ChatTransportError({ message: 'x', status: 500, code: 'internal' });
+                return sse([{ type: 'token', content: 'はい' }, { type: 'done' }]);
             },
             followTurn: async () => 'idle',
         });
         await mount(transport);
         await act(async () => { void thread.send({ text: 'やあ' }); });
-        await settle(200);
+        await settle(1_300);
+        expect(sent).toHaveLength(2);
+        expect(thread.messages.at(-1)?.content).toBe('はい');
+    });
+
+    it('gives back, not sends again, a message held back for the answer before', async () => {
+        const sent: ChatTurnRequest[] = [];
+        const transport = fakeChatTransport({
+            fetchSession: async (id) => session(id),
+            startTurn: async (request) => {
+                sent.push(request);
+                throw new ChatTransportError({ message: 'x', status: 409, code: 'turn_in_progress' });
+            },
+            followTurn: async () => 'idle',
+        });
+        await mount(transport);
+        await act(async () => { void thread.send({ text: 'やあ' }); });
+        await settle(300);
         expect(sent).toHaveLength(1);
-        expect(thread.messages.at(-1)?.content).toBe('chat.errors.failedToConnect');
     });
 });
 

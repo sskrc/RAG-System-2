@@ -45,6 +45,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U46 | 同じく dev で、待っている間の言葉を目で: 答えの途中で回線を切って戻すと「接続が切れました。つなぎ直しています (n/10)」が出て、答えが続きから描かれるか。行が一時的に失敗したときに「AI の応答が途切れました。やり直しています (n/10)」が出て、書きかけが重ならずに答えが出るか | `chat-upstream-errors-2026-12-09.md` (prs・plan・research) | |
 | U47 | P40 (`100.123.138.72`) と V100 (`100.119.12.1`) の機械の、行の前の proxy のログを見られるようにする (このホストからは入れなかった: 前者は host key の確認、後者は鍵での入室を断られる)。7 日で `proxy error: Could not establish connection` 9 件・`failed to process mtmd chunk` 7 件・`decode() failed: speculative batch` 4 件があり、原因はその機械の側 | `chat-upstream-errors-2026-12-09.md` (prs・plan・research) | |
 | U48 | 約 6.5 時間おきに 4 件ずつ `gemma4-e4b`・`gemma-4-e4b` へ届く `HTTP 400 Failed to load image or audio file` の呼び手が誰か教えてほしい。dev・demo・lan のチャットには対応する答えが無く、RAG-System のチャットではない | `chat-upstream-errors-2026-12-09.md` (prs・plan・research) | |
+| U49 | V100 の機械の SyncStrata (`:8088`) が、絵を含む要求 (デザインの結果の絵の次の段) で `HTTP 400 the request is malformed (AttributeError: 'NoneType' object has no attribute 'stdin')` を返す件。中の例外なので、ログ (`~/.config/SyncStrata/run/server.out`) を見て直す必要がある。入るにはパスワードが要る。チャットはこれもやり直すようにしたが、毎回同じに落ちるなら 10 回やり直しても通らない | `chat-retry-not-triggered-2026-12-09.md` (research)・`chat-retry-all-errors-2026-12-09.md` (plan・prs) | |
 
 ## 声・音楽 (マイク・耳・ほかの機械)
 

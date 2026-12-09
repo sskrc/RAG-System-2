@@ -473,7 +473,7 @@ async fn router_step(
         Err(_) => {
             sink.slot_wait(None).await;
             let place = tokio::select! {
-                place = link.calls.clone().acquire_owned() => place.map_err(|_| StepFailure::last("the calls to AI-Router were closed"))?,
+                place = link.calls.clone().acquire_owned() => place.map_err(|_| StepFailure::new("the calls to AI-Router were closed"))?,
                 _ = until_turn_stopped() => return Ok(AssistantReply::default()),
             };
             sink.send(LoopEvent::stage("inference")).await;
