@@ -27,6 +27,8 @@
 | S1 | `Tab::preview` の doctype を先に (互換モード)。試験 | ✅ 12-09。`under_policy`。試験 `the_policy_comes_after_the_doctype_so_the_page_is_not_in_quirks_mode`、実物で `CSS1Compat` |
 | S2 | fs `design/view.rs`: スクリプトを動かして描く・落ち着き待ち・止まったら写し・保存先の代わり・コンソール。`run_script`。実物の Chromium の試験 | ✅ 12-09。実物の Chromium と dev の画面で `a_design_is_drawn_as_the_design_area_shows_it` (動いた姿・エラー・止まるページ・スクリプトの値と絵) |
 | S3 | ハーネス: `DesignShots` にコンソール、`DesignViews::run`、道具 `design_run_script` (表・定義・dispatch・案内)、決まり (`MAKING`) の文 | ✅ 12-09。`a_script_is_run_once_in_a_design_and_nothing_is_kept`、ハーネス 302 件、fs 1698 件、clippy 0 |
-| S4 | 画面: 枠のエラーの知らせと上限、`SandboxFrame` の知らせの受け口、デザイン領域の既定を「動く」に、幅と縮尺、エラーの帯と「AI に伝える」、種類、言葉。試験 | ✅ 12-09。tsc・eslint・vitest (変えた所と番人)。e2e `design-runs-as-it-opens` は dev のビルドで流す (S6) |
+| S4 | 画面: 枠のエラーの知らせと上限、`SandboxFrame` の知らせの受け口、デザイン領域の既定を「動く」に、幅と縮尺、エラーの帯と「AI に伝える」、種類、言葉。試験 | ✅ 12-09。tsc・eslint・vitest (変えた所と番人)。e2e `design-runs-as-it-opens` (S6 で dev の画面に対して通した) |
 | S5 | 文書: `docs/AI_Chat.md`・`docs/chat-harness.md` | ✅ 12-09 |
-| S6 | dev を更新し、journal と画面のファイルを確かめる | |
+| S6 | dev を更新し、journal と画面のファイルを確かめる | ✅ 12-09。`./async-setup.sh --dev rag-dev.toml` (6 分 34 秒、終了コード 0)。e2e の design 5 本を dev の画面で通した |
+
+利用者の操作で残るもの (ログインした dev のチャットで、モデルに作品を作らせて動く姿・エラーの帯・design_run_script を目で見る) は、user-actions の U44 へ移した。

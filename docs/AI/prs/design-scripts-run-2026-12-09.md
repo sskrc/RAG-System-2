@@ -70,3 +70,15 @@ TCP の TURN はブラウザの出口のプロキシ (公開の 80・443) を通
 - `the_policy_comes_after_the_doctype_so_the_page_is_not_in_quirks_mode`。
 - ハーネス: `a_script_is_run_once_in_a_design_and_nothing_is_kept` (値・コンソール・絵・何も置かれない・失敗の言葉)、既存の試験 (302 件)。
 - 画面: tsc、eslint、vitest (Design・chat・simulationFrame ほか)。`designVersions` の種類、`sheetWidthOf`、枠の知らせの順。
+- dev: `./async-setup.sh --dev rag-dev.toml` (13:40〜13:46、6 分 34 秒、終了コード 0)。`rag-backend`・`rag-index-worker`・`caddy` は active、
+  新しいバイナリに `design_run_script`、配られる `simulation-frame.html` に `simulation:error`。journal に err は無い。
+- e2e `checks/design.mjs` の 5 本を、API を模擬にして dev の画面 (Vite) に対して通した。新しい `design-runs-as-it-opens`: 作品は写しでなく
+  動く枠で出て 1280 px で組まれ、ページの fetch の拒否が「拒まれた Promise」として 2 重の枠を通って帯に出て、「AI に直してもらう」で
+  `chat:att-v2` とエラーが 1 つのメッセージで送られ、タブレットの幅に切り替わり、「スクリプトを止める」で写し (スクリプトは動かない) に、
+  「見る」で動く枠に戻った。外への要求は 0。シミュレーションの 4 本 (写し・版・コメント・編集) は今までどおり通った。
+
+## 残り
+
+- ログインした dev のチャットで、モデルに作品を作らせて目で確かめる: `user-actions-2026-11-24.md` の U44 へ移した。
+- vitest の全体で、この変更と関係の無いファイルの番人が落ちている (`FileExplorer.module.css`・`PhotoFilterBar.module.css`・
+  `RemoveBackgroundAction.tsx` の CSS Modules の決まり)。前のコミットからのもので、ここでは直していない。
