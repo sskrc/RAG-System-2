@@ -189,8 +189,8 @@
 | 3 | 画像の上限を 60 に (2 か所と番人) | ✅ 2026-12-11。番人は `design_view.rs` の `the_design_area_puts_in_as_many_pictures` (`designImages.ts` の `export const MAX_PICTURES` を読む) |
 | 4 | API と canvas の読み込みの行・「デザインで開く」のボタン | ✅ 2026-12-11。画面は `ChatHost.importDesign` (アプリが渡す) と `ImportDesignContext` (`AIChatCore` が自分の会話でだけ置く) で、共有のページには出ない |
 | 5 | 案内 (POINTER・IMPORTING・MENDING)・試験のキー・`capabilityGuide.ts`・生成した TS・locales | ✅ 2026-12-11 |
-| 6 | 試験 (段 6) | ✅ 2026-12-11。試作の測り方を Rust の出力に当てた: 枠の外の差は試作と同じ 10 枚 (KaldiMatrix 2・KaldiScripts 3・codex 1・ja-codex 4、どれも枠からはみ出した抜いた文字)、語の位置も試作と同じ数 (Kaldi 横 0.4/35.7・縦 5.4/29.1 px、10 px 以内 67.9 % ほか)。読み込んだ版を PPTX に書き出して確かめるのは、サーバーのブラウザが要るので、段 7 と一緒に user-actions へ移す (coordinator) |
-| 7 | dev での確かめ | user-actions へ移す (coordinator) |
+| 6 | 試験 (段 6) | ✅ 2026-12-11。試作の測り方を Rust の出力に当てた: 枠の外の差は試作と同じ 10 枚 (KaldiMatrix 2・KaldiScripts 3・codex 1・ja-codex 4、どれも枠からはみ出した抜いた文字)、語の位置も試作と同じ数 (Kaldi 横 0.4/35.7・縦 5.4/29.1 px、10 px 以内 67.9 % ほか)。読み込んだ版を PPTX に書き出して確かめるのは、サーバーのブラウザが要るので、段 7 と一緒に user-actions の U56 へ移した |
+| 7 | dev での確かめ | user-actions の U56 へ移した |
 
 ## 残す課題 (今回はしない)
 
