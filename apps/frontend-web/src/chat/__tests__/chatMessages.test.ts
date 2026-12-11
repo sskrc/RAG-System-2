@@ -199,6 +199,16 @@ describe('attachmentsToShow', () => {
         expect(shown).toEqual([upload]);
     });
 
+    it('drops the slides of a deck the design it was made into draws', () => {
+        const slide = { id: 'att-slide', kind: 'image' as const, name: 'slide-1.png', mime: 'image/png', size: 40 };
+        const trace = [{
+            type: 'tool_result',
+            tool: 'design_import',
+            simulation: { id: 'att-page', title: 'Deck', size: 100, pictures: ['att-slide'] },
+        }] as never as ToolTraceItem[];
+        expect(attachmentsToShow({ role: 'assistant', content: '', attachments: [slide, upload], toolTrace: trace })).toEqual([upload]);
+    });
+
     it('leaves a message with no figures alone', () => {
         const attachments = [upload];
         expect(attachmentsToShow({ role: 'user', content: '', attachments })).toBe(attachments);

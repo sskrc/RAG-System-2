@@ -73,6 +73,8 @@ const traceDrawnFileIds = (toolTrace?: ToolTraceItem[]): Set<string> => new Set(
     (toolTrace || []).flatMap((trace) => [
         ...(trace.figures || []).map((figure) => figure.id),
         ...(trace.simulation ? [trace.simulation.id] : []),
+        // A deck's slides, drawn on the design it was made into.
+        ...(Array.isArray(trace.simulation?.pictures) ? trace.simulation.pictures.filter((id): id is string => typeof id === 'string') : []),
         // A generation's files are drawn by the call's own card.
         ...generatedFilesOf(trace).map((file) => file.id),
         // A search's thumbnails, by its grid.

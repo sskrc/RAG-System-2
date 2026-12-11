@@ -8,6 +8,15 @@ export const saveDesignVersion = async (
     await apiClient.post(apiUrl(routes.aiChatSessionDesigns, { session_id: sessionId }), version);
 };
 
+/**
+ * A slide deck of the conversation (`source`: its id) made a new design by the server, without the
+ * model (pptx-into-design-2026-12-11.md); the new design's id. Reading and drawing a deck takes a while.
+ */
+export const importDesign = async (sessionId: string, source: string): Promise<{ id: string }> => {
+    const response = await apiClient.post<{ simulation: { id: string } }>(apiUrl(routes.aiChatSessionDesignImport, { session_id: sessionId }), { source }, { timeout: 0 });
+    return { id: response.data.simulation.id };
+};
+
 /** The forms a design is written out in (chat-attachments-documents-office-2026-11-29.md C2). */
 export type DesignExportFormat = 'pdf' | 'png' | 'pptx' | 'docx';
 

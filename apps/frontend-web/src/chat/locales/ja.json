@@ -201,7 +201,8 @@
                 "browser_preview_html": "会話の HTML ファイルをブラウザで描画し (読むのは https の外のスクリプト・スタイル・フォント・画像だけ)、レイアウト確認用スクリーンショットを返します。",
                 "design_create": "画面の試作・LP・スライドなどのデザインを作り、チャットの右側に出します。",
                 "design_update": "デザインを直して、新しい版として出し直します。",
-                "design_run_script": "デザインの版の上で JavaScript を 1 回動かし、値・コンソール・その後の姿を確かめます (何も残しません)。"
+                "design_run_script": "デザインの版の上で JavaScript を 1 回動かし、値・コンソール・その後の姿を確かめます (何も残しません)。",
+                "design_import": "会話の PowerPoint などのスライドを、新しいデザインとして読み込みます (直せる文字と、スライドの絵の背景)。"
             }
         },
         "attachments": {
@@ -232,7 +233,11 @@
             "tooLarge": "「{{name}}」は添付できる大きさ (1 件 5 GiB) を超えています。",
             "score": "楽譜",
             "scoreTitle": "「{{name}}」を楽譜で開く",
-            "openTitle": "「{{name}}」をビューアで開く"
+            "openTitle": "「{{name}}」をビューアで開く",
+            "openAsDesign": "デザインで開く",
+            "openingAsDesign": "読み込み中…",
+            "openAsDesignTitle": "「{{name}}」を新しいデザインとして読み込み、デザイン領域で開く (文字を直せます)",
+            "importDesignFailed": "「{{name}}」をデザインに読み込めませんでした: {{error}}"
         },
         "progress": {
             "ytdlpRunning": "yt-dlpを実行中...",
@@ -361,7 +366,8 @@
             "browser_preview_html": "HTML レイアウト検証",
             "design_create": "デザインを作成",
             "design_update": "デザインを更新",
-            "design_run_script": "デザインでスクリプトを実行"
+            "design_run_script": "デザインでスクリプトを実行",
+            "design_import": "スライドをデザインに読み込む"
         },
         "question": {
             "title": "AI からの質問",

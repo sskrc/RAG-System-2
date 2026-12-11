@@ -115,8 +115,8 @@
   color: var(--chat-x-text-muted);
 }
 
-/* A score's "open" button, at the card's end. */
-.openScore {
+/* A card's own button at its end: a score's "open", a deck's "open as a design". */
+.cardAction {
   flex-shrink: 0;
   align-self: center;
   padding: var(--chat-x-space-2) var(--chat-x-space-4);

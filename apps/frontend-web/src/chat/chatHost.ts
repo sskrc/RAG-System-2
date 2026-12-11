@@ -292,6 +292,12 @@ export interface ChatHost {
      * Without it the chat offers no sharing.
      */
     ShareDialog?: ComponentType<ChatShareDialogProps>;
+    /**
+     * Makes a slide deck of the conversation (`source`: its id) a new design, without the model
+     * (pptx-into-design-2026-12-11.md); the new design's id. Without it, or without the work area
+     * (`AIChatCore`'s `workspace`), a deck's card has no button for it.
+     */
+    importDesign?: (sessionId: string, source: string) => Promise<{ id: string }>;
 }
 
 export const ChatHostContext = createContext<ChatHost | undefined>(undefined);

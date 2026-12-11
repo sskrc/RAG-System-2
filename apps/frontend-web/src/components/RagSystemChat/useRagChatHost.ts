@@ -15,6 +15,7 @@ import RagFileThumbnail from './RagFileThumbnail';
 import PresentedThumbnailSync from './PresentedThumbnailSync';
 import RagBackLayer from './RagBackLayer';
 import ChatShareDialog from './ChatShareDialog';
+import { importDesign } from '../Design/designApi';
 import { chatJobOf, userJobSeedOf } from './chatJobs';
 import { appFileUuid } from './presentedFileInode';
 import { RAG_CARD_KINDS } from './ragCardKinds';
@@ -88,6 +89,7 @@ export const useRagChatHost = (): ChatHost => {
         // Only where the instance allows links (`allow_sharing`).
         ...(sharingAllowed ? { ShareDialog: ChatShareDialog } : {}),
         showInApp: showInExplorer,
+        importDesign,
         cardKinds: RAG_CARD_KINDS,
         tools: RAG_CHAT_TOOLS,
         words: RAG_CHAT_WORDS,

@@ -208,6 +208,7 @@ pub async fn start(state: Engine, token: Caller, conversation: &str, body: TurnB
         code_files: Arc::new(NoStorage),
         images: turns.pictures.clone(),
         designs: turns.designs_for(end_user.as_deref()),
+        imports: Arc::new(crate::ai_chat::design::import::FsImports),
     };
     let mut models = TurnModels::resolve(&ctx, Some(&model)).map_err(|_| Refusal::new("model_not_found"))?.with_thinking(body.thinking).with_thinking_level(body.thinking_level);
     // The turn that tells the model of an answered card runs on the row the card

@@ -14,8 +14,11 @@ use super::*;
 /// Where a page names a picture of the conversation: the rule of `designImages.ts`.
 static PICTURE_REF: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new(r#"(?i)(src\s*=\s*["']?|url\(\s*["']?)chat:([A-Za-z0-9_-]{1,80})"#).expect("the rule is a regex"));
-/// The most pictures a page has put in, and the most one may be (the design area's).
-const MAX_PICTURES: usize = 24;
+/// The most pictures a page has put in, and the most one may be (the design area's:
+/// `designImages.ts` has the same number, its test holds them together). As many as an
+/// export writes sheets (`MAX_SHEETS`), so a deck made a design shows each slide's picture
+/// (pptx-into-design-2026-12-11.md).
+const MAX_PICTURES: usize = 60;
 const MAX_PICTURE_BYTES: u64 = 8 * 1024 * 1024;
 /// The most the pictures put in may be in all: the page goes to the browser and back.
 const MAX_PUT_IN_BYTES: usize = 12 * 1024 * 1024;
@@ -214,6 +217,15 @@ mod tests {
         assert_eq!(picture_ids(html), ["file_a", "file_b"]);
         let pictures = HashMap::from([("file_a".to_string(), "data:image/png;base64,QQ==".to_string())]);
         assert_eq!(put_in(html, &pictures), r#"<img src="data:image/png;base64,QQ=="><div style="background:url('chat:file_b')"></div><img SRC=data:image/png;base64,QQ==><p>chat:file_c</p>"#);
+    }
+
+    /// The design area puts in as many pictures as the model is shown (`designImages.ts`).
+    #[test]
+    fn the_design_area_puts_in_as_many_pictures() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../frontend-web/src/components/Design/designImages.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        let screen = source.lines().find_map(|line| line.trim().strip_prefix("export const MAX_PICTURES = ")?.strip_suffix(';')?.parse::<usize>().ok());
+        assert_eq!(screen, Some(MAX_PICTURES), "{}", path.display());
     }
 
     #[test]

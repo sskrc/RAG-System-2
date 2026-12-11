@@ -201,7 +201,8 @@
                 "browser_preview_html": "Renders an HTML file of the conversation in the browser (loading only https scripts, styles, fonts and images from outside) and returns a screenshot for layout checking.",
                 "design_create": "Makes a design (screen mock-up, landing page, slides…) and shows it on the right of the chat.",
                 "design_update": "Revises a design and shows it as a new version.",
-                "design_run_script": "Runs a script once in a version of a design and returns its value, the console and a picture (nothing is kept)."
+                "design_run_script": "Runs a script once in a version of a design and returns its value, the console and a picture (nothing is kept).",
+                "design_import": "Brings a PowerPoint or other slide deck of the conversation in as a new design (editable words over a picture of each slide)."
             }
         },
         "attachments": {
@@ -232,7 +233,11 @@
             "tooLarge": "\"{{name}}\" is larger than a file can be (5 GiB).",
             "score": "Score",
             "scoreTitle": "Open \"{{name}}\" as a score",
-            "openTitle": "Open \"{{name}}\" in the viewer"
+            "openTitle": "Open \"{{name}}\" in the viewer",
+            "openAsDesign": "Open as a design",
+            "openingAsDesign": "Importing…",
+            "openAsDesignTitle": "Bring \"{{name}}\" in as a new design and open it in the design area (its words can be edited)",
+            "importDesignFailed": "Could not bring \"{{name}}\" in as a design: {{error}}"
         },
         "progress": {
             "ytdlpRunning": "Running yt-dlp...",
@@ -361,7 +366,8 @@
             "browser_preview_html": "Preview HTML layout",
             "design_create": "Create a design",
             "design_update": "Update a design",
-            "design_run_script": "Run a script in a design"
+            "design_run_script": "Run a script in a design",
+            "design_import": "Import slides as a design"
         },
         "question": {
             "title": "A question from the AI",

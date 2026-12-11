@@ -66,6 +66,8 @@ pub struct ChatContext {
     pub images: Arc<dyn ImageCopies>,
     /// The pictures of a design as the design area draws it (`DesignViews`).
     pub designs: Arc<dyn DesignViews>,
+    /// A slide deck made a design (`DesignImports`).
+    pub imports: Arc<dyn DesignImports>,
     /// AI-Router's web search for the turn's AI-Router token (`RouterSearch`):
     /// none where the app calls no AI-Router for it. Asked only when AI-Router
     /// said the token may use it (`search_way`).
@@ -249,6 +251,80 @@ pub struct DesignShots {
 pub struct DesignRun {
     pub value: Result<String, String>,
     pub shots: DesignShots,
+}
+
+/// A slide deck of the conversation made a new design (pptx-into-design-2026-12-11.md): the
+/// app's converters read the deck and draw its slides; what `design_import` files.
+#[async_trait::async_trait]
+pub trait DesignImports: Send + Sync {
+    /// The deck at `path` (of type `extension`), its slides `slides` (numbers from 1, both
+    /// ends taken; all when none) made a page titled `title`. The error is why it could
+    /// not be (said to the model).
+    async fn import(&self, path: &FsPath, extension: &str, title: &str, slides: Option<(usize, usize)>) -> Result<ImportedDeck, String>;
+}
+
+/// A deck made a design: the page, each slide's picture named in it by
+/// `chat:{{bg:<slide>}}` until it is a file of the conversation ([`with_slide_pictures`]),
+/// and what the model is told of it.
+#[derive(Debug, Clone, Default)]
+pub struct ImportedDeck {
+    pub html: String,
+    pub pictures: Vec<SlidePicture>,
+    /// A row for each block of words the user and the model can edit.
+    pub outline: Vec<OutlineRow>,
+    /// What stays in the slides' pictures (cannot be moved or edited), with how many.
+    pub left_in_pictures: Vec<(String, usize)>,
+    /// The hidden slides not taken in.
+    pub hidden: Vec<usize>,
+    /// How many slides the deck has.
+    pub total: usize,
+}
+
+/// A slide's picture: the slide without the words lifted out of it.
+#[derive(Debug, Clone)]
+pub struct SlidePicture {
+    pub slide: usize,
+    pub bytes: Vec<u8>,
+    pub mime: &'static str,
+}
+
+/// A block of words of an imported design: its slide, its `data-design-id`, its first words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutlineRow {
+    pub slide: usize,
+    pub id: String,
+    pub excerpt: String,
+}
+
+/// `html` with each slide's picture's id (`ids`: by slide) in place of its `chat:{{bg:<slide>}}`.
+pub fn with_slide_pictures(html: &str, ids: &HashMap<usize, String>) -> String {
+    let mut out = String::with_capacity(html.len() + ids.len() * 40);
+    let mut rest = html;
+    while let Some(at) = rest.find("chat:{{bg:") {
+        let after = &rest[at + "chat:{{bg:".len()..];
+        let Some(end) = after.find("}}") else { break };
+        match after[..end].parse::<usize>().ok().and_then(|slide| ids.get(&slide)) {
+            Some(id) => {
+                out.push_str(&rest[..at]);
+                out.push_str("chat:");
+                out.push_str(id);
+            }
+            None => out.push_str(&rest[..at + "chat:{{bg:".len() + end + 2]),
+        }
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Where the app lends no converters: no deck is made a design.
+pub struct NoDesignImports;
+
+#[async_trait::async_trait]
+impl DesignImports for NoDesignImports {
+    async fn import(&self, _: &FsPath, _: &str, _: &str, _: Option<(usize, usize)>) -> Result<ImportedDeck, String> {
+        Err("この環境ではスライドをデザインに読み込めません".to_string())
+    }
 }
 
 /// Where the app lends no browser: a design is made, and not drawn.

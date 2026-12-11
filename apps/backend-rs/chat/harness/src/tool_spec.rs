@@ -47,6 +47,7 @@ tools! {
     CreateDesign,
     UpdateDesign,
     RunDesignScript,
+    ImportDesign,
 }
 
 /// What a call of the tool does with what the user can see.
@@ -398,6 +399,12 @@ impl Tool {
             Tool::RunDesignScript => ToolSpec {
                 guide: &["design_run_script は、デザインの版を開いて任意の JavaScript を 1 回動かし、値・コンソール・その後の絵を返します。スクリプトのエラーを調べる・操作の後の姿を見るのに使い、直しは design_update で出します。何も残りません。"],
                 ..row(DESIGN_SCRIPT_TOOL, P::Generate, Bookkeeping, Switch::ALWAYS, defs::design_script, Detail::Args(&["source_id"]), Dropped)
+            },
+            // A slide deck of the conversation made a design: it reads the file it names (pptx-into-design-2026-12-11.md).
+            Tool::ImportDesign => ToolSpec {
+                guide: &["design_import は、会話のスライド (PPTX など、chat:<id>) を新しいデザインとして読み込みます。利用者のスライドを直す・作り直すときは、先にこれで読み込み、直しは design_update で出します。"],
+                reads_args: &["source"],
+                ..row(DESIGN_IMPORT_TOOL, P::Generate, Bookkeeping, Switch::ALWAYS, defs::design_import, Detail::Args(&["source", "slides"]), Dropped)
             },
             Tool::Task => ToolSpec {
                 guide: &["task では、多数のファイルを読む探索や互いに独立した調査・編集をサブエージェントに委任できます (agent=explore は読み取り専用、general は編集可)。tasks に複数入れると並列に走ります。委任した結果は報告文として返るので、必要な path や内容は報告から拾って続けてください。単発の検索や 1 ファイルの読み取りは自分で行ってください。"],

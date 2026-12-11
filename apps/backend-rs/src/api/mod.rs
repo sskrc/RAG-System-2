@@ -636,6 +636,11 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/designs",
             post(ai_chat_design::save_design_version),
         )
+        // A slide deck of the conversation made a new design (pptx-into-design-2026-12-11.md).
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/designs/import",
+            post(ai_chat_design::import_design),
+        )
         // A design written out (chat-attachments-documents-office-2026-11-29.md C1): the page as the
         // canvas draws it carries its pictures, so its body may be larger than the default.
         .route(

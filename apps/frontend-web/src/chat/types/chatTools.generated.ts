@@ -47,6 +47,7 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     design_create: { class: 'bookkeeping', provider: 'builtin:generate' },
     design_update: { class: 'bookkeeping', provider: 'builtin:generate' },
     design_run_script: { class: 'bookkeeping', provider: 'builtin:generate' },
+    design_import: { class: 'bookkeeping', provider: 'builtin:generate' },
     browser_navigate: { class: 'read', provider: 'builtin:web' },
     browser_snapshot: { class: 'read', provider: 'builtin:web' },
     browser_click: { class: 'http_request', provider: 'builtin:web' },

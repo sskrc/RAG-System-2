@@ -1,6 +1,8 @@
 //! A version of a design the user made on the canvas (design-workspace-2026-11-23.md
 //! D6, D7): the page goes into the conversation as the line's attachment, without
-//! the model; the next turn is told which version is the newest.
+//! the model; the next turn is told which version is the newest. A slide deck of the
+//! conversation made a new design by the user's button is such a line too, its slides'
+//! pictures its attachments with the page (pptx-into-design-2026-12-11.md).
 
 use crate::ai_chat::ServerChat;
 use crate::stores::ai_chat_store::{CanvasLineRefused, MessageRole};
@@ -15,6 +17,9 @@ pub(crate) enum CanvasMade {
     Edit,
     /// The tweak controls' values kept.
     Tweaks,
+    /// A slide deck made a new design ([`import_canvas_design`]); never a version the screen sends.
+    #[serde(skip_deserializing)]
+    Import,
 }
 
 impl CanvasMade {
@@ -22,6 +27,7 @@ impl CanvasMade {
         match self {
             CanvasMade::Edit => "デザイン領域で編集",
             CanvasMade::Tweaks => "つまみの値で残す",
+            CanvasMade::Import => "PPTX から読み込み",
         }
     }
 }
@@ -35,6 +41,8 @@ pub(crate) enum CanvasRefusal {
     BadRequest(String),
     TooLarge,
     TurnRunning,
+    /// The deck could not be made a design: why, in words.
+    Unreadable(String),
     Failed,
 }
 
@@ -68,23 +76,93 @@ pub(crate) async fn save_canvas_version(
     }
     let title = title.map(|text| text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|text| !text.is_empty());
     let title: String = title.unwrap_or_else(|| row.name.trim_end_matches(".html").to_string()).chars().take(ai_harness::TITLE_MAX_CHARS).collect();
-    let line = |simulation: Value| json!({"type": "tool_result", "tool": CANVAS_TOOL, "call_id": format!("canvas-{}", made.label()), "label": made.label(), "content": "", "simulation": simulation});
+    file_canvas_line(state, uid, session, made, &title, html, &[], Some(&row.id), None).await
+}
+
+/// The slide deck `source` of the user's conversation made a new design, filed as a line
+/// of the conversation with the slides' pictures (pptx-into-design-2026-12-11.md); the
+/// line's `simulation`, its `pictures` the slides'.
+pub(crate) async fn import_canvas_design(state: &ServerChat, uid: u32, session: &str, source: &str) -> Result<Value, CanvasRefusal> {
+    let store = &state.app.ai_chat_store;
+    store.get_session(session, uid).map_err(|_| CanvasRefusal::Failed)?.ok_or(CanvasRefusal::NotFound("Chat session not found"))?;
+    let source = source.strip_prefix("chat:").unwrap_or(source);
+    let (owner, row) = state
+        .chat_files
+        .find_in(uid, Some(session), source)
+        .map_err(|_| CanvasRefusal::Failed)?
+        .filter(|(owner, _)| owner == session)
+        .ok_or(CanvasRefusal::NotFound("Slide deck not found"))?;
+    let (stem, extension) = row.name.rsplit_once('.').unwrap_or((row.name.as_str(), ""));
+    if !super::import::takes(extension) {
+        return Err(CanvasRefusal::BadRequest("the file is not a slide deck".to_string()));
+    }
+    let path = state.chat_files.path_of(&owner, &row.id).ok_or(CanvasRefusal::NotFound("Slide deck not found"))?;
+    let title: String = stem.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(ai_harness::TITLE_MAX_CHARS).collect();
+    let title = if title.is_empty() { "slides".to_string() } else { title };
+    let deck = super::import::import_deck(path, extension.to_string(), title.clone(), None).await.map_err(CanvasRefusal::Unreadable)?;
+    file_canvas_line(state, uid, session, CanvasMade::Import, &title, &deck.html, &deck.pictures, None, Some(&row.id)).await
+}
+
+/// Files `html` (and `pictures`, named in it by `chat:{{bg:<slide>}}`) as a line of the user's
+/// conversation: a version of the design `source`, or a new design (`imported` from the deck
+/// of that id). The line's `simulation` (what the screen draws: id, title, size, source,
+/// pictures).
+#[allow(clippy::too_many_arguments)]
+async fn file_canvas_line(
+    state: &ServerChat,
+    uid: u32,
+    session: &str,
+    made: CanvasMade,
+    title: &str,
+    html: &str,
+    pictures: &[ai_harness::SlidePicture],
+    source: Option<&str>,
+    imported: Option<&str>,
+) -> Result<Value, CanvasRefusal> {
+    // Refused before anything is filed: the page with its pictures' ids in it.
+    if html.len() + pictures.len() * 64 > ai_harness::PAGE_MAX_BYTES {
+        return Err(CanvasRefusal::TooLarge);
+    }
+    let store = &state.app.ai_chat_store;
+    let line = |simulation: Value| {
+        let mut line = json!({"type": "tool_result", "tool": CANVAS_TOOL, "call_id": format!("canvas-{}", made.label()), "label": made.label(), "content": "", "simulation": simulation});
+        if let Some(imported) = imported {
+            line["imported"] = json!(imported);
+        }
+        line
+    };
     let message = match store.append_canvas_line(session, uid, &line(Value::Null)).map_err(|_| CanvasRefusal::Failed)? {
         Ok(message) => message,
         Err(CanvasLineRefused::NotFound) => return Err(CanvasRefusal::NotFound("Chat session not found")),
         Err(CanvasLineRefused::TurnRunning) => return Err(CanvasRefusal::TurnRunning),
     };
-    let name = format!("{}.html", title.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-"));
-    // A line whose page did not land is taken back, so the thread holds no empty one.
+    // A line whose page did not land is taken back (its files with it), so the thread holds no empty one.
     let failed = || {
         let _ = store.remove_canvas_line(&message);
         CanvasRefusal::Failed
     };
+    let mut ids = std::collections::HashMap::new();
+    for picture in pictures {
+        let name = format!("slide-{}.{}", picture.slide, if picture.mime == "image/png" { "png" } else { "jpg" });
+        let id = state.chat_files.append(&message, None, "image", &name, picture.mime, picture.bytes.len() as i64).map_err(|_| failed())?;
+        if !state.chat_files.write_bytes(session, &id, &picture.bytes).await {
+            return Err(failed());
+        }
+        ids.insert(picture.slide, id);
+    }
+    let html = if ids.is_empty() { html.to_string() } else { ai_harness::with_slide_pictures(html, &ids) };
+    let name = format!("{}.html", title.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-"));
     let id = state.chat_files.append(&message, None, "document", &name, "text/html", html.len() as i64).map_err(|_| failed())?;
     if !state.chat_files.write_bytes(session, &id, html.as_bytes()).await {
         return Err(failed());
     }
-    let simulation = json!({"id": id, "title": title, "size": html.len(), "source": row.id});
+    let mut simulation = json!({"id": id, "title": title, "size": html.len()});
+    if let Some(source) = source {
+        simulation["source"] = json!(source);
+    }
+    if !ids.is_empty() {
+        simulation["pictures"] = json!(pictures.iter().filter_map(|picture| ids.get(&picture.slide)).collect::<Vec<_>>());
+    }
     store.set_canvas_trace(&message, &line(simulation.clone())).map_err(|_| CanvasRefusal::Failed)?;
     Ok(simulation)
 }
@@ -103,6 +181,12 @@ pub(crate) fn canvas_note(state: &ServerChat, session: &str) -> Option<String> {
         return None;
     }
     let page = &newest["simulation"];
+    if let Some(deck) = newest["imported"].as_str() {
+        return Some(format!(
+            "利用者がスライド (chat:{deck}) からデザイン chat:{} を作りました (デザイン領域の「デザインで開く」)。紙は data-design-id=\"s<スライド>\"、文字のブロックは class=\"t\" と data-design-id=\"s<スライド>-<図形>\"、背景はスライドの絵 (img.bg) です。直すときは、この版を元に design_update で直してください。",
+            page["id"].as_str().unwrap_or("")
+        ));
+    }
     Some(format!(
         "利用者がデザイン領域で新しい版を作りました ({}): chat:{} (元の版 chat:{})。次に直すときは、この版を元にしてください。",
         newest["label"].as_str().unwrap_or("デザイン領域"),
@@ -150,6 +234,31 @@ mod tests {
         assert!(!serde_json::to_string(&prompt).unwrap().contains(id));
         let note = canvas_note(&state, &session).unwrap();
         assert!(note.contains(&format!("chat:{id}")) && note.contains(&format!("chat:{page}")), "{note}");
+    }
+
+    /// pptx-into-design-2026-12-11.md: a deck made a design by the user's button is a new design
+    /// (no source), its slides' pictures filed with it and named in it, and the next turn is told.
+    #[tokio::test]
+    async fn an_imported_deck_is_a_new_design_and_the_next_turn_is_told() {
+        let (state, _pool) = crate::api::test_support::test_chat_with_pool();
+        let (session, _) = design_with_page(&state).await;
+        let pictures = [ai_harness::SlidePicture { slide: 2, bytes: b"\x89PNG\r\n\x1a\n".to_vec(), mime: "image/png" }];
+        let html = "<section data-design-page data-design-id=\"s2\"><img class=\"bg\" src=\"chat:{{bg:2}}\"></section>";
+        let made = file_canvas_line(&state, UID, &session, CanvasMade::Import, "講義", html, &pictures, None, Some("file_deck")).await.unwrap();
+        assert!(made.get("source").is_none(), "a new design: {made}");
+        let picture = made["pictures"][0].as_str().unwrap();
+        let (_, row) = state.chat_files.find_in(UID, Some(&session), picture).unwrap().unwrap();
+        assert_eq!((row.name.as_str(), row.kind.as_str()), ("slide-2.png", "image"));
+        let path = state.chat_files.path_of(&session, made["id"].as_str().unwrap()).unwrap();
+        assert!(std::fs::read_to_string(path).unwrap().contains(&format!("src=\"chat:{picture}\"")));
+        let note = canvas_note(&state, &session).unwrap();
+        assert!(note.contains("chat:file_deck") && note.contains(&format!("chat:{}", made["id"].as_str().unwrap())) && note.contains("design_update"), "{note}");
+        // Not while a turn writes the conversation.
+        state.app.ai_chat_store.append_message(&session, UID, MessageRole::Assistant, "", None, MessageStatus::Streaming, false).unwrap();
+        let refused = file_canvas_line(&state, UID, &session, CanvasMade::Import, "講義", html, &pictures, None, Some("file_deck")).await.unwrap_err();
+        assert!(matches!(refused, CanvasRefusal::TurnRunning), "{refused:?}");
+        // Only a slide deck of the conversation is imported.
+        assert!(matches!(import_canvas_design(&state, UID, &session, "file_none").await.unwrap_err(), CanvasRefusal::NotFound(_)));
     }
 
     #[tokio::test]

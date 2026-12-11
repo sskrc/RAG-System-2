@@ -419,6 +419,8 @@ export interface SimulationRef {
     size: number;
     /** The version it was made from (`design_update`); a new page has none (design-workspace-2026-11-23.md D1). */
     source?: string;
+    /** The files that are the design's own pictures (a deck's slides, `design_import`): drawn on the design, not under the answer (pptx-into-design-2026-12-11.md). */
+    pictures?: string[];
     /**
      * A simulation (the removed `create_simulation`, `update_simulation`, in an old conversation), which runs only when
      * the reader asks, or a design (the design tools, a version kept on the design area), which runs as it opens

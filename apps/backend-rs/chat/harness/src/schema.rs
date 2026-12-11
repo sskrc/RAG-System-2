@@ -78,6 +78,9 @@ pub mod defs {
     pub fn design_script(_: &Offer) -> ToolDef {
         design_script_tool_definition()
     }
+    pub fn design_import(_: &Offer) -> ToolDef {
+        design_import_tool_definition()
+    }
 
     pub fn tool_search(_: &Offer) -> ToolDef {
         tool_def(

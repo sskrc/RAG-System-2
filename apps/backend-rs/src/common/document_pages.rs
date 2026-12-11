@@ -89,7 +89,7 @@ pub fn draw_pages(path: &Path, extension: &str, first: usize, last: usize, edge:
     if first > last {
         return Err(format!("{first} 頁はありません (全 {total} 頁)"));
     }
-    draw(&workspace, first, last, edge)?;
+    draw(&workspace, "input.pdf", first, last, Size::Edge(edge), PAGE_FORMAT, "page")?;
     let mut drawn: Vec<(usize, String)> = workspace
         .names()
         .map_err(|error| format!("描いた頁を読めませんでした: {error}"))?
@@ -279,16 +279,26 @@ impl Crop {
     }
 }
 
-/// `input` made `input.pdf` by soffice, in the workspace. Its profile is new,
-/// in the workspace, each run (SC-15), as for its words (`document_text`).
-fn to_pdf(workspace: &Arc<Workspace>, input: &str) -> Result<(), String> {
+/// soffice's `--convert-to` for a PDF of every page as it is shown.
+pub(crate) const PDF: &str = "pdf";
+
+/// `input` converted by soffice, in the workspace, as `convert_to` says (`pdf`, a PDF
+/// filter with its options, `pptx`): the file it wrote, `input`'s stem with `extension`.
+/// Its profile is new, in the workspace, each run (SC-15), as for its words (`document_text`).
+pub(crate) fn convert(workspace: &Arc<Workspace>, input: &str, convert_to: &str, extension: &str) -> Result<String, String> {
     let mut command = Converter::in_workspace("soffice", workspace);
-    command.args(["-env:UserInstallation=file://$HOME/profile", "--headless", "--convert-to", "pdf", "--outdir", ".", input]);
+    command.args(["-env:UserInstallation=file://$HOME/profile", "--headless", "--convert-to", convert_to, "--outdir", ".", input]);
     let output = command.run_blocking(CONVERT_LIMIT).map_err(|error| format!("soffice {error}"))?;
-    if !output.status.success() || workspace.open("input.pdf").is_err() {
-        return Err(format!("PDF にできませんでした: {}", last_line(&output.stderr)));
+    let made = format!("{}.{extension}", input.rsplit_once('.').map_or(input, |(stem, _)| stem));
+    if !output.status.success() || workspace.open(&made).is_err() {
+        return Err(format!("{} にできませんでした: {}", extension.to_ascii_uppercase(), last_line(&output.stderr)));
     }
-    Ok(())
+    Ok(made)
+}
+
+/// `input` made `input.pdf` by soffice, in the workspace.
+fn to_pdf(workspace: &Arc<Workspace>, input: &str) -> Result<(), String> {
+    convert(workspace, input, PDF, "pdf").map(drop)
 }
 
 /// The words of each page of `input.pdf`: pdftotext ends each page with a form feed.
@@ -308,22 +318,46 @@ fn pdf_words(workspace: &Arc<Workspace>) -> Result<Vec<String>, String> {
     Ok(pages)
 }
 
-/// Pages `first..=last` of `input.pdf` as `page-<n>.jpg` in the workspace.
-fn draw(workspace: &Arc<Workspace>, first: usize, last: usize, edge: u32) -> Result<(), String> {
+/// How large pdftoppm draws a page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Size {
+    /// The longer side, in pixels.
+    Edge(u32),
+    /// Dots per inch (a point is 1/72 inch).
+    Dpi(f64),
+}
+
+/// What pdftoppm writes a page as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Format {
+    /// At a quality (0 to 100).
+    Jpeg(u8),
+    Png,
+}
+
+impl Format {
+    /// The extension pdftoppm gives the files.
+    pub(crate) fn extension(self) -> &'static str {
+        match self {
+            Format::Jpeg(_) => "jpg",
+            Format::Png => "png",
+        }
+    }
+}
+
+/// Pages `first..=last` of `pdf` as `<prefix>-<n>.<jpg|png>` in the workspace.
+pub(crate) fn draw(workspace: &Arc<Workspace>, pdf: &str, first: usize, last: usize, size: Size, format: Format, prefix: &str) -> Result<(), String> {
     let mut command = Converter::in_workspace("pdftoppm", workspace);
-    command.args([
-        "-f",
-        &first.to_string(),
-        "-l",
-        &last.to_string(),
-        "-scale-to",
-        &edge.to_string(),
-        "-jpeg",
-        "-jpegopt",
-        "quality=85",
-        "input.pdf",
-        "page",
-    ]);
+    command.args(["-f", &first.to_string(), "-l", &last.to_string()]);
+    match size {
+        Size::Edge(edge) => command.args(["-scale-to", &edge.to_string()]),
+        Size::Dpi(dpi) => command.args(["-r", &format!("{dpi:.3}")]),
+    };
+    match format {
+        Format::Jpeg(quality) => command.args(["-jpeg", "-jpegopt", &format!("quality={quality}")]),
+        Format::Png => command.arg("-png"),
+    };
+    command.args([pdf, prefix]);
     let output = command.run_blocking(DRAW_LIMIT).map_err(|error| format!("pdftoppm {error}"))?;
     if !output.status.success() {
         return Err(format!("頁を描けませんでした: {}", last_line(&output.stderr)));
@@ -333,9 +367,16 @@ fn draw(workspace: &Arc<Workspace>, first: usize, last: usize, edge: u32) -> Res
 
 /// The page a picture pdftoppm wrote is of: `page-7.jpg`, `page-07.jpg` (it
 /// pads the number to the digits of the last page).
-fn page_number(name: &str) -> Option<usize> {
-    name.strip_prefix("page-")?.strip_suffix(".jpg")?.parse().ok()
+pub(crate) fn drawn_page(name: &str, prefix: &str, format: Format) -> Option<usize> {
+    name.strip_prefix(prefix)?.strip_prefix('-')?.strip_suffix(format.extension())?.strip_suffix('.')?.parse().ok()
 }
+
+fn page_number(name: &str) -> Option<usize> {
+    drawn_page(name, "page", PAGE_FORMAT)
+}
+
+/// How a page a model looks at is drawn.
+const PAGE_FORMAT: Format = Format::Jpeg(85);
 
 fn last_line(stderr: &[u8]) -> String {
     String::from_utf8_lossy(stderr).lines().rev().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").chars().take(300).collect()
@@ -351,6 +392,8 @@ mod tests {
         assert_eq!(page_number("page-012.jpg"), Some(12));
         assert_eq!(page_number("page-x.jpg"), None);
         assert_eq!(page_number("input.pdf"), None);
+        assert_eq!(drawn_page("png-03.png", "png", Format::Png), Some(3));
+        assert_eq!(drawn_page("png-03.png", "jpg", Format::Jpeg(80)), None);
     }
 
     #[test]

@@ -5,7 +5,7 @@ import { useIsCompact } from './ui/viewport';
 import useTimedNotice from './useTimedNotice';
 import useEventCallback from './ui/useEventCallback';
 import { copyTextToClipboard } from './ui/clipboard';
-import type { Message } from './chatTypes';
+import type { ChatAttachment, Message } from './chatTypes';
 import { canRestoreForEditing, restoreAttachmentsForEditing } from './chatAttachments';
 import { fetchAttachmentDataUrl, fetchAttachmentText } from './chatSessionsApi';
 import { ChatSessionIdContext } from './attachmentUrls';
@@ -42,7 +42,8 @@ import { ChatThemeContext, DEFAULT_CHAT_THEME, type ChatTheme } from './ui/chatT
 import { controls } from './chatControls';
 import styles from './AIChatCore.module.css';
 import { scope } from './chatScope';
-import { OpenOnCanvasContext, type ChatWorkspace } from './chatWorkspace';
+import { ImportDesignContext, OpenOnCanvasContext, type ChatWorkspace } from './chatWorkspace';
+import { chatErrorMessage } from './chatTransport';
 import { OpenBrowserContext } from './browserOpen';
 import type { BrowserScreenRef } from './chatTypes';
 import { simulationPagesOf } from './simulationPages';
@@ -484,6 +485,24 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         setCanvasFocus({ id, at: Date.now() });
         setWorkspaceOpen(true);
     });
+    // A deck of this conversation made a design by the app, opened on the area when it is made
+    // (pptx-into-design-2026-12-11.md). Not while an answer is written: the line would land in it.
+    const importDesign = useEventCallback(async (attachment: ChatAttachment) => {
+        const sessionId = sessions.activeId;
+        if (!host.importDesign || !sessionId) return;
+        if (thread.loading) {
+            composerNotice.show(t('chat.errors.turnInProgress'));
+            return;
+        }
+        try {
+            const { id } = await host.importDesign(sessionId, attachment.id);
+            await thread.reloadConversation();
+            openOnCanvas(id);
+        } catch (error) {
+            composerNotice.show(t('chat.attachments.importDesignFailed', { name: attachment.name, error: chatErrorMessage(error, t('chat.attachments.saveFailedUnknown')) }));
+        }
+    });
+    const importsDesigns = Boolean(Workspace && host.importDesign && sessions.activeId);
     const workspaceShown = Boolean(Workspace) && workspaceOpen && !inCall;
     const listCollapsed = workspaceShown && !listBesideWorkspace;
     /** What the page's work area says as the user (a comment on the canvas). */
@@ -591,6 +610,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             ) : (
                                 <>
                                     <OpenOnCanvasContext.Provider value={Workspace ? openOnCanvas : null}>
+                                    <ImportDesignContext.Provider value={importsDesigns ? importDesign : null}>
                                     <ChatThreadView messages={thread.messages} older={{ has: thread.hasOlder, load: thread.loadOlder }}>
                                         {thread.messages.map((msg, i) => (
                                             <MessageBoundary key={msg.rowKey ?? i}>
@@ -616,6 +636,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                             </MessageBoundary>
                                         ))}
                                     </ChatThreadView>
+                                    </ImportDesignContext.Provider>
                                     </OpenOnCanvasContext.Provider>
 
                                     <ChatComposer

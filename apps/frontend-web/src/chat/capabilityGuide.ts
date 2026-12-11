@@ -72,6 +72,7 @@ const TOOL_GROUP: Readonly<Record<string, ToolGroupId>> = {
     design_create: 'design',
     design_update: 'design',
     design_run_script: 'design',
+    design_import: 'design',
     generate_music: 'music',
     generate_music_turbo: 'music',
     cover_music: 'music',

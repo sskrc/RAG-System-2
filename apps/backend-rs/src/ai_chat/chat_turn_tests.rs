@@ -274,6 +274,7 @@ async fn a_conversation_is_asked_with_the_design_lines_under_the_tools() {
     assert!(under_tools(body) && !in_rules(body), "{}", body["app_prompt"]);
     let rules = body["app_prompt"]["rules"].as_array().unwrap();
     assert!(rules.iter().any(|rule| rule.as_str().unwrap().contains("ファイルに書かず design_create")), "one line says which tool makes a design");
+    assert!(rules.iter().any(|rule| rule.as_str().unwrap().contains("先に design_import")), "and which brings the user's slides in (pptx-into-design-2026-12-11.md)");
     assert!(body.get("design_system").is_none());
     let guide = body["app_prompt"]["tool_guides"]["design_create"].to_string();
     assert!(!guide.contains("design_system") && !guide.contains("方向を次から"), "no direction to choose: {guide}");

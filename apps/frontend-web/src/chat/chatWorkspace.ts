@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 import type React from 'react';
-import type { Message } from './chatTypes';
+import type { ChatAttachment, Message } from './chatTypes';
 
 /**
  * What an app's work area beside the conversation gets of it (the app's
@@ -33,6 +33,13 @@ export interface ChatWorkspaceProps {
  * a card that runs it in the thread.
  */
 export const OpenOnCanvasContext = createContext<((id: string) => void) | null>(null);
+
+/**
+ * Set where a deck of the conversation can be made a design that opens on the area (the app gives
+ * `ChatHost.importDesign` and a work area, and the thread is the user's own): a deck's card then has
+ * a button for it. The attachment is the deck; it resolves when the design is open, or the notice is shown.
+ */
+export const ImportDesignContext = createContext<((attachment: ChatAttachment) => Promise<void>) | null>(null);
 
 /** The area: a component, or one loaded when it is first shown (`React.lazy`). */
 export type ChatWorkspace = React.ComponentType<ChatWorkspaceProps> | React.LazyExoticComponent<React.ComponentType<ChatWorkspaceProps>>;

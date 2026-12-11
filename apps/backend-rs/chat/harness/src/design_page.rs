@@ -28,6 +28,14 @@ pub const DESIGN_TOOL: &str = "design_create";
 pub const UPDATE_DESIGN_TOOL: &str = "design_update";
 /// A script run once in a design as the design area shows it (design-scripts-run-2026-12-09.md D7).
 pub const DESIGN_SCRIPT_TOOL: &str = "design_run_script";
+/// A slide deck of the conversation made a new design (pptx-into-design-2026-12-11.md).
+pub const DESIGN_IMPORT_TOOL: &str = "design_import";
+/// The decks `design_import` takes: the app's converters read them (`DesignImports`).
+pub const DECK_EXTENSIONS: [&str; 8] = ["pptx", "ppsx", "potx", "pptm", "potm", "ppt", "pps", "odp"];
+/// The most of the outline of an imported design the model is told in the call's result.
+const OUTLINE_MAX_BYTES: usize = 4 * 1024;
+/// What a slide's picture's id may take in the page beyond its marker (`chat:{{bg:<n>}}`).
+const PICTURE_ID_ROOM: usize = 64;
 
 /// The most a page may be as the model writes it (the frame takes more: the conversation's
 /// pictures are put in as `data:`, sandboxMessage.ts `SANDBOX_DOCUMENT_MAX_CHARS`).
@@ -109,6 +117,123 @@ pub fn design_script_tool_definition() -> ToolDef {
             &["source_id", "script"],
         ),
     )
+}
+
+pub fn design_import_tool_definition() -> ToolDef {
+    tool_def(
+        DESIGN_IMPORT_TOOL,
+        "会話のスライド (PowerPoint など) を新しいデザインとして読み込み、デザイン領域に出します。\
+         読めるのは pptx・ppsx・potx・pptm・potm・ppt・pps・odp です。スライド 1 枚が紙 1 枚になり、背景はそのスライドの絵 (文字を抜いたもの)、文字は直せるブロック (data-design-id=\"s<スライド>-<図形>\") になります。\
+         読み込んだ後の直しは design_update です。一度に読み込めるのは見えるスライド 60 枚までです。",
+        object_schema(
+            json!({
+                "source": {"type": "string", "description": "読み込むスライドのファイル (chat:<id>)"},
+                "title": {"type": "string", "description": "デザインの題 (80 字まで。省略時はファイル名)"},
+                "slides": {"type": "string", "description": "読み込むスライドの範囲 (例: \"1-20\"、\"5\")。省略時は全部"},
+            }),
+            &["source"],
+        ),
+    )
+}
+
+/// `slides` as the model writes it (`"3"`, `"1-20"`): the first and the last, from 1.
+fn slide_range(text: &str) -> Result<(usize, usize), ToolError> {
+    let bad = || ToolError::from(format!("slides '{text}' が読めません (例: \"1-20\" か \"5\")"));
+    let number = |part: &str| part.trim().parse::<usize>().ok().filter(|number| *number > 0);
+    let (first, last) = match text.split_once(['-', '〜', '~']) {
+        Some((first, last)) => (number(first).ok_or_else(bad)?, number(last).ok_or_else(bad)?),
+        None => {
+            let only = number(text).ok_or_else(bad)?;
+            (only, only)
+        }
+    };
+    if last < first {
+        return Err(bad());
+    }
+    Ok((first, last))
+}
+
+/// `design_import`: a slide deck of the conversation made a new design, each slide's
+/// picture filed in the turn's message, the page filed as `design_create` files one.
+pub async fn import_design_impl(state: &ChatContext, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
+    let Some(turn_ref) = turn else {
+        return Err(ToolError::final_error("この会話は保存されていないので、デザインを出せません"));
+    };
+    let source = field_str(&call.arguments, "source").unwrap_or("").trim();
+    if source.is_empty() {
+        return Err("source is required".into());
+    }
+    let file = ai_host_contract::chat_files::resolve_chat_file(state.chat_files.as_ref(), uid, Some(&turn_ref.session_id), source)?;
+    let extension = file.extension();
+    if !DECK_EXTENSIONS.contains(&extension.as_str()) {
+        return Err(ToolError::from(format!("{} はスライドではありません (読めるのは {} です)", file.name, DECK_EXTENSIONS.join("・"))));
+    }
+    let slides = field_str(&call.arguments, "slides").map(str::trim).filter(|text| !text.is_empty()).map(slide_range).transpose()?;
+    let title = field_str(&call.arguments, "title")
+        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| file.name.rsplit_once('.').map_or(file.name.as_str(), |(stem, _)| stem).to_string());
+    let title = trim_text(&title, TITLE_MAX_CHARS);
+    let deck = state.imports.import(&file.path, &extension, &title, slides).await.map_err(|why| ToolError::from(format!("スライドを読み込めませんでした: {why}")))?;
+    // Refused before anything is filed: the page with its pictures' ids in it.
+    if deck.html.len() + deck.pictures.len() * PICTURE_ID_ROOM > PAGE_MAX_BYTES {
+        return Err(ToolError::from(format!(
+            "読み込んだページが {} バイトになり、デザインの上限 ({PAGE_MAX_BYTES} バイト) を超えます。slides で範囲を分けて (例: \"1-20\") 読み込んでください",
+            deck.html.len()
+        )));
+    }
+    let mut ids = HashMap::new();
+    for picture in &deck.pictures {
+        let name = format!("slide-{}.{}", picture.slide, if picture.mime == "image/png" { "png" } else { "jpg" });
+        let id = state
+            .chat_files
+            .append(&turn_ref.assistant_message_id, None, "image", &name, picture.mime, picture.bytes.len() as i64)
+            .map_err(|_| ToolError::final_error("スライドの絵を保存できませんでした"))?;
+        if !state.chat_files.write_bytes(&turn_ref.session_id, &id, &picture.bytes).await {
+            return Err(ToolError::final_error("スライドの絵を保存できませんでした"));
+        }
+        ids.insert(picture.slide, id);
+    }
+    let html = with_slide_pictures(&deck.html, &ids);
+    let mut result = save_page(state, uid, call, step, turn, &title, &html, None).await?;
+    let pictures: Vec<&String> = deck.pictures.iter().filter_map(|picture| ids.get(&picture.slide)).collect();
+    let page_id = match &mut result.payload {
+        ToolPayload::Simulation(payload) => {
+            payload.simulation["pictures"] = json!(pictures);
+            payload.simulation["id"].as_str().unwrap_or("").to_string()
+        }
+        _ => String::new(),
+    };
+    result.content = format!("{}\n{}", imported_words(&deck, file.reference(), &page_id), result.content);
+    Ok(result)
+}
+
+/// What the model is told of a deck it made a design: the slides taken, the blocks it can
+/// edit (an outline cut at [`OUTLINE_MAX_BYTES`]), what stays in the pictures, the hidden
+/// slides left out.
+fn imported_words(deck: &ImportedDeck, source: String, page_id: &str) -> String {
+    let slides: std::collections::BTreeSet<usize> = deck.pictures.iter().map(|picture| picture.slide).collect();
+    let mut words = format!("{source} のスライド {} 枚 (全 {} 枚) をデザインに読み込みました。", slides.len(), deck.total);
+    words.push_str("紙は data-design-id=\"s<スライド>\"、文字のブロックは class=\"t\" と data-design-id=\"s<スライド>-<図形>\"、背景はスライドの絵 (img.bg) です。\n直せる文字のブロック (スライド / id / 始めの文字):\n");
+    let mut written = 0;
+    for (index, row) in deck.outline.iter().enumerate() {
+        let line = format!("{} / {} / {}\n", row.slide, row.id, row.excerpt);
+        if written + line.len() > OUTLINE_MAX_BYTES {
+            words.push_str(&format!("…ほか {} 個。残りはデザインの HTML (chat:{page_id}、1 段落 1 行) を読んで確かめてください。\n", deck.outline.len() - index));
+            break;
+        }
+        written += line.len();
+        words.push_str(&line);
+    }
+    if !deck.left_in_pictures.is_empty() {
+        let kinds = deck.left_in_pictures.iter().map(|(kind, count)| format!("{kind} {count}")).collect::<Vec<_>>().join("・");
+        words.push_str(&format!("背景の絵に残したもの: {kinds}。これらは HTML の要素ではないので、動かしたり消したりできません (上に要素を重ねるか、そのスライドを作り直します)。\n"));
+    }
+    if !deck.hidden.is_empty() {
+        let hidden = deck.hidden.iter().map(usize::to_string).collect::<Vec<_>>().join("・");
+        words.push_str(&format!("非表示のスライド ({hidden} 枚目) は読み込んでいません。\n"));
+    }
+    words
 }
 
 /// The page's file name: its title, so a design saved into a folder is found
@@ -511,6 +636,90 @@ mod tests {
         };
         let err = update_design_impl(&chat.context, 0, &missing, 2, Some(&turn)).await.unwrap_err();
         assert!(err.contains("見つかりません"), "{err}");
+    }
+
+    /// A deck made a design by the app, as `design_import` is lent it: two slides' pictures,
+    /// a page of `size` bytes naming them.
+    struct FakeImports {
+        size: usize,
+        asked: std::sync::Mutex<Vec<(String, Option<(usize, usize)>)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl DesignImports for FakeImports {
+        async fn import(&self, _: &std::path::Path, extension: &str, title: &str, slides: Option<(usize, usize)>) -> Result<ImportedDeck, String> {
+            self.asked.lock().unwrap().push((format!("{extension} {title}"), slides));
+            let mut html = format!("<!doctype html><title>{title}</title><section data-design-page data-design-id=\"s1\"><img class=\"bg\" src=\"chat:{{{{bg:1}}}}\"><div class=\"t\" data-design-id=\"s1-2\"><p>題</p></div></section><section data-design-page data-design-id=\"s3\"><img class=\"bg\" src=\"chat:{{{{bg:3}}}}\"></section>");
+            html.push_str(&" ".repeat(self.size.saturating_sub(html.len())));
+            Ok(ImportedDeck {
+                html,
+                pictures: vec![
+                    SlidePicture { slide: 1, bytes: b"\x89PNG\r\n\x1a\n1".to_vec(), mime: "image/png" },
+                    SlidePicture { slide: 3, bytes: b"\xff\xd8\xff3".to_vec(), mime: "image/jpeg" },
+                ],
+                outline: vec![OutlineRow { slide: 1, id: "s1-2".to_string(), excerpt: "題".to_string() }],
+                left_in_pictures: vec![("表".to_string(), 2)],
+                hidden: vec![2],
+                total: 3,
+            })
+        }
+    }
+
+    /// pptx-into-design-2026-12-11.md: the slides' pictures are filed in the turn's message and
+    /// named in the page by their ids, the page is a new design, and the screen is told which
+    /// files are its pictures (not to draw them again under the answer).
+    #[tokio::test]
+    async fn a_deck_is_imported_as_a_new_design_its_pictures_filed() {
+        let mut chat = test_chat();
+        let imports = Arc::new(FakeImports { size: 0, asked: Default::default() });
+        chat.context.imports = imports.clone();
+        let turn = TurnRecord { session_id: "s1".to_string(), assistant_message_id: "s1".to_string() };
+        chat.files.attach(0, "s1", "file_deck", "Kaldi 講義.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", b"PK");
+        let import = ToolCall { id: "i1".to_string(), name: DESIGN_IMPORT_TOOL.to_string(), arguments: json!({"source": "chat:file_deck", "slides": "1-3"}) };
+        let made = import_design_impl(&chat.context, 0, &import, 1, Some(&turn)).await.unwrap();
+        assert_eq!(imports.asked.lock().unwrap()[0], ("pptx Kaldi 講義".to_string(), Some((1, 3))), "the title is the file's name");
+        assert!(made.content.contains("スライド 2 枚 (全 3 枚)") && made.content.contains("1 / s1-2 / 題") && made.content.contains("表 2") && made.content.contains("2 枚目") && made.content.contains("デザイン領域に出しました"), "{}", made.content);
+        let event = made.into_event();
+        let pictures: Vec<String> = event["simulation"]["pictures"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_string()).collect();
+        assert_eq!(pictures.len(), 2);
+        assert!(event["simulation"].get("source").is_none(), "a new design");
+        let page = String::from_utf8(chat.files.bytes_of("s1", event["simulation"]["id"].as_str().unwrap()).unwrap()).unwrap();
+        assert!(page.contains(&format!("src=\"chat:{}\"", pictures[0])) && page.contains(&format!("src=\"chat:{}\"", pictures[1])) && !page.contains("{{bg:"), "{page}");
+        let filed = chat.files.filed_in("s1");
+        assert!(filed.iter().any(|row| row.id == pictures[0] && row.name == "slide-1.png" && row.kind == "image"));
+        assert!(filed.iter().any(|row| row.id == pictures[1] && row.name == "slide-3.jpg"));
+    }
+
+    #[tokio::test]
+    async fn a_deck_too_large_for_a_page_or_without_converters_is_refused() {
+        let mut chat = test_chat();
+        let turn = TurnRecord { session_id: "s1".to_string(), assistant_message_id: "s1".to_string() };
+        chat.files.attach(0, "s1", "file_deck", "deck.pptx", "application/octet-stream", b"PK");
+        chat.files.attach(0, "s1", "file_text", "notes.txt", "text/plain", b"x");
+        let import = |source: &str, slides: &str| ToolCall { id: "i1".to_string(), name: DESIGN_IMPORT_TOOL.to_string(), arguments: json!({"source": source, "slides": slides}) };
+        // No converters lent.
+        let error = import_design_impl(&chat.context, 0, &import("chat:file_deck", ""), 1, Some(&turn)).await.unwrap_err();
+        assert!(error.contains("読み込めません"), "{error}");
+        chat.context.imports = Arc::new(FakeImports { size: PAGE_MAX_BYTES, asked: Default::default() });
+        let error = import_design_impl(&chat.context, 0, &import("chat:file_deck", ""), 1, Some(&turn)).await.unwrap_err();
+        assert!(error.contains("slides で範囲を分けて"), "{error}");
+        assert_eq!(chat.files.made(), 0, "nothing is filed");
+        let error = import_design_impl(&chat.context, 0, &import("chat:file_text", ""), 1, Some(&turn)).await.unwrap_err();
+        assert!(error.contains("スライドではありません"), "{error}");
+        let error = import_design_impl(&chat.context, 0, &import("chat:file_deck", "5-2"), 1, Some(&turn)).await.unwrap_err();
+        assert!(error.contains("読めません"), "{error}");
+    }
+
+    #[test]
+    fn a_range_of_slides_is_read_as_the_model_writes_it() {
+        assert_eq!(slide_range("1-20").unwrap(), (1, 20));
+        assert_eq!(slide_range(" 5 ").unwrap(), (5, 5));
+        assert_eq!(slide_range("3〜4").unwrap(), (3, 4));
+        for bad in ["0-2", "a", "4-1", "1-"] {
+            assert!(slide_range(bad).is_err(), "{bad}");
+        }
+        let ids = HashMap::from([(1, "file_a".to_string())]);
+        assert_eq!(with_slide_pictures("<img src=\"chat:{{bg:1}}\"><img src=\"chat:{{bg:2}}\">", &ids), "<img src=\"chat:file_a\"><img src=\"chat:{{bg:2}}\">");
     }
 
     #[test]

@@ -15,13 +15,15 @@
  * Without one, a picture enlarges in the chat's lightbox and a score (a music
  * generation's `.abc`) has a button that opens it in the chat's score viewer
  * (yue2-music-backends-2026-10-29.md §6).
+ * A slide deck of the user's own conversation has a button that makes it a new design on the
+ * work area (`ImportDesignContext`, pptx-into-design-2026-12-11.md); a shared one has none.
  *
  * Split out of `AIChat.tsx` (4,092 lines) as rendering only.
  */
 
-import React from 'react';
+import React, { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileText, Film, Image as ImageIcon, Maximize2, Music } from 'lucide-react';
+import { FileText, Film, Image as ImageIcon, LayoutTemplate, Maximize2, Music } from 'lucide-react';
 import ZoomableImage from './ui/ZoomableImage';
 import MiniAudioPlayer from './MiniAudioPlayer';
 import AttachmentActions from './AttachmentActions';
@@ -31,6 +33,7 @@ import { attachmentViewUrl, formatBytes, formatDuration, isCameraFrameMarker, is
 import { useChatHost } from './chatHost';
 import { useAttachmentUrls } from './attachmentUrls';
 import { controls } from './chatControls';
+import { ImportDesignContext } from './chatWorkspace';
 import styles from './MessageAttachments.module.css';
 
 interface MessageAttachmentsProps {
@@ -47,6 +50,14 @@ interface MessageAttachmentsProps {
     onDeleteCameraWords?: (attachmentId: string) => Promise<void>;
 }
 
+/** The slide decks the server makes a design of (`design_import`'s `DECK_EXTENSIONS`). */
+const DECK_EXTENSIONS = new Set(['pptx', 'ppsx', 'potx', 'pptm', 'potm', 'ppt', 'pps', 'odp']);
+
+const isSlideDeck = (attachment: Pick<ChatAttachment, 'name'>): boolean => {
+    const dot = attachment.name.lastIndexOf('.');
+    return dot > 0 && DECK_EXTENSIONS.has(attachment.name.slice(dot + 1).toLowerCase());
+};
+
 /** The size when it is known: a job's output comes by its id alone. */
 const sizeOf = (attachment: ChatAttachment) => (attachment.size > 0 ? formatBytes(attachment.size) : '');
 
@@ -54,7 +65,20 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
     const { t } = useTranslation();
     const { AttachmentPreview } = useChatHost();
     const { attachmentUrl, attachmentPreviewUrl } = useAttachmentUrls();
+    const importDesign = useContext(ImportDesignContext);
+    const [importing, setImporting] = useState<string | null>(null);
     if (items.length === 0) return null;
+    // A deck the server holds (one just sent is not filed yet) becomes a design on the work area.
+    const importsDesign = (attachment: ChatAttachment) => Boolean(importDesign && isSlideDeck(attachment) && serverFileId(attachment, attachmentUrl));
+    const openAsDesign = async (attachment: ChatAttachment) => {
+        if (!importDesign || importing) return;
+        setImporting(attachment.id);
+        try {
+            await importDesign(attachment);
+        } finally {
+            setImporting(null);
+        }
+    };
     // In the app's viewer every file that can be read whole; in the chat's own, only a score.
     const viewer = Boolean(onOpenAttachment && AttachmentPreview);
     const opens = (attachment: ChatAttachment) => (viewer
@@ -194,10 +218,23 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                         ) : (
                             <div className={styles.fileText}>{fileText}</div>
                         )}
+                        {importsDesign(attachment) && (
+                            <button
+                                type="button"
+                                className={`${controls.secondaryAction} ${styles.cardAction}`}
+                                title={t('chat.attachments.openAsDesignTitle', { name: attachment.name })}
+                                disabled={importing !== null}
+                                aria-busy={importing === attachment.id}
+                                onClick={() => void openAsDesign(attachment)}
+                            >
+                                <LayoutTemplate size={14} />
+                                {importing === attachment.id ? t('chat.attachments.openingAsDesign') : t('chat.attachments.openAsDesign')}
+                            </button>
+                        )}
                         {score && (
                             <button
                                 type="button"
-                                className={`${controls.secondaryAction} ${styles.openScore}`}
+                                className={`${controls.secondaryAction} ${styles.cardAction}`}
                                 title={t('chat.attachments.scoreTitle', { name: attachment.name })}
                                 onClick={() => open(attachment)}
                             >

@@ -8,6 +8,8 @@
 //! and draws a copy without its scripts to comment on, type over, tweak and
 //! export. (A page the removed `create_simulation` made in an old conversation is
 //! drawn there too, and runs only when asked: chat-simulation-tool-removed-2026-12-11.md.)
+//! A slide deck of the conversation is made a new design by `design_import` or by the user's
+//! button (`import`, pptx-into-design-2026-12-11.md).
 //! Any conversation may hold designs. There is no design system
 //! or direction to choose: the user asked for none
 //! (design-direction-removal-and-canvas-scroll-2026-11-23.md).
@@ -16,8 +18,9 @@ use std::collections::BTreeMap;
 
 mod canvas;
 pub(crate) mod export;
+pub(crate) mod import;
 pub(crate) mod view;
-pub(crate) use canvas::{canvas_note, save_canvas_version, CanvasMade, CanvasRefusal};
+pub(crate) use canvas::{canvas_note, import_canvas_design, save_canvas_version, CanvasMade, CanvasRefusal};
 
 /// The lines the app puts under the design tools' own guides
 /// (`AppRules::tool_guides`, chat-design-memory-schedule-2026-11-23.md): the
@@ -28,16 +31,18 @@ pub(crate) fn tool_guides() -> BTreeMap<String, Vec<String>> {
     BTreeMap::from([
         (DESIGN_TOOL.to_string(), lines(&MAKING)),
         (UPDATE_DESIGN_TOOL.to_string(), lines(&MENDING)),
+        (IMPORT_DESIGN_TOOL.to_string(), lines(&IMPORTING)),
     ])
 }
 
 /// The one line every turn carries of designs (among the app's rules): which
 /// tool makes one, so a model that has not loaded it does not write the page
 /// into the user's files instead (it did, chat-design-memory-schedule-2026-11-23.md Z).
-pub(crate) const POINTER: &str = "画面の試作・LP・ダッシュボード・スライド・ポスターなど見た目の作品 (デザイン) や、物理・アルゴリズム・グラフなどを動かして見せる図解・シミュレーションを頼まれたら、ファイルに書かず design_create で 1 つの HTML として作ります (チャットの右のデザイン領域に出ます。まだ定義が無ければ tool_search で design_create を読み、案内の決まりに従います)。直しは design_update です。ファイルに保存してと言われたときだけファイルに書きます。";
+pub(crate) const POINTER: &str = "画面の試作・LP・ダッシュボード・スライド・ポスターなど見た目の作品 (デザイン) や、物理・アルゴリズム・グラフなどを動かして見せる図解・シミュレーションを頼まれたら、ファイルに書かず design_create で 1 つの HTML として作ります (チャットの右のデザイン領域に出ます。まだ定義が無ければ tool_search で design_create を読み、案内の決まりに従います)。直しは design_update です。ファイルに保存してと言われたときだけファイルに書きます。利用者のスライド (PPTX など、chat:<id>) を直す・作り直すときは、先に design_import でデザインに読み込み、design_update で直します。";
 
 const DESIGN_TOOL: &str = "design_create";
 const UPDATE_DESIGN_TOOL: &str = "design_update";
+const IMPORT_DESIGN_TOOL: &str = "design_import";
 
 /// How a design is made: under `design_create`.
 const MAKING: [&str; 12] = [
@@ -66,11 +71,20 @@ const MAKING: [&str; 12] = [
 ];
 
 /// How a design is mended: under `design_update`.
-const MENDING: [&str; 3] = [
+const MENDING: [&str; 4] = [
     "作品の直しは、design_create の案内の決まり (HTML の約束・つまみ・字体) のまま出します。source_id は直す版の chat:<id> で、いちばん新しい版を元にします。",
     // How the user's words about the canvas come.
     "利用者は、デザイン領域の要素を指して直しを頼むことがあります。そのときは要素の data-design-id・CSS セレクタ・中の文字の抜粋が書いてあります。その要素だけを直し、ほかは変えないでください。",
     "利用者がデザイン領域で文字を直接直した版や、つまみの値で残した版を作ることがあります (メッセージにその版の chat:<id> が書いてあります)。その後の直しは、その版を元にしてください。",
+    // A deck made a design (pptx-into-design-2026-12-11.md).
+    "スライドから読み込んだデザインでは、文字の大きさや行の送りを .t の class (共有の class) で変えると、同じ種類のブロックがみな変わります。1 つのブロックだけ変えるときは、そのブロックの style に書きます。",
+];
+
+/// How a deck made a design is read and mended: under `design_import` (pptx-into-design-2026-12-11.md).
+const IMPORTING: [&str; 3] = [
+    "読み込んだデザインの形: スライド 1 枚が紙 1 枚 (<section data-design-page data-design-id=\"s<スライド>\">) で、背景はそのスライドの絵 (<img class=\"bg\" src=\"chat:<id>\">)、文字は図形ごとのブロック (<div class=\"t\" data-design-id=\"s<スライド>-<図形>\">、1 段落 1 行の <p>) です。箇条の印は段落の class が描き、文字ではありません。HTML の全体を見るときは read_file chat:<id> で行の範囲を読みます。",
+    "背景の絵の中のもの (図形・写真・表・グラフ・回転した文字) は HTML の要素ではないので、動かせず、消せません。変えるときは、上に HTML の要素を重ねて隠すか、そのスライドの紙を HTML で作り直します。img.bg は消さないでください (消すとスライドの図形や写真が消えます)。",
+    "design_update で文字を直すときは、search に data-design-id を含めて (例: data-design-id=\"s3-2\" から直す段落まで)、場所を 1 つに決めます。同じ文がほかのスライドにもあることがあるからです。",
 ];
 
 #[cfg(test)]
@@ -80,7 +94,7 @@ mod tests {
     #[test]
     fn the_design_lines_go_under_the_design_tools_and_fit_a_request() {
         let guides = tool_guides();
-        assert_eq!(guides.keys().map(String::as_str).collect::<Vec<_>>(), ["design_create", "design_update"]);
+        assert_eq!(guides.keys().map(String::as_str).collect::<Vec<_>>(), ["design_create", "design_import", "design_update"]);
         let rules = ai_host_contract::contract::AppRules { tool_guides: guides, ..Default::default() };
         assert!(rules.within_limits());
     }
