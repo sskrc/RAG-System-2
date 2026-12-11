@@ -126,13 +126,24 @@ describe('their sheets', () => {
     it('give the menu button and the play button what a page\'s sheet used to give them: the button\'s own `display` and size (the host\'s `.mobile-only-flex`, the kit\'s `.ui-playback-toggle`)', () => {
         const rule = (file: string, name: string) => new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`).exec(cssWithoutComments(file))?.[1] ?? '';
         const drawer = rule('ChatHeader.module.css', 'drawerButton');
-        expect(drawer).toMatch(/display:\s*flex/);
         expect(drawer).toMatch(/border-radius:\s*var\(--chat-x-radius-3\)/);
+        // Shown only below WIDE, where the app's sidebar is a drawer: above it the sidebar is a column and the button
+        // opened nothing (chat-sidebar-with-workspace-2026-12-11.md).
+        expect(drawer).toMatch(/display:\s*none/);
+        expect(cssWithoutComments('ChatHeader.module.css')).toMatch(/@media \(max-width: 1024px\) \{[^@]*\.drawerButton \{\s*display: flex;/);
         const toggle = rule('MiniAudioPlayer.module.css', 'toggle');
         expect(toggle).toMatch(/width:\s*34px/);
         expect(toggle).toMatch(/height:\s*34px/);
         expect(toggle).toMatch(/border-radius:\s*50%/);
         expect(toggle).toMatch(/background:\s*var\(--chat-x-accent-solid\)/);
         expect(toggle).toMatch(/color:\s*var\(--chat-x-text-on-accent\)/);
+    });
+
+    it('put the list\'s column away beside a work area only on the desktop: below COMPACT the toggle goes and the list is the drawer again', () => {
+        const header = cssWithoutComments('ChatHeader.module.css');
+        expect(header).toMatch(/@media \(max-width: 768px\) \{\s*\.listToggle \{\s*display: none;/);
+        const list = cssWithoutComments('ChatSessionList.module.css');
+        expect(list).toMatch(/^\.sessions\.sessionsCollapsed \{\s*display: none;/m);
+        expect(list).toMatch(/@media \(max-width: 768px\) \{[^@]*\.sessions\.sessionsCollapsed \{\s*display: flex;/);
     });
 });

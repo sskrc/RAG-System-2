@@ -29,10 +29,15 @@ const SEARCH_DEBOUNCE_MS = 250;
 interface ChatSessionListProps {
     sessions: ChatSessionSummary[];
     activeId: string | null;
-    /** Drawer state; ignored by the desktop column, which is always shown. */
+    /** Drawer state; ignored by the desktop column, which is shown unless `collapsed`. */
     open: boolean;
     /** A drawer at every width (the editor's chat panel), not only below the compact breakpoint. */
     alwaysDrawer?: boolean;
+    /**
+     * The desktop column is put away (a work area beside the conversation wants the room, until the header's toggle asks
+     * it back: chat-sidebar-with-workspace-2026-12-11.md). Nothing below the compact breakpoint, where the list is a drawer.
+     */
+    collapsed?: boolean;
     onClose: () => void;
     onSelect: (id: string) => void;
     onNew: () => void;
@@ -48,6 +53,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     activeId,
     open,
     alwaysDrawer,
+    collapsed = false,
     onClose,
     onSelect,
     onNew,
@@ -135,7 +141,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                 onKeyDown={drawerOpen ? drawer.onKeyDown : undefined}
                 role={drawerOpen ? 'dialog' : undefined}
                 aria-modal={drawerOpen ? true : undefined}
-                className={`${styles.sessions} ${controls.glass}${open ? ` ${styles.sessionsOpen}` : ''}${alwaysDrawer ? ` ${styles.sessionsEmbedded}` : ''}`}
+                className={`${styles.sessions} ${controls.glass}${open ? ` ${styles.sessionsOpen}` : ''}${alwaysDrawer ? ` ${styles.sessionsEmbedded}` : ''}${collapsed ? ` ${styles.sessionsCollapsed}` : ''}`}
                 aria-label={t('chat.sessions.title')}
                 inert={isDrawerWidth && !open}
             >

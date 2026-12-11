@@ -15,6 +15,12 @@
   gap: var(--chat-x-space-5);
 }
 
+/* The column put away while a work area is open (the header's toggle brings it back). Below COMPACT the list is a
+   drawer whatever this says: the 768px block below puts it back in the page. */
+.sessions.sessionsCollapsed {
+  display: none;
+}
+
 /* Off the desktop layout entirely: the column is always present there. */
 .scrim {
   display: none;
@@ -189,6 +195,10 @@
 
   .sessions.sessionsOpen {
     transform: translateX(0);
+  }
+
+  .sessions.sessionsCollapsed {
+    display: flex;
   }
 
   .scrim.scrimOpen {

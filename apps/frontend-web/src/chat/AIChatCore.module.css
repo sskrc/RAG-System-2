@@ -55,8 +55,10 @@
 
 /* A page's work area beside the conversation (the design page's canvas,
    design-workspace-2026-11-23.md D4): the conversation is a narrow column on
-   the left and the area takes the rest. On a narrow screen the area sits
-   above the conversation. */
+   the left and the area takes the rest. The list's column is put away for the
+   room, and the header's toggle puts it back beside them; it is no longer a
+   drawer at every width (chat-sidebar-with-workspace-2026-12-11.md). On a
+   narrow screen the area sits above the conversation. */
 .withWorkspace {
   gap: var(--chat-x-space-4);
 }

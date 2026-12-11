@@ -1,6 +1,21 @@
 /* The button that opens the app's navigation, at the header's left. It sits after `controls.glass`, whose border and radius it
-   overrides (a plate without a frame). Its own `display`: it is there when the app gave `onMenuClick`, whatever the width. */
+   overrides (a plate without a frame). Shown only below WIDE (the 1024px block below), where the
+   app's sidebar is a drawer (index.css `.sidebar-drawer`); above it the sidebar is always there and the button opened
+   nothing (chat-sidebar-with-workspace-2026-12-11.md). */
 .drawerButton {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: var(--chat-x-space-4);
+  border: none;
+  border-radius: var(--chat-x-radius-3);
+  color: var(--chat-x-text-primary);
+  cursor: pointer;
+}
+
+/* The list's column, put away while a work area is open: the same plate as the menu button. Gone below COMPACT (the
+   768px block below), where the list is a drawer the conversation's title opens. */
+.listToggle {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -9,6 +24,10 @@
   border-radius: var(--chat-x-radius-3);
   color: var(--chat-x-text-primary);
   cursor: pointer;
+}
+
+.listToggle.listToggleOn {
+  background: var(--chat-x-accent-soft);
 }
 
 .sessionChevron {
@@ -126,6 +145,16 @@
    conversation" keeps its label until the compact breakpoint. */
 @media (max-width: 1024px) {
   .guideLabel {
+    display: none;
+  }
+
+  .drawerButton {
+    display: flex;
+  }
+}
+
+@media (max-width: 768px) {
+  .listToggle {
     display: none;
   }
 }

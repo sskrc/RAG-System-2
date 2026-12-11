@@ -158,6 +158,9 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     // The work area (the design area): it opens when the conversation has a page, as the browser's panel does.
     const [workspaceOpen, setWorkspaceOpen] = useState(false);
     const [workspaceDismissed, setWorkspaceDismissed] = useState(false);
+    // The conversation list's column beside an open work area: put away for the room until the header's toggle asks it
+    // back, and kept so for the next time the area opens (chat-sidebar-with-workspace-2026-12-11.md).
+    const [listBesideWorkspace, setListBesideWorkspace] = useState(false);
     const pageCount = useMemo(() => (Workspace ? simulationPagesOf(thread.messages).length : 0), [Workspace, thread.messages]);
     // Adjusted while rendering: more pages open it (a conversation read with some, a page the turn makes);
     // one the user closed stays closed for what was there, and opens for a page a turn makes.
@@ -482,6 +485,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         setWorkspaceOpen(true);
     });
     const workspaceShown = Boolean(Workspace) && workspaceOpen && !inCall;
+    const listCollapsed = workspaceShown && !listBesideWorkspace;
     /** What the page's work area says as the user (a comment on the canvas). */
     const sendFromWorkspace = useEventCallback((text: string) => {
         void thread.send({ text, attachments: [], onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
@@ -528,15 +532,17 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             compact={compactHeader}
                             embedded={embedded}
                             onShare={ShareDialog && sessions.activeId ? () => setShareOpen(true) : undefined}
-                            listInDrawer={workspaceShown}
+                            listShown={workspaceShown ? !listCollapsed : undefined}
+                            onToggleList={() => setListBesideWorkspace((beside) => !beside)}
                         />
 
-                        <div className={`${styles.withSessions}${embedded || workspaceShown ? ` ${styles.withSessionsEmbedded}` : ''}${workspaceShown ? ` ${styles.withWorkspace}` : ''}`}>
+                        <div className={`${styles.withSessions}${embedded ? ` ${styles.withSessionsEmbedded}` : ''}${workspaceShown ? ` ${styles.withWorkspace}` : ''}`}>
                         <ChatSessionList
                             sessions={sessions.sessions}
                             activeId={sessions.activeId}
                             open={sessionsDrawerOpen}
-                            alwaysDrawer={embedded || workspaceShown}
+                            alwaysDrawer={embedded}
+                            collapsed={listCollapsed}
                             onClose={() => setSessionsDrawerOpen(false)}
                             onSelect={handleSelectConversation}
                             onNew={handleNewConversation}

@@ -54,7 +54,7 @@ describe('the header\'s menu button', () => {
     );
     const menu = () => mount.querySelector<HTMLButtonElement>('button[aria-label="chat.ui.common.openMenu"]');
 
-    it('is there when the app gave `onMenuClick`, whatever the width, named for what it opens, and calls it', async () => {
+    it('is there when the app gave `onMenuClick`, named for what it opens, and calls it', async () => {
         const open = vi.fn();
         await header(open);
         expect(menu()).not.toBeNull();
@@ -75,6 +75,29 @@ describe('the header\'s menu button', () => {
         await header(() => undefined);
         expect(classesIn(menu()!).filter((name) => !MODULE_NAME.test(name))).toEqual([]);
         expect(classesIn(menu()!).length).toBeGreaterThan(2);
+    });
+});
+
+describe('the header\'s toggle for the list beside a work area', () => {
+    const header = (listShown?: boolean, onToggleList?: () => void) => draw(
+        <ChatHeader sessionTitle="First" onOpenSessions={() => undefined} onNewConversation={() => undefined} compact={false} listShown={listShown} onToggleList={onToggleList} />,
+    );
+    const toggle = () => mount.querySelector<HTMLButtonElement>('button[aria-label="chat.sessions.open"][aria-pressed]');
+
+    it('is not there without a work area', async () => {
+        await header(undefined, () => undefined);
+        expect(toggle()).toBeNull();
+    });
+
+    it('says whether the column is out, and asks for it', async () => {
+        const flip = vi.fn();
+        await header(false, flip);
+        expect(toggle()!.getAttribute('aria-pressed')).toBe('false');
+        expect(toggle()!.getAttribute('title')).toBe('chat.sessions.open');
+        act(() => toggle()!.click());
+        expect(flip).toHaveBeenCalledTimes(1);
+        await header(true, flip);
+        expect(toggle()!.getAttribute('aria-pressed')).toBe('true');
     });
 });
 

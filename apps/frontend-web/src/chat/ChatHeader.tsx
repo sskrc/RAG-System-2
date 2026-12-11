@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Info, Menu, MessageSquarePlus, Share2, Sparkles } from 'lucide-react';
+import { ChevronDown, Info, Menu, MessageSquarePlus, PanelLeft, Share2, Sparkles } from 'lucide-react';
 import CapabilityGuide from './CapabilityGuide';
 import { controls } from './chatControls';
 import styles from './ChatHeader.module.css';
 
 interface ChatHeaderProps {
     /**
-     * Opens the app's own navigation. With it the header has a menu button at its left; without it, none. The app gives it
-     * where it has a drawer to open (the chat does not know at what width that is).
+     * Opens the app's own navigation. With it the header has a menu button at its left; without it, none. The button shows
+     * only below WIDE (1024px), where the app's sidebar is a drawer; above it the sidebar is a column that is always there
+     * and the button would open nothing (chat-sidebar-with-workspace-2026-12-11.md).
      */
     onMenuClick?: () => void;
     /** The open conversation's title (below COMPACT it replaces the page name). */
@@ -21,8 +22,14 @@ interface ChatHeaderProps {
     embedded?: boolean;
     /** Opens the app's dialog of the conversation's links; without it, no share button. */
     onShare?: () => void;
-    /** The list is a drawer at every width (the work area is open): the conversation's button shows beside the page name. */
-    listInDrawer?: boolean;
+    /**
+     * A work area is open beside the conversation, and the list's column gives it room until asked back: whether the
+     * column is out. With it the header has a toggle for the column at its left (above COMPACT only: below it the list is
+     * a drawer, which the conversation's title opens); without it, none.
+     */
+    listShown?: boolean;
+    /** Puts the list's column out or away (with `listShown`). */
+    onToggleList?: () => void;
 }
 
 /**
@@ -39,7 +46,8 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     compact,
     embedded,
     onShare,
-    listInDrawer = false,
+    listShown,
+    onToggleList,
 }) => {
     const { t } = useTranslation();
     const newLabel = t('chat.sessions.new');
@@ -60,6 +68,18 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                         <Menu size={20} />
                     </button>
                 )}
+                {listShown !== undefined && onToggleList && (
+                    <button
+                        type="button"
+                        onClick={onToggleList}
+                        aria-pressed={listShown}
+                        aria-label={t('chat.sessions.open')}
+                        title={t('chat.sessions.open')}
+                        className={`${controls.glass} ${styles.listToggle}${listShown ? ` ${styles.listToggleOn}` : ''}`}
+                    >
+                        <PanelLeft size={20} />
+                    </button>
+                )}
                 <div className={on(styles.heading, styles.headingEmbedded)}>
                     {/* Below COMPACT this replaces the page name: the title of
                         the conversation you are in, and the way back to the
@@ -67,7 +87,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                         next to the nav drawer's and looked identical to it. */}
                     <button
                         type="button"
-                        className={listInDrawer ? `${styles.headerSession} ${styles.headerSessionEmbedded}` : on(styles.headerSession, styles.headerSessionEmbedded)}
+                        className={on(styles.headerSession, styles.headerSessionEmbedded)}
                         onClick={onOpenSessions}
                         aria-label={t('chat.sessions.open')}
                     >
