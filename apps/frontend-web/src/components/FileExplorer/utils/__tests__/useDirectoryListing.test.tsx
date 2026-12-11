@@ -116,6 +116,54 @@ describe('useDirectoryListing', () => {
         expect(listing.loading).toBe(false);
     });
 
+    it('keeps the folder sizes on screen through a silent reload', async () => {
+        const first = FakeEventSource.last!;
+        await act(async () => {
+            first.row(node(1, 'Directory'));
+            first.row(node(2, 'Directory'));
+            first.emit('listed');
+            first.emit('sizes', JSON.stringify({ 1: 300, 2: 0 }));
+            first.emit('end');
+        });
+        await act(async () => listing.reload({ silent: true }));
+        const second = FakeEventSource.last!;
+        expect(second).not.toBe(first);
+        await act(async () => {
+            second.row(node(1, 'Directory'));
+            second.row(node(2, 'Directory'));
+            second.row(node(3, 'Directory'));
+            second.emit('listed');
+        });
+        // The new folder reads 0 until its size comes; the others keep theirs,
+        // and nothing says "still counting" for an empty folder.
+        expect(listing.files.map((row) => [row.id, row.size])).toEqual([[1, 300], [2, 0], [3, 0]]);
+        expect(listing.sizesPending).toBe(false);
+    });
+
+    // A burst of changes asks for a silent reload every 300 ms: one cutting
+    // the read short each time, a large folder never reached the screen.
+    it('runs a silent reload asked for during a read once its rows are on screen', async () => {
+        const first = FakeEventSource.last!;
+        await act(async () => first.row(node(1)));
+        await act(async () => {
+            listing.reload({ silent: true });
+            listing.reload({ silent: true });
+        });
+        expect(FakeEventSource.last).toBe(first);
+        expect(first.closed).toBe(false);
+        await act(async () => first.emit('listed'));
+        expect(listing.loading).toBe(false);
+        const second = FakeEventSource.last!;
+        expect(second).not.toBe(first);
+        await act(async () => {
+            second.row(node(1));
+            second.row(node(2));
+            second.emit('listed');
+        });
+        expect(FakeEventSource.last).toBe(second);
+        expect(listing.files.map((row) => row.id)).toEqual([1, 2]);
+    });
+
     it('applies a batch of changes and removals in one pass each', async () => {
         const source = FakeEventSource.last!;
         await act(async () => {

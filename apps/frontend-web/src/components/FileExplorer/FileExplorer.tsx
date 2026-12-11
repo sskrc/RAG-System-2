@@ -33,7 +33,7 @@ import { useExplorerSelection } from './utils/useExplorerSelection';
 import { useSidebarFileDetails } from './utils/useSidebarFileDetails';
 import { useFullPreview } from './utils/useFullPreview';
 import { useLiveInodeSync } from './utils/useLiveInodeSync';
-import { useDirectoryListing } from './utils/useDirectoryListing';
+import { useDirectoryListing, withSizes } from './utils/useDirectoryListing';
 import { useExplorerUpload } from './utils/useExplorerUpload';
 import { useExplorerClipboard } from './utils/useExplorerClipboard';
 import { useExplorerUrlSync } from './utils/useExplorerUrlSync';
@@ -104,6 +104,17 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const page = usePageVisibility();
 
     const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
+    // A folder's size comes after its row (`useDirectoryListing`): a folder
+    // selected before then takes it up, or the details would say 0 B.
+    const [sizedFrom, setSizedFrom] = useState(files);
+    if (sizedFrom !== files) {
+        setSizedFrom(files);
+        if (selectedFiles.some((file) => file.kind === 'Directory')) {
+            const listed = new Map(files.filter((file) => file.kind === 'Directory').map((file) => [file.id, file.size]));
+            const resized = withSizes(selectedFiles, listed);
+            if (resized !== selectedFiles) setSelectedFiles(resized);
+        }
+    }
     const selectedPreviewableFile = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory' ? selectedFiles[0] : null;
     // The grid lays its tiles out again whenever a panel beside it comes or
     // goes, so on a wide screen the details panel is the list's alone. The

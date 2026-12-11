@@ -137,18 +137,28 @@ pub async fn get_children_stream(
         Ok(visible) => visible,
         Err(response) => return response,
     };
-    let mut sized = Vec::new();
-    let rows: Vec<Inode> = visible
-        .into_iter()
-        .map(|child| {
-            let (mut row, counted) = shape_for_viewer(&state, &child, uid);
-            if counted {
-                row.size = 0;
-                sized.push(row.id);
-            }
-            row
-        })
-        .collect();
+    // Shaped off the async threads too: 100k clones are not free.
+    let shaping = state.clone();
+    let shaped = tokio::task::spawn_blocking(move || {
+        let mut sized = Vec::new();
+        let rows: Vec<Inode> = visible
+            .into_iter()
+            .map(|child| {
+                let (mut row, counted) = shape_for_viewer(&shaping, &child, uid);
+                if counted {
+                    row.size = 0;
+                    sized.push(row.id);
+                }
+                row
+            })
+            .collect();
+        (rows, sized)
+    })
+    .await;
+    let (rows, sized) = match shaped {
+        Ok(shaped) => shaped,
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
+    };
     let rows = stream::iter(rows).map(|row| Ok::<Event, Infallible>(Event::default().json_data(row).unwrap()));
     let listed = stream::once(async { Ok::<Event, Infallible>(Event::default().event("listed").data("done")) });
     let chunks: Vec<Vec<u64>> = sized.chunks(SIZES_PER_EVENT).map(<[u64]>::to_vec).collect();
