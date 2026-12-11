@@ -124,7 +124,7 @@
   min-width: 0;
 }
 
-/* Only below COMPACT, where it stands in for the page name. */
+/* Only where the list is a drawer (the narrow block below), where it stands in for the page name. */
 .headerSession {
   display: none;
   align-items: center;
@@ -153,28 +153,31 @@
   }
 }
 
+/* Where the list is a drawer (`ChatSessionList`: narrow only, the same `useIsMobile`), the conversation's title stands
+   in for the page name and opens it, and the column's toggle goes. Not on a short screen as well: a phone on its side
+   (844 x 390) keeps the list's column, and a title there opened nothing (chat-sidebar-with-workspace-2026-12-11.md). */
 @media (max-width: 768px) {
   .listToggle {
     display: none;
   }
-}
 
-@media (max-width: 768px), (max-height: 480px) {
   .title {
     display: none;
   }
 
+  .headerSession {
+    display: inline-flex;
+    flex: 0 1 auto;
+  }
+}
+
+@media (max-width: 768px), (max-height: 480px) {
   .guideLabel {
     display: none;
   }
 
   .heading {
     gap: var(--chat-x-space-4);
-  }
-
-  .headerSession {
-    display: inline-flex;
-    flex: 0 1 auto;
   }
 
   /* 8px here against 12px everywhere else put the drawer button 4px left of

@@ -27,7 +27,18 @@
   この変更のファイルではない。
 - ESLint (変えたファイル) は通った。
 
+## 追い: 横向きの電話の札 (同じ日)
+
+- 見出しの題名の札 (`.headerSession`) と、ページ名を隠す `.title` を、`(max-width: 768px), (max-height: 480px)` の段から
+  `(max-width: 768px)` の段へ移した。一覧が引き出しになる条件 (`ChatSessionList` の `useIsMobile`、幅だけ) と同じになり、
+  札が出ているときは必ず引き出しを開く。横向きの電話 (844×390 など) では札の代わりにページ名が出て、一覧は列
+  (作業の場が開いていれば見出しの左の切り替え) で出る。前は札を押しても何も起きなかった。
+- 短い画面で詰める残り (「できること」の文字を隠す・隙間・余白) は前の段のまま。
+- 番人: `chatPiecesGuard.test.ts` で、札を出す `@media` が `(max-width: 768px)` の 1 つだけであること。
+- 確かめたこと: `src/chat` と `breakpoints`・`important`・`styleConventions` の vitest。`simulationHtml.test.ts` の 1 件は
+  ほかの作業で `apps/backend-rs/chat/harness/src/simulation.rs` が動いている途中のもの、`chatMarkdown.test.tsx` の 1 件は
+  負荷で時間切れ (単独では通る)。ESLint は通った。
+
 ## 残り
 
-- 実画面での確かめ (plan の 6) は利用者の目で。
-- 横向きの電話で題名の札が何もしない件は直していない (research の「ついで」)。
+- 実画面での確かめ (plan の 6) は利用者の目で。横向きの電話で札が出ず、ページ名と一覧の列が出ることも見る。

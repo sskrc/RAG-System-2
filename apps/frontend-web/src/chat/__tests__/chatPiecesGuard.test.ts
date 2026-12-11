@@ -142,6 +142,11 @@ describe('their sheets', () => {
     it('put the list\'s column away beside a work area only on the desktop: below COMPACT the toggle goes and the list is the drawer again', () => {
         const header = cssWithoutComments('ChatHeader.module.css');
         expect(header).toMatch(/@media \(max-width: 768px\) \{\s*\.listToggle \{\s*display: none;/);
+        // The title that opens the drawer shows where the list is one, narrow only: on a short screen (a phone on its
+        // side) the list is a column, and the title there opened nothing.
+        const blocks = [...header.matchAll(/@media ([^{]+)\{([\s\S]*?)\n\}/g)].map((match) => ({ query: match[1].trim(), body: match[2] }));
+        const showing = blocks.filter((block) => /\.headerSession \{\s*display: inline-flex;/.test(block.body)).map((block) => block.query);
+        expect(showing).toEqual(['(max-width: 768px)']);
         const list = cssWithoutComments('ChatSessionList.module.css');
         expect(list).toMatch(/^\.sessions\.sessionsCollapsed \{\s*display: none;/m);
         expect(list).toMatch(/@media \(max-width: 768px\) \{[^@]*\.sessions\.sessionsCollapsed \{\s*display: flex;/);
