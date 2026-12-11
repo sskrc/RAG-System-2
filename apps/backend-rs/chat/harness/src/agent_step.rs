@@ -423,7 +423,7 @@ impl<'a> AgentLoop<'a> {
                 &call,
                 messages,
                 tools_offered.then(|| self.tools.schema().to_vec()),
-                &self.hosts.drafted(),
+                &self.tools.drafted(),
                 true,
                 events,
                 Some(step),

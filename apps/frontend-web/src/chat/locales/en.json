@@ -53,7 +53,7 @@
         },
         "toolDraft": {
             "writingTo": "Writing to {{path}}…",
-            "preparing": "Preparing to write…",
+            "preparing": "Writing the call…",
             "lines": "{{count}} line",
             "lines_plural": "{{count}} lines"
         },

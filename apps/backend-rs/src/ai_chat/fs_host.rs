@@ -176,11 +176,6 @@ impl FileTool {
             // by them. The tools that edit text stand for each other.
             target_args: if facts.tracked { TARGET_ARGS.iter().map(|key| key.to_string()).collect() } else { Vec::new() },
             family: (facts.role == Role::EditsText).then(|| "content".to_string()),
-            // The tools that write a file's text into their arguments say so: the
-            // screen is then shown the call as it is written (`tool_draft`), and an
-            // API that holds a call's arguments back is asked to stream them. The
-            // chat server names none of an app's tools; left unsaid, there is no draft.
-            drafts: facts.role == Role::EditsText,
             sources: facts.sources,
             ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
         }

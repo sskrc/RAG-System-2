@@ -434,9 +434,7 @@ impl HostTools for FakeFiles {
             .iter()
             .map(|spec| {
                 let changes = spec.class.asks_first();
-                // A tool that writes a file's text says so, as an app of the files would.
-                let drafts = spec.class == ToolClass::EditText;
-                HostToolSpec { reads: !changes, approval: if changes { HostApproval::Always } else { HostApproval::None }, preview: changes, drafts, up_front: true, ..HostToolSpec::new(spec.name, "d", json!({"type": "object", "properties": {}})) }
+                HostToolSpec { reads: !changes, approval: if changes { HostApproval::Always } else { HostApproval::None }, preview: changes, up_front: true, ..HostToolSpec::new(spec.name, "d", json!({"type": "object", "properties": {}})) }
             })
             .collect()
     }

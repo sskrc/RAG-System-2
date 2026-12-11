@@ -97,6 +97,18 @@ impl ToolSet {
         self.loaded.iter().map(|def| def.name.clone()).collect()
     }
 
+    /// The tools whose calls the screen is shown while the model writes them
+    /// (`tool_draft`): every one offered, loaded or not (a call by name loads
+    /// it). A card that comes only when the call is whole left the user
+    /// looking at nothing while a long call (a design's HTML, a file's text,
+    /// code) was written; the draft says which tool and how many lines so far
+    /// (Issue #32, chat-tool-drafts-all-2026-12-11.md). An API that holds a
+    /// call's arguments back until they are whole (Anthropic's) is asked to
+    /// stream them for these.
+    pub fn drafted(&self) -> Drafted {
+        Drafted::of(self.loaded.iter().chain(&self.deferred).map(|def| def.name.clone()))
+    }
+
     /// The tools not loaded, as the system prompt names them: one line each,
     /// with how to load them. Empty when none is left.
     pub fn index_lines(&self) -> String {

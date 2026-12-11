@@ -282,8 +282,8 @@ export const waitingLabel = (
 };
 
 /**
- * A file the model is writing (`tool_draft`): its card grows with the lines
- * so far, one card per call of the step.
+ * A call the model is still writing, of any tool (`tool_draft`): its card
+ * grows with the lines so far, one card per call of the step.
  */
 export const withToolDraft = (message: Message, event: EventOf<'tool_draft'>): Message => {
     const { index, tool, step } = event;

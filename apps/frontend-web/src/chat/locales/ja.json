@@ -53,7 +53,7 @@
         },
         "toolDraft": {
             "writingTo": "{{path}} に書いています…",
-            "preparing": "書き込みを準備しています…",
+            "preparing": "呼び出しを書いています…",
             "lines": "{{count}} 行",
             "lines_plural": "{{count}} 行"
         },

@@ -775,7 +775,11 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     );
 };
 
-/** A file the model is still writing: where, and how many lines so far. */
+/**
+ * A call the model is still writing, of any tool: which tool, the file it
+ * writes when it names one, and how many lines so far once there are any
+ * (Issue #32, chat-tool-drafts-all-2026-12-11.md).
+ */
 const ToolDraftLine: React.FC<{ trace: ToolTraceItem; name: string }> = ({ trace, name }) => {
     const { t } = useTranslation();
     const draft = trace.draft;
@@ -787,7 +791,7 @@ const ToolDraftLine: React.FC<{ trace: ToolTraceItem; name: string }> = ({ trace
             <span className={`${controls.ellipsis} ${styles.lineDetail}`}>
                 {draft.target ? t('chat.toolDraft.writingTo', { path: draft.target }) : t('chat.toolDraft.preparing')}
             </span>
-            <span className={styles.lineEnd}>{t('chat.toolDraft.lines', { count: draft.lines })}</span>
+            {draft.lines > 0 && <span className={styles.lineEnd}>{t('chat.toolDraft.lines', { count: draft.lines })}</span>}
         </div>
     );
 };

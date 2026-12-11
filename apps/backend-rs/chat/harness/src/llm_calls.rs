@@ -1332,21 +1332,23 @@ mod router_tests {
         }
     }
 
-    /// The tools a turn's apps say write a file's text are the ones it drafts
-    /// (`HostToolSpec::drafts`): the chat names none of them itself.
+    /// Every tool a turn offers is drafted, loaded or not: the screen shows a
+    /// call while it is written, whatever the tool (Issue #32,
+    /// chat-tool-drafts-all-2026-12-11.md).
     #[test]
-    fn the_apps_say_which_of_their_tools_are_drafted() {
-        let hosts = crate::testing::files_hosts();
-        let drafted = hosts.drafted();
-        for (tool, said) in [("write_file", true), ("edit_file_replace", true), ("edit_file_lines", true), ("read_file", false), ("delete_file", false)] {
-            assert_eq!(drafted.contains(tool), said, "{tool}");
+    fn every_tool_offered_is_drafted() {
+        let set = ToolSet::from_offered(
+            ["tool_search", "write_file", "read_file", "design_create"]
+                .into_iter()
+                .map(|name| ToolDef { name: name.into(), description: "d".into(), parameters: json!({"type": "object"}), up_front: name == "write_file", loads_with: Vec::new() })
+                .collect(),
+            ToolIndex::default(),
+        );
+        assert!(set.deferred.iter().any(|def| def.name == "design_create"), "one is not loaded yet");
+        let drafted = set.drafted();
+        for tool in ["tool_search", "write_file", "read_file", "design_create"] {
+            assert!(drafted.contains(tool), "{tool}");
         }
-        assert_eq!(HostToolSet::default().drafted(), Drafted::default(), "no app, no drafts");
-        // On the wire, a tool says it only when it drafts.
-        let spec: HostToolSpec = serde_json::from_value(json!({"name": "put_note", "description": "d", "input_schema": {"type": "object"}, "drafts": true})).unwrap();
-        assert!(spec.drafts);
-        let plain: HostToolSpec = serde_json::from_value(json!({"name": "find_note", "description": "d", "input_schema": {"type": "object"}})).unwrap();
-        assert!(!plain.drafts && serde_json::to_value(&plain).unwrap().get("drafts").is_none());
-        assert_eq!(serde_json::to_value(&spec).unwrap()["drafts"], true);
+        assert!(!drafted.contains("not_offered"));
     }
 }
