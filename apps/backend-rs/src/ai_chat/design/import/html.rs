@@ -192,20 +192,11 @@ fn common_run(block: &Block) -> RunProps {
     }
 }
 
-/// HTML's escape of words.
+/// HTML's escape of words (the server's one escape, AR-30), without the
+/// control characters a slide's text may carry.
 fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            ch if ch.is_control() && ch != '\t' => {}
-            ch => out.push(ch),
-        }
-    }
-    out
+    let kept: String = text.chars().filter(|ch| !ch.is_control() || *ch == '\t').collect();
+    crate::common::encoding::escape_html(&kept)
 }
 
 /// A CSS string of `text`: every character written as its code, so nothing ends the string.
