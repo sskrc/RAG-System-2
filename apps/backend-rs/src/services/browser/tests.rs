@@ -14,6 +14,20 @@ fn chromium() -> Option<PathBuf> {
 
 const LIMITS: Limits = Limits { idle: Duration::from_secs(600), max_running: 2, memory_mb: 2048 };
 
+/// The number of the element of `role` named `name` in a page read.
+fn number_of(page: &outline::Page, role: &str, name: &str) -> u64 {
+    outline::nodes(&page.tree)
+        .into_iter()
+        .find(|node| node.role == role && node.name == name)
+        .and_then(|node| node.number)
+        .unwrap_or_else(|| panic!("{role} \"{name}\" with a number: {:#?}", shown(page)))
+}
+
+/// The lines of a page read, as the model reads them.
+fn shown(page: &outline::Page) -> Vec<String> {
+    outline::lines(&page.tree).iter().map(outline::Line::shown).collect()
+}
+
 /// A server of the test's pages: what each path answers, and how many requests came.
 async fn site() -> (String, Arc<AtomicUsize>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -81,6 +95,72 @@ setTimeout(() => { const late = document.createElement('p'); late.id = 'late'; l
 <button style="position:fixed;right:0;bottom:0;width:100px;height:100px" onclick="document.title='corner'">corner</button>
 <div style="height:3000px"></div>"#
                         .to_string()
+                } else if path.starts_with("/refs") {
+                    r#"<title>refs</title>
+<button id="same">same</button>
+<button id="renamed">before</button>
+<div id="list"><button id="gone">gone</button></div>
+<div id="carousel"><button id="slide" onclick="document.title='slide:' + this.dataset.n" data-n="1">slide</button></div>
+<button id="liar" data-rag-ref="999999">liar</button>"#
+                        .to_string()
+                } else if path.starts_with("/change") {
+                    r#"<title>change</title>
+<label><input type="checkbox" id="agree"> 同意する</label>
+<button id="noop">何もしない</button>
+<a id="go" href="/next">次へ</a>"#
+                        .to_string()
+                } else if path.starts_with("/wait") {
+                    r#"<title>wait</title>
+<div style="position:relative"><button id="under" onclick="document.title='under-clicked'">under</button><div id="veil" style="position:absolute;inset:0;background:#fff"></div></div>
+<button id="off" disabled>off</button>
+<button class="twin">a</button><button class="twin">b</button>
+<button id="slow" onclick="setTimeout(() => { const p = document.createElement('p'); p.textContent = 'fetched words'; document.body.appendChild(p); }, 800)">slow</button>
+<script>
+setTimeout(() => { const late = document.createElement('button'); late.id = 'late'; late.textContent = 'late'; late.onclick = () => { document.title = 'late-clicked'; }; document.body.appendChild(late); }, 1000);
+setTimeout(() => document.getElementById('veil').remove(), 500);
+</script>"#
+                        .to_string()
+                } else if path.starts_with("/notices") {
+                    r#"<title>notices</title>
+<button id="ask" onclick="document.title = confirm('消しますか?') ? 'yes' : 'no'">ask</button>
+<button id="twice" onclick="alert('one'); alert('two')">twice</button>
+<input type="file" id="file" multiple>
+<button id="open" onclick="window.open('/next')">open</button>"#
+                        .to_string()
+                } else if path.starts_with("/tree") {
+                    r#"<title>tree</title>
+<h1>見出し</h1>
+<ul><li>一つ目</li><li>二つ目</li></ul>
+<div id="pointer" style="cursor:pointer;width:80px;height:20px">開く</div>
+<div aria-hidden="true"><button>隠れた</button></div>
+<div style="display:none"><button>消えた</button></div>
+<button style="pointer-events:none">押せない</button>
+<label for="mail">メール</label><input id="mail">
+<span id="cap">カード番号</span><input id="card" aria-labelledby="cap">
+<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="ロゴ" width="10" height="10">
+<table><tr><th>名前</th><th>値</th></tr><tr><td>りんご</td><td>1</td></tr></table>
+<script>document.getElementById('pointer').addEventListener('click', () => { document.title = 'opened'; });</script>"#
+                        .to_string()
+                } else if path.starts_with("/kinds") {
+                    r#"<title>kinds</title>
+<button id="b" ondblclick="document.title = 'dbl'" oncontextmenu="document.title = 'ctx'; return false" onclick="if (event.shiftKey) document.title = 'shift'">b</button>
+<input id="t" onkeydown="window.keys = (window.keys || 0) + 1">
+<select id="many" multiple><option value="a">A</option><option value="b">B</option><option value="c">C</option></select>
+<select id="one"><option>X</option><option>Y</option></select>"#
+                        .to_string()
+                } else if path.starts_with("/upload") {
+                    r#"<title>upload</title>
+<input type="file" id="one" onchange="document.title = [...this.files].map((f) => f.name + ':' + f.size).join(',')">
+<input type="file" id="many" multiple onchange="document.title = [...this.files].map((f) => f.name + ':' + f.size).join(',')">"#
+                        .to_string()
+                } else if path.starts_with("/fill") {
+                    r#"<title>fill</title>
+<label>名前 <input id="name"></label>
+<label><input type="checkbox" id="agree"> 同意する</label>
+<label><input type="radio" name="r" id="r1" checked> 一</label>
+<label><input type="radio" name="r" id="r2"> 二</label>
+<select id="color" aria-label="色"><option>赤</option><option>青</option></select>"#
+                        .to_string()
                 } else if path.starts_with("/width") {
                     "<meta name=\"viewport\" content=\"width=device-width\"><title>w</title><script>document.title = 'w' + innerWidth + (matchMedia('(pointer: coarse)').matches ? 'touch' : '')</script>".to_string()
                 } else {
@@ -92,7 +172,8 @@ setTimeout(() => { const late = document.createElement('p'); late.id = 'late'; l
 <div style="height:3000px"></div>"#
                         .to_string()
                 };
-                let answer = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let status = if path.starts_with("/gone") { "404 Not Found" } else { "200 OK" };
+                let answer = format!("HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                 let _ = stream.write_all(answer.as_bytes()).await;
             });
         }
@@ -119,17 +200,15 @@ async fn a_page_is_opened_read_clicked_typed_into_and_previewed_offline() {
     let page = tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
     assert_eq!((page["title"].as_str(), page["timedOut"].as_bool()), (Some("Start"), Some(false)), "{page}");
 
-    let snapshot = tab.snapshot(5000, 50).await.unwrap();
-    let elements = snapshot["elements"].as_array().unwrap();
-    let next = elements.iter().find(|element| element["text"] == "次へ").expect("the link is listed");
-    let input = elements.iter().find(|element| element["placeholder"] == "search").expect("the field is listed");
+    let read = tab.snapshot().await.unwrap();
+    let next = number_of(&read, "link", "次へ");
 
-    let clicked = tab.click(&json!({"ref": next["ref"]})).await.unwrap();
+    let clicked = tab.click(&json!({"ref": next})).await.unwrap();
     assert_eq!(clicked["page"]["title"], "Next", "the click navigated and waited for the page: {clicked}");
 
     tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
-    tab.snapshot(5000, 50).await.unwrap();
-    let typed = tab.type_text(&json!({"ref": input["ref"]}), "日本語 & <x>", true).await.unwrap();
+    let input = number_of(&tab.snapshot().await.unwrap(), "textbox", "search");
+    let typed = tab.type_text(&json!({"ref": input}), "日本語 & <x>", true).await.unwrap();
     assert_eq!(typed["submitted"], true);
     assert!(typed["page"]["title"].as_str().unwrap().starts_with("Form q="), "Enter submitted the form: {typed}");
 
@@ -143,7 +222,7 @@ async fn a_page_is_opened_read_clicked_typed_into_and_previewed_offline() {
     tab.input(LiveInput::Compose { text: "にほん".to_string(), cursor: None }).await.unwrap();
     let field = |tab: &Arc<Tab>| {
         let tab = tab.clone();
-        async move { tab.snapshot(100, 50).await.unwrap()["elements"].as_array().unwrap().iter().find(|element| element["placeholder"] == "search").and_then(|element| element["value"].as_str().map(str::to_string)) }
+        async move { outline::nodes(&tab.snapshot().await.unwrap().tree).into_iter().find(|node| node.name == "search").and_then(|node| node.value.clone()) }
     };
     assert_eq!(field(&tab).await.as_deref(), Some("にほん"), "the composition shows in the page");
     tab.input(LiveInput::Text { text: "日本".to_string() }).await.unwrap();
@@ -157,9 +236,9 @@ async fn a_page_is_opened_read_clicked_typed_into_and_previewed_offline() {
     assert!(matches!(refused, TabError::Refused(_)), "{refused:?}");
 
     // A dialog is closed, and the model is told what it said.
-    tab.snapshot(5000, 50).await.unwrap();
-    let alert = tab.click(&json!({"selector": "#alert"})).await.unwrap();
-    assert!(alert["page"]["dialog"].as_str().unwrap_or_default().contains("hello"), "{alert}");
+    tab.snapshot().await.unwrap();
+    tab.click(&json!({"selector": "#alert"})).await.unwrap();
+    assert_eq!(tab.take_notices(), [tab::Notice::Dialog { kind: "alert".into(), message: "hello".into(), accepted: true }]);
 
     let (png, width, height) = tab.screenshot().await.unwrap();
     assert!(png.starts_with(b"\x89PNG"), "a PNG");
@@ -179,7 +258,7 @@ async fn a_page_is_opened_read_clicked_typed_into_and_previewed_offline() {
     assert_eq!(pixels.load(Ordering::SeqCst), before, "the preview's requests did not get out (an image, fetch, a socket, a new window, a navigation, a form)");
     // The next navigation opens the network again.
     tab.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap();
-    assert_eq!(tab.page()["title"], "Next");
+    assert_eq!(tab.page_state()["title"], "Next");
 
     browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
@@ -206,16 +285,17 @@ async fn keys_choices_hover_drag_history_and_waiting() {
     assert_eq!(gone["found"], true, "what is not there is gone at once");
     // A key on the page, and keys in a field.
     tab.press(None, "Escape").await.unwrap();
-    assert_eq!(tab.page()["title"], "escaped");
+    assert_eq!(tab.page_state()["title"], "escaped");
     tab.press(Some(&json!({"selector": "#field"})), "Control+A").await.unwrap();
     tab.press(None, "Backspace").await.unwrap();
     tab.press(None, "x").await.unwrap();
-    let field = tab.snapshot(1000, 50).await.unwrap()["elements"].as_array().unwrap().iter().find(|element| element["tag"] == "input").cloned().unwrap();
-    assert_eq!(field["value"], "x", "select all, delete, type: {field}");
+    let read = tab.snapshot().await.unwrap();
+    let field = outline::nodes(&read.tree).into_iter().find(|node| node.role == "textbox").cloned().unwrap();
+    assert_eq!(field.value.as_deref(), Some("x"), "select all, delete, type: {field:?}");
     // A choice by its label.
-    let picked = tab.select(&json!({"selector": "#pick"}), None, Some("Banana")).await.unwrap();
+    let picked = tab.select(&json!({"selector": "#pick"}), &[], &["Banana"]).await.unwrap();
     assert_eq!((picked["value"].as_str(), picked["page"]["title"].as_str()), (Some("b"), Some("picked:b")), "{picked}");
-    assert!(matches!(tab.select(&json!({"selector": "#field"}), Some("a"), None).await, Err(TabError::Refused(_))), "only a <select>");
+    assert!(matches!(tab.select(&json!({"selector": "#field"}), &["a"], &[]).await, Err(TabError::Refused(_))), "only a <select>");
     // The mouse over a menu.
     tab.hover(&json!({"selector": "#menu"})).await.unwrap();
     assert_eq!(tab.fresh_page().await["title"], "hovered");
@@ -246,41 +326,331 @@ async fn frames_shadow_roots_states_and_reading_on() {
     let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
     tab.navigate(&format!("{base}/frames?other={other}"), Duration::from_secs(20)).await.unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let first = tab.snapshot_from(2000, 300, 0, 0).await.unwrap();
-    let elements = first["elements"].as_array().unwrap().clone();
-    let checkbox = elements.iter().find(|element| element["type"] == "checkbox").expect("the checkbox").clone();
-    assert_eq!(checkbox["role"], "checkbox");
-    assert_eq!(checkbox["states"], json!(["checked"]), "{checkbox}");
-    assert_eq!(checkbox["text"], "同意する", "its label: {checkbox}");
-    let framed = elements.iter().find(|element| element["text"] == "in frame").expect("the frame's button").clone();
-    assert!(framed.get("frame").is_some(), "{framed}");
-    let shadowed = elements.iter().find(|element| element["text"] == "in shadow").expect("the shadow root's button").clone();
-    assert_eq!(shadowed["shadow"], true);
-    assert!(first["text"].as_str().unwrap().contains("frame words"), "the frame's words");
-    assert!(first["foreignFrames"].as_array().unwrap().iter().any(|frame| frame.as_str().unwrap_or_default().starts_with(&other)), "{}", first["foreignFrames"]);
-    let total = first["totalElements"].as_u64().unwrap();
-    assert!(total > 150 && first["moreElements"].as_u64().unwrap() == 0, "{total}");
-    let part = tab.snapshot_from(2000, 40, 0, 0).await.unwrap();
-    assert_eq!(part["moreElements"].as_u64().unwrap(), total - 40, "a part of them, and how many are left");
+    let read = tab.snapshot().await.unwrap();
+    let lines = shown(&read);
+    assert!(lines.iter().any(|line| line.trim_start() == format!("- checkbox \"同意する\" [checked] [ref=e{}]", number_of(&read, "checkbox", "同意する"))), "its label and state: {lines:#?}");
+    let framed = number_of(&read, "button", "in frame");
+    let shadowed = number_of(&read, "button", "in shadow");
+    let frame_at = lines.iter().position(|line| line.trim_start().starts_with("- iframe")).expect("the frame's node");
+    assert!(lines[frame_at + 1..].iter().any(|line| line.contains("frame words")), "the frame's words are under it: {lines:#?}");
+    assert!(read.foreign_frames.iter().any(|frame| frame.starts_with(&other)), "{:?}", read.foreign_frames);
+    assert!(outline::numbered_count(&read.tree) > 150);
     // Clicks into the frame and into the shadow root.
-    let clicked = tab.click(&json!({"ref": framed["ref"]})).await.unwrap();
+    let clicked = tab.click(&json!({"ref": framed})).await.unwrap();
     assert_eq!(clicked["page"]["title"], "from-frame", "{clicked}");
-    let clicked = tab.click(&json!({"ref": shadowed["ref"]})).await.unwrap();
+    let clicked = tab.click(&json!({"ref": shadowed})).await.unwrap();
     assert_eq!(clicked["page"]["title"], "from-shadow", "{clicked}");
-    // Reading on keeps the numbers: an element of the second part is the one it was.
-    let second = tab.snapshot_from(2000, 40, 0, 40).await.unwrap();
-    let later = second["elements"].as_array().unwrap()[0].clone();
-    assert_eq!(later["ref"].as_u64().unwrap(), 41, "{later}");
-    let last = tab.snapshot_from(2000, 200, 0, 40).await.unwrap();
-    let b149 = last["elements"].as_array().unwrap().iter().find(|element| element["text"] == "b149").expect("the last button").clone();
-    let clicked = tab.click(&json!({"ref": b149["ref"]})).await.unwrap();
+    let b149 = number_of(&read, "button", "b149");
+    let clicked = tab.click(&json!({"ref": b149})).await.unwrap();
     assert_eq!(clicked["page"]["title"], "b149");
-    // The words read on from where the last part ended.
-    let words = tab.snapshot_from(10, 1, 0, 0).await.unwrap();
-    assert_eq!(words["truncated"], true);
-    let on = tab.snapshot_from(10, 1, 10, 0).await.unwrap();
-    assert_eq!(on["textOffset"], 10);
-    assert_ne!(words["text"], on["text"]);
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+/// K1: a number stays on its element for the tab's life, and is never given to another: an
+/// element changed, gone, copied, or of a page left is not clicked by a number read before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_number_stays_on_its_element_and_is_never_another_ones() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/refs"), Duration::from_secs(20)).await.unwrap();
+    let first = tab.snapshot().await.unwrap();
+    let (same, renamed, gone, slide) = (number_of(&first, "button", "same"), number_of(&first, "button", "before"), number_of(&first, "button", "gone"), number_of(&first, "button", "slide"));
+    let liar = number_of(&first, "button", "liar");
+    assert_ne!(liar, 999_999, "a number the page wrote itself is taken off");
+    tab.evaluate_expression(
+        "document.getElementById('renamed').textContent = 'after'; document.getElementById('gone').remove();          const added = document.createElement('button'); added.textContent = 'added'; document.body.appendChild(added);          const copy = document.getElementById('slide').cloneNode(true); copy.dataset.n = '2'; document.getElementById('carousel').appendChild(copy); 'ok'",
+    )
+    .await
+    .unwrap();
+    let second = tab.snapshot().await.unwrap();
+    assert_eq!(number_of(&second, "button", "same"), same, "an element that did not change keeps its number");
+    let after = number_of(&second, "button", "after");
+    assert_ne!(after, renamed, "a new name, a new number");
+    let added = number_of(&second, "button", "added");
+    assert!(added > [same, renamed, gone, slide, liar].into_iter().max().unwrap(), "{added}");
+    assert!(matches!(tab.click(&json!({"ref": gone})).await, Err(TabError::Refused(_))), "a number whose element is gone");
+    assert!(matches!(tab.click(&json!({"ref": renamed})).await, Err(TabError::Refused(_))), "a number given up when the name changed");
+    // The page copied the numbered element: both are numbered anew, and the old number presses neither.
+    let slides: Vec<u64> = outline::nodes(&second.tree).into_iter().filter(|node| node.name == "slide").filter_map(|node| node.number).collect();
+    assert_eq!(slides.len(), 2, "{:#?}", shown(&second));
+    assert!(slides[0] != slides[1] && !slides.contains(&slide), "{slides:?} {slide}");
+    assert!(matches!(tab.click(&json!({"ref": slide})).await, Err(TabError::Refused(_))));
+    assert_eq!(tab.fresh_page().await["title"], "refs", "nothing was pressed");
+    let pressed = tab.click(&json!({"ref": slides[1]})).await.unwrap();
+    assert_eq!(pressed["page"]["title"], "slide:2", "{pressed}");
+    // The same page opened again: its elements are numbered anew, and a number of the page left presses nothing.
+    tab.navigate(&format!("{base}/refs"), Duration::from_secs(20)).await.unwrap();
+    assert!(matches!(tab.click(&json!({"ref": same})).await, Err(TabError::Refused(_))), "not read yet");
+    let third = tab.snapshot().await.unwrap();
+    assert!(number_of(&third, "button", "same") > added);
+    assert!(matches!(tab.click(&json!({"ref": same})).await, Err(TabError::Refused(_))), "a number of the page left");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+/// K2: the tree has what a page lets one click without saying so (a `cursor:pointer` div), not
+/// what is hidden or cannot take the mouse, the words of headings and lists in their places, and
+/// the roles and names the browser's own accessibility tree has.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tree_has_what_can_be_clicked_and_the_browsers_roles_and_names() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/tree"), Duration::from_secs(20)).await.unwrap();
+    let read = tab.snapshot().await.unwrap();
+    let lines = shown(&read);
+    let opener = number_of(&read, "generic", "開く");
+    assert!(lines.iter().any(|line| line.trim_start() == format!("- generic \"開く\" [ref=e{opener}] [cursor=pointer]")), "{lines:#?}");
+    assert!(lines.contains(&"- heading \"見出し\" [level=1]".to_string()), "{lines:#?}");
+    assert!(lines.iter().any(|line| line.trim_start() == "- listitem: 一つ目"), "{lines:#?}");
+    assert!(!lines.iter().any(|line| line.contains("隠れた") || line.contains("消えた")), "aria-hidden and display:none are left out: {lines:#?}");
+    let unpressable = outline::nodes(&read.tree).into_iter().find(|node| node.name == "押せない").expect("its words are read");
+    assert_eq!(unpressable.number, None, "pointer-events:none takes no click");
+    let clicked = tab.click(&json!({"ref": opener})).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "opened", "{clicked}");
+    // The roles and names, against the browser's own accessibility tree.
+    for selector in ["#mail", "#card", "img", "h1", "th", "td", "button[style]"] {
+        let (role, name) = tab.accessible_for_test(selector).await;
+        let role = if role == "image" { "img".to_string() } else { role };
+        assert!(
+            outline::nodes(&read.tree).into_iter().any(|node| node.role == role && node.name == name),
+            "{selector}: the browser says {role} \"{name}\": {lines:#?}"
+        );
+    }
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+/// K3: what an action changed is told against the page read before it, in the same document;
+/// a page moved to has nothing before it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_action_is_told_against_the_page_read_before_it() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/change"), Duration::from_secs(20)).await.unwrap();
+    let (before, read) = tab.changes().await.unwrap();
+    assert!(before.is_none(), "nothing was read in this document before");
+    let agree = number_of(&read, "checkbox", "同意する");
+    tab.click(&json!({"ref": agree})).await.unwrap();
+    let (before, after) = tab.changes().await.unwrap();
+    let changed = outline::diff(&before.expect("read before, in this document").tree, &after.tree);
+    assert!(changed.iter().any(|line| line.starts_with('+') && line.contains(&format!("[checked] [ref=e{agree}]"))), "{changed:#?}");
+    tab.click(&json!({"selector": "#noop"})).await.unwrap();
+    let (before, after) = tab.changes().await.unwrap();
+    let changed = outline::diff(&before.unwrap().tree, &after.tree);
+    assert!(changed.is_empty(), "a button that does nothing changes nothing: {changed:#?}");
+    tab.click(&json!({"selector": "#go"})).await.unwrap();
+    let (before, after) = tab.changes().await.unwrap();
+    assert!(before.is_none(), "another document");
+    assert!(shown(&after).iter().any(|line| line.contains("arrived")), "{:#?}", shown(&after));
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+/// K6, K7: an action waits for its element to come, be uncovered and enabled (five seconds at
+/// most), presses nothing a selector finds twice, and the page read after has what the action set going.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_action_waits_for_its_element_and_for_the_page_to_settle() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/wait"), Duration::from_secs(20)).await.unwrap();
+    let clicked = tab.click(&json!({"selector": "#under"})).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "under-clicked", "waited for the veil to go: {clicked}");
+    let clicked = tab.click(&json!({"selector": "#late"})).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "late-clicked", "waited for the button to come: {clicked}");
+    let began = std::time::Instant::now();
+    let Err(TabError::Refused(why)) = tab.click(&json!({"selector": "#off"})).await else { panic!("a disabled button is not pressed") };
+    assert!(why.contains("disabled") && why.contains("5 秒") && began.elapsed() >= Duration::from_millis(4_500), "{why} {:?}", began.elapsed());
+    let began = std::time::Instant::now();
+    let Err(TabError::Refused(why)) = tab.click(&json!({"selector": ".twin"})).await else { panic!("two are not pressed") };
+    assert!(why.contains("2 件") && began.elapsed() < Duration::from_secs(2), "{why}");
+    tab.snapshot().await.unwrap();
+    tab.click(&json!({"selector": "#slow"})).await.unwrap();
+    let (before, after) = tab.changes().await.unwrap();
+    let changed = outline::diff(&before.unwrap().tree, &after.tree);
+    assert!(changed.iter().any(|line| line.starts_with('+') && line.contains("fetched words")), "{changed:#?}");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+/// S6: what the page did by itself is kept until a call that reads the page takes it (a look at
+/// the page's address does not): dialogs (each, and whether accepted), a window opened in the page
+/// instead, a file's chooser; and a page of an error says its status.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_page_did_by_itself_is_kept_for_the_call_that_reads_it() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/notices"), Duration::from_secs(20)).await.unwrap();
+    let asked = tab.click(&json!({"selector": "#ask"})).await.unwrap();
+    assert_eq!(asked["page"]["title"], "no", "a confirm is declined: {asked}");
+    tab.click(&json!({"selector": "#twice"})).await.unwrap();
+    assert!(browsers.page_url(1000, "c1").await.is_some());
+    assert_eq!(tab.fresh_page().await["title"], "no");
+    let said = tab.take_notices();
+    assert_eq!(
+        said,
+        [
+            tab::Notice::Dialog { kind: "confirm".into(), message: "消しますか?".into(), accepted: false },
+            tab::Notice::Dialog { kind: "alert".into(), message: "one".into(), accepted: true },
+            tab::Notice::Dialog { kind: "alert".into(), message: "two".into(), accepted: true },
+        ],
+        "each dialog, kept past a look at the page"
+    );
+    assert!(tab.take_notices().is_empty(), "taken once");
+    tab.click(&json!({"selector": "#file"})).await.unwrap();
+    assert_eq!(tab.take_notices(), [tab::Notice::FileChooser { multiple: true }]);
+    assert!(tab.chooser().is_some());
+    tab.click(&json!({"selector": "#open"})).await.unwrap();
+    let mut popup = Vec::new();
+    for _ in 0..50 {
+        popup.extend(tab.take_notices());
+        if !popup.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(popup, [tab::Notice::Popup { url: format!("{base}/next") }]);
+    let gone = tab.navigate(&format!("{base}/gone"), Duration::from_secs(20)).await.unwrap();
+    assert_eq!(gone["status"], 404, "{gone}");
+    assert!(tab.chooser().is_none(), "the chooser was its document's");
+    let fine = tab.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap();
+    assert!(fine.get("status").is_none(), "{fine}");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+/// S8: a double, a right and a Shift click reach the page's handlers; a slow typing presses a
+/// key for each character (and puts in one that no key types, replacing what the field held); a
+/// select of many takes several.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_of_each_kind_keys_one_by_one_and_many_choices() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/kinds"), Duration::from_secs(20)).await.unwrap();
+    let button = json!({"selector": "#b"});
+    let clicked = tab.click_as(&button, tab::Clicks::of(&json!({"clickCount": 2}))).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "dbl", "{clicked}");
+    let clicked = tab.click_as(&button, tab::Clicks::of(&json!({"button": "right"}))).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "ctx", "{clicked}");
+    let clicked = tab.click_as(&button, tab::Clicks::of(&json!({"modifiers": 8}))).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "shift", "{clicked}");
+    tab.type_as(&json!({"selector": "#t"}), "hello", false, true).await.unwrap();
+    let typed = tab.evaluate_expression("window.keys + ':' + document.getElementById('t').value").await.unwrap();
+    assert_eq!(typed["value"], "5:hello", "a key for each character: {typed}");
+    tab.type_as(&json!({"selector": "#t"}), "あ", false, true).await.unwrap();
+    let typed = tab.evaluate_expression("document.getElementById('t').value").await.unwrap();
+    assert_eq!(typed["value"], "あ", "what the field held is replaced: {typed}");
+    tab.select(&json!({"selector": "#many"}), &["a", "c"], &[]).await.unwrap();
+    let chosen = tab.evaluate_expression("[...document.getElementById('many').selectedOptions].map((o) => o.value).join(',')").await.unwrap();
+    assert_eq!(chosen["value"], "a,c", "{chosen}");
+    let refused = tab.select(&json!({"selector": "#one"}), &[], &["X", "Y"]).await;
+    assert!(refused.is_err(), "a select of one takes one: {refused:?}");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+/// S9: the conversation's files are given to the file input whose chooser the page opened (none
+/// without one; one to an input of one), as copies the browser reads, gone with the document.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_conversations_files_are_given_to_the_input_that_asked_for_them() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/upload"), Duration::from_secs(20)).await.unwrap();
+    let sources = homes.join("sources");
+    std::fs::create_dir_all(&sources).unwrap();
+    let (a, b) = (sources.join("a"), sources.join("b"));
+    std::fs::write(&a, "hello").unwrap();
+    std::fs::write(&b, "world!").unwrap();
+    let refused = browsers.upload(1000, "c1", LIMITS, &[("a.txt".into(), a.clone())]).await;
+    assert!(matches!(&refused, Err(BrowserError::Tab(TabError::Refused(words))) if words == tab::NO_CHOOSER), "{refused:?}");
+    tab.click(&json!({"selector": "#one"})).await.unwrap();
+    assert!(tab.chooser().is_some());
+    let two = browsers.upload(1000, "c1", LIMITS, &[("a.txt".into(), a.clone()), ("b.txt".into(), b.clone())]).await;
+    assert!(two.is_err(), "an input of one takes one: {two:?}");
+    let given = browsers.upload(1000, "c1", LIMITS, &[("a.txt".into(), a.clone())]).await.unwrap();
+    assert_eq!(given["page"]["title"], "a.txt:5", "{given}");
+    assert!(tab.chooser().is_none(), "the chooser was answered");
+    tab.click(&json!({"selector": "#many"})).await.unwrap();
+    let given = browsers.upload(1000, "c1", LIMITS, &[("../a.txt".into(), a.clone()), ("a.txt".into(), b.clone())]).await.unwrap();
+    assert_eq!(given["page"]["title"], "a.txt:5,2-a.txt:6", "names made safe, and each its own: {given}");
+    let uploads = homes.join("1000").join("uploads");
+    assert_eq!(std::fs::read_dir(&uploads).unwrap().count(), 3, "a place for each call");
+    tab.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap();
+    assert_eq!(std::fs::read_dir(&uploads).unwrap().count(), 0, "the copies went with the document");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+/// S10: a form's fields are filled each as its kind is: typed into, pressed when not as asked, chosen in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_form_is_filled_field_by_field_as_each_is_filled() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/fill"), Duration::from_secs(20)).await.unwrap();
+    let page = tab.snapshot().await.unwrap();
+    let (name, agree, one, two, color) = (number_of(&page, "textbox", "名前"), number_of(&page, "checkbox", "同意する"), number_of(&page, "radio", "一"), number_of(&page, "radio", "二"), number_of(&page, "combobox", "色"));
+    let filled = tab
+        .fill(&[json!({"ref": name, "value": "太郎"}), json!({"ref": agree, "value": "true"}), json!({"ref": two, "value": "true"}), json!({"ref": color, "value": "青"})])
+        .await
+        .unwrap();
+    assert_eq!(filled["filled"], json!(["typed", "pressed", "pressed", "chosen"]), "{filled}");
+    let now = tab.evaluate_expression("[document.getElementById('name').value, document.getElementById('agree').checked, document.getElementById('r2').checked, document.getElementById('color').value].join(',')").await.unwrap();
+    assert_eq!(now["value"], "太郎,true,true,青", "{now}");
+    let again = tab.fill(&[json!({"ref": agree, "value": "true"}), json!({"ref": one, "value": "false"})]).await.unwrap();
+    assert_eq!(again["filled"], json!(["as_it_was", "as_it_was"]), "a box as asked is not pressed: {again}");
+    let stopped = tab.fill(&[json!({"ref": agree, "value": "false"}), json!({"ref": two, "value": "false"}), json!({"ref": name, "value": "x"})]).await;
+    match stopped {
+        Err(TabError::Refused(words)) => assert!(words.starts_with("2 番目の欄で止まりました (1 個は入力済み)"), "{words}"),
+        other => panic!("a radio button is not pressed off: {other:?}"),
+    }
     browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
 }
@@ -374,14 +744,14 @@ async fn pictures_points_on_them_the_whole_page_and_a_pdf() {
     let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
     tab.input(LiveInput::Viewport { width: 390, height: 700, dpr: 3.0, mobile: true }).await.unwrap();
     tab.navigate(&format!("{base}/shots"), Duration::from_secs(20)).await.unwrap();
-    assert!(tab.click_at(10.0, 10.0).await.is_err(), "no picture to point on yet");
+    assert!(tab.click_at(10.0, 10.0, tab::Clicks::default()).await.is_err(), "no picture to point on yet");
     tab.evaluate_expression("scrollTo(0, 1900)").await.unwrap();
     let (png, width, height) = tab.screenshot_of(true).await.unwrap();
     assert_eq!((width, height), (390, 700), "CSS pixels, not the screen's three");
     let picture = image::load_from_memory(&png).unwrap().to_rgb8();
     assert_eq!(picture.dimensions(), (390, 700));
     assert_eq!(picture.get_pixel(300, 200).0, [0, 200, 0], "what is in view, scrolled");
-    let clicked = tab.click_at(70.0, 70.0).await.unwrap();
+    let clicked = tab.click_at(70.0, 70.0, tab::Clicks::default()).await.unwrap();
     assert_eq!(clicked["page"]["title"], "clicked", "{clicked}");
     // A phone's page without a viewport of its own is zoomed out: the picture is the screen's.
     tab.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap();
@@ -394,17 +764,17 @@ async fn pictures_points_on_them_the_whole_page_and_a_pdf() {
     let (png, width, height) = tab.screenshot_of(true).await.unwrap();
     assert_eq!((width, height), (1536, 768));
     assert_eq!(image::load_from_memory(&png).unwrap().to_rgb8().dimensions(), (1536, 768));
-    let corner = tab.click_at(1497.0, 729.0).await.unwrap();
+    let corner = tab.click_at(1497.0, 729.0, tab::Clicks::default()).await.unwrap();
     assert_eq!(corner["page"]["title"], "corner", "{corner}");
-    assert!(tab.click_at(2000.0, 10.0).await.is_err(), "outside the picture");
+    assert!(tab.click_at(2000.0, 10.0, tab::Clicks::default()).await.is_err(), "outside the picture");
     tab.input(LiveInput::Viewport { width: 1200, height: 800, dpr: 1.0, mobile: false }).await.unwrap();
-    assert!(tab.click_at(10.0, 10.0).await.is_err(), "laid out anew since the picture");
+    assert!(tab.click_at(10.0, 10.0, tab::Clicks::default()).await.is_err(), "laid out anew since the picture");
     // The whole page: down past the view, and no point on it.
     let (png, width, height) = tab.screenshot_full().await.unwrap();
     assert_eq!(width, 1200);
     assert!(height >= 2900, "{height}");
     assert_eq!(image::load_from_memory(&png).unwrap().to_rgb8().dimensions(), (width, height));
-    assert!(tab.click_at(10.0, 10.0).await.is_err(), "a picture of the whole page is not pointed on");
+    assert!(tab.click_at(10.0, 10.0, tab::Clicks::default()).await.is_err(), "a picture of the whole page is not pointed on");
     let pdf = tab.pdf().await.unwrap();
     assert!(pdf.starts_with(b"%PDF"), "a PDF");
     browsers.stop_all().await;
@@ -472,18 +842,18 @@ async fn a_popup_opens_in_the_page_and_the_session_cookies_outlive_a_stop() {
     let (base, _) = site().await;
     let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
     tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
-    tab.snapshot(5000, 50).await.unwrap();
+    tab.snapshot().await.unwrap();
     tab.click(&json!({"selector": "#away"})).await.unwrap();
     let arrived = async {
         for _ in 0..50 {
-            if tab.page()["title"] == "Next" {
+            if tab.page_state()["title"] == "Next" {
                 return true;
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
         false
     };
-    assert!(arrived.await, "the new window's address opened in the page: {}", tab.page());
+    assert!(arrived.await, "the new window's address opened in the page: {}", tab.page_state());
     let pages = browsers.browser(1000, LIMITS).await.unwrap().cdp.call(None, "Target.getTargets", json!({})).await.unwrap();
     let count = pages["targetInfos"].as_array().unwrap().iter().filter(|info| info["type"] == "page").count();
     assert_eq!(count, 1, "the window was closed: {pages}");
@@ -522,7 +892,7 @@ async fn a_crashed_page_and_a_killed_browser_come_back() {
         false
     };
     assert!(crashed.await, "the crash is seen");
-    assert_eq!(tab.snapshot(100, 10).await.unwrap_err(), TabError::Crashed);
+    assert_eq!(tab.snapshot().await.unwrap_err(), TabError::Crashed);
     let again = browsers.tab(1000, "c1", LIMITS).await.unwrap();
     assert!(!Arc::ptr_eq(&tab, &again), "a new page");
     assert_eq!(again.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap()["title"], "Next");
@@ -533,7 +903,7 @@ async fn a_crashed_page_and_a_killed_browser_come_back() {
     // SAFETY: a signal to the browser's own process.
     unsafe { libc::kill(pid as i32, libc::SIGKILL) };
     tokio::time::timeout(Duration::from_secs(10), browser.cdp.closed().cancelled()).await.unwrap();
-    assert_eq!(again.snapshot(100, 10).await.unwrap_err(), TabError::Gone);
+    assert_eq!(again.snapshot().await.unwrap_err(), TabError::Gone);
     drop(browser);
     let back = browsers.tab(1000, "c1", LIMITS).await.unwrap();
     assert_eq!(back.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap()["title"], "Next");

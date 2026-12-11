@@ -24,7 +24,7 @@ Issue #38「Playwright MCPと今のブラウザツールを比較する。改善
 
 | # | 問い | 推す答え | 状態 |
 | --- | --- | --- | --- |
-| D1 | S9 (ファイルを送る) を行うか。行うなら、そのカードを (a) 持ち主のクリックだけ (`owner_only`、「常に許可」なし、無人の予定では動かない) にするか、(b) クリックと同じ「サイトごとに常に許可」にするか | 行う・(a)。会話のファイル (利用者のファイルの写し) を外のサイトへ送る操作で、`browser_evaluate` と同じく持ち出しの口になるため | |
+| D1 | S9 (ファイルを送る) を行うか。行うなら、そのカードを (a) 持ち主のクリックだけ (`owner_only`、「常に許可」なし、無人の予定では動かない) にするか、(b) クリックと同じ「サイトごとに常に許可」にするか | 行う・(a)。会話のファイル (利用者のファイルの写し) を外のサイトへ送る操作で、`browser_evaluate` と同じく持ち出しの口になるため | 行う・(a) (coordinator、2026-12-11) |
 
 ## 決めたこと (この方針の判断)
 
@@ -174,16 +174,18 @@ Issue #38「Playwright MCPと今のブラウザツールを比較する。改善
 
 | 段 | 中身 | 状態 |
 | --- | --- | --- |
-| S1 | 番号を安定させる (K1) | |
-| S2 | snapshot を木にする (K2) | |
-| S3 | 操作の後に差分を返す (K3・K4・K5) | |
-| S4 | 操作の前の待ちと、操作の後の落ち着き (K6・K7) | |
-| S5 | カードに要素の役割と名前・実行の時の照らし (K8) | |
-| S6 | ページの知らせ (ダイアログ・新しいウィンドウ・ファイルの選択・HTTP の状態) | |
-| S7 | snapshot の一部を読む (`query`・`ref_id`) | |
-| S8 | クリックの種類・1 文字ずつの入力・時間の待ち・複数選択 | |
-| S9 | `browser_file_upload` (D1 の後) | |
-| S10 | `browser_fill_form` | |
-| S11 | 文書・dev での通し (目の確認は user-actions へ) | |
+| S1 | 番号を安定させる (K1) | ✅ |
+| S2 | snapshot を木にする (K2) | ✅ |
+| S3 | 操作の後に差分を返す (K3・K4・K5) | ✅ |
+| S4 | 操作の前の待ちと、操作の後の落ち着き (K6・K7) | ✅ |
+| S5 | カードに要素の役割と名前・実行の時の照らし (K8) | ✅ |
+| S6 | ページの知らせ (ダイアログ・新しいウィンドウ・ファイルの選択・HTTP の状態) | ✅ |
+| S7 | snapshot の一部を読む (`query`・`ref_id`) | ✅ |
+| S8 | クリックの種類・1 文字ずつの入力・時間の待ち・複数選択 | ✅ |
+| S9 | `browser_file_upload` (D1 の後) | ✅ |
+| S10 | `browser_fill_form` | ✅ |
+| S11 | 文書・dev での通し (目の確認は user-actions へ) | 文書は ✅ (chat-harness.md・AI_Chat.md)。dev での通しは user-actions へ移す (coordinator) |
+
+結果 (2026-12-11): `cargo test -p fs --lib -- services::browser ai_chat::browser_host` と番人 (`the_rules_guide_the_tools_offered`・`every_tool_is_named_by_a_whole_first_sentence`・`a_click_card_only_approves`) を `RAG_TEST_CHROMIUM` 付きで 56 件通した (本物の Chromium の試験も飛ばさずに走った)。記録は prs の browser-tools-vs-playwright-mcp-2026-12-11.md。
 
 各段で流すもの: `cargo check -p fs --tests`、触ったモジュールの試験 (`cargo test -p fs --lib -- services::browser ai_chat::browser_host`、本物の Chromium の試験は `RAG_TEST_CHROMIUM` を付けて)、規則の行の番人 `the_rules_guide_the_tools_offered` (`fs_host.rs`)。道具の引数や説明を変えた段は、規則が 32 行・1 行 2,000 字に収まることをこの番人で確かめる。

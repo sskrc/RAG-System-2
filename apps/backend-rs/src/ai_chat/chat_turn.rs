@@ -394,12 +394,12 @@ impl OurHost {
         }
         let turn = self.turn.lock().ok().and_then(|turn| turn.clone());
         let row = self.row.lock().ok().and_then(|row| row.clone());
-        // A card of a browser tool is remembered by the host of the page it acts on.
-        let page_host = match (BrowserTool::named(&call.name), self.browser.as_ref().and_then(|link| link.session_id.as_deref())) {
-            (Some(_), Some(session)) => self.state.app.browsers.page_url(self.uid, session).await.as_deref().and_then(super::browser_host::host_of),
+        // A card of a browser tool is remembered by the host of the page it acts on, and says the elements as the page showed them.
+        let page = match (BrowserTool::named(&call.name), self.browser.as_ref().and_then(|link| link.session_id.as_deref())) {
+            (Some(tool), Some(session)) => super::browser_host::page_seen(&self.state, &self.line, self.uid, session, tool, &call.arguments).await,
             _ => None,
         };
-        let host = FsHost::for_turn(&self.state, self.uid, turn.as_ref(), row.as_deref(), self.language, &self.selected_parent_path).with_line(self.line.clone()).with_page_host(page_host);
+        let host = FsHost::for_turn(&self.state, self.uid, turn.as_ref(), row.as_deref(), self.language, &self.selected_parent_path).with_line(self.line.clone()).with_page(page);
         let outcome = host.call(call.clone()).await;
         if let HostToolOutcome::Preview { card, operation_ref } = &outcome {
             let pinned = HostRef { tool: call.name.clone(), call_id: call.call_id.clone(), arguments: call.arguments.clone(), operation_ref: operation_ref.clone() };

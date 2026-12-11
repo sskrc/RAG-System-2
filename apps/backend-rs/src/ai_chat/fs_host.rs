@@ -251,21 +251,22 @@ pub(super) struct FsHost {
     language: Language,
     /// What a tool that names no folder takes (the open folder).
     selected_parent_path: String,
-    /// The host of the conversation's page in the user's browser, when one is open: what a
-    /// card of a browser tool that acts on the page is remembered by (browser-tools-more-2026-11-29.md L6).
-    page_host: Option<String>,
+    /// The conversation's page in the user's browser, when one is open: its host, what a card of a
+    /// browser tool that acts on the page is remembered by (browser-tools-more-2026-11-29.md L6), and
+    /// what it showed of the elements the call names (browser-tools-vs-playwright-mcp-2026-12-11.md K8).
+    page: Option<browser_host::PageSeen>,
 }
 
 impl FsHost {
     /// The app that answers the chat server's calls of a turn: the turn's
     /// message and open folder, and the row the chat server said answers.
     pub(super) fn for_turn(state: &ServerChat, uid: u32, turn: Option<&TurnRecord>, row: Option<&str>, language: Language, selected_parent_path: &str) -> Self {
-        Self { state: state.clone(), uid, row: row.map(str::to_string), line: None, turn: turn.cloned(), language, selected_parent_path: selected_parent_path.to_string(), page_host: None }
+        Self { state: state.clone(), uid, row: row.map(str::to_string), line: None, turn: turn.cloned(), language, selected_parent_path: selected_parent_path.to_string(), page: None }
     }
 
-    /// The same, knowing the host of the conversation's page in the browser.
-    pub(super) fn with_page_host(self, page_host: Option<String>) -> Self {
-        Self { page_host, ..self }
+    /// The same, knowing the conversation's page in the browser.
+    pub(super) fn with_page(self, page: Option<browser_host::PageSeen>) -> Self {
+        Self { page, ..self }
     }
 
     /// The same, with the user's line to the chat server.
@@ -275,7 +276,7 @@ impl FsHost {
 
     /// The app that runs a card after its click: no turn, and no row.
     pub(super) fn for_card(state: &ServerChat, uid: u32) -> Self {
-        Self { state: state.clone(), uid, row: None, line: None, turn: None, language: Default::default(), selected_parent_path: "/".to_string(), page_host: None }
+        Self { state: state.clone(), uid, row: None, line: None, turn: None, language: Default::default(), selected_parent_path: "/".to_string(), page: None }
     }
 
     /// Whether the switch of the tool's row and the policy have taken it out
@@ -1106,7 +1107,7 @@ impl HostTools for FsHost {
             }
             return match (call.phase, tool.asks()) {
                 (HostPhase::Execute, true) if call.operation_ref.is_some() => browser_host::approval_noted(tool),
-                (HostPhase::Preview, true) => browser_host::card_of(tool, &call, self.page_host.as_deref()),
+                (HostPhase::Preview, true) => browser_host::card_of(tool, &call, self.page.as_ref()),
                 _ => HostToolOutcome::failed(format!("{} は、ターンの中で画面のブラウザに頼んで動かします", call.name), false),
             };
         }

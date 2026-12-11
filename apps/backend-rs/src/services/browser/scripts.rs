@@ -24,8 +24,10 @@ pub const WHERE: &str = r#"function () {
 /// What every script that finds an element starts with: the documents of the page
 /// (the top one, the frames of its origin, every open shadow root), each with the offset
 /// of its frame in the viewport (`roots()`), the frames of another origin it cannot read
-/// (`foreign`), and the element a `{ref}` (the number a snapshot gave) or a `{selector}`
-/// names, with its root (`find(arg)`).
+/// (`foreign`), the element a `{ref}` (the number a snapshot gave) or a `{selector}`
+/// names, with its root (`find(arg)`: one element, or why not), and an element's role and
+/// name as the snapshot words them (`roleOf`, `nameOf`): one reckoning, so what a card shows
+/// of an element and what is found when it runs are told alike (browser-tools-vs-playwright-mcp-2026-12-11.md K8).
 macro_rules! documents {
     () => {
         r#"
@@ -49,174 +51,361 @@ macro_rules! documents {
     return out;
   };
   const find = (arg) => {
-    const all = roots();
-    for (const at of all) {
-      let el = null;
-      if (arg.ref !== undefined && arg.ref !== null) el = at.root.querySelector('[data-rag-ref="' + Number(arg.ref) + '"]');
+    const byRef = arg.ref !== undefined && arg.ref !== null;
+    const hits = [];
+    for (const at of roots()) {
+      let found = [];
+      if (byRef) found = at.root.querySelectorAll('[data-rag-ref="' + Number(arg.ref) + '"]');
       else if (arg.selector) {
-        try { el = at.root.querySelector(arg.selector); } catch (e) { return { error: 'invalid selector' }; }
+        try { found = at.root.querySelectorAll(arg.selector); } catch (e) { return { error: 'セレクタの書き方が正しくありません: ' + arg.selector, reason: 'invalid' }; }
       }
-      if (el) return { el, at };
+      for (const el of found) hits.push({ el, at });
     }
-    return { error: 'no such element (take a new browser_snapshot: the numbers change when the page does)' };
+    if (!hits.length) {
+      return byRef
+        ? { error: 'e' + Number(arg.ref) + ' は今のページにありません (ページが変わったか、要素が消えました)。browser_snapshot で番号を取り直してください', reason: 'missing' }
+        : { error: 'セレクタ「' + arg.selector + '」に当たる要素がありません', reason: 'missing' };
+    }
+    if (hits.length > 1) {
+      return byRef
+        ? { error: 'e' + Number(arg.ref) + ' が ' + hits.length + ' 個の要素にあります (ページが要素を写しました)。browser_snapshot で番号を取り直してください', reason: 'ambiguous' }
+        : { error: 'セレクタが ' + hits.length + ' 件に当たりました。browser_snapshot の ref_id で指してください', reason: 'ambiguous' };
+    }
+    return hits[0];
+  };
+  const words = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+  const textOf = (el) => words(typeof el.innerText === 'string' ? el.innerText : el.textContent);
+  const roleOf = (el) => {
+    const explicit = words(el.getAttribute('role')).split(' ')[0].toLowerCase();
+    if (explicit === 'none' || explicit === 'presentation') return 'generic';
+    if (explicit) return explicit;
+    const tag = el.localName, type = (el.getAttribute('type') || 'text').toLowerCase();
+    if (/^h[1-6]$/.test(tag)) return 'heading';
+    switch (tag) {
+      case 'a': case 'area': return el.hasAttribute('href') ? 'link' : 'generic';
+      case 'button': case 'summary': return 'button';
+      case 'select': return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
+      case 'textarea': return 'textbox';
+      case 'input':
+        if (type === 'checkbox' || type === 'radio') return type;
+        if (type === 'range') return 'slider';
+        if (type === 'number') return 'spinbutton';
+        if (['button', 'submit', 'reset', 'image', 'file', 'color'].includes(type)) return 'button';
+        if (type === 'search') return el.list ? 'combobox' : 'searchbox';
+        return el.list ? 'combobox' : 'textbox';
+      case 'ul': case 'ol': case 'menu': return 'list';
+      case 'li': return 'listitem';
+      case 'table': return 'table';
+      case 'tr': return 'row';
+      case 'td': return 'cell';
+      case 'th': return el.getAttribute('scope') === 'row' ? 'rowheader' : 'columnheader';
+      case 'img': return el.getAttribute('alt') === '' ? 'generic' : 'img';
+      case 'svg': return el.getAttribute('aria-label') || el.querySelector(':scope > title') ? 'img' : 'generic';
+      case 'dialog': return 'dialog';
+      case 'nav': return 'navigation';
+      case 'main': return 'main';
+      case 'header': return 'banner';
+      case 'footer': return 'contentinfo';
+      case 'aside': return 'complementary';
+      case 'form': return 'form';
+      case 'p': return 'paragraph';
+      case 'hr': return 'separator';
+      case 'progress': return 'progressbar';
+      case 'fieldset': case 'details': case 'optgroup': return 'group';
+      case 'option': return 'option';
+      case 'article': return 'article';
+      case 'section': return el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') ? 'region' : 'generic';
+      case 'blockquote': return 'blockquote';
+      case 'iframe': case 'frame': return 'iframe';
+    }
+    if (el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable)) return 'textbox';
+    return 'generic';
+  };
+  const FROM_CONTENT = new Set(['button', 'link', 'heading', 'cell', 'gridcell', 'columnheader', 'rowheader', 'option', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'treeitem', 'checkbox', 'radio', 'switch', 'tooltip', 'row', 'generic']);
+  const nameOf = (el, role) => {
+    let text = '';
+    const by = el.getAttribute('aria-labelledby');
+    if (by) {
+      const home = el.getRootNode && el.getRootNode().getElementById ? el.getRootNode() : el.ownerDocument;
+      text = words(by.split(/\s+/).map((id) => { const named = home.getElementById(id); return named ? textOf(named) : ''; }).join(' '));
+    }
+    if (!text) text = words(el.getAttribute('aria-label'));
+    if (!text && el.labels && el.labels.length) text = words(Array.from(el.labels).map(textOf).join(' '));
+    if (!text && el.localName === 'input' && ['button', 'submit', 'reset'].includes(el.type)) text = words(el.value);
+    if (!text && (el.localName === 'img' || el.localName === 'area' || (el.localName === 'input' && el.type === 'image'))) text = words(el.getAttribute('alt'));
+    if (!text && el.localName === 'svg') { const title = el.querySelector(':scope > title'); text = title ? words(title.textContent) : ''; }
+    if (!text && FROM_CONTENT.has(role)) {
+      text = textOf(el);
+      if (!text) { const inner = el.querySelector('[aria-label], img[alt]'); if (inner) text = words(inner.getAttribute('aria-label') || inner.getAttribute('alt')); }
+    }
+    if (!text) text = words(el.getAttribute('title'));
+    if (!text && ['textbox', 'searchbox', 'combobox', 'spinbutton'].includes(role)) text = words(el.getAttribute('placeholder') || el.getAttribute('aria-placeholder'));
+    return text.slice(0, 120);
   };
 "#
     };
 }
 
-/// The text of the page and a numbered list of what can be clicked or typed into, with
-/// each element's role and state (`{maxChars, maxElements, textOffset, elementOffset}`), the
-/// frames of the page's origin and its open shadow roots included. The numbers are given to
-/// every element at the first call (`textOffset` and `elementOffset` 0), and kept by the
-/// calls that read on, so a number one call gave is the same element in the next. What a
-/// password field holds is not read out.
+/// The page as a tree of what it shows (`{firstRef, maxNodes}`): each element its role, name,
+/// states and, for what can be clicked or typed into, a number (`ref`); the text between
+/// (browser-tools-vs-playwright-mcp-2026-12-11.md K1, K2). The frames of the page's origin are
+/// under their `iframe`, an open shadow root in its host's place. What is not shown
+/// (`display:none`, `visibility:hidden`, `aria-hidden`, `inert`) is left out; an element with
+/// no role of its own and no number gives its place to what it holds.
+///
+/// A number stays on its element (`data-rag-ref`, with the role and name it was given for in
+/// `data-rag-sig`) for the tab's life: an element without one, or whose role or name changed,
+/// is given the next from `firstRef`, and `nextRef` says where the next call goes on. A number
+/// is never given twice, so one read before is either its element still or no element at all.
+/// That holds while each number is on one element the tab gave it to: a number found on two
+/// (a page that copied an element) or not the tab's (`firstRef` and above, or none) is taken
+/// off first, and the element given a new one. What a password field holds is not read out.
 pub const SNAPSHOT: &str = concat!(
     "function (arg) {",
     documents!(),
     r#"
-  const maxChars = arg.maxChars, maxElements = arg.maxElements;
-  const textOffset = arg.textOffset || 0, elementOffset = arg.elementOffset || 0;
-  const renumber = !textOffset && !elementOffset;
-  const all = roots();
-  const visible = (el) => {
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 && r.height === 0) return false;
-    const style = el.ownerDocument.defaultView.getComputedStyle(el);
-    return style.visibility !== 'hidden' && style.display !== 'none';
-  };
-  const label = (el) => {
-    let text = el.getAttribute('aria-label') || '';
-    const by = el.getAttribute('aria-labelledby');
-    if (!text && by) text = by.split(/\s+/).map((id) => { const named = el.ownerDocument.getElementById(id); return named ? named.innerText || named.textContent : ''; }).join(' ');
-    if (!text && el.labels && el.labels.length) text = Array.from(el.labels).map((l) => l.innerText).join(' ');
-    text = text || el.innerText || el.value || el.getAttribute('title') || el.getAttribute('alt') || '';
-    return String(text).replace(/\s+/g, ' ').trim().slice(0, 120);
-  };
-  const implicit = (el) => {
-    const tag = el.tagName.toLowerCase(), type = (el.getAttribute('type') || '').toLowerCase();
-    if (tag === 'a') return 'link';
-    if (tag === 'button' || tag === 'summary') return 'button';
-    if (tag === 'select') return el.multiple ? 'listbox' : 'combobox';
-    if (tag === 'textarea') return 'textbox';
-    if (tag === 'input') {
-      if (['checkbox', 'radio', 'range'].includes(type)) return type === 'range' ? 'slider' : type;
-      if (['button', 'submit', 'reset', 'image'].includes(type)) return 'button';
-      return type === 'search' ? 'searchbox' : 'textbox';
+  const firstRef = arg.firstRef, maxNodes = arg.maxNodes;
+  let nextRef = firstRef;
+  const seen = new Map();
+  for (const at of roots()) for (const el of at.root.querySelectorAll('[data-rag-ref]')) {
+    const value = el.getAttribute('data-rag-ref');
+    seen.set(value, (seen.get(value) || []).concat([el]));
+  }
+  for (const [value, els] of seen) {
+    const n = Number(value);
+    if (els.length > 1 || !Number.isInteger(n) || n < 1 || n >= firstRef || String(n) !== value) {
+      for (const el of els) { el.removeAttribute('data-rag-ref'); el.removeAttribute('data-rag-sig'); }
     }
-    if (el.isContentEditable) return 'textbox';
-    return '';
+  }
+  foreign.length = 0;
+  const SKIP = new Set(['script', 'style', 'noscript', 'template', 'head', 'meta', 'link', 'title', 'base']);
+  const WANTED = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [onclick], [contenteditable=""], [contenteditable=true], [tabindex]:not([tabindex="-1"])';
+  const INTERACTIVE = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'combobox', 'textbox', 'searchbox', 'spinbutton', 'slider', 'listbox', 'treeitem', 'gridcell', 'row']);
+  const CHECKS = new Set(['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio']);
+  const VALUED = new Set(['textbox', 'searchbox', 'spinbutton', 'slider', 'combobox']);
+  let count = 0, cut = false;
+  const statesOf = (el, role) => {
+    const out = [];
+    const aria = (name) => el.getAttribute('aria-' + name);
+    if (CHECKS.has(role)) {
+      if (el.indeterminate === true || aria('checked') === 'mixed') out.push('checked=mixed');
+      else if (el.checked === true || aria('checked') === 'true') out.push('checked');
+    }
+    if (aria('selected') === 'true' || (el.localName === 'option' && el.selected)) out.push('selected');
+    if (aria('expanded') === 'true') out.push('expanded');
+    if ((el.matches && el.matches(':disabled')) || aria('disabled') === 'true') out.push('disabled');
+    if (el.required === true || aria('required') === 'true') out.push('required');
+    if (aria('pressed') === 'true') out.push('pressed');
+    else if (aria('pressed') === 'mixed') out.push('pressed=mixed');
+    if (role === 'heading') out.push('level=' + (Number(aria('level')) || Number((el.localName.match(/^h([1-6])$/) || [])[1]) || 2));
+    return out;
   };
-  const wanted = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], [role=option], [role=combobox], [role=textbox], [role=slider], [onclick], [contenteditable=""], [contenteditable=true], [tabindex]:not([tabindex="-1"])';
-  let found = [];
-  if (renumber) {
-    for (const at of all) for (const old of at.root.querySelectorAll('[data-rag-ref]')) old.removeAttribute('data-rag-ref');
-    let n = 0;
-    for (const at of all) {
-      for (const el of at.root.querySelectorAll(wanted)) {
-        if (el.hasAttribute('data-rag-ref') || !visible(el)) continue;
-        n += 1;
-        el.setAttribute('data-rag-ref', String(n));
-        found.push({ el, at, n });
+  // Text runs side by side are one: an inline element that gave up its place leaves its words beside the rest.
+  const merged = (items) => {
+    const out = [];
+    for (const item of items) {
+      if (typeof item === 'string' && typeof out[out.length - 1] === 'string') out[out.length - 1] = (out[out.length - 1] + ' ' + item).slice(0, 2000);
+      else out.push(typeof item === 'string' ? item.slice(0, 2000) : item);
+    }
+    return out;
+  };
+  const walkChildren = (parent, shown, pointer) => {
+    let nodes = parent.shadowRoot ? parent.shadowRoot.childNodes : parent.childNodes;
+    if (parent.localName === 'slot') { const assigned = parent.assignedNodes({ flatten: true }); if (assigned.length) nodes = assigned; }
+    const items = [];
+    for (const child of nodes) {
+      if (count >= maxNodes) { cut = true; break; }
+      if (child.nodeType === 3) {
+        const text = shown ? words(child.data) : '';
+        if (text) { count += 1; items.push(text); }
+      } else if (child.nodeType === 1) {
+        for (const item of walk(child, shown, pointer)) items.push(item);
       }
     }
-  } else {
-    for (const at of all) for (const el of at.root.querySelectorAll('[data-rag-ref]')) found.push({ el, at, n: Number(el.getAttribute('data-rag-ref')) });
-    found.sort((a, b) => a.n - b.n);
-  }
-  const elements = found.slice(elementOffset, elementOffset + maxElements).map(({ el, at, n }) => {
-    const tag = el.tagName.toLowerCase();
-    const role = el.getAttribute('role') || implicit(el);
-    const entry = { ref: n, tag, text: label(el) };
-    if (role && role !== tag) entry.role = role;
-    const type = el.getAttribute('type');
-    if (type) entry.type = type;
-    if (el.href) entry.href = String(el.href);
-    if (el.name) entry.name = String(el.name);
-    if (el.placeholder) entry.placeholder = String(el.placeholder);
-    if ('value' in el && el.value && type !== 'password' && tag !== 'button' && tag !== 'select') entry.value = String(el.value).slice(0, 200);
-    if (tag === 'select' && el.selectedOptions && el.selectedOptions.length) entry.value = Array.from(el.selectedOptions).map((o) => (o.label || o.text).trim()).join(', ').slice(0, 200);
-    const states = [];
-    const aria = (name) => el.getAttribute('aria-' + name);
-    if (el.checked === true || aria('checked') === 'true') states.push('checked');
-    if (aria('selected') === 'true') states.push('selected');
-    if (aria('expanded') === 'true') states.push('expanded');
-    if (aria('expanded') === 'false') states.push('collapsed');
-    if (el.disabled || aria('disabled') === 'true') states.push('disabled');
-    if (el.required || aria('required') === 'true') states.push('required');
-    if (aria('pressed') === 'true') states.push('pressed');
-    if (states.length) entry.states = states;
-    if (at.frame) entry.frame = at.frame;
-    if (at.root.host) entry.shadow = true;
-    return entry;
-  });
-  let text = (document.body && document.body.innerText) || '';
-  for (const at of all) {
-    if (at.frame && at.root.body) text += '\n\n--- frame ' + at.frame + ' ---\n' + at.root.body.innerText;
-  }
-  return {
-    url: location.href,
-    title: document.title,
-    text: text.slice(textOffset, textOffset + maxChars),
-    textOffset,
-    totalChars: text.length,
-    truncated: textOffset + maxChars < text.length,
-    elements,
-    elementOffset,
-    totalElements: found.length,
-    moreElements: Math.max(0, found.length - elementOffset - elements.length),
-    foreignFrames: foreign.slice(0, 10),
+    return merged(items);
   };
+  const walk = (el, shown, parentPointer) => {
+    if (SKIP.has(el.localName) || el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('inert')) return [];
+    const style = el.ownerDocument.defaultView.getComputedStyle(el);
+    if (style.display === 'none') return [];
+    count += 1;
+    const visible = style.visibility === 'visible';
+    const role = roleOf(el);
+    const pointer = style.cursor === 'pointer';
+    let children;
+    if (el.localName === 'iframe' || el.localName === 'frame') {
+      let doc = null;
+      try { doc = el.contentDocument; } catch (e) { doc = null; }
+      const name = words(el.getAttribute('title') || el.getAttribute('name')).slice(0, 120);
+      if (!doc || !doc.documentElement) {
+        const src = el.src || el.getAttribute('src') || '(frame)';
+        foreign.push(src);
+        return visible ? [{ role: 'iframe', name: name || String(src).slice(0, 120), foreign: true }] : [];
+      }
+      const inner = doc.body || doc.documentElement;
+      children = walk(inner, true, false);
+      return visible ? [{ role: 'iframe', name, children }] : children;
+    }
+    if (el.localName === 'select') {
+      children = Array.from(el.options).slice(0, 30).map((option) => {
+        const node = { role: 'option', name: words(option.label || option.text).slice(0, 120) };
+        if (option.selected) node.states = ['selected'];
+        return node;
+      });
+    } else if (el.localName === 'svg' || el.localName === 'textarea' || el.localName === 'input') {
+      children = [];
+    } else {
+      children = walkChildren(el, visible, pointer);
+    }
+    // Not shown itself: what it holds that is shown stands in its place.
+    if (!visible) return children.filter((item) => typeof item !== 'string');
+    const r = el.getBoundingClientRect();
+    // A table's row is a row to read; a grid's (its role said) is one to choose.
+    const acts = INTERACTIVE.has(role) && (role !== 'row' || el.hasAttribute('role'));
+    const wanted = (acts || el.matches(WANTED) || (pointer && !parentPointer))
+      && (r.width > 0 || r.height > 0) && style.pointerEvents !== 'none';
+    const name = role === 'generic' && !wanted ? '' : nameOf(el, role);
+    let ref = null;
+    if (wanted) {
+      const sig = role + '\u0001' + name;
+      const had = el.getAttribute('data-rag-ref');
+      if (had !== null && el.getAttribute('data-rag-sig') === sig) ref = Number(had);
+      else {
+        ref = nextRef;
+        nextRef += 1;
+        el.setAttribute('data-rag-ref', String(ref));
+        el.setAttribute('data-rag-sig', sig);
+      }
+    }
+    if (role === 'generic' && ref === null) return children;
+    const node = { role };
+    if (name) node.name = name;
+    const states = statesOf(el, role);
+    if (states.length) node.states = states;
+    if (ref !== null) node.ref = ref;
+    if (ref !== null && pointer && !parentPointer) node.cursor = 'pointer';
+    if (role === 'link' && el.href) node.url = String(el.href).slice(0, 300);
+    if (VALUED.has(role) && el.localName !== 'select' && 'value' in el && el.value && el.type !== 'password') node.value = String(el.value).slice(0, 200);
+    if (el.type === 'password') node.password = true;
+    if (el.localName === 'select' && el.selectedOptions && el.selectedOptions.length) node.value = Array.from(el.selectedOptions).map((option) => words(option.label || option.text)).join(', ').slice(0, 200);
+    if (children.length === 1 && children[0] === name) children = [];
+    if (children.length) node.children = children;
+    return [node];
+  };
+  const top = document.body || document.documentElement;
+  const tree = top ? walk(top, true, false) : [];
+  return { url: location.href, title: document.title, nextRef, tree, foreignFrames: foreign.slice(0, 10), cut };
 }"#
 );
 
 /// The element `{ref}` or `{selector}` names (in a frame of the page's origin or a shadow
-/// root too), brought into view: where its middle is (CSS pixels of the viewport) and
-/// whether something else is on top of it there (asked of its own document). `{focus: true}`
-/// also focuses it and selects what it holds (for typing); `{focusAny}` focuses whatever it is;
-/// `{noScroll}` leaves the page where it is.
+/// root too), brought into view and looked at over two frames: where its middle is (CSS pixels
+/// of the viewport), its role and name (as the snapshot words them), and whether it can take a
+/// click there now. When it cannot, `reason` says why: `missing`, `ambiguous` (more than one),
+/// `invalid` (a selector that is not one), `hidden`, `moving` (not where it was a frame ago),
+/// `covered` (something else is on top of its middle, asked of its own document), `disabled`,
+/// `notext` (typing into what takes none); the caller waits out the ones that pass
+/// (browser-tools-vs-playwright-mcp-2026-12-11.md K6). `{focus: true}` also focuses it and
+/// selects what it holds (for typing); `{focusAny}` focuses whatever it is; `{noScroll}` leaves
+/// the page where it is; `{lenient}` takes it covered, moving or disabled (a place to drop on).
 pub const LOCATE: &str = concat!(
     "function (arg) {",
     documents!(),
     r#"
   const hit = find(arg);
-  if (hit.error) return { ok: false, error: hit.error };
+  if (hit.error) return { ok: false, error: hit.error, reason: hit.reason };
   const el = hit.el, at = hit.at;
   if (!arg.noScroll) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-  const r = el.getBoundingClientRect();
-  if (r.width === 0 && r.height === 0) return { ok: false, error: 'the element is not shown' };
   const view = el.ownerDocument.defaultView;
-  const lx = Math.min(Math.max(r.left + r.width / 2, 0), view.innerWidth - 1);
-  const ly = Math.min(Math.max(r.top + r.height / 2, 0), view.innerHeight - 1);
-  // The frame may have moved with the scroll: its offset again.
-  let dx = 0, dy = 0;
-  if (at.frame) {
-    const again = roots().find((other) => other.root === at.root || (other.root.contains && other.root.contains(el)));
-    if (again) { dx = again.dx; dy = again.dy; } else { dx = at.dx; dy = at.dy; }
-  }
-  const x = lx + dx, y = ly + dy;
-  const covering = (at.root.elementFromPoint ? at.root : el.ownerDocument).elementFromPoint(lx, ly);
-  const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  const result = { ok: true, x, y, tag: el.tagName.toLowerCase(), text };
-  if (covering && covering !== el && !el.contains(covering) && !covering.contains(el)) {
-    result.coveredBy = covering.tagName.toLowerCase() + (covering.id ? '#' + covering.id : '');
-  }
-  if (el.disabled) result.disabled = true;
-  if (arg.focusAny) el.focus();
-  if (arg.focus) {
-    const editable = el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
-    if (!editable) return { ok: false, error: 'the element takes no text' };
-    el.focus();
-    if (el.select) el.select();
-    else if (el.isContentEditable) {
-      const range = el.ownerDocument.createRange();
-      range.selectNodeContents(el);
-      const selection = view.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
+  const box = () => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+  const first = box();
+  return new Promise((done) => {
+    let looked = false;
+    const look = () => {
+      if (looked) return;
+      looked = true;
+      const role = roleOf(el), name = nameOf(el, role);
+      const seen = { role, name, tag: el.localName, text: name || textOf(el).slice(0, 120) };
+      const fail = (reason, error) => done({ ok: false, reason, error, ...seen });
+      const now = box();
+      const r = el.getBoundingClientRect();
+      if ((r.width === 0 && r.height === 0) || view.getComputedStyle(el).visibility !== 'visible') return fail('hidden', 'the element is not shown');
+      if (!arg.lenient && now.some((value, i) => Math.abs(value - first[i]) > 0.5)) return fail('moving', 'the element is moving');
+      const lx = Math.min(Math.max(r.left + r.width / 2, 0), view.innerWidth - 1);
+      const ly = Math.min(Math.max(r.top + r.height / 2, 0), view.innerHeight - 1);
+      // The frame may have moved with the scroll: its offset again.
+      let dx = 0, dy = 0;
+      if (at.frame) {
+        const again = roots().find((other) => other.root === at.root || (other.root.contains && other.root.contains(el)));
+        if (again) { dx = again.dx; dy = again.dy; } else { dx = at.dx; dy = at.dy; }
+      }
+      const covering = (at.root.elementFromPoint ? at.root : el.ownerDocument).elementFromPoint(lx, ly);
+      if (!arg.lenient && covering && covering !== el && !el.contains(covering) && !covering.contains(el)) {
+        return done({ ok: false, reason: 'covered', coveredBy: covering.localName + (covering.id ? '#' + covering.id : ''), error: 'covered', ...seen });
+      }
+      if (!arg.lenient && ((el.matches && el.matches(':disabled')) || el.getAttribute('aria-disabled') === 'true')) return fail('disabled', 'the element is disabled');
+      const result = { ok: true, x: lx + dx, y: ly + dy, ...seen };
+      // A box that is checked or not says which (a form's fill presses it only when it is not as asked).
+      const checkable = (el.localName === 'input' && (el.type === 'checkbox' || el.type === 'radio')) || ['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio'].includes(role);
+      if (checkable) result.checked = el.checked === true || el.getAttribute('aria-checked') === 'true';
+      if (arg.focusAny) el.focus();
+      if (arg.focus) {
+        const editable = el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
+        if (!editable) return fail('notext', 'the element takes no text');
+        el.focus();
+        if (el.select) el.select();
+        else if (el.isContentEditable) {
+          const range = el.ownerDocument.createRange();
+          range.selectNodeContents(el);
+          const selection = view.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        result.password = el.type === 'password';
+      }
+      done(result);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(look));
+    setTimeout(look, 100);
+  });
+}"#
+);
+
+/// The role and name of the element `{selector}` names (`{role, name}`), as the snapshot words
+/// them, or null when none or more than one is there: what a card says it acts on. Nothing is
+/// pressed, focused or scrolled.
+pub const DESCRIBE: &str = concat!(
+    "function (arg) {",
+    documents!(),
+    r#"
+  const hit = find(arg);
+  if (hit.error) return null;
+  const role = roleOf(hit.el);
+  return { role, name: nameOf(hit.el, role), password: hit.el.type === 'password' };
+}"#
+);
+
+/// Waits until the page's documents (and their open shadow roots) have not changed for
+/// `{quietMs}`, or `{maxMs}` passed: how long it waited. What an action set going (a menu that
+/// opens, an answer fetched) is in the page read after (browser-tools-vs-playwright-mcp-2026-12-11.md K7).
+pub const QUIET: &str = concat!(
+    "function (arg) {",
+    documents!(),
+    r#"
+  return new Promise((done) => {
+    const began = performance.now();
+    let last = began;
+    const observer = new MutationObserver(() => { last = performance.now(); });
+    for (const at of roots()) {
+      try { observer.observe(at.root, { subtree: true, childList: true, attributes: true, characterData: true }); } catch (e) { /* a root gone meanwhile */ }
     }
-    result.password = el.type === 'password';
-  }
-  return result;
+    const look = () => {
+      const now = performance.now();
+      if (now - last >= arg.quietMs || now - began >= arg.maxMs) { observer.disconnect(); done(Math.round(now - began)); }
+      else setTimeout(look, 50);
+    };
+    setTimeout(look, 50);
+  });
 }"#
 );
 
@@ -282,29 +471,37 @@ pub const CARET: &str = r#"function () {
   return { x: x + dx, y: y + dy, h: Math.min(lineHeight, box.height || lineHeight) };
 }"#;
 
-/// Chooses an option of the `<select>` `{ref}` or `{selector}` names by its value or its
-/// label (`{value?, label?}`), as a user's choice would (input and change are fired).
+/// Chooses the options of the `<select>` `{ref}` or `{selector}` names by their values or their
+/// labels (`{values: [...], labels: [...]}`; more than one only where it takes more than one), as a
+/// user's choice would (input and change are fired).
 pub const SELECT: &str = concat!(
     "function (arg) {",
     documents!(),
     r#"
   const hit = find(arg);
-  if (hit.error) return { ok: false, error: hit.error };
+  if (hit.error) return { ok: false, error: hit.error, reason: hit.reason };
   const el = hit.el;
   if (el.tagName !== 'SELECT') return { ok: false, error: 'the element is no <select> (a list the page draws itself is opened with browser_click, and its item clicked)' };
   if (el.disabled) return { ok: false, error: 'the element is disabled' };
   const options = Array.from(el.options);
   const norm = (text) => String(text || '').replace(/\s+/g, ' ').trim();
-  let chosen = null;
-  if (arg.value !== undefined && arg.value !== null) chosen = options.find((o) => o.value === String(arg.value));
-  if (!chosen && arg.label) chosen = options.find((o) => norm(o.label || o.text) === norm(arg.label)) || options.find((o) => norm(o.label || o.text).includes(norm(arg.label)));
-  if (!chosen) return { ok: false, error: 'no such option; the options are: ' + options.slice(0, 30).map((o) => norm(o.label || o.text) + ' (' + o.value + ')').join(', ') };
+  const labelOf = (o) => norm(o.label || o.text);
+  const asked = (arg.values || []).map((value) => ['value', String(value)]).concat((arg.labels || []).map((label) => ['label', String(label)]));
+  if (!asked.length) return { ok: false, error: 'value か label が必要です' };
+  if (asked.length > 1 && !el.multiple) return { ok: false, error: 'この選択欄は 1 つしか選べません' };
+  const chosen = [];
+  for (const [kind, wanted] of asked) {
+    const option = kind === 'value'
+      ? options.find((o) => o.value === wanted)
+      : options.find((o) => labelOf(o) === norm(wanted)) || options.find((o) => labelOf(o).includes(norm(wanted)));
+    if (!option) return { ok: false, error: 'no such option (' + wanted + '); the options are: ' + options.slice(0, 30).map((o) => labelOf(o) + ' (' + o.value + ')').join(', ') };
+    chosen.push(option);
+  }
   el.focus();
-  el.value = chosen.value;
-  chosen.selected = true;
+  for (const o of options) o.selected = chosen.includes(o);
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
-  return { ok: true, value: chosen.value, label: norm(chosen.label || chosen.text) };
+  return { ok: true, value: chosen.map((o) => o.value).join(', '), label: chosen.map(labelOf).join(', ') };
 }"#
 );
 

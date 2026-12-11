@@ -3,6 +3,7 @@
 //! does in it there (browser-server-chromium-2026-11-29.md K6–K9, K16).
 
 use super::cdp::{Cdp, CdpError, Event};
+use super::outline;
 use super::scripts;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -11,7 +12,7 @@ use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, watch};
@@ -24,6 +25,10 @@ const FULL_PAGE_HEIGHT: f64 = 8000.0;
 
 /// How many of the console's messages and of the requests a page keeps.
 const RECORDED: usize = 200;
+
+/// The most elements and runs of text a page is read as (`scripts::SNAPSHOT`): a page past it
+/// is read to there, and said to be cut.
+const MAX_NODES: usize = 6000;
 
 /// The page's size when no one is watching it yet.
 /// A sheet of a page drawn for its export (`Tab::sheets`, `Tab::lift_words`).
@@ -139,6 +144,13 @@ pub(crate) fn under_policy(html: &str, lead: &str) -> String {
 const NAVIGATION_START_WAIT: Duration = Duration::from_millis(700);
 const ACTION_LOAD_WAIT: Duration = Duration::from_secs(15);
 const SETTLE: Duration = Duration::from_millis(300);
+/// How long an element is waited for to take an action (shown, still, uncovered, enabled; Playwright's
+/// `timeouts.action`), looked at this often; and how long the page must not change after an action,
+/// at most this long (browser-tools-vs-playwright-mcp-2026-12-11.md K6, K7).
+const ACTION_WAIT: Duration = Duration::from_secs(5);
+const ACTION_RETRY: Duration = Duration::from_millis(100);
+const QUIET_MS: u64 = 300;
+const QUIET_MAX_MS: u64 = 3_000;
 /// How long a preview's loads from the web (`Tab::preview_running`) are waited for, and how long
 /// the page must have asked nothing more to be taken as loaded.
 const WEB_LOADS_WAIT: Duration = Duration::from_secs(15);
@@ -299,6 +311,74 @@ pub fn download_name(suggested: &str) -> String {
     if cleaned.is_empty() { "download".to_string() } else { cleaned }
 }
 
+/// An element as a card says it acts on it: its role and name as the snapshot words them, and
+/// whether it is a password's field (browser-tools-vs-playwright-mcp-2026-12-11.md K8).
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+pub struct Seen {
+    pub role: String,
+    pub name: String,
+    #[serde(default)]
+    pub password: bool,
+}
+
+/// Why the element found to act on is not the one its card was answered for (`{role, name}` the
+/// card pinned, `expect`; and what was found), or nothing when it is.
+pub fn not_as_pinned(expect: &Value, found: &Value) -> Option<String> {
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let (role, name) = (text(expect, "role"), text(expect, "name"));
+    let (now_role, now_name) = (text(found, "role"), text(found, "name"));
+    (role != now_role || name != now_name).then(|| format!("確認した要素 ({role} \"{name}\") と今の要素 ({now_role} \"{now_name}\") が違うので実行しませんでした。browser_snapshot で読み直して、もう一度頼み直してください"))
+}
+
+/// How a click presses (browser-tools-vs-playwright-mcp-2026-12-11.md S8): which button, once or
+/// twice, with which keys held (CDP's bits: Alt 1, Control 2, Meta 4, Shift 8).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Clicks {
+    pub button: &'static str,
+    pub count: u32,
+    pub modifiers: u32,
+}
+
+impl Default for Clicks {
+    fn default() -> Self {
+        Clicks { button: "left", count: 1, modifiers: 0 }
+    }
+}
+
+impl Clicks {
+    /// From a call's `{button, clickCount, modifiers}`.
+    pub fn of(arg: &Value) -> Clicks {
+        let button = match arg.get("button").and_then(Value::as_str) {
+            Some("right") => "right",
+            Some("middle") => "middle",
+            _ => "left",
+        };
+        let count = arg.get("clickCount").and_then(Value::as_u64).unwrap_or(1).clamp(1, 2) as u32;
+        Clicks { button, count, modifiers: arg.get("modifiers").and_then(Value::as_u64).unwrap_or(0) as u32 & 0xf }
+    }
+
+    fn held(self) -> u32 {
+        match self.button {
+            "right" => 2,
+            "middle" => 4,
+            _ => 1,
+        }
+    }
+}
+
+/// The key that types `ch` (`key`, `code`, its key code), when one does: the ASCII a keyboard has,
+/// and Enter for a new line. Others are put in as an IME puts them (`Input.insertText`).
+fn key_of(ch: char) -> Option<(String, String, u32, String)> {
+    match ch {
+        '\n' => Some(("Enter".into(), "Enter".into(), 13, "\r".into())),
+        ' ' => Some((" ".into(), "Space".into(), 32, " ".into())),
+        ch if ch.is_ascii_alphabetic() => Some((ch.to_string(), format!("Key{}", ch.to_ascii_uppercase()), u32::from(ch.to_ascii_uppercase()), ch.to_string())),
+        ch if ch.is_ascii_digit() => Some((ch.to_string(), format!("Digit{ch}"), u32::from(ch), ch.to_string())),
+        ch if ch.is_ascii_graphic() => Some((ch.to_string(), String::new(), 0, ch.to_string())),
+        _ => None,
+    }
+}
+
 /// What the live view is sent.
 #[derive(Debug, Clone)]
 pub enum Live {
@@ -333,8 +413,38 @@ struct State {
     /// The page shown is a preview whose `https:` loads the server fetches for it
     /// (`Tab::show_offline` with an answerer of [`super::web`]): a navigation of it is aborted.
     web: bool,
-    /// A dialog the page opened (`alert`, `confirm`) since the last call: what it said.
-    dialog: Option<String>,
+    /// What the page did by itself that a call that reads it says next (a dialog it opened, a window,
+    /// a file's chooser), the oldest first, [`MAX_NOTICES`] at most.
+    notices: Vec<Notice>,
+    /// The file input whose chooser the page opened (`Page.fileChooserOpened`), until the document goes.
+    chooser: Option<Chooser>,
+}
+
+/// What a call to give files is told when no file input asked for them.
+pub const NO_CHOOSER: &str = "ファイルの選択が開いていません。先にファイルの欄を browser_click で押してください";
+
+/// The most notices a page keeps until a call takes them.
+const MAX_NOTICES: usize = 10;
+
+/// What the page did by itself, told to the model with the next call that reads the page
+/// (browser-tools-vs-playwright-mcp-2026-12-11.md S6).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "notice", rename_all = "snake_case")]
+pub enum Notice {
+    /// A dialog (`alert`, `confirm`, `prompt`, `beforeunload`): what it said, and whether it was
+    /// accepted (an alert is closed; a confirm or a prompt is declined).
+    Dialog { kind: String, message: String, accepted: bool },
+    /// A new window, opened in the page instead.
+    Popup { url: String },
+    /// A file's chooser, held (`Page.setInterceptFileChooserDialog`).
+    FileChooser { multiple: bool },
+}
+
+/// A file input whose chooser the page opened: what files are given to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Chooser {
+    pub backend_node_id: i64,
+    pub multiple: bool,
 }
 
 /// One conversation's page.
@@ -368,6 +478,18 @@ pub struct Tab {
     devtools: AtomicBool,
     console: Mutex<std::collections::VecDeque<Value>>,
     requests: Mutex<std::collections::VecDeque<Value>>,
+    /// The number the next element read is given (`scripts::SNAPSHOT`): never given twice, here or
+    /// in a page made again for the same conversation (`Browsers::tab`), so a number read before is
+    /// its element or none (browser-tools-vs-playwright-mcp-2026-12-11.md K1).
+    next_ref: Arc<AtomicU64>,
+    /// Counts the documents the main frame has had (a move within one is not a new one).
+    documents: AtomicU64,
+    /// The page as it was last read, and the document it was read in: what an action's change is
+    /// told against, and what a card says of an element.
+    last_read: Mutex<Option<(u64, Arc<outline::Page>)>>,
+    /// The copies of the conversation's files given to a file input (`Tab::upload`): removed when
+    /// the document goes, or the page (browser-tools-vs-playwright-mcp-2026-12-11.md S9).
+    uploads: Mutex<Vec<PathBuf>>,
     /// One call of the model's at a time.
     turns: tokio::sync::Mutex<()>,
     used: Mutex<Instant>,
@@ -380,7 +502,7 @@ pub struct Tab {
 
 impl Tab {
     /// A new page in the browser `cdp` talks to, laid out for `viewport`.
-    pub async fn open(cdp: Arc<Cdp>, agents: Agents, viewport: Viewport) -> Result<Arc<Tab>, TabError> {
+    pub async fn open(cdp: Arc<Cdp>, agents: Agents, viewport: Viewport, next_ref: Arc<AtomicU64>) -> Result<Arc<Tab>, TabError> {
         let target = cdp.call(None, "Target.createTarget", json!({"url": "about:blank"})).await?;
         let target = target.get("targetId").and_then(Value::as_str).ok_or_else(|| TabError::Refused("no target".to_string()))?.to_string();
         let attached = cdp.call(None, "Target.attachToTarget", json!({"targetId": target, "flatten": true})).await?;
@@ -408,6 +530,10 @@ impl Tab {
             devtools: AtomicBool::new(false),
             console: Mutex::new(std::collections::VecDeque::new()),
             requests: Mutex::new(std::collections::VecDeque::new()),
+            next_ref,
+            documents: AtomicU64::new(0),
+            last_read: Mutex::new(None),
+            uploads: Mutex::new(Vec::new()),
             turns: tokio::sync::Mutex::new(()),
             used: Mutex::new(Instant::now()),
             answerer: Mutex::new(None),
@@ -486,6 +612,10 @@ impl Tab {
                     self.frames.lock().insert(id.to_string());
                 }
                 if frame.and_then(|frame| frame.get("parentId")).is_none() {
+                    self.documents.fetch_add(1, Ordering::SeqCst);
+                    // A chooser is its document's, and so are the files given to it.
+                    self.state.lock().chooser = None;
+                    self.forget_uploads();
                     if let Some(id) = frame.and_then(|frame| frame.get("id")).and_then(Value::as_str) {
                         *self.frame.lock() = id.to_string();
                     }
@@ -513,9 +643,9 @@ impl Tab {
             "Page.javascriptDialogOpening" => {
                 let kind = params.get("type").and_then(Value::as_str).unwrap_or("alert");
                 let message = params.get("message").and_then(Value::as_str).unwrap_or_default();
-                self.state.lock().dialog = Some(format!("{kind}: {}", message.chars().take(300).collect::<String>()));
                 // An alert is closed, a confirm or a prompt is declined: nothing a page asks is agreed to unasked.
                 let accept = matches!(kind, "alert" | "beforeunload");
+                self.notice(Notice::Dialog { kind: kind.to_string(), message: message.chars().take(300).collect(), accepted: accept });
                 let _ = self.cdp.call(Some(&self.session), "Page.handleJavaScriptDialog", json!({"accept": accept})).await;
             }
             "Runtime.consoleAPICalled" => {
@@ -565,6 +695,13 @@ impl Tab {
                     } else {
                         request["failed"] = params.get("errorText").cloned().unwrap_or(Value::Null);
                     }
+                }
+            }
+            "Page.fileChooserOpened" => {
+                if let Some(backend_node_id) = params.get("backendNodeId").and_then(Value::as_i64) {
+                    let multiple = params.get("mode").and_then(Value::as_str) == Some("selectMultiple");
+                    self.state.lock().chooser = Some(Chooser { backend_node_id, multiple });
+                    self.notice(Notice::FileChooser { multiple });
                 }
             }
             "Input.dragIntercepted" => {
@@ -866,17 +1003,121 @@ impl Tab {
     /// changed its title in a script tells no event of it).
     pub async fn fresh_page(&self) -> Value {
         self.refresh_title().await;
-        self.page()
+        self.page_state()
     }
 
-    /// The page's state now, as the model reads it.
-    pub fn page(&self) -> Value {
+    /// The page's state now (its address, title, loading or not), as the model reads it. Its
+    /// notices stay for the call that takes them ([`Tab::take_notices`]).
+    pub fn page_state(&self) -> Value {
+        let state = self.state.lock();
+        json!({"url": state.url, "title": state.title, "state": if state.loading { "loading" } else { "complete" }})
+    }
+
+    /// Something the page did by itself, kept for the next call that reads the page.
+    pub fn notice(&self, notice: Notice) {
         let mut state = self.state.lock();
-        let mut page = json!({"url": state.url, "title": state.title, "state": if state.loading { "loading" } else { "complete" }});
-        if let Some(dialog) = state.dialog.take() {
-            page["dialog"] = Value::String(dialog);
+        state.notices.push(notice);
+        let over = state.notices.len().saturating_sub(MAX_NOTICES);
+        state.notices.drain(..over);
+    }
+
+    /// What the page did by itself since they were last taken, the oldest first, taken.
+    pub fn take_notices(&self) -> Vec<Notice> {
+        std::mem::take(&mut self.state.lock().notices)
+    }
+
+    /// The file input whose chooser is open in this document, if one is.
+    pub fn chooser(&self) -> Option<Chooser> {
+        self.state.lock().chooser
+    }
+
+    /// Gives the files at `paths` (copies in `place`, the browser's to read) to the file input whose
+    /// chooser is open, as a user's choice in it would (S9). `place` goes with the document.
+    pub async fn upload(&self, paths: &[PathBuf], place: PathBuf) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        // Kept from here: removed with the document even when the input does not take them.
+        self.uploads.lock().push(place);
+        self.check()?;
+        let Some(chooser) = self.chooser() else {
+            return Err(TabError::Refused(NO_CHOOSER.to_string()));
+        };
+        if paths.len() > 1 && !chooser.multiple {
+            return Err(TabError::Refused(format!("このファイルの欄は 1 つしか選べません ({} 個を渡されました)", paths.len())));
         }
-        page
+        let files: Vec<String> = paths.iter().map(|path| path.display().to_string()).collect();
+        let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
+        self.call("DOM.setFileInputFiles", json!({"files": files, "backendNodeId": chooser.backend_node_id})).await?;
+        // Chosen: the chooser is answered (another needs the input pressed again).
+        self.state.lock().chooser = None;
+        self.settle_after(starts, loads).await;
+        Ok(json!({"ok": true, "files": paths.len(), "page": self.fresh_page().await}))
+    }
+
+    /// Removes the copies given to the page's file inputs.
+    fn forget_uploads(&self) {
+        for place in std::mem::take(&mut *self.uploads.lock()) {
+            let _ = std::fs::remove_dir_all(place);
+        }
+    }
+
+    /// Fills the fields of a form (`fields`: each a target with its `value`), each as its kind is
+    /// filled: a text field typed into, a check box or a radio button pressed when it is not as
+    /// asked (`"true"` / `"false"`), a `<select>` chosen in by its label (S10). Stops at the first
+    /// field that cannot be filled, saying which and what were filled before it.
+    pub async fn fill(&self, fields: &[Value]) -> Result<Value, TabError> {
+        let mut filled = Vec::new();
+        for (index, field) in fields.iter().enumerate() {
+            let value = field.get("value").and_then(Value::as_str).unwrap_or_default();
+            let done = self.fill_one(field, value).await;
+            match done {
+                Ok(how) => filled.push(how),
+                Err(TabError::Refused(why)) => {
+                    return Err(TabError::Refused(format!("{} 番目の欄で止まりました ({} 個は入力済み): {why}", index + 1, filled.len())));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(json!({"ok": true, "filled": filled, "page": self.fresh_page().await}))
+    }
+
+    /// One field of [`Tab::fill`]: what was done to it.
+    async fn fill_one(&self, field: &Value, value: &str) -> Result<&'static str, TabError> {
+        let found = {
+            let _turn = self.turns.lock().await;
+            self.touch();
+            self.check()?;
+            self.locate(field, false).await?
+        };
+        let tag = found.get("tag").and_then(Value::as_str).unwrap_or_default();
+        if let Some(checked) = found.get("checked").and_then(Value::as_bool) {
+            let wanted = match value.trim().to_ascii_lowercase().as_str() {
+                "true" | "on" | "yes" | "1" => true,
+                "false" | "off" | "no" | "0" => false,
+                other => return Err(TabError::Refused(format!("チェックボックスとラジオボタンの値は \"true\" か \"false\" です: {other}"))),
+            };
+            if checked == wanted {
+                return Ok("as_it_was");
+            }
+            if !wanted && found.get("role").and_then(Value::as_str) == Some("radio") {
+                return Err(TabError::Refused("ラジオボタンは押して外せません。同じ組のほかのボタンを \"true\" にしてください".to_string()));
+            }
+            self.click(field).await?;
+            return Ok("pressed");
+        }
+        if tag == "select" {
+            self.select(field, &[], &[value]).await?;
+            return Ok("chosen");
+        }
+        self.type_text(field, value, false).await?;
+        Ok("typed")
+    }
+
+    /// The HTTP status the page's document came with (`PerformanceNavigationTiming.responseStatus`),
+    /// when it is known and not a 2xx: a page of an error says so (no network notices are turned on, F6).
+    async fn failed_status(&self) -> Option<u64> {
+        let status = self.evaluate("function () { const entry = performance.getEntriesByType('navigation')[0]; return entry ? entry.responseStatus : 0; }", &Value::Null).await.ok()?.as_u64()?;
+        (status != 0 && !(200..300).contains(&status)).then_some(status)
     }
 
     /// Waits until a load of the main frame after `seen` (true), or `wait` passes (false).
@@ -893,7 +1134,12 @@ impl Tab {
         if began {
             self.loaded_after(loads, ACTION_LOAD_WAIT).await;
         }
-        tokio::time::sleep(SETTLE).await;
+        self.quiet().await;
+    }
+
+    /// Until the page stops changing (`scripts::QUIET`). A page that went meanwhile is not waited for.
+    async fn quiet(&self) {
+        let _ = self.evaluate(scripts::QUIET, &json!({"quietMs": QUIET_MS, "maxMs": QUIET_MAX_MS})).await;
     }
 
     /// Leaves a preview: the page may reach the web again.
@@ -921,12 +1167,12 @@ impl Tab {
             // An address that is a file to save: the browser aborts the page and downloads it.
             tokio::time::sleep(Duration::from_millis(300)).await;
             if error.contains("ERR_ABORTED") && !self.downloads.lock().is_empty() {
-                let mut page = self.page();
+                let mut page = self.page_state();
                 page["timedOut"] = Value::Bool(false);
                 page["download"] = Value::Bool(true);
                 return Ok(page);
             }
-            let mut page = self.page();
+            let mut page = self.page_state();
             page["timedOut"] = Value::Bool(false);
             page["error"] = Value::String(error.to_string());
             return Ok(page);
@@ -936,64 +1182,139 @@ impl Tab {
         self.check()?;
         tokio::time::sleep(SETTLE).await;
         self.refresh_title().await;
-        let mut page = self.page();
+        let mut page = self.page_state();
         page["timedOut"] = Value::Bool(!loaded);
+        if let Some(status) = self.failed_status().await {
+            page["status"] = json!(status);
+        }
         Ok(page)
     }
 
-    /// The page's words and its elements, from `text_offset` and `element_offset` (both 0:
-    /// the elements numbered again; otherwise the numbers of the last are kept).
-    pub async fn snapshot(&self, max_chars: usize, max_elements: usize) -> Result<Value, TabError> {
-        self.snapshot_from(max_chars, max_elements, 0, 0).await
-    }
-
-    pub async fn snapshot_from(&self, max_chars: usize, max_elements: usize, text_offset: usize, element_offset: usize) -> Result<Value, TabError> {
+    /// The page read as a tree of what it shows, its elements numbered (`scripts::SNAPSHOT`).
+    pub async fn snapshot(&self) -> Result<Arc<outline::Page>, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
         self.check()?;
-        let mut found = self
-            .evaluate(scripts::SNAPSHOT, &json!({"maxChars": max_chars, "maxElements": max_elements, "textOffset": text_offset, "elementOffset": element_offset}))
-            .await?;
-        if let Some(dialog) = self.page().get("dialog") {
-            found["dialog"] = dialog.clone();
-        }
-        Ok(found)
+        self.read().await
     }
 
-    /// The element `target` names, found and brought into view; refused when it is
-    /// not there, not shown, disabled or covered (a click there would land on
-    /// something else: agent-browser's rule).
+    /// The page read again after an action, and as it was last read before when that was in the
+    /// same document (none when the action moved to another, or nothing was read there): what
+    /// the action changed is told between the two (browser-tools-vs-playwright-mcp-2026-12-11.md K3).
+    pub async fn changes(&self) -> Result<(Option<Arc<outline::Page>>, Arc<outline::Page>), TabError> {
+        let _turn = self.turns.lock().await;
+        self.check()?;
+        let document = self.documents.load(Ordering::SeqCst);
+        let before = self.last_read.lock().as_ref().filter(|(read_in, _)| *read_in == document).map(|(_, page)| page.clone());
+        let after = self.read().await?;
+        Ok((before, after))
+    }
+
+    /// What a card says of the elements `targets` name (`{ref}` or `{selector}`): a number's, as the
+    /// page was last read in this document (none when it was not in it), a selector's as the page is
+    /// now (none when it finds none or more than one). Nothing is pressed (K8).
+    pub async fn describe(&self, targets: &[Value]) -> Vec<Option<Seen>> {
+        let _turn = self.turns.lock().await;
+        let document = self.documents.load(Ordering::SeqCst);
+        let read = self.last_read.lock().as_ref().filter(|(read_in, _)| *read_in == document).map(|(_, page)| page.clone());
+        let mut out = Vec::new();
+        for target in targets {
+            let seen = if let Some(number) = target.get("ref").and_then(Value::as_u64) {
+                read.as_ref().and_then(|page| outline::numbered(&page.tree, number)).map(|node| Seen { role: node.role.clone(), name: node.name.clone(), password: node.password })
+            } else if target.get("selector").is_some() && self.check().is_ok() {
+                self.evaluate(scripts::DESCRIBE, target).await.ok().and_then(|found| serde_json::from_value(found).ok())
+            } else {
+                None
+            };
+            out.push(seen);
+        }
+        out
+    }
+
+    /// [`Tab::snapshot`] within a call that holds the turn: kept as the page last read.
+    async fn read(&self) -> Result<Arc<outline::Page>, TabError> {
+        let document = self.documents.load(Ordering::SeqCst);
+        let first = self.next_ref.load(Ordering::SeqCst);
+        let found = self.evaluate(scripts::SNAPSHOT, &json!({"firstRef": first, "maxNodes": MAX_NODES})).await?;
+        let page: outline::Page = serde_json::from_value(found).map_err(|error| TabError::Refused(format!("the page could not be read: {error}")))?;
+        self.next_ref.fetch_max(page.next_ref.max(first), Ordering::SeqCst);
+        let page = Arc::new(page);
+        *self.last_read.lock() = Some((document, page.clone()));
+        Ok(page)
+    }
+
+    /// The element `target` names, found and brought into view, once it can take the action:
+    /// shown, still, not covered and enabled (a click on a covered one would land on something
+    /// else: agent-browser's rule), waited for up to [`ACTION_WAIT`]. One that is not there is
+    /// waited for when a selector names it, not a number (a number's element does not come back:
+    /// K1); one that a selector finds more than once is not acted on.
     async fn locate(&self, target: &Value, focus: bool) -> Result<Value, TabError> {
-        let mut argument = target.clone();
-        argument["focus"] = Value::Bool(focus);
-        let found = self.evaluate(scripts::LOCATE, &argument).await?;
-        if found.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Err(TabError::Refused(found.get("error").and_then(Value::as_str).unwrap_or("no such element").to_string()));
-        }
-        if found.get("disabled").and_then(Value::as_bool) == Some(true) {
-            return Err(TabError::Refused("the element is disabled".to_string()));
-        }
-        if let Some(cover) = found.get("coveredBy").and_then(Value::as_str) {
-            return Err(TabError::Refused(format!("the element is covered by <{cover}> (a dialog or a banner may be in the way: take a browser_snapshot)")));
-        }
-        Ok(found)
+        self.locate_with(target, json!({"focus": focus})).await
     }
 
-    async fn mouse_click(&self, x: f64, y: f64) -> Result<(), TabError> {
-        self.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x, "y": y})).await?;
-        self.call("Input.dispatchMouseEvent", json!({"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1})).await?;
-        self.call("Input.dispatchMouseEvent", json!({"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1})).await?;
+    async fn locate_with(&self, target: &Value, options: Value) -> Result<Value, TabError> {
+        let mut argument = target.clone();
+        if let (Some(argument), Value::Object(options)) = (argument.as_object_mut(), options) {
+            argument.extend(options);
+        }
+        let by_number = target.get("ref").is_some_and(|number| !number.is_null());
+        let began = Instant::now();
+        loop {
+            self.check()?;
+            let (why, lasting) = match self.evaluate(scripts::LOCATE, &argument).await {
+                // The element the card was answered for, or none (K8): a page that put another in its place is not acted on.
+                Ok(found) if found.get("ok").and_then(Value::as_bool) == Some(true) => {
+                    return match target.get("expect").and_then(|expect| not_as_pinned(expect, &found)) {
+                        Some(why) => Err(TabError::Refused(why)),
+                        None => Ok(found),
+                    };
+                }
+                Ok(found) => {
+                    let reason = found.get("reason").and_then(Value::as_str).unwrap_or_default();
+                    let why = match reason {
+                        "covered" => format!("the element is covered by <{}> (a dialog or a banner may be in the way: take a browser_snapshot)", found.get("coveredBy").and_then(Value::as_str).unwrap_or("?")),
+                        _ => found.get("error").and_then(Value::as_str).unwrap_or("no such element").to_string(),
+                    };
+                    (why, matches!(reason, "invalid" | "ambiguous" | "notext") || (reason == "missing" && by_number))
+                }
+                // A page between documents has no place to look in yet.
+                Err(TabError::Refused(words)) => (words, false),
+                Err(error) => return Err(error),
+            };
+            if lasting {
+                return Err(TabError::Refused(why));
+            }
+            if began.elapsed() >= ACTION_WAIT {
+                return Err(TabError::Refused(format!("{why} ({} 秒待ちました)", ACTION_WAIT.as_secs())));
+            }
+            tokio::time::sleep(ACTION_RETRY).await;
+        }
+    }
+
+    async fn mouse_click(&self, x: f64, y: f64, how: Clicks) -> Result<(), TabError> {
+        let modifiers = how.modifiers;
+        self.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x, "y": y, "modifiers": modifiers})).await?;
+        // A double click is two, the second counted as such (what a page's `dblclick` comes of).
+        for count in 1..=how.count {
+            self.call("Input.dispatchMouseEvent", json!({"type": "mousePressed", "x": x, "y": y, "button": how.button, "buttons": how.held(), "clickCount": count, "modifiers": modifiers})).await?;
+            self.call("Input.dispatchMouseEvent", json!({"type": "mouseReleased", "x": x, "y": y, "button": how.button, "buttons": 0, "clickCount": count, "modifiers": modifiers})).await?;
+        }
         Ok(())
     }
 
     pub async fn click(&self, target: &Value) -> Result<Value, TabError> {
+        self.click_as(target, Clicks::default()).await
+    }
+
+    /// [`Tab::click`] pressed as `how` says (a right click, a double one, with keys held).
+    pub async fn click_as(&self, target: &Value, how: Clicks) -> Result<Value, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
         self.check()?;
         let found = self.locate(target, false).await?;
         let (x, y) = (found.get("x").and_then(Value::as_f64).unwrap_or(0.0), found.get("y").and_then(Value::as_f64).unwrap_or(0.0));
         let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
-        self.mouse_click(x, y).await?;
+        self.mouse_click(x, y, how).await?;
         self.settle_after(starts, loads).await;
         Ok(json!({"ok": true, "tag": found.get("tag"), "text": found.get("text"), "page": self.fresh_page().await}))
     }
@@ -1013,6 +1334,12 @@ impl Tab {
     /// Types `text` into the field `target` names (what it held is replaced), as a
     /// user's keyboard would, and presses Enter when `submit`.
     pub async fn type_text(&self, target: &Value, text: &str, submit: bool) -> Result<Value, TabError> {
+        self.type_as(target, text, submit, false).await
+    }
+
+    /// [`Tab::type_text`], `slowly` a key at a time (a page that acts on each key: S8), what no key
+    /// types put in as an IME would.
+    pub async fn type_as(&self, target: &Value, text: &str, submit: bool, slowly: bool) -> Result<Value, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
         self.check()?;
@@ -1020,6 +1347,19 @@ impl Tab {
         if text.is_empty() {
             self.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).await?;
             self.call("Input.dispatchKeyEvent", json!({"type": "keyUp", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).await?;
+        } else if slowly {
+            for ch in text.chars() {
+                match key_of(ch) {
+                    Some((key, code, key_code, typed)) => {
+                        self.call("Input.dispatchKeyEvent", json!({"type": "keyDown", "key": key, "code": code, "windowsVirtualKeyCode": key_code, "nativeVirtualKeyCode": key_code, "text": typed})).await?;
+                        self.call("Input.dispatchKeyEvent", json!({"type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": key_code, "nativeVirtualKeyCode": key_code})).await?;
+                    }
+                    None => {
+                        self.call("Input.insertText", json!({"text": ch.to_string()})).await?;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
         } else {
             self.call("Input.insertText", json!({"text": text})).await?;
         }
@@ -1031,7 +1371,7 @@ impl Tab {
             submitted = true;
             self.settle_after(starts, loads).await;
         } else {
-            tokio::time::sleep(SETTLE).await;
+            self.quiet().await;
         }
         Ok(json!({"ok": true, "submitted": submitted, "value": value, "page": self.fresh_page().await}))
     }
@@ -1044,9 +1384,7 @@ impl Tab {
         self.check()?;
         let chord = Chord::parse(key).ok_or_else(|| TabError::Refused(format!("知らないキーです: {key} (Enter・Escape・Tab・ArrowUp・Control+A などの形で)")))?;
         if let Some(target) = target {
-            let mut argument = target.clone();
-            argument["focusAny"] = Value::Bool(true);
-            self.locate(&argument, false).await?;
+            self.locate_with(target, json!({"focusAny": true})).await?;
         }
         let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
         let mut down = json!({"type": if chord.text.is_some() { "keyDown" } else { "rawKeyDown" }, "key": chord.key, "code": chord.code, "windowsVirtualKeyCode": chord.key_code, "nativeVirtualKeyCode": chord.key_code, "modifiers": chord.modifiers});
@@ -1063,13 +1401,14 @@ impl Tab {
     }
 
     /// Chooses an option of a `<select>` by its value or its label.
-    pub async fn select(&self, target: &Value, value: Option<&str>, label: Option<&str>) -> Result<Value, TabError> {
+    pub async fn select(&self, target: &Value, values: &[&str], labels: &[&str]) -> Result<Value, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
         self.check()?;
+        self.locate(target, false).await?;
         let mut argument = target.clone();
-        argument["value"] = json!(value);
-        argument["label"] = json!(label);
+        argument["values"] = json!(values);
+        argument["labels"] = json!(labels);
         let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
         let chosen = self.evaluate(scripts::SELECT, &argument).await?;
         if chosen.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -1101,12 +1440,11 @@ impl Tab {
         self.check()?;
         let source = self.locate(from, false).await?;
         let (x0, y0) = (source.get("x").and_then(Value::as_f64).unwrap_or(0.0), source.get("y").and_then(Value::as_f64).unwrap_or(0.0));
-        let mut target_arg = to.clone();
-        target_arg["noScroll"] = Value::Bool(true);
-        let target = self.evaluate(scripts::LOCATE, &target_arg).await?;
-        if target.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Err(TabError::Refused(format!("drop target: {}", target.get("error").and_then(Value::as_str).unwrap_or("no such element"))));
-        }
+        let target = match self.locate_with(to, json!({"noScroll": true, "lenient": true})).await {
+            Ok(found) => found,
+            Err(TabError::Refused(why)) => return Err(TabError::Refused(format!("drop target: {why}"))),
+            Err(error) => return Err(error),
+        };
         let (x1, y1) = (target.get("x").and_then(Value::as_f64).unwrap_or(0.0), target.get("y").and_then(Value::as_f64).unwrap_or(0.0));
         *self.dragged.lock() = None;
         self.call("Input.setInterceptDrags", json!({"enabled": true})).await?;
@@ -1130,7 +1468,7 @@ impl Tab {
         .await;
         let _ = self.call("Input.setInterceptDrags", json!({"enabled": false})).await;
         moved?;
-        tokio::time::sleep(SETTLE).await;
+        self.quiet().await;
         Ok(json!({"ok": true, "from": source.get("text"), "to": target.get("text"), "page": self.fresh_page().await}))
     }
 
@@ -1161,8 +1499,11 @@ impl Tab {
         self.check()?;
         tokio::time::sleep(SETTLE).await;
         self.refresh_title().await;
-        let mut page = self.page();
+        let mut page = self.page_state();
         page["timedOut"] = Value::Bool(!loaded);
+        if let Some(status) = self.failed_status().await {
+            page["status"] = json!(status);
+        }
         Ok(page)
     }
 
@@ -1261,7 +1602,7 @@ impl Tab {
     /// Clicks at a point of the last picture the model was shown (its pixels), taken back to
     /// the page's by that picture's scale; refused when there is none, or the page was laid out
     /// anew since.
-    pub async fn click_at(&self, x: f64, y: f64) -> Result<Value, TabError> {
+    pub async fn click_at(&self, x: f64, y: f64, how: Clicks) -> Result<Value, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
         self.check()?;
@@ -1276,7 +1617,7 @@ impl Tab {
             return Err(TabError::Refused(format!("座標が画像の外です (画像は {}x{})", (f64::from(shown.width) * fit).round(), (f64::from(shown.height) * fit).round())));
         }
         let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
-        self.mouse_click(page_x, page_y).await?;
+        self.mouse_click(page_x, page_y, how).await?;
         self.settle_after(starts, loads).await;
         Ok(json!({"ok": true, "tag": "", "text": format!("({x}, {y})"), "page": self.fresh_page().await}))
     }
@@ -1451,7 +1792,7 @@ impl Tab {
         tokio::time::sleep(Duration::from_millis(800)).await;
         let settled = !self.state.lock().web || self.loads_settle(WEB_LOADS_WAIT).await;
         self.refresh_title().await;
-        let mut page = self.page();
+        let mut page = self.page_state();
         page["timedOut"] = Value::Bool(!settled);
         let _ = self.live.send(Live::State);
         Ok(page)
@@ -1689,6 +2030,18 @@ impl Tab {
         }
     }
 
+    /// The role and name the browser's own accessibility tree gives the element `selector` names
+    /// (CDP's `Accessibility`, which the snapshot does not use: what it is checked against).
+    #[cfg(test)]
+    pub async fn accessible_for_test(&self, selector: &str) -> (String, String) {
+        let found = self.call("Runtime.evaluate", json!({"expression": format!("document.querySelector({})", serde_json::to_string(selector).unwrap())})).await.unwrap();
+        let object = found.pointer("/result/objectId").and_then(Value::as_str).expect("the element").to_string();
+        let tree = self.call("Accessibility.getPartialAXTree", json!({"objectId": object, "fetchRelatives": false})).await.unwrap();
+        let node = &tree["nodes"][0];
+        let text = |key: &str| node.pointer(&format!("/{key}/value")).and_then(Value::as_str).unwrap_or_default().to_string();
+        (text("role"), text("name"))
+    }
+
     /// Crashes the page's renderer, as a page that takes it over or runs it out of memory would.
     #[cfg(test)]
     pub async fn crash_for_test(&self) {
@@ -1704,6 +2057,7 @@ impl Tab {
 
     /// Closes the page.
     pub async fn close(&self) {
+        self.forget_uploads();
         self.cdp.forget(&self.session);
         let _ = self.cdp.call(None, "Target.closeTarget", json!({"targetId": self.target})).await;
     }
@@ -1892,6 +2246,25 @@ mod tests {
         for refused in ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "data:text/html,x", "https://user:pw@example.com/", "about:blank"] {
             assert_eq!(web_address(refused), None, "{refused}");
         }
+    }
+
+    /// K8: what is acted on is the element the card was answered for.
+    #[test]
+    fn an_element_is_acted_on_only_as_its_card_said() {
+        let pinned = json!({"role": "button", "name": "キャンセル"});
+        assert_eq!(not_as_pinned(&pinned, &json!({"ok": true, "role": "button", "name": "キャンセル", "x": 1})), None);
+        let why = not_as_pinned(&pinned, &json!({"role": "button", "name": "削除"})).expect("another name");
+        assert!(why.contains("キャンセル") && why.contains("削除"), "{why}");
+        assert!(not_as_pinned(&pinned, &json!({"role": "link", "name": "キャンセル"})).is_some(), "another role");
+    }
+
+    #[test]
+    fn a_click_and_a_key_are_read_from_their_words() {
+        assert_eq!(Clicks::of(&json!({})), Clicks::default());
+        assert_eq!(Clicks::of(&json!({"button": "right", "clickCount": 9, "modifiers": 0xff})), Clicks { button: "right", count: 2, modifiers: 0xf });
+        assert_eq!(key_of('a').map(|key| (key.1, key.2)), Some(("KeyA".to_string(), 65)));
+        assert_eq!(key_of('\n').map(|key| key.0), Some("Enter".to_string()));
+        assert!(key_of('あ').is_none(), "typed as an IME would");
     }
 
     #[test]

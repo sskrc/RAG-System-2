@@ -11,6 +11,7 @@
 pub mod cdp;
 pub mod cookies;
 pub mod launch;
+pub mod outline;
 pub mod scripts;
 pub mod tab;
 pub mod web;
@@ -120,6 +121,9 @@ struct UserBrowser {
     /// Where the browser saves what it downloads (in its home, under its own name for each:
     /// the download's guid).
     downloads: PathBuf,
+    /// Where the copies of the conversation's files given to a page's file input lie, each call's in
+    /// a folder of its own (`Browsers::upload`).
+    uploads: PathBuf,
     /// Pages a page opened (`window.open`, `target=_blank`): the page that opened each.
     popups: Mutex<HashMap<String, String>>,
     used: Mutex<Instant>,
@@ -148,10 +152,36 @@ impl UserBrowser {
 }
 
 impl Drop for UserBrowser {
-    /// What it downloaded and nobody took goes with it.
+    /// What it downloaded and nobody took goes with it, and the files it was given.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.downloads);
+        let _ = std::fs::remove_dir_all(&self.uploads);
     }
+}
+
+/// Copies `files` into `place` (made here), under their names made safe (`tab::download_name`, a
+/// name taken twice numbered), all the browser's (`lease`) to read.
+async fn copy_for(place: &std::path::Path, lease: Option<&Lease>, files: &[(String, PathBuf)]) -> std::io::Result<Vec<PathBuf>> {
+    tokio::fs::create_dir(place).await?;
+    let own = |path: &std::path::Path| match lease {
+        Some(lease) => std::os::unix::fs::chown(path, Some(lease.uid()), Some(lease.gid())),
+        None => Ok(()),
+    };
+    own(place)?;
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for (name, source) in files {
+        let base = tab::download_name(name);
+        let mut path = place.join(&base);
+        let mut again = 1;
+        while paths.contains(&path) {
+            again += 1;
+            path = place.join(format!("{again}-{base}"));
+        }
+        tokio::fs::copy(source, &path).await?;
+        own(&path)?;
+        paths.push(path);
+    }
+    Ok(paths)
 }
 
 /// A user's turn at one of the server's own pages (`Browsers::page_turn`), by the user and the page.
@@ -168,11 +198,20 @@ pub struct Browsers {
     exports: Mutex<PageTurns>,
     egress: tokio::sync::OnceCell<Arc<EgressProxy>>,
     launcher: Launcher,
+    /// Each conversation's next number for an element (`Tab::next_ref`): kept past its page, so a
+    /// page made again (after a crash, or a browser started again) goes on from it.
+    refs: Mutex<HashMap<(u32, String), Arc<std::sync::atomic::AtomicU64>>>,
 }
 
 impl Default for Browsers {
     fn default() -> Self {
-        Browsers { users: Mutex::new(HashMap::new()), exports: Mutex::new(HashMap::new()), egress: tokio::sync::OnceCell::new(), launcher: Launcher::Confined }
+        Browsers {
+            users: Mutex::new(HashMap::new()),
+            exports: Mutex::new(HashMap::new()),
+            egress: tokio::sync::OnceCell::new(),
+            launcher: Launcher::Confined,
+            refs: Mutex::new(HashMap::new()),
+        }
     }
 }
 
@@ -220,9 +259,31 @@ impl Browsers {
             }
         }
         let viewport = tabs.values().max_by_key(|tab| tab.last_used()).map(|tab| tab.viewport()).unwrap_or(tab::DEFAULT_VIEWPORT);
-        let tab = Tab::open(browser.cdp.clone(), browser.agents.clone(), viewport).await?;
+        let next_ref = self.refs.lock().entry((uid, conversation.to_string())).or_insert_with(|| Arc::new(std::sync::atomic::AtomicU64::new(1))).clone();
+        let tab = Tab::open(browser.cdp.clone(), browser.agents.clone(), viewport, next_ref).await?;
         tabs.insert(conversation.to_string(), tab.clone());
         Ok(tab)
+    }
+
+    /// Gives the files `files` (each its name and where its bytes lie) to the file input whose chooser
+    /// the conversation's page opened: each is copied into the browser's home, the browser's own to
+    /// read, and the copies go with the page's document (browser-tools-vs-playwright-mcp-2026-12-11.md S9).
+    pub async fn upload(&self, uid: u32, conversation: &str, limits: Limits, files: &[(String, PathBuf)]) -> Result<Value, BrowserError> {
+        let browser = self.browser(uid, limits).await?;
+        let tab = self.tab(uid, conversation, limits).await?;
+        if tab.chooser().is_none() {
+            return Err(BrowserError::Tab(TabError::Refused(tab::NO_CHOOSER.to_string())));
+        }
+        let place = browser.uploads.join(uuid::Uuid::new_v4().simple().to_string());
+        let copied = copy_for(&place, browser.lease.as_ref(), files).await;
+        let paths = match copied {
+            Ok(paths) => paths,
+            Err(error) => {
+                let _ = tokio::fs::remove_dir_all(&place).await;
+                return Err(BrowserError::Unavailable(format!("ファイルをブラウザへ写せませんでした: {error}")));
+            }
+        };
+        Ok(tab.upload(&paths, place).await?)
     }
 
     /// `uid`'s browser, running.
@@ -326,12 +387,15 @@ impl Browsers {
             }
         };
         unlock_profile(&home.join("profile"));
-        // Its downloads' place, empty: what a browser that died left is nobody's now.
+        // Its downloads' place and its uploads', empty: what a browser that died left is nobody's now.
         let downloads = home.join("downloads");
-        let _ = std::fs::remove_dir_all(&downloads);
-        std::fs::create_dir_all(&downloads).map_err(|error| BrowserError::Unavailable(format!("ダウンロードの置き場を作れません: {error}")))?;
-        if let Some(lease) = &lease {
-            std::os::unix::fs::chown(&downloads, Some(lease.uid()), Some(lease.gid())).map_err(|error| BrowserError::Unavailable(format!("ダウンロードの置き場を作れません: {error}")))?;
+        let uploads = home.join("uploads");
+        for place in [&downloads, &uploads] {
+            let _ = std::fs::remove_dir_all(place);
+            std::fs::create_dir_all(place).map_err(|error| BrowserError::Unavailable(format!("ファイルの置き場を作れません: {error}")))?;
+            if let Some(lease) = &lease {
+                std::os::unix::fs::chown(place, Some(lease.uid()), Some(lease.gid())).map_err(|error| BrowserError::Unavailable(format!("ファイルの置き場を作れません: {error}")))?;
+            }
         }
         let started = launch::spawn(&program, &args).map_err(|error| BrowserError::Unavailable(format!("ブラウザを起動できません: {error}")))?;
         let (cdp, events) = Cdp::start(started.to, started.from);
@@ -368,6 +432,7 @@ impl Browsers {
             agents,
             tabs: tokio::sync::Mutex::new(HashMap::new()),
             downloads,
+            uploads,
             popups: Mutex::new(HashMap::new()),
             used: Mutex::new(Instant::now()),
         });
@@ -398,7 +463,7 @@ impl Browsers {
     }
 
     /// Whether `conversation` has a page in `uid`'s browser, the browser running (nothing is
-    /// started for it, and nothing of the page is read: a dialog it holds stays for the model).
+    /// started for it, and nothing of the page is read).
     pub async fn has_page(&self, uid: u32, conversation: &str) -> bool {
         let slot = self.slot(uid);
         let held = slot.lock().await;
@@ -414,7 +479,23 @@ impl Browsers {
         let held = slot.lock().await;
         let browser = held.as_ref().filter(|browser| !browser.cdp.is_closed())?;
         let tab = browser.tabs.lock().await.get(conversation).cloned()?;
-        tab.page().get("url").and_then(Value::as_str).map(str::to_string)
+        tab.page_state().get("url").and_then(Value::as_str).map(str::to_string)
+    }
+
+    /// What a card says of the elements `targets` name on `conversation`'s page (`Tab::describe`),
+    /// when the browser runs and the page is there (nothing is started for it).
+    pub async fn describe(&self, uid: u32, conversation: &str, targets: &[Value]) -> Vec<Option<tab::Seen>> {
+        let tab = {
+            let slot = self.slot(uid);
+            let held = slot.lock().await;
+            let Some(browser) = held.as_ref().filter(|browser| !browser.cdp.is_closed()) else { return vec![None; targets.len()] };
+            let tab = browser.tabs.lock().await.get(conversation).cloned();
+            tab
+        };
+        match tab {
+            Some(tab) => tab.describe(targets).await,
+            None => vec![None; targets.len()],
+        }
     }
 
     /// Stops `uid`'s browser: its session cookies kept, asked to close (it writes
@@ -587,6 +668,8 @@ async fn redirect_popup(browser: &UserBrowser, target: &str, url: &str) {
     browser.popups.lock().remove(target);
     let _ = browser.cdp.call(None, "Target.closeTarget", json!({"targetId": target})).await;
     if let (Some(tab), Some(url)) = (opener_tab, tab::web_address(url)) {
+        // The model is told the page moved (browser-tools-vs-playwright-mcp-2026-12-11.md S6).
+        tab.notice(tab::Notice::Popup { url: url.clone() });
         let _ = tab.input(LiveInput::Nav { action: "go".to_string(), url: Some(url) }).await;
     }
 }

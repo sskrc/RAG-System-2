@@ -694,7 +694,7 @@ async fn a_page_made_in_this_turn_is_previewed_from_the_chat_servers_store() {
 async fn a_click_card_only_approves() {
     let (line, state, session) = fresh().await;
     // A page of example.com is open in the conversation's browser: the card is that site's.
-    let host = FsHost::for_card(&state, BOB).with_page_host(Some("example.com".to_string()));
+    let host = FsHost::for_card(&state, BOB).with_page(Some(super::browser_host::PageSeen { host: "example.com".to_string(), ..Default::default() }));
     let call = |phase, operation_ref: Option<&str>| HostToolCall { call_id: "k1".into(), name: "browser_click".into(), arguments: json!({"ref_id": "e3"}), phase, operation_ref: operation_ref.map(str::to_string) };
     let HostToolOutcome::Preview { operation_ref, card } = host.call(call(HostPhase::Preview, None)).await else { panic!("a card") };
     assert_eq!(card.kind.as_deref(), Some("browser_click"));
