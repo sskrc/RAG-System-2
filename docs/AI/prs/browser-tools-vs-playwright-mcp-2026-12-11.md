@@ -35,9 +35,9 @@ plan の S1〜S10 を入れた。S11 のうち dev でモデルに通しで頼�
   - `browser_select`: `value`・`label` に配列も受ける (1 つしか選べない欄に 2 つは断る)。
 - **`browser_file_upload` (S9、D1 は「行う・持ち主のクリックだけ」)**:
   - 会話のファイル (添付と、このターンに作ったもの) を、ページが開いたファイルの選択へ渡す。渡し方は次のとおり (`Browsers::upload`・`Tab::upload`):
-    - ブラウザのホームの `uploads/<uuid>/` に写す (閉じ込めた uid の持ち物、名前は `download_name` で安全にし、重なれば番号)。
+    - ブラウザのホームの `uploads/<uuid>/` に写す (名前は `download_name` で安全にし、重なれば番号)。置き場はサーバーの持ち物で、開いた口から置く (下の「追い」)。
     - `DOM.setFileInputFiles` で渡す。
-  - 写しは文書が変わる・タブを閉じる・ブラウザを止める (起動の時も) ときに消す。
+  - 写しは文書が変わる・タブを閉じるときに消す (`Upload` を捨てると消える)。置き場は起動の時に作り直す。
   - 10 個・合わせて 100MiB まで。
   - カードはファイルの名前と大きさとホストを言い、毎回 `owner_only`。ファイルの選択の知らせは「browser_file_upload で選べます」になった。
 - **`browser_fill_form` (S10)** (`Tab::fill`):
@@ -75,3 +75,17 @@ plan の S1〜S10 を入れた。S11 のうち dev でモデルに通しで頼�
     - フォームを入れて送る (`browser_fill_form` は後で読む道具なので、`tool_search` を呼ぶ行だけ)。
     - 確認のダイアログが出る操作で handoff を頼む。
     - ファイルの欄を押して会話のファイルを渡す (カードが毎回出て、「常に許可」が無いこと)。
+
+## 追い: ファイルを渡す置き場をサーバーの持ち物にした (同じ日)
+
+plan の S9 は「閉じ込めた uid の持ち物にする (ダウンロードの置き場と同じやり方)」だった。最初の版 (e604c3d7) はそのとおり、ブラウザが動いている間に、サーバー (root) が `uploads/<uuid>/` を道で作り、写して chown していた。
+
+これには穴がある。ホームはブラウザの持ち物なので、ページのコードに乗っ取られたブラウザ (Chromium のサンドボックスは切ってあり、外の閉じ込めが境) は `uploads` や `<uuid>/<名前>` をよそへのリンクに替えられる。`copy`・`chown` はリンクをたどるので、root が会話のファイル (このターンにモデルが作ったものもある) をよその場所に書き、ブラウザの uid の持ち物にしてしまう。ダウンロードの置き場は、chown がブラウザの起動の前なので、この形にならない。
+
+直し方 (`services/browser/uploads.rs`):
+
+- `uploads` はブラウザの起動の前に作り、サーバーの持ち物のまま (0755、ブラウザは読むだけで、中に置く・消す・替えることはできない)、開いたまま `UserBrowser` が持つ。
+- 写すときは、その開いた口から `mkdirat` で `<uuid>` を作り、`openat` (`O_CREAT|O_EXCL|O_NOFOLLOW`、0644) で書く。ブラウザが道を替えても、書く先は開いた口の中だけになる。
+- 消すときも、同じ口から `unlinkat` で消す。
+- 試験 `the_files_go_into_the_place_held_open_and_never_through_a_link`: 置き場を動かしてリンクに替えても、ファイルは開いた口の中に入り、リンクの先には何も書かれない。
+- 確かめたこと: `cargo check -p fs --tests` はきれい (警告なし)。`cargo test -p fs --lib -- services::browser ai_chat::browser_host ai_chat::fs_host ai_chat::chat_turn_tests` を `RAG_TEST_CHROMIUM` 付きで 92 件通した (ファイルを渡す本物の試験も、新しい置き場で通った)。

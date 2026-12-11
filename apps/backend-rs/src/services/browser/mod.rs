@@ -14,6 +14,7 @@ pub mod launch;
 pub mod outline;
 pub mod scripts;
 pub mod tab;
+pub mod uploads;
 pub mod web;
 
 use ai_chat_base::confine::{Caps, Lease};
@@ -122,8 +123,8 @@ struct UserBrowser {
     /// the download's guid).
     downloads: PathBuf,
     /// Where the copies of the conversation's files given to a page's file input lie, each call's in
-    /// a folder of its own (`Browsers::upload`).
-    uploads: PathBuf,
+    /// a folder of its own (`Browsers::upload`): this process's, held open.
+    uploads: Arc<uploads::Uploads>,
     /// Pages a page opened (`window.open`, `target=_blank`): the page that opened each.
     popups: Mutex<HashMap<String, String>>,
     used: Mutex<Instant>,
@@ -152,36 +153,10 @@ impl UserBrowser {
 }
 
 impl Drop for UserBrowser {
-    /// What it downloaded and nobody took goes with it, and the files it was given.
+    /// What it downloaded and nobody took goes with it (the files it was given go with their pages).
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.downloads);
-        let _ = std::fs::remove_dir_all(&self.uploads);
     }
-}
-
-/// Copies `files` into `place` (made here), under their names made safe (`tab::download_name`, a
-/// name taken twice numbered), all the browser's (`lease`) to read.
-async fn copy_for(place: &std::path::Path, lease: Option<&Lease>, files: &[(String, PathBuf)]) -> std::io::Result<Vec<PathBuf>> {
-    tokio::fs::create_dir(place).await?;
-    let own = |path: &std::path::Path| match lease {
-        Some(lease) => std::os::unix::fs::chown(path, Some(lease.uid()), Some(lease.gid())),
-        None => Ok(()),
-    };
-    own(place)?;
-    let mut paths: Vec<PathBuf> = Vec::new();
-    for (name, source) in files {
-        let base = tab::download_name(name);
-        let mut path = place.join(&base);
-        let mut again = 1;
-        while paths.contains(&path) {
-            again += 1;
-            path = place.join(format!("{again}-{base}"));
-        }
-        tokio::fs::copy(source, &path).await?;
-        own(&path)?;
-        paths.push(path);
-    }
-    Ok(paths)
 }
 
 /// A user's turn at one of the server's own pages (`Browsers::page_turn`), by the user and the page.
@@ -267,23 +242,17 @@ impl Browsers {
 
     /// Gives the files `files` (each its name and where its bytes lie) to the file input whose chooser
     /// the conversation's page opened: each is copied into the browser's home, the browser's own to
-    /// read, and the copies go with the page's document (browser-tools-vs-playwright-mcp-2026-12-11.md S9).
+    /// read (`uploads`), and the copies go with the page's document (browser-tools-vs-playwright-mcp-2026-12-11.md S9).
     pub async fn upload(&self, uid: u32, conversation: &str, limits: Limits, files: &[(String, PathBuf)]) -> Result<Value, BrowserError> {
         let browser = self.browser(uid, limits).await?;
         let tab = self.tab(uid, conversation, limits).await?;
         if tab.chooser().is_none() {
             return Err(BrowserError::Tab(TabError::Refused(tab::NO_CHOOSER.to_string())));
         }
-        let place = browser.uploads.join(uuid::Uuid::new_v4().simple().to_string());
-        let copied = copy_for(&place, browser.lease.as_ref(), files).await;
-        let paths = match copied {
-            Ok(paths) => paths,
-            Err(error) => {
-                let _ = tokio::fs::remove_dir_all(&place).await;
-                return Err(BrowserError::Unavailable(format!("ファイルをブラウザへ写せませんでした: {error}")));
-            }
-        };
-        Ok(tab.upload(&paths, place).await?)
+        let (place, files) = (browser.uploads.clone(), files.to_vec());
+        let copied = tokio::task::spawn_blocking(move || place.put(&files)).await.map_err(|error| BrowserError::Unavailable(error.to_string()))?;
+        let (upload, paths) = copied.map_err(|error| BrowserError::Unavailable(format!("ファイルをブラウザへ写せませんでした: {error}")))?;
+        Ok(tab.upload(&paths, upload).await?)
     }
 
     /// `uid`'s browser, running.
@@ -387,16 +356,15 @@ impl Browsers {
             }
         };
         unlock_profile(&home.join("profile"));
-        // Its downloads' place and its uploads', empty: what a browser that died left is nobody's now.
+        // Its downloads' place, empty: what a browser that died left is nobody's now.
         let downloads = home.join("downloads");
-        let uploads = home.join("uploads");
-        for place in [&downloads, &uploads] {
-            let _ = std::fs::remove_dir_all(place);
-            std::fs::create_dir_all(place).map_err(|error| BrowserError::Unavailable(format!("ファイルの置き場を作れません: {error}")))?;
-            if let Some(lease) = &lease {
-                std::os::unix::fs::chown(place, Some(lease.uid()), Some(lease.gid())).map_err(|error| BrowserError::Unavailable(format!("ファイルの置き場を作れません: {error}")))?;
-            }
+        let _ = std::fs::remove_dir_all(&downloads);
+        std::fs::create_dir_all(&downloads).map_err(|error| BrowserError::Unavailable(format!("ダウンロードの置き場を作れません: {error}")))?;
+        if let Some(lease) = &lease {
+            std::os::unix::fs::chown(&downloads, Some(lease.uid()), Some(lease.gid())).map_err(|error| BrowserError::Unavailable(format!("ダウンロードの置き場を作れません: {error}")))?;
         }
+        // The place of the files given to its pages: this process's, made before it runs (`uploads`).
+        let uploads = uploads::Uploads::make(home.join("uploads")).map_err(|error| BrowserError::Unavailable(format!("ファイルを渡す置き場を作れません: {error}")))?;
         let started = launch::spawn(&program, &args).map_err(|error| BrowserError::Unavailable(format!("ブラウザを起動できません: {error}")))?;
         let (cdp, events) = Cdp::start(started.to, started.from);
         let version = cdp.call_within(None, "Browser.getVersion", json!({}), START_WAIT).await.map_err(|error| BrowserError::Unavailable(format!("ブラウザが起動しませんでした: {error}")))?;

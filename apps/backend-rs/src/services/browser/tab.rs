@@ -489,7 +489,7 @@ pub struct Tab {
     last_read: Mutex<Option<(u64, Arc<outline::Page>)>>,
     /// The copies of the conversation's files given to a file input (`Tab::upload`): removed when
     /// the document goes, or the page (browser-tools-vs-playwright-mcp-2026-12-11.md S9).
-    uploads: Mutex<Vec<PathBuf>>,
+    uploads: Mutex<Vec<super::uploads::Upload>>,
     /// One call of the model's at a time.
     turns: tokio::sync::Mutex<()>,
     used: Mutex<Instant>,
@@ -1031,9 +1031,9 @@ impl Tab {
         self.state.lock().chooser
     }
 
-    /// Gives the files at `paths` (copies in `place`, the browser's to read) to the file input whose
+    /// Gives the files at `paths` (copies in `place`, for the browser to read) to the file input whose
     /// chooser is open, as a user's choice in it would (S9). `place` goes with the document.
-    pub async fn upload(&self, paths: &[PathBuf], place: PathBuf) -> Result<Value, TabError> {
+    pub async fn upload(&self, paths: &[PathBuf], place: super::uploads::Upload) -> Result<Value, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
         // Kept from here: removed with the document even when the input does not take them.
@@ -1054,11 +1054,10 @@ impl Tab {
         Ok(json!({"ok": true, "files": paths.len(), "page": self.fresh_page().await}))
     }
 
-    /// Removes the copies given to the page's file inputs.
+    /// Removes the copies given to the page's file inputs (each, dropped).
     fn forget_uploads(&self) {
-        for place in std::mem::take(&mut *self.uploads.lock()) {
-            let _ = std::fs::remove_dir_all(place);
-        }
+        let gone = std::mem::take(&mut *self.uploads.lock());
+        drop(gone);
     }
 
     /// Fills the fields of a form (`fields`: each a target with its `value`), each as its kind is
