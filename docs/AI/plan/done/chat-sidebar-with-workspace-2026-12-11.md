@@ -27,4 +27,4 @@
 | 3 | `AIChatCore`: 作業の場で `alwaysDrawer`・`withSessionsEmbedded` を立てない。`listBesideWorkspace` と見出しの切り替え | ✅ 2026-12-11 |
 | 4 | `ChatHeader`: `listInDrawer` を消し、`listShown`・`onToggleList` の切り替え (768px 以下で消える) と試験 | ✅ 2026-12-11 |
 | 5 | 型・`src/chat` の vitest・幅の番人・ESLint | ✅ 2026-12-11 |
-| 6 | 実画面で確かめる: 広い窓でデザインを開き、≡ が無いこと・切り替えで一覧が横に出入りすること・1024px 以下で ≡ がサイドバーを開くこと・768px 以下で題名の札から一覧の引き出しが開くこと | user-actions へ移す (coordinator) |
+| 6 | 実画面で確かめる: 広い窓でデザインを開き、≡ が無いこと・切り替えで一覧が横に出入りすること・1024px 以下で ≡ がサイドバーを開くこと・768px 以下で題名の札から一覧の引き出しが開くこと・会話と作業の場の間に `.withWorkspace` の隙間 (`--chat-x-space-4`、前は `withSessionsEmbedded` が 0 に消していた) が付いて見た目がよいこと (768px 以下の上下並びも) | user-actions へ移す (coordinator) |
