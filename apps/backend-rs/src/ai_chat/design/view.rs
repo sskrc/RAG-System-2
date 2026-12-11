@@ -14,23 +14,30 @@
 //!    from the app's site, the design from [`PAGE_PATH`], anything else
 //!    refused. It makes the copy without scripts (`staticDesignDocument`) and
 //!    says what paper the design area lays the design out at.
-//! 2. The design itself is drawn at that width with its scripts running and
-//!    its network shut (`Tab::draw_running`: every request fails, no socket
-//!    opens), after the storage the frame gives a page ([`FIRST`]). It is
-//!    given [`SETTLE`] to draw itself. A page whose script never ends is
+//! 2. The design itself is drawn at that width with its scripts running, under the
+//!    policy of the design area's frame (`Tab::draw_running`): the scripts, styles,
+//!    fonts and pictures of `https:` addresses it names are fetched by the server and
+//!    handed to it (`services::browser::web`: no cookie of the browser, public addresses
+//!    only; html-external-scripts-2026-12-11.md), every other request fails and no
+//!    socket opens; after the storage the frame gives a page ([`FIRST`]). It is given
+//!    until its loads are answered, then [`SETTLE`] to draw itself; a page still loading
+//!    after 15 seconds is taken as it stands, and the model is told so. A page whose script never ends is
 //!    stopped and the copy without scripts drawn in its place, and the model
 //!    is told so.
 //! 3. Its sheets are taken, and what its console said while it was drawn.
 //!
 //! Nothing here asks the user: the page is the user's own browser's, the
-//! conversation's page is left as it is, it holds no login, and every request
-//! it makes is answered by the server or refused. What its scripts could still
-//! reach is WebRTC's TURN over TCP through the browser's proxy, as the design
-//! area's frame in the user's own browser can (design-scripts-run-2026-12-09.md,
-//! decision 7): the user chose to have designs run.
+//! conversation's page is left as it is, it holds no login (no cookie goes with a
+//! request of it), and every request it makes is answered by the server or refused.
+//! What its scripts reach is what the design area's frame in the user's own browser
+//! reaches: the `https:` addresses its policy names (the address of a picture or a
+//! script can carry what the page holds: the user asked for this on 2026-12-11,
+//! html-external-scripts-2026-12-11.md), and WebRTC's TURN over TCP through the
+//! browser's proxy (design-scripts-run-2026-12-09.md, decision 7).
 
 use crate::ai_chat::view_page::{is_screen_file, not_found, screen_file};
 use crate::services::browser::tab::{Answered, Answerer, Asked, Tab, Viewport};
+use crate::services::browser::web;
 use crate::services::browser::Limits;
 use crate::services::context::AppContext;
 use ai_harness::{DesignRun, DesignShots};
@@ -176,6 +183,7 @@ async fn draw_in(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::Client
     let mut shots = shots_of(tab, &shown).await?;
     shots.console = console_of(tab, Heard::Troubles).await;
     shots.stopped = shown.stopped;
+    shots.late = shown.late;
     Ok(shots)
 }
 
@@ -207,6 +215,7 @@ async fn run_in(tab: &Arc<Tab>, html: &str, script: &str, site: &str, client: re
     let mut shots = shots_of(tab, &shown).await?;
     shots.console = console_of(tab, Heard::All).await;
     shots.stopped = stopped;
+    shots.late = shown.late;
     Ok(DesignRun { value, shots })
 }
 
@@ -215,6 +224,8 @@ async fn run_in(tab: &Arc<Tab>, html: &str, script: &str, site: &str, client: re
 struct Shown {
     copy: Copy,
     stopped: Option<String>,
+    /// That it was still loading from the web when it was taken.
+    late: Option<String>,
 }
 
 /// `html` shown with its scripts running at the width the design area lays it out at; a page
@@ -227,19 +238,22 @@ async fn show_running(tab: &Arc<Tab>, html: &str, site: &str, client: reqwest::C
     tab.console(true).await.map_err(|error| error.to_string())?;
     // The width the design area lays it out at: its paper's, else a desktop's.
     let width = paper_width(&copy);
-    let drawn = tab.draw_running(html, width, FIRST).await;
+    let drawn = tab.draw_running(html, width, FIRST, web::answerer()).await;
     tokio::time::sleep(SETTLE).await;
-    if drawn.is_ok() && tab.answers_within(ANSWER_WAIT).await {
-        return Ok(Shown { copy, stopped: None });
+    if let Ok(loaded) = drawn {
+        if tab.answers_within(ANSWER_WAIT).await {
+            let late = (!loaded).then(|| "ページが外 (https) から読むファイルが 15 秒で読み終わらず、その時の姿を撮りました".to_string());
+            return Ok(Shown { copy, stopped: None, late });
+        }
     }
     // A script that never ends holds the page: it is stopped, and the copy without scripts drawn.
     tab.stop_scripts().await.map_err(|error| error.to_string())?;
     tab.draw_static(&copy.html, width).await.map_err(|error| error.to_string())?;
     let why = match drawn {
         Err(error) => format!("ページを描く途中で止まりました ({error})"),
-        Ok(()) => format!("ページのスクリプトが {} 秒たっても終わらず、ページが止まっていました", ANSWER_WAIT.as_secs()),
+        Ok(_) => format!("ページのスクリプトが {} 秒たっても終わらず、ページが止まっていました", ANSWER_WAIT.as_secs()),
     };
-    Ok(Shown { copy, stopped: Some(why) })
+    Ok(Shown { copy, stopped: Some(why), late: None })
 }
 
 fn paper_width(copy: &Copy) -> u32 {
@@ -488,7 +502,7 @@ mod tests {
     }
 
     fn ask(method: &str, url: &str) -> Asked {
-        Asked { url: url.to_string(), method: method.to_string(), headers: vec![] }
+        Asked { url: url.to_string(), method: method.to_string(), headers: vec![], kind: String::new() }
     }
 
     #[tokio::test]

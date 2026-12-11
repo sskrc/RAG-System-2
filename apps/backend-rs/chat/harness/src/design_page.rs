@@ -34,14 +34,22 @@ pub const DESIGN_SCRIPT_TOOL: &str = "design_run_script";
 pub const PAGE_MAX_BYTES: usize = 200 * 1024;
 pub const TITLE_MAX_CHARS: usize = 80;
 
-/// A note for the model about what the frame will refuse: an address in the
-/// page that is not the SVG namespace or a plain link in the text.
+/// A note for the model about what the frame will refuse (html-external-scripts-2026-12-11.md):
+/// it loads the scripts, styles, fonts and pictures of `https:` addresses, and nothing else from
+/// outside the page: an address of plain `http:` or without a scheme (`//`), and a connection of
+/// the page's own (`fetch`, XHR, a socket).
 pub fn external_use_note(html: &str) -> Option<&'static str> {
     let lower = html.to_ascii_lowercase();
-    let loads = ["src=\"http", "src='http", "src=http", "src=\"//", "href=\"http", "url(http", "url(\"http", "url('http", "@import", "fetch(", "xmlhttprequest", "websocket(", "eventsource("]
+    let not_https = ["src=\"http:", "src='http:", "src=http:", "href=\"http:", "href='http:", "url(http:", "url(\"http:", "url('http:", "src=\"//", "src='//", "href=\"//", "href='//", "url(//", "url(\"//", "url('//"]
         .iter()
         .any(|needle| lower.contains(needle));
-    loads.then_some("注意: このページには外のファイルや通信を使っていそうな箇所があります。枠はそれらをすべて止めます。必要なものは HTML の中に書き込んでください。")
+    let connects = ["fetch(", "xmlhttprequest", "websocket(", "eventsource(", "sendbeacon("].iter().any(|needle| lower.contains(needle));
+    match (not_https, connects) {
+        (false, false) => None,
+        (true, false) => Some("注意: このページには https: でない外のアドレス (http: や // で始まるもの) があります。枠が読む外のファイルは https:// のものだけです。https:// から書いてください。"),
+        (false, true) => Some("注意: このページには通信 (fetch・XHR・WebSocket など) を使っていそうな箇所があります。枠はそれを止めます (外の https のスクリプト・スタイル・フォント・画像は読めます)。データは HTML の中に書き込んでください。"),
+        (true, true) => Some("注意: このページには https: でない外のアドレス (http: や // で始まるもの) と、通信 (fetch・XHR・WebSocket など) を使っていそうな箇所があります。枠が読む外のファイルは https:// のスクリプト・スタイル・フォント・画像だけで、通信は止めます。データは HTML の中に書き込んでください。"),
+    }
 }
 
 pub fn create_design_tool_definition() -> ToolDef {
@@ -53,7 +61,7 @@ pub fn create_design_tool_definition() -> ToolDef {
         object_schema(
             json!({
                 "title": {"type": "string", "description": "デザインの題 (80 字まで)"},
-                "html": {"type": "string", "description": "完全な HTML (<!doctype html> から)。CSS は中に書く。外のファイル・CDN・Web フォント・外の画像は使えない。200 KB まで"},
+                "html": {"type": "string", "description": "完全な HTML (<!doctype html> から)。CSS は中に書く。https の外のスクリプト・スタイル・Web フォント・画像 (CDN) は読めるが、fetch・WebSocket・http の外のファイルは使えない。200 KB まで"},
             }),
             &["title", "html"],
         ),
@@ -300,18 +308,28 @@ mod tests {
         ToolCall { id: "c1".to_string(), name: DESIGN_TOOL.to_string(), arguments }
     }
 
+    /// html-external-scripts-2026-12-11.md: what a CDN serves is not warned of; what the frame still refuses is.
     #[test]
     fn what_the_frame_will_refuse_is_told_to_the_model() {
-        assert!(external_use_note("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg><script>draw()</script>").is_none());
-        assert!(external_use_note("<canvas></canvas><p>see <a>https://example.com</a></p>").is_none());
         for page in [
-            "<script src=\"https://cdn.example.com/three.js\"></script>",
-            "<link rel=stylesheet href=\"https://x.example/a.css\">",
-            "<script>fetch('/api/x')</script>",
-            "<style>@import 'a.css';</style>",
-            "<script>new WebSocket('wss://x')</script>",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg><script>draw()</script>",
+            "<canvas></canvas><p>see <a>https://example.com</a></p>",
+            "<script src=\"https://cdn.jsdelivr.net/npm/chart.js\"></script>",
+            "<link rel=stylesheet href=\"https://fonts.googleapis.com/css2?family=Noto+Sans+JP\">",
+            "<style>@import url('https://fonts.googleapis.com/css2?family=Inter'); body { background: url(https://x.example/bg.png) }</style>",
         ] {
-            assert!(external_use_note(page).is_some(), "{page}");
+            assert!(external_use_note(page).is_none(), "{page}");
+        }
+        for (page, says) in [
+            ("<script src=\"http://cdn.example.com/three.js\"></script>", "https:// から"),
+            ("<script src=\"//cdn.example.com/three.js\"></script>", "https:// から"),
+            ("<div style=\"background: url(http://x.example/a.png)\"></div>", "https:// から"),
+            ("<script>fetch('https://api.example.com/x')</script>", "止めます"),
+            ("<script>new WebSocket('wss://x')</script>", "止めます"),
+            ("<script src=\"http://a.example/x.js\"></script><script>fetch('/x')</script>", "通信は止めます"),
+        ] {
+            let note = external_use_note(page).unwrap_or_default();
+            assert!(note.contains(says), "{page}: {note}");
         }
     }
 

@@ -142,7 +142,7 @@ impl BrowserTool {
             Self::Network => &["browser_network は、開いているページの通信 (アドレス・方法・状態・失敗) を読みます (最初に呼んだ時から記録を始めます。記録を始めたら browser_history の reload で読み直すと全部が見えます)。中身やヘッダは読みません。"],
             Self::Evaluate => &["browser_evaluate は、開いているページで JavaScript の式を実行して値を返します。ログインしたページで動くので、毎回利用者の承認が要ります (常に許可はできません)。値は JSON にして返します。ページの外へ情報を送るコードは書かないでください。"],
             // A design shows its own picture in its result (design-capture-for-model-2026-12-01.md).
-            Self::PreviewHtml => &["browser_preview_html は会話の HTML ファイル (利用者の添付・run_code などが作ったもの) を、このブラウザのページで開いてスクリプトを動かし、視覚確認用のスクリーンショットを返します。デザイン (design_create・design_update) には使いません: その結果に、デザイン領域が描くとおりの絵とコンソールのエラーが付き、版の上でスクリプトを動かすのは design_run_script です。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューの間はそのページの外との通信を止めます (外のファイル・CDN・外の画像は読めません)。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
+            Self::PreviewHtml => &["browser_preview_html は会話の HTML ファイル (利用者の添付・run_code などが作ったもの) を、このブラウザのページで開いてスクリプトを動かし、視覚確認用のスクリーンショットを返します。デザイン (design_create・design_update) には使いません: その結果に、デザイン領域が描くとおりの絵とコンソールのエラーが付き、版の上でスクリプトを動かすのは design_run_script です。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューは、デザイン領域の枠と同じく、https の外のスクリプト・スタイル・フォント・画像 (CDN のライブラリなど) を読み、それ以外の通信 (fetch・WebSocket・http・ページの移動・フォーム) は止めます。結果の timedOut が true なら、外のファイルが時間内に読み終わらなかった途中の姿です。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
         }
     }
 
@@ -300,7 +300,7 @@ impl BrowserTool {
             ),
             Self::PreviewHtml => tool_def(
                 self.name(),
-                "会話の HTML ファイル (添付・run_code などが作ったもの) をブラウザのページで開いてスクリプトを動かし、確認用のスクリーンショットを返します (デザインは design_create / design_update の結果に絵が付くので開きません)。プレビューの間はブラウザの外との通信を止めます。開いているページは置き換わります。",
+                "会話の HTML ファイル (添付・run_code などが作ったもの) をブラウザのページで開いてスクリプトを動かし、確認用のスクリーンショットを返します (デザインは design_create / design_update の結果に絵が付くので開きません)。https の外のスクリプト・スタイル・フォント・画像は読み、それ以外の通信は止めます。開いているページは置き換わります。",
                 object_schema(
                     json!({
                         "source_id": {"type": "string", "description": "開く HTML ファイルの id (例: file_... または chat:file_...)"},
@@ -699,7 +699,8 @@ impl OurHost {
                     pdf_title = text_of(&page, "title").to_string();
                     page
                 }
-                BrowserTool::PreviewHtml => tab.preview(text_of(&arg, "html")).await?,
+                // Its https loads as the design area's frame takes them, fetched by the server (html-external-scripts-2026-12-11.md).
+                BrowserTool::PreviewHtml => tab.preview_running(text_of(&arg, "html"), crate::services::browser::web::answerer()).await?,
             };
             // The page after the call, for the panel (and, of a screenshot, for the model).
             let shot = match tool {

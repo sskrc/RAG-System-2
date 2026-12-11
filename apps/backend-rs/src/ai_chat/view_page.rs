@@ -459,6 +459,7 @@ mod tests {
             method: method.to_string(),
             url: url.to_string(),
             headers: headers.into_iter().map(|(name, value)| (name.to_string(), value.to_string())).collect(),
+            kind: String::new(),
         };
         let status = |answered: &Answered| match answered {
             Answered::Response { status, .. } => *status,

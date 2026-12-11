@@ -238,6 +238,9 @@ pub struct DesignShots {
     /// Why the page's scripts were stopped and it was drawn without them (a
     /// script that never ended), when they were.
     pub stopped: Option<String>,
+    /// That the page was still loading what it reads from the web (a CDN's
+    /// library) when it was drawn, when it was (html-external-scripts-2026-12-11.md).
+    pub late: Option<String>,
 }
 
 /// A script run in a design (`design_run_script`): its value as JSON text, or

@@ -13,6 +13,7 @@ pub mod cookies;
 pub mod launch;
 pub mod scripts;
 pub mod tab;
+pub mod web;
 
 use ai_chat_base::confine::{Caps, Lease};
 use ai_chat_base::egress_proxy::{EgressLimits, EgressPolicy, EgressProxy};

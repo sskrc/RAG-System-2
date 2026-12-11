@@ -5,10 +5,16 @@
  * `allow-same-origin`. The files it refers to are fetched out here with the
  * reader's session and embedded as `data:` URLs (inlineHtmlAssets.ts), so the
  * bytes of the reader's files are inside a frame the document's author
- * scripts. This CSP keeps the frame from sending them anywhere: no fetch / XHR
- * / WebSocket / beacon, no images or media from the network, no form posts.
- * `data:` and `blob:` stay open because that is where everything embedded
- * lives (PA-38).
+ * scripts. `data:` and `blob:` stay open because that is where everything
+ * embedded lives (PA-38).
+ *
+ * The scripts, styles, fonts and pictures a document names at an `https:`
+ * address (a CDN's library) are loaded: the owner asked for that by default on
+ * 2026-12-11 (Issue #36, html-external-scripts-2026-12-11.md). Such an address
+ * is a request a script of the document chooses, so what the frame holds (the
+ * embedded files too) can leave in it, and the document's author learns who
+ * opened it (SC-67). Requests of the document's own (fetch / XHR / WebSocket /
+ * beacon), plain `http:`, media from the network and form posts stay shut.
  *
  * What a CSP cannot stop is the frame navigating itself, or a popup the reader
  * clicks. That is why the server also refuses to resolve a reference to a file
@@ -17,12 +23,12 @@
 const PREVIEW_CSP = [
     "default-src 'none'",
     // Scripts run for fidelity: inline, the inlined `<script src>` (data:),
-    // and whatever the page builds at runtime.
-    "script-src 'unsafe-inline' 'unsafe-eval' data: blob:",
-    "style-src 'unsafe-inline' data: blob:",
-    'img-src data: blob:',
+    // whatever the page builds at runtime, and a library from a CDN.
+    "script-src 'unsafe-inline' 'unsafe-eval' data: blob: https:",
+    "style-src 'unsafe-inline' data: blob: https:",
+    'img-src data: blob: https:',
     'media-src data: blob:',
-    'font-src data: blob:',
+    'font-src data: blob: https:',
     'object-src data: blob:',
     'frame-src data: blob:',
     'worker-src data: blob:',
@@ -31,7 +37,12 @@ const PREVIEW_CSP = [
     "base-uri 'none'",
 ].join('; ');
 
-const PREVIEW_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">`;
+/**
+ * The policy, and no `Referer` on what the document loads: a srcDoc's address is the app's page
+ * (the folder and the file open), a scripted preview's is the app's host, and both would go to
+ * the CDN with every load (html-external-scripts-2026-12-11.md).
+ */
+const PREVIEW_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><meta name="referrer" content="no-referrer">`;
 
 /**
  * A doctype, possibly after whitespace and comments, at the very start. Only

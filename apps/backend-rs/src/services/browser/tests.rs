@@ -685,3 +685,53 @@ async fn a_served_page_is_answered_by_the_server_alone() {
     browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
 }
+
+/// html-external-scripts-2026-12-11.md: a preview that runs as the design area's frame runs a page
+/// (`Tab::preview_running`) has its https scripts answered by the server's answerer, and nothing else:
+/// a plain http picture, a fetch (the policy has no connect-src) and a navigation (aborted: the
+/// preview stays) do not get out; the policy has nothing the browser warns of in the console.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_preview_takes_its_https_loads_from_the_server_and_nothing_else() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, pixels) = site().await;
+    let tab = browsers.tab(1000, "running", LIMITS).await.unwrap();
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    let answerer: tab::Answerer = Arc::new(move |request: tab::Asked| {
+        seen.lock().push(format!("{} {}", request.kind, request.url));
+        Box::pin(async move {
+            if !web::may_load(&request) || request.url != "https://cdn.test/lib.js" {
+                return tab::Answered::Refused;
+            }
+            let headers = vec![("content-type".to_string(), "text/javascript".to_string())];
+            tab::Answered::Response { status: 200, headers, body: bytes::Bytes::from_static(b"window.fromCdn = 'yes';") }
+        })
+    });
+    let page = tab
+        .preview_running(
+            &format!(
+                "<!doctype html><title>running</title><script src=\"https://cdn.test/lib.js\"></script><script>document.title = 'lib:' + window.fromCdn;</script>\
+                 <img src=\"{base}/pixel?img\"><script>fetch('https://cdn.test/data').catch(() => {{}}); fetch('{base}/pixel?f').catch(() => {{}}); setTimeout(() => {{ location.href = 'https://cdn.test/away'; }}, 100);</script>"
+            ),
+            answerer,
+        )
+        .await
+        .unwrap();
+    assert_eq!(page["timedOut"], false, "{page}");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let title = tab.ask_page("() => document.title", &Value::Null).await.unwrap();
+    assert_eq!(title, "lib:yes", "the CDN's script ran, and the navigation left the preview in place");
+    let asked = asked.lock().clone();
+    assert!(asked.contains(&"Script https://cdn.test/lib.js".to_string()), "{asked:?}");
+    assert!(!asked.iter().any(|line| line.contains("/data") || line.contains("127.0.0.1")), "the policy stopped the fetches and the http picture: {asked:?}");
+    assert_eq!(pixels.load(Ordering::SeqCst), 0, "nothing reached the loopback");
+    let console = tab.console(false).await.unwrap().to_string();
+    assert!(!console.contains("webrtc") && !console.contains("Unrecognized"), "{console}");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}

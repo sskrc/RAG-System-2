@@ -4,10 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { chatDir } from './sourceRoots';
 
-// The chat's simulations run a page the model wrote (create_simulation), so
-// what keeps one from reaching the network, the session or the app is the
-// frame it runs in: a sandbox with an opaque origin, under a policy that
-// loads nothing and opens no connection of its own kind (WebRTC aside: the policy file says). The pages are the chat's
+// The chat's designs run a page the model wrote (design_create), so
+// what keeps one from reaching the session or the app is the frame it runs in:
+// a sandbox with an opaque origin, under a policy that loads only the scripts,
+// styles, fonts and pictures of https: addresses (html-external-scripts-2026-12-11.md)
+// and opens no connection of its own kind (WebRTC aside: the policy file says). The pages are the chat's
 // (`src/chat/assets/`), the policy is
 // the app's (`deploy/`, Caddy sends it), and the app puts the pages in its bundle
 // and names the host page to the chat (`simulationPage` of useRagChatHost.ts):
@@ -37,19 +38,21 @@ const directives = (policy: string) => policy.split(';').map((d) => d.trim()).fi
 describe('the simulation frame', () => {
     const served = directives(policyOf('SIMULATION_FRAME_CONTENT_SECURITY_POLICY'));
 
-    it('is a sandbox that loads nothing and opens no connection of its own kind (WebRTC is closed where the browser has the directive)', () => {
+    it('is a sandbox that loads only https scripts, styles, fonts and pictures and opens no connection of its own kind (WebRTC is closed where the browser has the directive)', () => {
         expect(served[0]).toBe('sandbox allow-scripts');
         expect(served).toContain("default-src 'none'");
         // No directive widens what default-src closed: no connect, frame, object, worker, manifest.
         for (const open of ['connect-src', 'frame-src', 'child-src', 'object-src', 'worker-src', 'manifest-src', 'prefetch-src', 'navigate-to']) {
             expect(served.some((d) => d.startsWith(`${open} `)), open).toBe(false);
         }
-        // Scripts and styles are the page's own, and what it draws comes from itself.
-        expect(served).toContain("script-src 'unsafe-inline'");
-        expect(served).toContain("style-src 'unsafe-inline'");
-        expect(served).toContain('img-src data: blob:');
-        // Nothing but data: and blob: is named as a source anywhere, and no host.
-        expect(served.join(' ')).not.toMatch(/https?:|\*|'self'/);
+        // The page's own scripts and styles, and a CDN's library over https (the owner's request, Issue #36).
+        expect(served).toContain("script-src 'unsafe-inline' 'unsafe-eval' https:");
+        expect(served).toContain("style-src 'unsafe-inline' https:");
+        expect(served).toContain('img-src data: blob: https:');
+        expect(served).toContain('font-src data: https:');
+        expect(served).toContain('media-src data: blob:');
+        // https: is the one scheme of the web named, and no host, no wildcard, not the app's own origin.
+        expect(served.join(' ')).not.toMatch(/http:|wss?:|\*|'self'|\.[a-z]{2,}\b/);
         expect(served).toContain("form-action 'none'");
         expect(served).toContain("base-uri 'none'");
         // WebRTC is the one way out default-src does not close (U-1: a datagram left the frame in Chrome 139); the directive

@@ -207,7 +207,9 @@ const TESTS = {
       const ranInCopy = await evaluate(cdp, `${FRAME_DOC}.documentElement.getAttribute('data-ran')`);
       await jsClick(cdp, byLabel('見る'));
       const runsAgain = await waitFor(cdp, `!!${RUN_FRAME} && !${FRAME}`, 8000);
-      const outside = log.filter((line) => line.includes('x.example'));
+      // The running frame loads what a CDN serves over https (html-external-scripts-2026-12-11.md): the page's own fetch
+      // and a navigation (the meta refresh, the link) still go nowhere.
+      const outside = log.filter((line) => /x\.example\/(script|refresh|link)/.test(line));
       const ok = noCopy && holderWidth === '1280px' && errors && listed && sent && tablet && stopped && ranInCopy === null && runsAgain && outside.length === 0;
       return { ok, detail: { noCopy, holderWidth, errors, listed, sent, text: text.slice(0, 300), tablet, stopped, ranInCopy, runsAgain, outside } };
     } finally {

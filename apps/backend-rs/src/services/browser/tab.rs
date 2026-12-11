@@ -93,10 +93,32 @@ const MAX_DPR: f64 = 3.0;
 /// does not need a frame of its own size to be read.
 const MAX_FRAME_SIDE: f64 = 1920.0;
 
-/// What a preview is put under, first in its document (a policy is not taken back by the
-/// page): its own scripts, styles and inline pictures run, nothing is fetched from anywhere
-/// and no socket opens.
-const PREVIEW_POLICY: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'\">";
+/// What a page that is only drawn is put under (a design's copy without scripts, for its export),
+/// first in its document (a policy is not taken back by the page): its own styles and inline
+/// pictures, nothing fetched from anywhere and no socket.
+const OFFLINE_POLICY: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'\">";
+
+/// What a page shown with its scripts running is put under (a design as the design area runs it,
+/// `browser_preview_html`): the policy of the frame the design area runs a design in
+/// (`SIMULATION_FRAME_CONTENT_SECURITY_POLICY` of deploy/content-security-policies.env), so the
+/// model sees what the user sees: inline scripts and styles, and the scripts, styles, fonts and
+/// pictures of `https:` addresses (a CDN's library, html-external-scripts-2026-12-11.md); no
+/// fetch, socket, frame, worker or form. Less what a `<meta>` cannot say (`sandbox`) and what this
+/// browser does not know (`webrtc`, which would only warn in the console the model reads: its UDP
+/// is off, `launch::flags`).
+fn running_policy() -> &'static str {
+    static POLICY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    POLICY.get_or_init(|| {
+        const POLICIES: &str = include_str!("../../../../../deploy/content-security-policies.env");
+        let frame = POLICIES
+            .lines()
+            .find_map(|line| line.strip_prefix("SIMULATION_FRAME_CONTENT_SECURITY_POLICY="))
+            .map(|value| value.trim_matches('"'))
+            .expect("deploy/content-security-policies.env defines SIMULATION_FRAME_CONTENT_SECURITY_POLICY");
+        let directives: Vec<&str> = frame.split(';').map(str::trim).filter(|directive| !directive.is_empty() && !directive.starts_with("sandbox") && !directive.starts_with("webrtc")).collect();
+        format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{}\">", directives.join("; "))
+    })
+}
 
 /// `html` with `lead` (a policy, and what must run before the page) as the first thing its
 /// parser reads after the doctype. The doctype stays first: anything before it puts the page in
@@ -117,6 +139,10 @@ pub(crate) fn under_policy(html: &str, lead: &str) -> String {
 const NAVIGATION_START_WAIT: Duration = Duration::from_millis(700);
 const ACTION_LOAD_WAIT: Duration = Duration::from_secs(15);
 const SETTLE: Duration = Duration::from_millis(300);
+/// How long a preview's loads from the web (`Tab::preview_running`) are waited for, and how long
+/// the page must have asked nothing more to be taken as loaded.
+const WEB_LOADS_WAIT: Duration = Duration::from_secs(15);
+const WEB_QUIET: Duration = Duration::from_millis(500);
 
 /// A request of a served page (`Tab::serve`), as the server is asked it in place of the network.
 #[derive(Debug, Clone)]
@@ -124,6 +150,8 @@ pub struct Asked {
     pub url: String,
     pub method: String,
     pub headers: Vec<(String, String)>,
+    /// What the browser asks it for (`Document`, `Script`, `Stylesheet`, `Image`, `Font`, ...).
+    pub kind: String,
 }
 
 /// What the server answers a served page's request with.
@@ -302,6 +330,9 @@ struct State {
     loading: bool,
     crashed: bool,
     offline: bool,
+    /// The page shown is a preview whose `https:` loads the server fetches for it
+    /// (`Tab::show_offline` with an answerer of [`super::web`]): a navigation of it is aborted.
+    web: bool,
     /// A dialog the page opened (`alert`, `confirm`) since the last call: what it said.
     dialog: Option<String>,
 }
@@ -1259,6 +1290,7 @@ impl Tab {
         self.touch();
         self.check()?;
         *self.answerer.lock() = Some(answerer);
+        self.state.lock().web = false;
         if !self.state.lock().offline {
             self.call("Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]})).await?;
             self.state.lock().offline = true;
@@ -1289,7 +1321,11 @@ impl Tab {
             .and_then(Value::as_object)
             .map(|headers| headers.iter().filter_map(|(name, value)| value.as_str().map(|value| (name.clone(), value.to_string()))).collect())
             .unwrap_or_default();
-        let asked = Asked { url: text("url"), method: text("method"), headers };
+        let kind = params.get("resourceType").and_then(Value::as_str).unwrap_or_default().to_string();
+        // A preview's own navigation refused is aborted, not failed: the preview stays, where a
+        // failed one would be replaced by the browser's page of the error.
+        let refused = if kind == "Document" && self.state.lock().web { "Aborted" } else { "BlockedByClient" };
+        let asked = Asked { url: text("url"), method: text("method"), headers, kind };
         let tab = self.clone();
         self.answering.fetch_add(1, Ordering::SeqCst);
         tokio::spawn(async move {
@@ -1306,7 +1342,7 @@ impl Tab {
                     )
                     .await
                 }
-                _ => cdp.call(Some(&session), "Fetch.failRequest", json!({"requestId": id, "errorReason": "BlockedByClient"})).await,
+                _ => cdp.call(Some(&session), "Fetch.failRequest", json!({"requestId": id, "errorReason": refused})).await,
             };
             *tab.answered_at.lock() = Instant::now();
             tab.answering.fetch_sub(1, Ordering::SeqCst);
@@ -1379,11 +1415,21 @@ impl Tab {
     /// the page's own policy refuses what `Fetch` does not see (a WebSocket), and a new
     /// window it opens is closed (`redirect_popup`). The next navigation opens it again.
     pub async fn preview(&self, html: &str) -> Result<Value, TabError> {
-        self.show_offline(html, "").await
+        self.show_offline(html, "", None).await
     }
 
-    /// [`Tab::preview`], with `first` (a script of the server's) read before anything of the page.
-    async fn show_offline(&self, html: &str, first: &str) -> Result<Value, TabError> {
+    /// [`Tab::preview`] of a page that may load what the design area's frame lets a page load
+    /// (`browser_preview_html`; html-external-scripts-2026-12-11.md): under the frame's policy,
+    /// its `https:` scripts, styles, fonts and pictures answered by `web` (the server fetches
+    /// them, [`super::web::answerer`]), every other request failed. `timedOut` says the page was
+    /// still loading them when it was taken.
+    pub async fn preview_running(&self, html: &str, web: Answerer) -> Result<Value, TabError> {
+        self.show_offline(html, "", Some(web)).await
+    }
+
+    /// [`Tab::preview`], with `first` (a script of the server's) read before anything of the page,
+    /// and with `web` answering its loads under the running policy when given.
+    async fn show_offline(&self, html: &str, first: &str, web: Option<Answerer>) -> Result<Value, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
         self.check()?;
@@ -1395,14 +1441,33 @@ impl Tab {
         // A preview is the conversation's own page: its console and requests are kept from the start.
         self.record_devtools().await?;
         self.open_address("about:blank", Duration::from_secs(10)).await?;
+        let policy = if web.is_some() { running_policy() } else { OFFLINE_POLICY };
+        // The page's requests go to `web` from here (no frame or worker of it is attached: the policy has none).
+        self.state.lock().web = web.is_some();
+        *self.answerer.lock() = web;
+        *self.answered_at.lock() = Instant::now();
         let frame = self.frame.lock().clone();
-        self.call("Page.setDocumentContent", json!({"frameId": frame, "html": under_policy(html, &format!("{PREVIEW_POLICY}{first}"))})).await?;
+        self.call("Page.setDocumentContent", json!({"frameId": frame, "html": under_policy(html, &format!("{policy}{first}"))})).await?;
         tokio::time::sleep(Duration::from_millis(800)).await;
+        let settled = !self.state.lock().web || self.loads_settle(WEB_LOADS_WAIT).await;
         self.refresh_title().await;
         let mut page = self.page();
-        page["timedOut"] = Value::Bool(false);
+        page["timedOut"] = Value::Bool(!settled);
         let _ = self.live.send(Live::State);
         Ok(page)
+    }
+
+    /// Whether what the page asked of the web is answered within `wait`: nothing is being
+    /// answered, and nothing more was asked for [`WEB_QUIET`] (a script that came may ask for more).
+    async fn loads_settle(&self, wait: Duration) -> bool {
+        let deadline = Instant::now() + wait;
+        while !self.quiet_for(WEB_QUIET) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        true
     }
 
     /// A page that is only drawn (a design as the canvas draws it, for its export:
@@ -1415,13 +1480,15 @@ impl Tab {
     }
 
     /// A page drawn with its scripts running (a design as the design area shows it, for the
-    /// model that made it: design-scripts-run-2026-12-09.md), `width` CSS pixels wide, with its
-    /// network shut as a preview's is. `first` runs before the page's own scripts.
-    pub async fn draw_running(&self, html: &str, width: u32, first: &str) -> Result<(), TabError> {
+    /// model that made it: design-scripts-run-2026-12-09.md), `width` CSS pixels wide, under the
+    /// design area's frame's policy with its `https:` loads answered by `web`
+    /// (html-external-scripts-2026-12-11.md; [`Tab::preview_running`]). `first` runs before the
+    /// page's own scripts. Whether its loads were all answered in time.
+    pub async fn draw_running(&self, html: &str, width: u32, first: &str, web: Answerer) -> Result<bool, TabError> {
         self.resize(Viewport { width, height: DEFAULT_VIEWPORT.height, dpr: 1.0, mobile: false }).await?;
         self.allow_scripts().await?;
-        self.show_offline(html, first).await?;
-        Ok(())
+        let page = self.show_offline(html, first, Some(web)).await?;
+        Ok(page.get("timedOut").and_then(Value::as_bool) != Some(true))
     }
 
     /// Whether the page's thread answers within `wait`: a script that never ends holds it.
@@ -1763,6 +1830,22 @@ mod tests {
         // A page without one was in quirks mode already, as the screen's frame has it.
         assert_eq!(under_policy("<p>a", lead), "<meta x><p>a");
         assert_eq!(under_policy("", lead), "<meta x>");
+    }
+
+    /// html-external-scripts-2026-12-11.md: the model's picture of a design is drawn under the design
+    /// area's frame's policy (its https loads, no connection), and the copy for the export under none of it.
+    #[test]
+    fn a_running_page_is_under_the_frames_policy_and_a_drawn_one_loads_nothing() {
+        let running = running_policy();
+        assert!(running.starts_with("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:;"), "{running}");
+        for kept in ["style-src 'unsafe-inline' https:", "img-src data: blob: https:", "font-src data: https:", "form-action 'none'"] {
+            assert!(running.contains(kept), "{kept}: {running}");
+        }
+        // What a meta cannot say, what this browser does not know, and what the frame does not open.
+        for left_out in ["sandbox", "webrtc", "connect-src", "worker-src", "frame-src", "http:"] {
+            assert!(!running.contains(left_out), "{left_out}: {running}");
+        }
+        assert!(OFFLINE_POLICY.contains("connect-src 'none'") && !OFFLINE_POLICY.contains("https:"));
     }
 
     #[test]

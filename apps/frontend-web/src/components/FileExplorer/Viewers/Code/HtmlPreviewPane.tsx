@@ -105,8 +105,8 @@ const HtmlPreviewPane: React.FC<EditorPreviewProps> = ({ value, fileUuid, resolv
             {/* Preview untrusted HTML in an opaque-origin sandbox: without
                 `allow-same-origin` its scripts cannot touch the app's cookies/localStorage or make
                 authenticated same-origin requests. The document also carries
-                a CSP that shuts the network, because the embedded files are
-                the reader's (htmlPreviewSrcDoc.ts, PA-38).
+                a CSP that shuts its own requests and loads only what a CDN
+                serves over https (htmlPreviewSrcDoc.ts, PA-38, Issue #36).
 
                 The document in here draws its own page, so the frame around it
                 is PAPER: pinned to the light theme rather than following the

@@ -1,6 +1,8 @@
 // node e2e/checks/simulation.mjs <label>
-// The chat's simulation frame under the policies the server sends it: a page
-// the model wrote runs, and every way out it tries is refused.
+// The chat's design frame (simulation-frame.html) under the policies the server sends it: a page
+// the model wrote runs, and every way out it tries to an address that is not https is refused.
+// (Scripts, styles, fonts and pictures of https: addresses are let in since
+// html-external-scripts-2026-12-11.md; "the outside" here is plain http, so none of them reaches it.)
 //
 // Caddy is not in the way here (the dev container has none for this), so this
 // serves the chat package's simulation-host.html and simulation-frame.html (its assets/) itself with the

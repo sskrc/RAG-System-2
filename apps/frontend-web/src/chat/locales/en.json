@@ -196,7 +196,7 @@
                 "browser_evaluate": "Runs JavaScript in the page.",
                 "browser_pdf": "Saves the page as a PDF among the conversation's files.",
                 "browser_screenshot": "Captures a screenshot of the open browser page (or the whole page) for visual inspection.",
-                "browser_preview_html": "Renders an HTML file of the conversation in the browser with its network shut and returns a screenshot for layout checking.",
+                "browser_preview_html": "Renders an HTML file of the conversation in the browser (loading only https scripts, styles, fonts and images from outside) and returns a screenshot for layout checking.",
                 "design_create": "Makes a design (screen mock-up, landing page, slides…) and shows it on the right of the chat.",
                 "design_update": "Revises a design and shows it as a new version.",
                 "design_run_script": "Runs a script once in a version of a design and returns its value, the console and a picture (nothing is kept)."
@@ -489,8 +489,8 @@
         },
         "simulation": {
             "size": "{{size}} KB",
-            "note": "Runs the code the model wrote inside a frame that cannot reach the app's data. Nothing runs until you press Run.",
-            "firstRun": "This is code the model wrote. Read it below, then press Run. Nothing runs until you do. The frame cannot reach the app's data, storage or sign-in, but some browsers let a page send data out with WebRTC, so do not run code you have not read.",
+            "note": "Runs the code the model wrote inside a frame that cannot reach the app's data (it can load scripts and the like over https). Nothing runs until you press Run.",
+            "firstRun": "This is code the model wrote. Read it below, then press Run. Nothing runs until you do. The frame cannot reach the app's data, storage or sign-in, but a page can send what it holds out in the address of an https file it loads, and some browsers let it do so with WebRTC, so do not run code you have not read.",
             "run": "Run",
             "stop": "Stop",
             "expand": "Enlarge",

@@ -184,6 +184,9 @@ fn troubles_of(shots: &DesignShots, missed: usize) -> String {
     if let Some(why) = &shots.stopped {
         words.push_str(&format!(" 注意: {why}。スクリプトを止めて、スクリプトなしの姿を撮りました。終わらないスクリプト (無限ループなど) を直してください。"));
     }
+    if let Some(why) = &shots.late {
+        words.push_str(&format!(" 注意: {why}。絵は読み込みの途中の姿かもしれません。"));
+    }
     if !shots.console.is_empty() {
         words.push_str(&format!("\nページのコンソール ({} 行):\n", shots.console.len()));
         for line in &shots.console {
