@@ -32,7 +32,8 @@
     途中で失敗したときは「新しいファイルは作っていません (`chat:<元>` はそのままです)」。線の無いターン (定期実行など) では断る。
   - 打って読み返す所 (`typed`、誤りは `Untyped`) は、木のファイルの直し (`edit_in`) と共有した。木のファイルの直しの流れ・カード・写しは変えていない。
   - 案内と引数の説明: `path` は「フォルダのファイルの path (/ から始まる) か、会話のファイルの chat:<id>」。
-    `sheet_edit` の案内に、会話のファイルは書き換えず新しいファイルになること、続きは新しい id を渡すこと、フォルダに置くのは頼まれたときだけ (`save_chat_files`) を足した。
+    `sheet_edit` の案内に、会話のファイルは書き換えず新しいファイルになること、続きは新しい id を渡すこと、フォルダに置くのは頼まれたときだけで、
+    `save_chat_files` に渡せるのはターンが終わってから (このターンのファイルは、まだ会話の行が無い) を足した。
 - `chat_turn.rs` の `base_rules`: 会話のファイルの行に「表計算の道具 sheet_read・sheet_edit も chat:<id> を受け取ります」を書き添えた (行は増やさない)。
 - `fs_host.rs`: `list_chat_files` の案内の、`chat:<id>` を受ける道具の並びに `sheet_read`・`sheet_edit` を足した。
 
@@ -42,6 +43,7 @@
 - `cargo test -p fs --lib -- ai_chat::sheet_tools api::wopi services::office_documents services::office_socket ai_chat::fs_host the_engine_tells_where ai_chat::chat_turn`:
   58 通り、1 つ落ちた。落ちたのは `fs_host` の `every_tool_is_named_by_a_whole_first_sentence` で、`browser_preview_html` の説明の最初の文が長い。
   ほかの作業が `browser_host.rs` を直している途中のもので、この修正とは別。
+- 番人: `layering`・`chat_files_of_the_server`・`mutable_statics`・`duplicate_functions`・`ai_chat::turns::guards` の 4 つほか、`source_scan` を使う api・fsops などの試験。上の 1 つのほかは通った。
 - 足した試験:
   - `a_read_is_never_written_and_a_working_copy_takes_each_save` (office_documents): 読む文書は保存を受けない。写しは保存を受け、元は変わらない。手放すと消える。
   - `a_document_of_the_chats_own_is_saved_into_its_copy_alone` (wopi): 上を WOPI の口で。ほかの利用者のトークン・`ai` の無いトークン・手放した文書は通らない。

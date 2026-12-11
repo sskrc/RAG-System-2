@@ -55,6 +55,8 @@ Issue #35「ひょうけいさんつーるをChatファイルで扱えない」�
 - `sheet_edit` は `approval: Always`。カードの `writes: [path]` で、会話の場所の許しと定期実行の判定がされる (`share_tools::app_card`)。
 - 契約では、Preview に `Done` を答えると、カードを作らずに呼び出しが終わる (`HostToolOutcome::Done` の説明、`host_tools.rs` の `propose`)。
 - カードのクリックで動くとき (`chat_cards::run_own`) は `FsHost::for_card` で、ターンも線も無い。
+- アプリの道具に Preview を送るのは、ハーネスの `HostEntry::propose` (`host_tools.rs`) の 1 か所だけ。モデルの 1 回の呼び出しにつき 1 回。
+- `save_chat_files` は会話の行 (`get_attachment`) だけを引く。このターンで作ったファイルは、ターンが終わって行になるまで渡せない。
 
 ## 文脈の文
 
