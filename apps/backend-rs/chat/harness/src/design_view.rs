@@ -224,7 +224,7 @@ mod tests {
     fn the_design_area_puts_in_as_many_pictures() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../frontend-web/src/components/Design/designImages.ts");
         let source = std::fs::read_to_string(&path).unwrap();
-        let screen = source.lines().find_map(|line| line.trim().strip_prefix("export const MAX_PICTURES = ")?.strip_suffix(';')?.parse::<usize>().ok());
+        let screen = source.lines().find_map(|line| line.trim().strip_prefix("const MAX_PICTURES = ")?.strip_suffix(';')?.parse::<usize>().ok());
         assert_eq!(screen, Some(MAX_PICTURES), "{}", path.display());
     }
 

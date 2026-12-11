@@ -9,7 +9,7 @@
 /** In an attribute or a CSS `url()`: where a picture is named. */
 const PICTURE_REF = /(src\s*=\s*["']?|url\(\s*["']?)chat:([A-Za-z0-9_-]{1,80})/gi;
 /** The most pictures a page has put in: as many as the model is shown of it (`design_view.rs`, whose test holds the two together). */
-export const MAX_PICTURES = 60;
+const MAX_PICTURES = 60;
 
 /** What the bytes are, from how they start: only pictures are put in. */
 export const pictureType = (bytes: Uint8Array): string | null => {
