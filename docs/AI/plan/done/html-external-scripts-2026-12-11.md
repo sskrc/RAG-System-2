@@ -44,4 +44,4 @@
 | E3 | サーバー: `running_policy`・`show_offline` の答え手・読み込みの待ち・`services/browser/web.rs`・`Asked::kind`・`draw_running`・`preview_running`。試験 (方針・読むものの判定・クッキーを渡さない・実物の Chromium でのプレビュー) | ✅ 12-11。実物の Chromium (`RAG_TEST_CHROMIUM`) で `cargo test -p fs --lib -- services::browser ai_chat::design ai_chat::browser_host ai_chat::view_page` 52 件 (新しい `a_running_preview_takes_its_https_loads_from_the_server_and_nothing_else` を含む)。`cargo check -p fs --tests` 0 件 |
 | E4 | デザインの絵の「読み終わらなかった」(`DesignShots::late`)・`browser_preview_html` の答え手 | ✅ 12-11。`cargo test -p ai-harness` 306 件 |
 | E5 | 言葉 (モデル・画面) と文書 (`chat-harness.md`・`AI_Chat.md`・`architecture.md`・`frontend-preview.md`)、e2e の言葉と `design-runs-as-it-opens` の判定 | ✅ 12-11 (e2e は流していない) |
-| E6 | 実物の通り道 (CDN のスクリプトが dev の画面の枠・ファイルのプレビュー・サーバーの絵で読めること) を確かめる。dev は Caddy の段 (インストーラ) が要る | user-actions へ移す (coordinator) |
+| E6 | 実物の通り道 (CDN のスクリプトが dev の画面の枠・ファイルのプレビュー・サーバーの絵で読めること) を確かめる。dev は Caddy の段 (インストーラ) が要る | user-actions の U53 へ移した |

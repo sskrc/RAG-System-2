@@ -24,4 +24,4 @@
 | S2 | fs: `browser_preview_html` の案内と定義、デザインの決まり (`POINTER`・`MAKING`)、`canvas.rs` の上限の名前 | ✅ 12-11。`cargo test -p fs --lib -- ai_chat::design ai_chat::browser_host ai_chat::turns` |
 | S3 | 画面: 能力の組・訳語・`chatTools.generated.ts`・試験。`openingView` と古いシミュレーションの試験 | ✅ 12-11。vitest (`src/chat`・`src/components/Design`・枠の方針) 127 ファイル 961 件、tsc、eslint |
 | S4 | 文書と e2e の言葉: `docs/chat-harness.md`・`docs/AI_Chat.md`・`docs/architecture.md`、`scenarios/chat.mjs` の名前の並び | ✅ 12-11 (e2e は流していない) |
-| S5 | dev の画面で、古い会話のシミュレーションが写しで開くこと・デザインで動く図を作れることを目で確かめる | user-actions へ移す (coordinator) |
+| S5 | dev の画面で、古い会話のシミュレーションが写しで開くこと・デザインで動く図を作れることを目で確かめる | user-actions の U52 へ移した |

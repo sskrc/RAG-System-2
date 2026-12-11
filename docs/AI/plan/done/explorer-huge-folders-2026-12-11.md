@@ -37,7 +37,7 @@
 | 7 | `useExplorerView`: 並べ替えと絞り込みを分け、検索を遅らせる・流れてくる間の見せ方を間引く | ✅ |
 | 8 | `useLiveInodeSync`: 1 束を 1 回で・50 を超えたら読み直す | ✅ |
 | 9 | `fileNavigator`: 格子の矢印を番号と列の数で・`findFileElement` を 1 つの選択子で | ✅ |
-| 10 | dev の画面で、大きなフォルダ (1 万〜10 万) を開いて目で確かめる | user-actions へ移す (coordinator) |
+| 10 | dev の画面で、大きなフォルダ (1 万〜10 万) を開いて目で確かめる | user-actions の U55 へ移した |
 
 ## 確かめること
 

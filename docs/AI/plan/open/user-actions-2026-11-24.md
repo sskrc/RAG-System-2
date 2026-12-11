@@ -47,6 +47,11 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U48 | 約 6.5 時間おきに 4 件ずつ `gemma4-e4b`・`gemma-4-e4b` へ届く `HTTP 400 Failed to load image or audio file` の呼び手が誰か教えてほしい。dev・demo・lan のチャットには対応する答えが無く、RAG-System のチャットではない | `chat-upstream-errors-2026-12-09.md` (prs・plan・research) | |
 | U49 | V100 の機械の SyncStrata (`:8088`) が、絵を含む要求 (デザインの結果の絵の次の段) で `HTTP 400 the request is malformed (AttributeError: 'NoneType' object has no attribute 'stdin')` を返す件。中の例外なので、ログ (`~/.config/SyncStrata/run/server.out`) を見て直す必要がある。入るにはパスワードが要る。チャットはこれもやり直すようにしたが、毎回同じに落ちるなら 10 回やり直しても通らない | `chat-retry-not-triggered-2026-12-09.md` (research)・`chat-retry-all-errors-2026-12-09.md` (plan・prs) | |
 | U50 | (次に dev の backend を入れたあと) dev のチャットでデザインを作らせ、`design_create` の呼び出しが書き終わる前から「デザインを作る… 呼び出しを書いています… N 行」と出て行数が増えるか。`read_file` などの短い呼び出しも一瞬カードが出てから実行のカードに替わるか (Issue #32) | `chat-tool-drafts-all-2026-12-11.md` (plan・prs) | |
+| U51 | (Issue #33) dev のチャットで: (a) 広い窓でデザインを開くと ≡ のボタンが無く、見出しの左の切り替えで会話の一覧の列が出し入れできる (b) 1024px 以下では ≡ でアプリのサイドバーが開く (c) 768px 以下では題名の札で一覧の引き出しが開く (d) 横向きの電話 (844×390 ほど) では札が出ず一覧は列のまま (e) 会話とデザインの場の間の隙間 (縦に積む 768px 以下も) の見た目 | `chat-sidebar-with-workspace-2026-12-11.md` (plan・prs) | |
+| U52 | (Issue #34) dev で: 前の会話のシミュレーションが、開いたときはスクリプトの無い写しで、「動かす」を押してから動くか。`design_create` に動く図 (物理・アルゴリズム・グラフ) を作らせて動くか | `chat-simulation-tool-removed-2026-12-11.md` (plan・prs) | |
+| U53 | (Issue #36) dev をインストーラで入れ直したあと (Caddy の段が要る: 枠の方針はヘッダーとページの meta の両方): CDN のライブラリ (Chart.js など) を読む HTML が、デザインの場・エクスプローラーの HTML のプレビュー・モデルが見るデザインの絵・`browser_preview_html` で動くか。あわせて、この既定を切る設定が要るか決める (今は無い。受け入れた危うさは prs に書いた) | `html-external-scripts-2026-12-11.md` (plan・prs) | |
+| U54 | (Issue #35) dev で: xlsx を会話に添付し、`sheet_read` にその `chat:<id>` を渡して値と式が返るか。`sheet_edit` で新しい `chat:<id>` が会話に出て、元のファイルは変わらないか。同じターンで新しい id をもう一度読み・直せるか | `sheet-tools-chat-files-2026-12-11.md` (plan・prs) | |
+| U55 | (Issue #37) dev で 1 万〜10 万項目のフォルダを一覧と格子の両方で開き: 行がフォルダの大きさより先に出て、大きさが後から埋まるか。スクロールと矢印のキーが滑らかか。検索が打つのに付いてくるか。タブに戻ったときに「…」がちらつかないか | `explorer-huge-folders-2026-12-11.md` (plan・prs) | |
 
 ## 声・音楽 (マイク・耳・ほかの機械)
 

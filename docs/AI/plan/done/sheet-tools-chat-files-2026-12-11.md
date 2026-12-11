@@ -55,4 +55,4 @@
 | 6 | `sheet_edit` が写しに打ち、新しい会話のファイルにする (カードなし)。木のファイルの直しと打ち方を共有 (`typed`) | ✅ |
 | 7 | 案内・引数の説明・`base_rules`・`list_chat_files` の案内 | ✅ |
 | 8 | `cargo check -p fs --tests`・`sheet_tools`・`wopi`・`office_documents`・`fs_host` の試験 (fs_host の 1 つは、ほかの作業中の `browser_host.rs` の説明で落ちる。この修正とは別) | ✅ |
-| 9 | dev: `sheet_read` に `chat:<id>` (xlsx の添付) を渡して読める。`sheet_edit` で直すと新しい `chat:<id>` ができ、元は変わらない。続けてその id を読む・直す | user-actions へ移す (coordinator) |
+| 9 | dev: `sheet_read` に `chat:<id>` (xlsx の添付) を渡して読める。`sheet_edit` で直すと新しい `chat:<id>` ができ、元は変わらない。続けてその id を読む・直す | user-actions の U54 へ移した |
