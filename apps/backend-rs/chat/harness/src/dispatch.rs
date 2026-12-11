@@ -55,10 +55,7 @@ pub async fn dispatch_tool(
         Tool::RunCode => Ok(run_code_impl(state, uid, call, step, selected_parent_path, models, turn).await?),
         Tool::WebSearch => Ok(run_web_search(state, &call.arguments, &call.id, step, turn).await?),
         Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step, turn, Some(models)).await?),
-        Tool::CreateSimulation => create_simulation_impl(state, call, step, turn).await,
-        Tool::UpdateSimulation => update_simulation_impl(state, uid, call, step, turn).await,
-        // A design is filed as a simulation's page is (the screen tells them apart by the tool),
-        // and shown to the model as the design area draws it.
+        // A design is filed in the conversation and shown to the model as the design area draws it.
         Tool::CreateDesign => create_design_impl(state, uid, call, step, turn).await,
         Tool::UpdateDesign => update_design_impl(state, uid, call, step, turn).await,
         Tool::RunDesignScript => crate::design_view::run_design_script_impl(state, uid, call, step, turn).await,
@@ -148,8 +145,6 @@ async fn execute_card(state: &ChatContext, uid: u32, operation: &Value, turn: Op
             | Tool::AskUser
             | Tool::Task
             | Tool::SearchTools
-            | Tool::CreateSimulation
-            | Tool::UpdateSimulation
             | Tool::CreateDesign
             | Tool::UpdateDesign
             | Tool::RunDesignScript => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),

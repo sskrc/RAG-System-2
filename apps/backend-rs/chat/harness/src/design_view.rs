@@ -129,7 +129,7 @@ pub async fn run_design_script_impl(state: &ChatContext, uid: u32, call: &ToolCa
     if script.len() > SCRIPT_MAX_BYTES {
         return Err(ToolError::from(format!("script が長すぎます ({} バイトまで)", SCRIPT_MAX_BYTES)));
     }
-    let (html, _) = crate::simulation::read_page(state, uid, turn_ref, source_id).await?;
+    let (html, _) = crate::design_page::read_page(state, uid, turn_ref, source_id).await?;
     let (html, missed) = with_pictures(state, uid, &turn_ref.session_id, &html).await;
     let run = state.designs.run(&html, script).await.map_err(|why| ToolError::from(format!("デザインを動かせませんでした: {why}")))?;
     let mut content = match &run.value {

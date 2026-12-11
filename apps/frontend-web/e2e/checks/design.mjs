@@ -4,7 +4,8 @@
 // from the chat's header, the canvas draws a page without its scripts,
 // what that copy may reach (nothing), and comments on its elements. A page the
 // design tools made runs as it opens, and its errors can be sent to the AI
-// (design-scripts-run-2026-12-09.md); a simulation's does not.
+// (design-scripts-run-2026-12-09.md); a simulation's (the removed create_simulation, in an old
+// conversation: chat-simulation-tool-removed-2026-12-11.md) does not.
 import { launch, mockApi, evaluate, waitFor, sleep, shot, join, writeFileSync, mkdirSync } from '../lib.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
@@ -39,7 +40,8 @@ section { padding: 40px; } p { background-image: image-set("https://x.example/im
 
 const summary = { id: 'd-1', title: 'LP の試作', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
   created_at: T, updated_at: T + 60, message_count: 3, preview: '2 つ目の版です', unread: false };
-// What the pages were made with: the simulation tools (shown without scripts until run) or the design tools (run as they open).
+// What the pages were made with: the removed simulation tools (an old conversation's; shown without scripts until run)
+// or the design tools (run as they open).
 let madeAs = 'simulation';
 const toolOf = (source) => (madeAs === 'design' ? (source ? 'design_update' : 'design_create') : (source ? 'update_simulation' : 'create_simulation'));
 const trace = (id, title, source) => [{ type: 'tool_result', tool: toolOf(source), call_id: `c-${id}`, step: 1, label: 'x', content: 'ok',

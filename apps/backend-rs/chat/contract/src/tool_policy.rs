@@ -45,7 +45,7 @@ pub enum ToolProvider {
     /// What reaches a site on the internet: the web search, `http_request`, and
     /// yt-dlp (it sends a request to a site the model picked).
     Web,
-    /// What an engine makes: images, music, and the simulation page.
+    /// What an engine makes: images, music, and the design tools' pages.
     Generate,
     /// The model's code (`run_code`).
     Code,

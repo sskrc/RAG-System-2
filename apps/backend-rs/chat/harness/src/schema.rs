@@ -69,12 +69,6 @@ pub mod defs {
         http_request_tool_definition()
     }
 
-    pub fn create_simulation(_: &Offer) -> ToolDef {
-        create_simulation_tool_definition()
-    }
-    pub fn update_simulation(_: &Offer) -> ToolDef {
-        update_simulation_tool_definition()
-    }
     pub fn create_design(_: &Offer) -> ToolDef {
         create_design_tool_definition()
     }

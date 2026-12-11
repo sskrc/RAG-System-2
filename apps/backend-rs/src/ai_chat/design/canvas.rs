@@ -54,7 +54,7 @@ pub(crate) async fn save_canvas_version(
     if html.trim().is_empty() {
         return Err(CanvasRefusal::BadRequest("html is empty".to_string()));
     }
-    if html.len() > ai_harness::SIMULATION_MAX_BYTES {
+    if html.len() > ai_harness::PAGE_MAX_BYTES {
         return Err(CanvasRefusal::TooLarge);
     }
     let source = source.strip_prefix("chat:").unwrap_or(source);
@@ -159,7 +159,7 @@ mod tests {
         let refused = |result: Result<Value, CanvasRefusal>| format!("{:?}", result.unwrap_err());
         assert!(refused(save_canvas_version(&state, UID + 1, &session, &page, "<p>x</p>", None, CanvasMade::Edit).await).contains("NotFound"));
         assert!(refused(save_canvas_version(&state, UID, &session, "file_missing", "<p>x</p>", None, CanvasMade::Edit).await).contains("NotFound"));
-        let big = "a".repeat(ai_harness::SIMULATION_MAX_BYTES + 1);
+        let big = "a".repeat(ai_harness::PAGE_MAX_BYTES + 1);
         assert!(refused(save_canvas_version(&state, UID, &session, &page, &big, None, CanvasMade::Edit).await).contains("TooLarge"));
         // Another conversation's page is not found in this one.
         let other = state.app.ai_chat_store.create_session(UID, None, None).unwrap().id;

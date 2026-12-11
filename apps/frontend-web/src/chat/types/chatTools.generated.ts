@@ -44,8 +44,6 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     task: { class: 'delegate', provider: 'builtin:agent' },
     tool_search: { class: 'bookkeeping', provider: 'builtin:agent' },
     http_request: { class: 'http_request', provider: 'builtin:web' },
-    create_simulation: { class: 'bookkeeping', provider: 'builtin:generate' },
-    update_simulation: { class: 'bookkeeping', provider: 'builtin:generate' },
     design_create: { class: 'bookkeeping', provider: 'builtin:generate' },
     design_update: { class: 'bookkeeping', provider: 'builtin:generate' },
     design_run_script: { class: 'bookkeeping', provider: 'builtin:generate' },

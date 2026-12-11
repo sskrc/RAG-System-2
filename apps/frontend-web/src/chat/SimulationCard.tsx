@@ -18,8 +18,9 @@ interface SimulationCardProps {
 }
 
 /**
- * A simulation the model wrote (`create_simulation`): its title, a button that
- * runs it, and its source.
+ * A simulation the model wrote (the removed `create_simulation`, in an old
+ * conversation; chat-simulation-tool-removed-2026-12-11.md), or a design where the
+ * chat has no design area: its title, a button that runs it, and its source.
  *
  * The page is the model's, written from whatever it had read, so nothing
  * runs until the button is pressed, and the first time it is shown, its code is

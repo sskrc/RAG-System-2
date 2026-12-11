@@ -174,7 +174,8 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
-  // A simulation the model wrote (create_simulation): its code is open the first
+  // A simulation an old conversation holds (the removed create_simulation,
+  // chat-simulation-tool-removed-2026-12-11.md): its code is open the first
   // time, and nothing runs until Run is pressed (RS-28); then the page runs in the host page's frame, and the
   // frame the app holds is the host's, not the model's page itself.
   'simulation-runs-on-request': async () => {

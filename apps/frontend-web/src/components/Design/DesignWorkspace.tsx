@@ -14,7 +14,7 @@ import { HostPart } from '../../chat/partScope';
 import { markRun } from '../../chat/simulationReviewed';
 import { controls } from '../../chat/chatControls';
 import DesignCanvas, { VIEWPORT_WIDTHS, type Viewport } from './DesignCanvas';
-import { collectDesigns, type DesignVersion } from './designVersions';
+import { collectDesigns, openingView, type DesignVersion } from './designVersions';
 import { commentMessage, scriptErrorMessage, type DesignComment } from './designComments';
 import type { DesignTarget } from './designTarget';
 import { tweakControlsOf, withTextEdits, withTweaks, type TextEdit, type TweakValues } from './designEdits';
@@ -104,8 +104,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     // The conversation's pictures the page names, put in for the canvas and the run (D9).
     const drawn = useDesignPictures(page.status === 'ready' ? page.html : null);
     const { simulationPage, PlacePicker } = useChatHost();
-    // A design runs as it opens; a simulation is shown without its scripts until the user runs it (RS-28).
-    const home: View = design?.kind === 'design' && simulationPage !== undefined ? 'run' : 'canvas';
+    const home: View = openingView(design?.kind, simulationPage !== undefined);
     const shown: View = view ?? home;
     // The errors of the page running now: a new document is a new frame, and its own errors.
     const runHtml = drawn ?? (page.status === 'ready' ? page.html : '');

@@ -4,7 +4,7 @@ import { simulationPagesOf } from '../../chat/simulationPages';
 /**
  * The designs of a conversation and their versions, read from the thread
  * (design-workspace-2026-11-23.md D4). A design is a page
- * `create_simulation` made; each `update_simulation` made a version of it,
+ * `design_create` made; each `design_update` made a version of it,
  * and says which version it was made from (`source`, D1). A version whose
  * source is not in the thread (an older page, cut by an edit) starts a design
  * of its own.
@@ -24,6 +24,13 @@ export interface Design {
     /** Oldest first. */
     versions: DesignVersion[];
 }
+
+/**
+ * How a design opens on the design area: a design runs as it opens (design-scripts-run-2026-12-09.md); a
+ * simulation an old conversation holds is drawn without its scripts until the user runs it (RS-28,
+ * chat-simulation-tool-removed-2026-12-11.md), and so is anything where the app has no frame to run it in.
+ */
+export const openingView = (kind: Design['kind'] | undefined, canRun: boolean): 'run' | 'canvas' => (kind === 'design' && canRun ? 'run' : 'canvas');
 
 /** The designs, the one changed last first. */
 export const collectDesigns = (messages: readonly Message[]): Design[] => {

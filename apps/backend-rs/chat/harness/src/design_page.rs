@@ -1,7 +1,8 @@
-//! `create_simulation`: a page the model writes, run in the conversation
-//! (chat-features-2026-10-22.md M).
+//! The design tools' pages (design-workspace-2026-11-23.md,
+//! chat-design-memory-schedule-2026-11-23.md I3): `design_create` makes one,
+//! `design_update` a new version of one, `design_run_script` runs a script in one once.
 //!
-//! The model writes one HTML document, scripts and styles inline. The page is
+//! The model writes one HTML document, its scripts and styles inline. The page is
 //! kept in the conversation and nowhere else: filed as an attachment of the
 //! turn's message (the trace holds only its id, title and size, as with
 //! `run_code`'s figures), so it survives a reload and goes with the
@@ -9,42 +10,29 @@
 //! endpoint sends anything that is not an image, audio or video as a
 //! download.
 //!
-//! The screen runs it in `/simulation-frame.html`, a sandbox without
-//! `allow-same-origin` under a policy that loads nothing and opens no connection of its own kind
-//! (`SIMULATION_FRAME_CONTENT_SECURITY_POLICY`; WebRTC is closed by `webrtc 'block'` only in the
-//! browsers that have the directive), and only when the user presses
-//! the button: the code is the model's, written from whatever it had read.
+//! The screen's design area runs it in `/simulation-frame.html`, a sandbox without
+//! `allow-same-origin` inside a host page that keeps the frame from being sent anywhere
+//! (`SIMULATION_FRAME_CONTENT_SECURITY_POLICY`), and draws a copy without its scripts to
+//! comment on, type over, tweak and export (design-scripts-run-2026-12-09.md).
+//!
+//! The tools `create_simulation` and `update_simulation` made pages of this kind that ran only
+//! when the user pressed a button; they are gone (chat-simulation-tool-removed-2026-12-11.md):
+//! a design does what they did. The pages they made in old conversations are still drawn,
+//! and still not run until asked (the screen's `simulationPages.ts`).
 
 use super::*;
 
-pub const SIMULATION_TOOL: &str = "create_simulation";
-pub const UPDATE_SIMULATION_TOOL: &str = "update_simulation";
-/// The design tools (chat-design-memory-schedule-2026-11-23.md I3): a page made
-/// and filed as a simulation's is, but for a design, which the screen puts on
-/// its design area beside the conversation as it comes.
+/// The design tools (chat-design-memory-schedule-2026-11-23.md I3): a page the screen puts
+/// on its design area beside the conversation as it comes.
 pub const DESIGN_TOOL: &str = "design_create";
 pub const UPDATE_DESIGN_TOOL: &str = "design_update";
 /// A script run once in a design as the design area shows it (design-scripts-run-2026-12-09.md D7).
 pub const DESIGN_SCRIPT_TOOL: &str = "design_run_script";
 
-/// The most a page may be: also the frame's own limit (simulation-frame.html).
-pub const SIMULATION_MAX_BYTES: usize = 200 * 1024;
+/// The most a page may be as the model writes it (the frame takes more: the conversation's
+/// pictures are put in as `data:`, sandboxMessage.ts `SANDBOX_DOCUMENT_MAX_CHARS`).
+pub const PAGE_MAX_BYTES: usize = 200 * 1024;
 pub const TITLE_MAX_CHARS: usize = 80;
-
-pub fn create_simulation_tool_definition() -> ToolDef {
-    tool_def(
-        SIMULATION_TOOL,
-        "動かして見せるシミュレーション (物理・アルゴリズム・グラフなど) を、1 つの HTML として会話の中に出します。\
-         利用者が「動かす」を押すと、外へつながらない枠の中で動きます。HTML は JS と CSS を中に書き、200 KB までです。",
-        object_schema(
-            json!({
-                "title": {"type": "string", "description": "シミュレーションの題 (80 字まで)"},
-                "html": {"type": "string", "description": "完全な HTML (<!doctype html> から)。JS・CSS は中に書く。外のファイル・CDN・fetch・WebSocket・フォームの送信は使えない。画像は data: か canvas/SVG で描く。200 KB まで"},
-            }),
-            &["title", "html"],
-        ),
-    )
-}
 
 /// A note for the model about what the frame will refuse: an address in the
 /// page that is not the SVG namespace or a plain link in the text.
@@ -59,7 +47,7 @@ pub fn external_use_note(html: &str) -> Option<&'static str> {
 pub fn create_design_tool_definition() -> ToolDef {
     tool_def(
         DESIGN_TOOL,
-        "デザイン (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚ものの資料) を 1 つの HTML として作り、チャットの右のデザイン領域に出します。\
+        "デザイン (画面の試作・LP・ダッシュボード・スライド・ポスター・資料・動く図解やシミュレーション) を 1 つの HTML として作り、チャットの右のデザイン領域に出します。\
          利用者はそこで要素を指してコメントし、文字を直し、つまみで試し、PDF に書き出します。HTML は 200 KB までです。\
          結果には、デザイン領域が描くとおり (スクリプトを動かして) 撮った絵と、ページのコンソールのエラーが付きます。",
         object_schema(
@@ -115,32 +103,6 @@ pub fn design_script_tool_definition() -> ToolDef {
     )
 }
 
-pub fn update_simulation_tool_definition() -> ToolDef {
-    tool_def(
-        UPDATE_SIMULATION_TOOL,
-        "create_simulation / update_simulation で出した HTML ページを差分編集し、新しいプレビューとして出し直します (200 KB まで)。",
-        object_schema(
-            json!({
-                "source_id": {"type": "string", "description": "更新元のシミュレーション id (例: file_... または chat:file_...)"},
-                "title": {"type": "string", "description": "新しい題 (80 字まで。省略時は元の題)"},
-                "edits": {
-                    "type": "array",
-                    "description": "search / replace の組を順に適用する差分リスト",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "search": {"type": "string", "description": "置き換え対象の正確な文字列 (空文字不可)"},
-                            "replace": {"type": "string", "description": "置き換え後の文字列"}
-                        },
-                        "required": ["search", "replace"]
-                    }
-                }
-            }),
-            &["source_id", "edits"],
-        ),
-    )
-}
-
 /// The page's file name: its title, so a design saved into a folder is found
 /// by what it is (design-workspace-2026-11-23.md D4). What a file name cannot
 /// hold becomes `-`.
@@ -158,31 +120,24 @@ fn page_file_name(title: &str) -> String {
     }
     let name: String = name.chars().take(64).collect();
     let name = name.trim_start_matches('.');
-    if name.is_empty() { "simulation.html".to_string() } else { format!("{name}.html") }
+    if name.is_empty() { "design.html".to_string() } else { format!("{name}.html") }
 }
 
 /// A page's title, read back from its file's name (`page_file_name`): what was a
 /// space is a space again. One with no title of its own has the old default.
 fn title_of_file(name: &str) -> String {
     match name.strip_suffix(".html").unwrap_or(name) {
-        "" | "simulation" => "Updated Design".to_string(),
+        "" | "design" => "Updated Design".to_string(),
         stem => stem.replace('-', " "),
     }
 }
 
-/// What a page is: a simulation, which runs when the user presses the button,
-/// or a design, which the design area runs as it opens (design-scripts-run-2026-12-09.md).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PageKind {
-    Simulation,
-    Design,
-}
-
+/// Files `html` in the conversation as a version of a design (`source`: the version it was
+/// made from), and tells the model what it is as the design area draws it.
 #[allow(clippy::too_many_arguments)]
-pub async fn save_simulation_page(
+pub async fn save_page(
     state: &ChatContext,
     uid: u32,
-    kind: PageKind,
     call: &ToolCall,
     step: usize,
     turn: Option<&TurnRecord>,
@@ -190,38 +145,29 @@ pub async fn save_simulation_page(
     html: &str,
     source: Option<&str>,
 ) -> Result<ToolResult, ToolError> {
-    if html.len() > SIMULATION_MAX_BYTES {
+    if html.len() > PAGE_MAX_BYTES {
         return Err(ToolError::from(format!(
             "html が大きすぎます ({} バイト。{} バイトまで)。短くするか、繰り返しの部分を関数にまとめてください",
             html.len(),
-            SIMULATION_MAX_BYTES
+            PAGE_MAX_BYTES
         )));
     }
     let Some(turn) = turn else {
-        return Err(ToolError::final_error("この会話は保存されていないので、シミュレーションを出せません"));
+        return Err(ToolError::final_error("この会話は保存されていないので、デザインを出せません"));
     };
     let attachment_id = state
         .chat_files
         .append(&turn.assistant_message_id, None, "document", &page_file_name(title), "text/html", html.len() as i64)
         .map_err(|error| {
-            tracing::warn!(%error, "create_simulation: recording the page failed");
-            ToolError::final_error("シミュレーションを保存できませんでした")
+            tracing::warn!(%error, "design_create: recording the page failed");
+            ToolError::final_error("デザインを保存できませんでした")
         })?;
     if !state.chat_files.write_bytes(&turn.session_id, &attachment_id, html.as_bytes()).await {
-        return Err(ToolError::final_error("シミュレーションを保存できませんでした"));
+        return Err(ToolError::final_error("デザインを保存できませんでした"));
     }
-    // A design is shown to the model as the design area draws it (design-capture-for-model-2026-12-01.md);
-    // a simulation without its scripts would draw nothing of what it is.
-    let (mut content, images) = match kind {
-        PageKind::Simulation => (
-            format!("シミュレーション「{title}」を会話に出しました (id: {attachment_id}, {} バイト)。利用者が「動かす」を押すと動きます。何が動くかを、答えの中で短く説明してください。", html.len()),
-            Vec::new(),
-        ),
-        PageKind::Design => {
-            let (images, seen) = crate::design_view::design_view(state, uid, turn, html).await;
-            (format!("デザイン「{title}」をデザイン領域に出しました (id: {attachment_id}, {} バイト)。{seen}", html.len()), images)
-        }
-    };
+    // Shown to the model as the design area draws it (design-capture-for-model-2026-12-01.md).
+    let (images, seen) = crate::design_view::design_view(state, uid, turn, html).await;
+    let mut content = format!("デザイン「{title}」をデザイン領域に出しました (id: {attachment_id}, {} バイト)。{seen}", html.len());
     if let Some(note) = external_use_note(html) {
         content.push('\n');
         content.push_str(note);
@@ -238,26 +184,7 @@ pub async fn save_simulation_page(
     Ok(result)
 }
 
-pub async fn create_simulation_impl(
-    state: &ChatContext,
-    call: &ToolCall,
-    step: usize,
-    turn: Option<&TurnRecord>,
-) -> Result<ToolResult, ToolError> {
-    create_page_impl(state, 0, PageKind::Simulation, call, step, turn).await
-}
-
-pub async fn update_simulation_impl(
-    state: &ChatContext,
-    uid: u32,
-    call: &ToolCall,
-    step: usize,
-    turn: Option<&TurnRecord>,
-) -> Result<ToolResult, ToolError> {
-    update_page_impl(state, uid, PageKind::Simulation, call, step, turn).await
-}
-
-/// `design_create`: a page filed as a simulation's is, shown to the model as drawn.
+/// `design_create`: a page filed in the conversation, shown to the model as drawn.
 pub async fn create_design_impl(
     state: &ChatContext,
     uid: u32,
@@ -265,7 +192,7 @@ pub async fn create_design_impl(
     step: usize,
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, ToolError> {
-    create_page_impl(state, uid, PageKind::Design, call, step, turn).await
+    create_page_impl(state, uid, call, step, turn).await
 }
 
 /// `design_update`: a new version of a design, shown to the model as drawn.
@@ -276,13 +203,12 @@ pub async fn update_design_impl(
     step: usize,
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, ToolError> {
-    update_page_impl(state, uid, PageKind::Design, call, step, turn).await
+    update_page_impl(state, uid, call, step, turn).await
 }
 
 async fn create_page_impl(
     state: &ChatContext,
     uid: u32,
-    kind: PageKind,
     call: &ToolCall,
     step: usize,
     turn: Option<&TurnRecord>,
@@ -296,10 +222,10 @@ async fn create_page_impl(
     if html.trim().is_empty() {
         return Err("html is required".into());
     }
-    save_simulation_page(state, uid, kind, call, step, turn, &title, html, None).await
+    save_page(state, uid, call, step, turn, &title, html, None).await
 }
 
-/// The page `source_id` (a simulation's or a design's version) of the conversation, and its row.
+/// The page `source_id` (a version of a design, or a page an old `create_simulation` made) of the conversation, and its row.
 pub(crate) async fn read_page(state: &ChatContext, uid: u32, turn: &TurnRecord, source_id: &str) -> Result<(String, FileRow), ToolError> {
     let (src_session, row) = state
         .chat_files
@@ -307,9 +233,9 @@ pub(crate) async fn read_page(state: &ChatContext, uid: u32, turn: &TurnRecord, 
         .map_err(|_| ToolError::final_error("元のページを読み込めませんでした"))?
         .ok_or_else(|| ToolError::from(format!("source_id '{source_id}' が見つかりません")))?;
     if row.mime != "text/html" && !row.name.ends_with(".html") {
-        return Err(ToolError::from(format!("'{source_id}' は HTML のページ (デザイン・シミュレーション) ではありません")));
+        return Err(ToolError::from(format!("'{source_id}' は HTML のページ (デザイン) ではありません")));
     }
-    if row.size < 0 || row.size > SIMULATION_MAX_BYTES as i64 {
+    if row.size < 0 || row.size > PAGE_MAX_BYTES as i64 {
         return Err(ToolError::from("元のページが大きすぎます"));
     }
     let path = state
@@ -326,13 +252,12 @@ pub(crate) async fn read_page(state: &ChatContext, uid: u32, turn: &TurnRecord, 
 async fn update_page_impl(
     state: &ChatContext,
     uid: u32,
-    kind: PageKind,
     call: &ToolCall,
     step: usize,
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, ToolError> {
     let Some(turn_ref) = turn else {
-        return Err(ToolError::final_error("この会話は保存されていないので、シミュレーションを更新できません"));
+        return Err(ToolError::final_error("この会話は保存されていないので、デザインを直せません"));
     };
     let raw_id = field_str(&call.arguments, "source_id").unwrap_or("").trim();
     let source_id = raw_id.strip_prefix("chat:").unwrap_or(raw_id).trim();
@@ -363,7 +288,7 @@ async fn update_page_impl(
     let title = trim_text(&title, TITLE_MAX_CHARS);
     // The source as the conversation's store files it (`file_…` before the turn
     // ends, the attachment's own id after), so it matches the id its own event holds.
-    save_simulation_page(state, uid, kind, call, step, turn, &title, &html, Some(&row.id)).await
+    save_page(state, uid, call, step, turn, &title, &html, Some(&row.id)).await
 }
 
 #[cfg(test)]
@@ -372,7 +297,7 @@ mod tests {
     use crate::testing::test_chat;
 
     fn call(arguments: Value) -> ToolCall {
-        ToolCall { id: "c1".to_string(), name: SIMULATION_TOOL.to_string(), arguments }
+        ToolCall { id: "c1".to_string(), name: DESIGN_TOOL.to_string(), arguments }
     }
 
     #[test]
@@ -398,7 +323,7 @@ mod tests {
         let chat = test_chat();
         let turn = TurnRecord { session_id: "s1".to_string(), assistant_message_id: "m1".to_string() };
         let html = "<!doctype html><canvas id=c></canvas><script>document.title='x'</script>";
-        let result = create_simulation_impl(&chat.context, &call(json!({"title": "  振り子   の運動 ", "html": html})), 1, Some(&turn)).await.unwrap();
+        let result = create_design_impl(&chat.context, 0, &call(json!({"title": "  振り子   の運動 ", "html": html})), 1, Some(&turn)).await.unwrap();
         let event = result.into_event();
         assert_eq!(event["simulation"]["title"], "振り子 の運動");
         assert_eq!(event["simulation"]["size"], html.len());
@@ -463,7 +388,7 @@ mod tests {
 
     /// design-capture-for-model-2026-12-01.md: a design comes back with its picture as
     /// the design area draws it (the conversation's pictures it names put in), a new
-    /// version too, and a simulation with none.
+    /// version too.
     #[tokio::test]
     async fn a_design_is_shown_to_the_model_as_the_design_area_draws_it() {
         let mut chat = test_chat();
@@ -490,9 +415,6 @@ mod tests {
         assert_eq!(updated.llm_images.len(), 1);
         assert!(designs.asked.lock().unwrap()[1].contains("<h1>料金</h1>"));
 
-        let simulation = create_simulation_impl(&chat.context, &call(json!({"title": "振り子", "html": "<canvas></canvas>"})), 3, Some(&turn)).await.unwrap();
-        assert!(simulation.llm_images.is_empty() && simulation.content.contains("動かす"));
-        assert_eq!(designs.asked.lock().unwrap().len(), 2, "a simulation is not drawn");
     }
 
     #[tokio::test]
@@ -510,7 +432,7 @@ mod tests {
     #[test]
     fn a_page_is_filed_under_its_title() {
         assert_eq!(page_file_name("料金 の LP / v2"), "料金-の-LP-v2.html");
-        assert_eq!(page_file_name("..\u{0}"), "simulation.html");
+        assert_eq!(page_file_name("..\u{0}"), "design.html");
         assert_eq!(page_file_name(&"あ".repeat(100)).chars().count(), 64 + ".html".len());
     }
 
@@ -518,27 +440,27 @@ mod tests {
     async fn an_empty_or_large_page_is_refused() {
         let chat = test_chat();
         for arguments in [json!({"html": "<p>x</p>"}), json!({"title": "t"}), json!({"title": "t", "html": "   "})] {
-            assert!(create_simulation_impl(&chat.context, &call(arguments), 1, None).await.is_err());
+            assert!(create_design_impl(&chat.context, 0, &call(arguments), 1, None).await.is_err());
         }
-        let big = "a".repeat(SIMULATION_MAX_BYTES + 1);
-        let error = create_simulation_impl(&chat.context, &call(json!({"title": "t", "html": big})), 1, None).await.unwrap_err();
+        let big = "a".repeat(PAGE_MAX_BYTES + 1);
+        let error = create_design_impl(&chat.context, 0, &call(json!({"title": "t", "html": big})), 1, None).await.unwrap_err();
         assert!(error.contains("大きすぎます"), "{error}");
         // A conversation that is not saved has nowhere to keep it.
-        let error = create_simulation_impl(&chat.context, &call(json!({"title": "t", "html": "<p>x</p>"})), 1, None).await.unwrap_err();
+        let error = create_design_impl(&chat.context, 0, &call(json!({"title": "t", "html": "<p>x</p>"})), 1, None).await.unwrap_err();
         assert_eq!(error.kind, Failure::Final);
     }
 
     #[tokio::test]
-    async fn update_simulation_applies_diffs_and_saves_new_version() {
+    async fn design_update_applies_diffs_and_saves_a_new_version() {
         let chat = test_chat();
         let turn = TurnRecord { session_id: "s1".to_string(), assistant_message_id: "s1".to_string() };
         let html = "<!doctype html><style>body{color:red}</style><h1>Hello</h1>";
-        let created = create_simulation_impl(&chat.context, &call(json!({"title": "v1", "html": html})), 1, Some(&turn)).await.unwrap();
+        let created = create_design_impl(&chat.context, 0, &call(json!({"title": "v1", "html": html})), 1, Some(&turn)).await.unwrap();
         let source_id = created.into_event()["simulation"]["id"].as_str().unwrap().to_string();
 
         let update_call = ToolCall {
             id: "c2".to_string(),
-            name: UPDATE_SIMULATION_TOOL.to_string(),
+            name: UPDATE_DESIGN_TOOL.to_string(),
             arguments: json!({
                 "source_id": format!("chat:{source_id}"),
                 "title": "v2",
@@ -548,7 +470,7 @@ mod tests {
                 ]
             }),
         };
-        let updated = update_simulation_impl(&chat.context, 0, &update_call, 2, Some(&turn)).await.unwrap();
+        let updated = update_design_impl(&chat.context, 0, &update_call, 2, Some(&turn)).await.unwrap();
         let event = updated.into_event();
         assert_eq!(event["simulation"]["title"], "v2");
         assert_eq!(event["simulation"]["source"], source_id.as_str(), "the version says which one it was made from");
@@ -559,23 +481,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_simulation_rejects_missing_search_or_non_html() {
+    async fn design_update_rejects_a_search_not_found() {
         let chat = test_chat();
         let turn = TurnRecord { session_id: "s1".to_string(), assistant_message_id: "s1".to_string() };
-        let created = create_simulation_impl(&chat.context, &call(json!({"title": "v1", "html": "<p>hi</p>"})), 1, Some(&turn)).await.unwrap();
+        let created = create_design_impl(&chat.context, 0, &call(json!({"title": "v1", "html": "<p>hi</p>"})), 1, Some(&turn)).await.unwrap();
         let source_id = created.into_event()["simulation"]["id"].as_str().unwrap().to_string();
         let missing = ToolCall {
             id: "c2".to_string(),
-            name: UPDATE_SIMULATION_TOOL.to_string(),
+            name: UPDATE_DESIGN_TOOL.to_string(),
             arguments: json!({"source_id": source_id, "edits": [{"search": "not-there", "replace": "x"}]}),
         };
-        let err = update_simulation_impl(&chat.context, 0, &missing, 2, Some(&turn)).await.unwrap_err();
+        let err = update_design_impl(&chat.context, 0, &missing, 2, Some(&turn)).await.unwrap_err();
         assert!(err.contains("見つかりません"), "{err}");
     }
 
     #[test]
     fn a_title_left_out_is_the_sources() {
         assert_eq!(title_of_file(&page_file_name("しおり — スマホ読書アプリ LP")), "しおり — スマホ読書アプリ LP");
-        assert_eq!(title_of_file("simulation.html"), "Updated Design");
+        assert_eq!(title_of_file("design.html"), "Updated Design");
     }
 }

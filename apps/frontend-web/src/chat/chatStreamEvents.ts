@@ -55,7 +55,7 @@ const searchImageOf = (value: unknown): SearchImageItem | null => {
     };
 };
 
-/** The simulation a `create_simulation` result names, if it names one. */
+/** The page a design tool's result names (its `simulation`), if it names one. */
 const simulationOf = (value: unknown): SimulationRef | undefined => {
     const item = record(value);
     const id = str(item?.id);

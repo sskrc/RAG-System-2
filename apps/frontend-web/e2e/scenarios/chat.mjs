@@ -455,7 +455,7 @@ const CAPABILITIES = {
   tools: {
     providers: { 'builtin:web': true, 'builtin:media': true, 'builtin:generate': true, 'builtin:code': true, 'builtin:agent': true },
     off: [],
-    names: ['web_search', 'http_request', 'yt_dlp_info', 'yt_dlp_download', 'media_transcript', 'video_frames', 'ffmpeg_convert', 'image_upscale', 'generate_image', 'run_code', 'create_simulation', 'task', 'todo_write', 'ask_user'],
+    names: ['web_search', 'http_request', 'yt_dlp_info', 'yt_dlp_download', 'media_transcript', 'video_frames', 'ffmpeg_convert', 'image_upscale', 'generate_image', 'run_code', 'design_create', 'task', 'todo_write', 'ask_user'],
   },
   mcp_servers: [],
 };

@@ -372,7 +372,7 @@ export interface ToolTraceItem {
     figures?: RunCodeFigure[];
     /** `generate_image` / `generate_music` with `output=chat`: what it filed in the conversation. */
     generated?: RunCodeFigure[];
-    /** `create_simulation`: the page it filed in the conversation. */
+    /** A design tool's page filed in the conversation (named for the removed `create_simulation`, which old conversations hold). */
     simulation?: SimulationRef;
     /** `browser_*`: the browser viewport after the action. */
     browser_screen?: BrowserScreenRef;
@@ -412,16 +412,17 @@ export interface RunCodeFigure extends FileRef {
     label?: string;
 }
 
-/** A simulation (`create_simulation`): the page is an attachment, not in the trace. */
+/** A page of the design tools (or of the removed `create_simulation`): the page is an attachment, not in the trace. */
 export interface SimulationRef {
     id: string;
     title: string;
     size: number;
-    /** The version it was made from (`update_simulation`); a new page has none (design-workspace-2026-11-23.md D1). */
+    /** The version it was made from (`design_update`); a new page has none (design-workspace-2026-11-23.md D1). */
     source?: string;
     /**
-     * A simulation (`create_simulation`, `update_simulation`), which runs when the reader asks, or a design (the
-     * design tools, a version kept on the design area), which runs as it opens (design-scripts-run-2026-12-09.md).
+     * A simulation (the removed `create_simulation`, `update_simulation`, in an old conversation), which runs only when
+     * the reader asks, or a design (the design tools, a version kept on the design area), which runs as it opens
+     * (design-scripts-run-2026-12-09.md, chat-simulation-tool-removed-2026-12-11.md).
      * Read from the trace's tool by `simulationPagesOf`.
      */
     kind?: 'simulation' | 'design';

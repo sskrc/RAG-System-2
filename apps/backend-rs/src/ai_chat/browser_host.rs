@@ -142,7 +142,7 @@ impl BrowserTool {
             Self::Network => &["browser_network は、開いているページの通信 (アドレス・方法・状態・失敗) を読みます (最初に呼んだ時から記録を始めます。記録を始めたら browser_history の reload で読み直すと全部が見えます)。中身やヘッダは読みません。"],
             Self::Evaluate => &["browser_evaluate は、開いているページで JavaScript の式を実行して値を返します。ログインしたページで動くので、毎回利用者の承認が要ります (常に許可はできません)。値は JSON にして返します。ページの外へ情報を送るコードは書かないでください。"],
             // A design shows its own picture in its result (design-capture-for-model-2026-12-01.md).
-            Self::PreviewHtml => &["browser_preview_html は create_simulation・update_simulation で作成した HTML を、このブラウザのページで開いてスクリプトを動かし、視覚確認用のスクリーンショットを返します。デザイン (design_create・design_update) には使いません: その結果に、デザイン領域が描くとおりの絵とコンソールのエラーが付き、版の上でスクリプトを動かすのは design_run_script です。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューの間はそのページの外との通信を止めます (外のファイル・CDN・外の画像は読めません)。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
+            Self::PreviewHtml => &["browser_preview_html は会話の HTML ファイル (利用者の添付・run_code などが作ったもの) を、このブラウザのページで開いてスクリプトを動かし、視覚確認用のスクリーンショットを返します。デザイン (design_create・design_update) には使いません: その結果に、デザイン領域が描くとおりの絵とコンソールのエラーが付き、版の上でスクリプトを動かすのは design_run_script です。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューの間はそのページの外との通信を止めます (外のファイル・CDN・外の画像は読めません)。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
         }
     }
 
@@ -300,10 +300,10 @@ impl BrowserTool {
             ),
             Self::PreviewHtml => tool_def(
                 self.name(),
-                "作成したシミュレーションの HTML をブラウザのページで開いてスクリプトを動かし、確認用のスクリーンショットを返します。開けるのは create_simulation / update_simulation で作成した HTML です (デザインは design_create / design_update の結果に絵が付くので開きません)。プレビューの間はブラウザの外との通信を止めます。開いているページは置き換わります。",
+                "会話の HTML ファイル (添付・run_code などが作ったもの) をブラウザのページで開いてスクリプトを動かし、確認用のスクリーンショットを返します (デザインは design_create / design_update の結果に絵が付くので開きません)。プレビューの間はブラウザの外との通信を止めます。開いているページは置き換わります。",
                 object_schema(
                     json!({
-                        "source_id": {"type": "string", "description": "確認するシミュレーション id (例: file_... または chat:file_...)"},
+                        "source_id": {"type": "string", "description": "開く HTML ファイルの id (例: file_... または chat:file_...)"},
                         "viewport": {"type": "string", "enum": ["desktop", "tablet", "mobile"], "description": "(使われません。ページの大きさで描画します)"}
                     }),
                     &["source_id"],
@@ -875,12 +875,12 @@ impl OurHost {
             }
             BrowserTool::Screenshot => Ok(json!({"fullPage": arguments.get("full_page").and_then(Value::as_bool).unwrap_or(false)})),
             BrowserTool::Pdf => Ok(json!({})),
-            BrowserTool::PreviewHtml => Ok(json!({"html": self.simulation_html(call).await?, "timeoutMs": 30_000})),
+            BrowserTool::PreviewHtml => Ok(json!({"html": self.conversation_html(call).await?, "timeoutMs": 30_000})),
         }
     }
 
-    /// The HTML of a simulation (or a design) of the conversation, for the page to open.
-    async fn simulation_html(&self, call: &HostToolCall) -> Result<String, ToolError> {
+    /// An HTML file of the conversation (an attachment, a file a tool made), for the page to open.
+    async fn conversation_html(&self, call: &HostToolCall) -> Result<String, ToolError> {
         let turn = self.turn.lock().ok().and_then(|turn| turn.clone()).ok_or_else(|| ToolError::final_error("この会話は保存されていないので、プレビュー確認できません"))?;
         let raw = field_str(&call.arguments, "source_id").unwrap_or_default().trim();
         let source_id = raw.strip_prefix("chat:").unwrap_or(raw).trim();
@@ -891,7 +891,7 @@ impl OurHost {
             .state
             .chat_files
             .find_in(self.uid, Some(&turn.session_id), source_id)
-            .map_err(|_| ToolError::final_error("シミュレーションを読み込めませんでした"))?;
+            .map_err(|_| ToolError::final_error("HTML を読み込めませんでした"))?;
         // Made in this turn: the page is in the chat server's store, and comes into the
         // conversation only once the turn is over (design-canvas-paper-and-preview-2026-11-23.md).
         let Some((session, row)) = found else {
@@ -900,7 +900,7 @@ impl OurHost {
         if row.mime != "text/html" && !row.name.ends_with(".html") {
             return Err(ToolError::from(format!("'{source_id}' は HTML ではありません")));
         }
-        // The page takes 1.5 MB (`preview_html`); a simulation is far smaller.
+        // The page takes 1.5 MB (`preview_html`).
         if row.size < 0 || row.size as usize > PREVIEW_HTML_MAX_BYTES {
             return Err("HTML が大きすぎます".into());
         }

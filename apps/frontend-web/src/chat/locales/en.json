@@ -143,13 +143,9 @@
                     "title": "Video site search & download",
                     "body": "Searches video sites, checks video details, and downloads videos or audio as files."
                 },
-                "simulation": {
-                    "title": "Simulations",
-                    "body": "Creates and updates interactive simulations (physics, algorithms, graphs, and the like) in the conversation. They do not run until you press Run."
-                },
                 "design": {
                     "title": "Design",
-                    "body": "Make a screen mock-up, landing page, dashboard, slides or poster and the right side of the chat becomes the design area: comment on elements, edit words, try the tweaks, export a PDF."
+                    "body": "Make a screen mock-up, landing page, dashboard, slides, a poster, or a diagram or simulation that moves, and the right side of the chat becomes the design area: comment on elements, edit words, try the tweaks, export a PDF."
                 },
                 "music": {
                     "title": "Music generation",
@@ -183,8 +179,6 @@
                 "todo_write": "Keeps a task list for a long request and shows its progress on screen.",
                 "ask_user": "Asks you a question, with choices or free text, when it cannot decide.",
                 "task": "Hands wide searches and independent jobs to another model, up to four at once. Offered only while two or more models can be used.",
-                "create_simulation": "Puts a simulation (physics, algorithms, graphs and the like) in the conversation to run. It does not run until you press Run.",
-                "update_simulation": "Updates an existing simulation or design HTML in place with diffs and saves a new preview.",
                 "browser_navigate": "Opens a public web page (http/https) in an isolated browser.",
                 "browser_snapshot": "Reads interactive elements and visible text from the open browser page.",
                 "browser_click": "Clicks an element on the open browser page after approval.",
@@ -202,7 +196,7 @@
                 "browser_evaluate": "Runs JavaScript in the page.",
                 "browser_pdf": "Saves the page as a PDF among the conversation's files.",
                 "browser_screenshot": "Captures a screenshot of the open browser page (or the whole page) for visual inspection.",
-                "browser_preview_html": "Renders a generated HTML simulation in an isolated browser and returns a screenshot for layout checking.",
+                "browser_preview_html": "Renders an HTML file of the conversation in the browser with its network shut and returns a screenshot for layout checking.",
                 "design_create": "Makes a design (screen mock-up, landing page, slides…) and shows it on the right of the chat.",
                 "design_update": "Revises a design and shows it as a new version.",
                 "design_run_script": "Runs a script once in a version of a design and returns its value, the console and a picture (nothing is kept)."
@@ -343,8 +337,6 @@
             "task": "Hand off to a sub-agent",
             "tool_search": "Find tools",
             "http_request": "HTTP request",
-            "create_simulation": "Create a simulation",
-            "update_simulation": "Update simulation",
             "browser_navigate": "Open web page",
             "browser_snapshot": "Inspect page elements",
             "browser_click": "Click in browser",

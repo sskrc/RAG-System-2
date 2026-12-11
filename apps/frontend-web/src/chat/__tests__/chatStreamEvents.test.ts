@@ -37,9 +37,9 @@ const status = (over: Partial<EventOf<'status'>> = {}): EventOf<'status'> => ({ 
 
 describe('the trace card of a call', () => {
     it('keeps which version a page was made from (design-workspace-2026-11-23.md D1)', () => {
-        const made = traceItemFromResult(result({ tool: 'create_simulation', simulation: { id: 'file_a', title: 'v1', size: 10 } }));
+        const made = traceItemFromResult(result({ tool: 'design_create', simulation: { id: 'file_a', title: 'v1', size: 10 } }));
         expect(made.simulation).toEqual({ id: 'file_a', title: 'v1', size: 10 });
-        const updated = traceItemFromResult(result({ tool: 'update_simulation', simulation: { id: 'file_b', title: 'v2', size: 12, source: 'file_a' } }));
+        const updated = traceItemFromResult(result({ tool: 'design_update', simulation: { id: 'file_b', title: 'v2', size: 12, source: 'file_a' } }));
         expect(updated.simulation).toEqual({ id: 'file_b', title: 'v2', size: 12, source: 'file_a' });
     });
 

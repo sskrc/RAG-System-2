@@ -64,15 +64,15 @@ describe('the tools of the guide', () => {
             'browser_screenshot',
             'yt_dlp_search',
             'yt_dlp_download',
-            'create_simulation',
-            'update_simulation',
+            'design_create',
+            'design_update',
             'generate_music',
             'cover_music',
         ), {}, 'ja');
-        expect(ids(sections)).toEqual(['group:browser', 'group:yt_dlp', 'group:simulation', 'group:music', 'attachments']);
+        expect(ids(sections)).toEqual(['group:browser', 'group:yt_dlp', 'group:design', 'group:music', 'attachments']);
         expect(sections[0]).toMatchObject({ title: 'ブラウザツール' });
         expect(sections[1]).toMatchObject({ title: '動画サイトの検索・取得' });
-        expect(sections[2]).toMatchObject({ title: 'シミュレーション' });
+        expect(sections[2]).toMatchObject({ title: 'デザイン' });
         expect(sections[3]).toMatchObject({ title: '音楽生成' });
     });
 

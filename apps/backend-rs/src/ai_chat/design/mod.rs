@@ -2,11 +2,13 @@
 //! chat-design-memory-schedule-2026-11-23.md I1): the lines the design tools'
 //! guides are given.
 //!
-//! A design is a page `design_create` (or `create_simulation`) files in the conversation, and a new
+//! A design is a page `design_create` files in the conversation, and a new
 //! version of it one `design_update` makes; the design area beside the chat
 //! runs it as it opens (in the chat's two frames; design-scripts-run-2026-12-09.md),
 //! and draws a copy without its scripts to comment on, type over, tweak and
-//! export. Any conversation may hold designs. There is no design system
+//! export. (A page the removed `create_simulation` made in an old conversation is
+//! drawn there too, and runs only when asked: chat-simulation-tool-removed-2026-12-11.md.)
+//! Any conversation may hold designs. There is no design system
 //! or direction to choose: the user asked for none
 //! (design-direction-removal-and-canvas-scroll-2026-11-23.md).
 
@@ -32,24 +34,26 @@ pub(crate) fn tool_guides() -> BTreeMap<String, Vec<String>> {
 /// The one line every turn carries of designs (among the app's rules): which
 /// tool makes one, so a model that has not loaded it does not write the page
 /// into the user's files instead (it did, chat-design-memory-schedule-2026-11-23.md Z).
-pub(crate) const POINTER: &str = "画面の試作・LP・ダッシュボード・スライド・ポスターなど見た目の作品 (デザイン) を頼まれたら、ファイルに書かず design_create で 1 つの HTML として作ります (チャットの右のデザイン領域に出ます。まだ定義が無ければ tool_search で design_create を読み、案内の決まりに従います)。直しは design_update です。ファイルに保存してと言われたときだけファイルに書きます。";
+pub(crate) const POINTER: &str = "画面の試作・LP・ダッシュボード・スライド・ポスターなど見た目の作品 (デザイン) や、物理・アルゴリズム・グラフなどを動かして見せる図解・シミュレーションを頼まれたら、ファイルに書かず design_create で 1 つの HTML として作ります (チャットの右のデザイン領域に出ます。まだ定義が無ければ tool_search で design_create を読み、案内の決まりに従います)。直しは design_update です。ファイルに保存してと言われたときだけファイルに書きます。";
 
 const DESIGN_TOOL: &str = "design_create";
 const UPDATE_DESIGN_TOOL: &str = "design_update";
 
 /// How a design is made: under `design_create`.
-const MAKING: [&str; 11] = [
+const MAKING: [&str; 12] = [
     // The role.
     "作品 (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚ものの資料) を作るときは、上級のプロダクトデザイナーとして作ります。目的が先で、飾りは後です。情報の階層・余白・字の組み・色の関係を詰め、要素の重なり・はみ出し・文字の切れ・読みにくい色の組み合わせを出さないでください。出したあとの答えは、何を作ったか・何を決めたかを 2〜4 行で言い、HTML を答えに貼らないでください。全体を作り直すときだけ design_create を使い、直しは design_update で出します。",
     // The stages.
     "新しい作品の依頼で、作る物の種類・誰に向けるか・載せる中身のどれかが分からず、それで作品が大きく変わるときだけ、ask_user で 3 問までを聞きます。直しの依頼・「すぐ作って」・答えが推せる問いには聞かずに作ります。",
     // What each kind of work is judged by.
     "作る物ごとの基準: 画面の試作は操作の流れと状態 (空・読み込み中・誤り) まで見せる。LP は誰に何をしてほしいかを最初の画面で言い、行動の呼びかけは 1 つ。ダッシュボードは大事な数を先に、比べる数を近くに置き、図は軸と単位を書く。スライドは 1 枚に 1 つの主張で、縦に長い 1 枚のページにしない。ポスターと 1 枚ものは、離れて見て 3 秒で何かが分かる大きさの差を付ける。",
+    // What moves (the removed create_simulation's work: chat-simulation-tool-removed-2026-12-11.md).
+    "物理・アルゴリズム・グラフなどを動かして見せる図解やシミュレーションも、design_create で作ります。動き自体が目的なので、図は canvas や SVG にスクリプトで描いてかまいません。ただし題・説明・凡例・操作の部品 (開始・止める・つまみ) は HTML に書き、スクリプトを抜いた写しでも何の図かが分かるようにします。",
     // The colours: one tone the request asks for, without a direction to name.
     "色・字・余白は依頼に合わせて 1 つの調子にまとめ、差し色は 1〜2 色にします。",
     // The page's contract with the canvas.
     "HTML の約束: (a) 1 つの HTML で、外のファイル・CDN・Web フォント・外の画像は読めません (枠が止めます)。図は SVG と CSS で描きます。この会話の画像 (generate_image で作ったもの・利用者の添付。png・jpeg・gif・webp・avif) は <img src=\"chat:<id>\"> か url(chat:<id>) で使えます (デザイン領域が中身を入れます)。写真や絵が要るときは、generate_image で作ってから使ってもかまいません。(b) 字体は端末の字体の並びにし、日本語の字体を必ず含めます (ゴシック: \"Hiragino Sans\", \"Noto Sans JP\", \"Yu Gothic UI\", sans-serif。明朝: \"Hiragino Mincho ProN\", \"Noto Serif JP\", \"Yu Mincho\", serif)。(c) 色・字の大きさ・余白・角の丸みは :root の CSS 変数に置き、本文はその変数で書きます。(d) 節・カード・スライドなどの大きな区切りに data-design-id=\"<短い英数字の名前>\" を付けます (利用者のコメントがそれを指します)。",
-    "利用者は、チャットの右のデザイン領域で作品を見ます。デザイン領域はスクリプトを動かして見せます (外との通信は止めた枠の中)。ただし、コメント・文字の直接の編集・つまみ・印刷・PDF などへの書き出しは、スクリプトを抜いた写しで行うので、見た目と中身 (文字・図・表) は HTML と CSS に書き、スクリプトで後から作らないでください。スクリプトはタブの切り替え・スライドの送り・動き・入力への反応などに使います。スライドは 1 枚を 16:9 の <section> にし、スクリプトが無くても縦に並んで全部見えるようにします。利用者は印刷の画面から PDF に書き出すので、@media print を書きます: スライドは 1 枚 1 頁 (break-after: page)、背景の色は print-color-adjust: exact、画面だけの操作の部品は隠す。PowerPoint に書き出すと、HTML の文字は直せる文字の枠になり、SVG の中の文字と回転した文字は絵のまま入るので、見出しと本文は HTML の文字で書きます。",
+    "利用者は、チャットの右のデザイン領域で作品を見ます。デザイン領域はスクリプトを動かして見せます (外との通信は止めた枠の中)。ただし、コメント・文字の直接の編集・つまみ・印刷・PDF などへの書き出しは、スクリプトを抜いた写しで行うので、見た目と中身 (文字・図・表) は HTML と CSS に書き、スクリプトで後から作らないでください。スクリプトはタブの切り替え・スライドの送り・動き・入力への反応・動かして見せる図の描画などに使います。スライドは 1 枚を 16:9 の <section> にし、スクリプトが無くても縦に並んで全部見えるようにします。利用者は印刷の画面から PDF に書き出すので、@media print を書きます: スライドは 1 枚 1 頁 (break-after: page)、背景の色は print-color-adjust: exact、画面だけの操作の部品は隠す。PowerPoint に書き出すと、HTML の文字は直せる文字の枠になり、SVG の中の文字と回転した文字は絵のまま入るので、見出しと本文は HTML の文字で書きます。",
     // Paper (design-canvas-paper-and-preview-2026-11-23.md P1).
     "大きさの決まった物 (A4 などの書類・はがき・ポスター・スライド) は、1 枚ずつを data-design-page を付けた要素にし、その要素に width と height (mm か px) と背景を書きます (例: <section data-design-page style=\"width:210mm;height:297mm\">)。中身は紙の中に収め、紙からはみ出させません。html と body の背景は紙の外の机で、デザイン領域は灰の机として描くので、紙の色は紙の要素に付けます。@page { size: A4; margin: 0 } のように紙の大きさを書き、印刷では紙 1 枚を 1 頁にします。",
     // The tweak controls.

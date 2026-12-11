@@ -775,12 +775,12 @@ mod tests {
     #[test]
     fn the_apps_lines_for_a_tool_follow_its_guide() {
         let app = AppPrompt {
-            tool_guides: std::collections::BTreeMap::from([("create_simulation".to_string(), vec!["アプリの決まり".to_string()])]),
+            tool_guides: std::collections::BTreeMap::from([("design_create".to_string(), vec!["アプリの決まり".to_string()])]),
             ..AppPrompt::default()
         };
-        let made = tool_guide_lines(&Tool::named("create_simulation").unwrap().spec(), &app);
+        let made = tool_guide_lines(&Tool::named("design_create").unwrap().spec(), &app);
         assert!(made.len() >= 2 && made.last().map(String::as_str) == Some("アプリの決まり"), "{made:?}");
-        assert!(made[0].starts_with("create_simulation は"), "the tool's own first: {made:?}");
+        assert!(made[0].starts_with("design_create は"), "the tool's own first: {made:?}");
         let other = tool_guide_lines(&Tool::named("todo_write").unwrap().spec(), &app);
         assert!(!other.iter().any(|line| line == "アプリの決まり"), "{other:?}");
     }

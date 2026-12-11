@@ -19,7 +19,7 @@ export const checkSimulationHtml = (text: string | null): SimulationHtml =>
         : { status: 'error' };
 
 /**
- * The page of a simulation (`create_simulation`), read from the
+ * The page of a design (or of a simulation an old conversation holds), read from the
  * conversation's attachments once it is wanted: to run it or to show its
  * source. The conversation keeps only the id; the page is never read before
  * someone asks.

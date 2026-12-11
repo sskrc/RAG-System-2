@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../../../chat/chatTypes';
-import { collectDesigns } from '../designVersions';
+import { collectDesigns, openingView } from '../designVersions';
 
 const answer = (...pages: Array<{ id: string; title?: string; source?: string }>): Message => ({
     role: 'assistant',
     content: '',
     toolTrace: pages.map((page, index) => ({
         type: 'tool_result',
-        tool: page.source ? 'update_simulation' : 'create_simulation',
+        tool: page.source ? 'design_update' : 'design_create',
         call_id: `c${index}`,
         simulation: { id: page.id, title: page.title ?? '', size: 1, ...(page.source ? { source: page.source } : {}) },
     })),
@@ -66,5 +66,19 @@ describe('what a design is made as', () => {
         ]);
         expect(designs.map((design) => [design.id, design.kind])).toEqual([['d1', 'design'], ['s1', 'simulation']]);
         expect(designs[0].versions.map((version) => version.kind)).toEqual(['design', 'design']);
+    });
+
+    it('opens a design running, and an old conversation\'s simulation without its scripts (chat-simulation-tool-removed-2026-12-11.md)', () => {
+        const made = (tool: string, id: string, source?: string): Message => ({
+            role: 'assistant',
+            content: '',
+            toolTrace: [{ type: 'tool_result', tool, call_id: id, simulation: { id, title: '', size: 1, ...(source ? { source } : {}) } }],
+        });
+        // The tools that made simulations are gone; the pages they left are still simulations.
+        const designs = collectDesigns([made('create_simulation', 's1'), made('update_simulation', 's2', 's1'), made('design_create', 'd1')]);
+        expect(designs.map((design) => [design.id, design.kind, openingView(design.kind, true)])).toEqual([['d1', 'design', 'run'], ['s1', 'simulation', 'canvas']]);
+        // Where the app has no frame to run a page in, nothing opens running.
+        expect(openingView('design', false)).toBe('canvas');
+        expect(openingView(undefined, true)).toBe('canvas');
     });
 });

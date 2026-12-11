@@ -127,7 +127,8 @@ pub enum ToolPayload {
     Frames(FramesPayload),
     /// The files `present_files` shows.
     Presented(PresentedPayload),
-    /// The page `create_simulation` filed in the conversation.
+    /// The page a design tool filed in the conversation (`simulation` in the event: the name
+    /// the tool that first made such pages gave it, which old conversations hold too).
     Simulation(SimulationPayload),
     /// The browser viewport (`browser_*`) shown to the user.
     Browser(BrowserPayload),

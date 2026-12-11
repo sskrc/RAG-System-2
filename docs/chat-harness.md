@@ -1,10 +1,10 @@
 # ハーネスの動き (ループ・MCP・`http_request`・エージェントの道具)
 
-RAG-System のチャットのハーネス (`apps/backend-rs/chat/harness/`、クレート `ai-harness`) が、ターンの中でどう動くかを書きます。モデルに聞き、ツールを走らせ、結果を返す往復 (ループ)、外部の MCP サーバーとのつなぎ、`http_request`、`todo_write`・`ask_user`・`task`・`create_simulation`、ツールの結果の形、定義を省くツール (`tool_search`) です。ハーネスはバックエンド (`fs`) の中のライブラリで、ファイルの道具・保存・認証はバックエンドが `ports` と `host_tools` の trait で渡します (`apps/backend-rs/src/ai_chat/turns/`)。ターンの流れと、ファイルの道具・写真検索・添付は [AI_Chat.md](AI_Chat.md) です。
+RAG-System のチャットのハーネス (`apps/backend-rs/chat/harness/`、クレート `ai-harness`) が、ターンの中でどう動くかを書きます。モデルに聞き、ツールを走らせ、結果を返す往復 (ループ)、外部の MCP サーバーとのつなぎ、`http_request`、`todo_write`・`ask_user`・`task`・デザインの道具、ツールの結果の形、定義を省くツール (`tool_search`) です。ハーネスはバックエンド (`fs`) の中のライブラリで、ファイルの道具・保存・認証はバックエンドが `ports` と `host_tools` の trait で渡します (`apps/backend-rs/src/ai_chat/turns/`)。ターンの流れと、ファイルの道具・写真検索・添付は [AI_Chat.md](AI_Chat.md) です。
 
 > **この文書の来歴。** 2026-11-15 に別のチャットサーバー (ai-chat) の `docs/chat-harness.md` として AI-Router の `AI_Chat.md` から移され、2026-11-20 のチャットの戻し ([ai-chat-move-back-2026-11-20.md](AI/plan/done/ai-chat-move-back-2026-11-20.md)) で RAG-System の `docs/` に写して直しました (LC-10、[ai-chat-move-back-c11-2026-11-20.md](AI/prs/ai-chat-move-back-c11-2026-11-20.md))。
 >
-> - 設定は、RAG-System の設定の行 (`apps/backend-rs/core/src/settings.rs` の `ai_chat_*`。環境変数は `AI_CHAT_*`、設定の画面とインストーラの設定にも出る) の名前に直し、**名前・既定値・上限の数字は `settings.rs` と `chat/harness/src/` の定数に当たって確かめました** (`[harness]`・`[turns]`・`ai-chat.toml` はもうありません)。確かめた数字: 同時のターン 16・1 人 3、読み取りの並列 4 (上限 16)、子の並列 4 (上限 8)・子のステップ 12、ステップ 40、`todo_write` 30 件、`create_simulation` 200 KB、`http_request` の見出し 20・本文 256 KB・応答 1 MB・リダイレクト 5 回、ツール結果の切り詰め 24,000 / 4,000 字、MCP の `ping` 10 秒・メディア 32 MiB・uid の束 3,110,000 から 1024、MCP の設定の既定 (キャッシュ 60・タイムアウト 20・つなぎっぱなし 300 秒)。確かめていないもの: `http_request` の応答の本文 16,000 字、`ask_user` の各上限 (20 字・6 個・2,000 字)、画像 8 件、`agent_max_steps` の 0 以下が無制限になること。文の中身 (振る舞い) までは、1 文ずつ試験と突き合わせてはいません。食い違いを見つけたら、コードが正です。
+> - 設定は、RAG-System の設定の行 (`apps/backend-rs/core/src/settings.rs` の `ai_chat_*`。環境変数は `AI_CHAT_*`、設定の画面とインストーラの設定にも出る) の名前に直し、**名前・既定値・上限の数字は `settings.rs` と `chat/harness/src/` の定数に当たって確かめました** (`[harness]`・`[turns]`・`ai-chat.toml` はもうありません)。確かめた数字: 同時のターン 16・1 人 3、読み取りの並列 4 (上限 16)、子の並列 4 (上限 8)・子のステップ 12、ステップ 40、`todo_write` 30 件、`design_create` 200 KB、`http_request` の見出し 20・本文 256 KB・応答 1 MB・リダイレクト 5 回、ツール結果の切り詰め 24,000 / 4,000 字、MCP の `ping` 10 秒・メディア 32 MiB・uid の束 3,110,000 から 1024、MCP の設定の既定 (キャッシュ 60・タイムアウト 20・つなぎっぱなし 300 秒)。確かめていないもの: `http_request` の応答の本文 16,000 字、`ask_user` の各上限 (20 字・6 個・2,000 字)、画像 8 件、`agent_max_steps` の 0 以下が無制限になること。文の中身 (振る舞い) までは、1 文ずつ試験と突き合わせてはいません。食い違いを見つけたら、コードが正です。
 > - AI-Router から見ると、ここに書いたものは何もありません。AI-Router は互換 API で LLM の行を渡すだけで、ハーネスを持ちません。
 > - 呼び手のツールの取り決め (ai-chat の `chat-protocol.md`: トークン・`POST /v1/turns`・`/v1/capabilities`) は写していません。別のサーバーとの間の取り決めで、いまは同じプロセスの中の呼び出し (`ports`・`host_tools`) です (理由は [ai-chat-leftovers-2026-11-20.md](AI/plan/done/ai-chat-leftovers-2026-11-20.md) の LC-10)。
 
@@ -258,14 +258,9 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 - 子のツールのイベントは親と同じ SSE に `agent_id` / `agent_label` 付きで流れ、`subagent_start` / `subagent_done` で囲まれる。UI はこれを 1 枚のカードに畳む
 - 親への戻り値は task ごとの「見出し — モデル [グループ] (agent, steps, tool calls, ms)」と報告本文。全件失敗のときだけ `tool_error`
 
-### `create_simulation`
+### ページを動かす枠 (`simulation-host.html` → `simulation-frame.html`)
 
-動かして見せるページ (物理・アルゴリズム・グラフなど) を、会話の中に出すツールです (`apps/backend-rs/chat/harness/src/simulation.rs`)。定義は省く側 (`tool_search` で読み込む) です。
-
-- 引数: `title` (80 字まで)・`html` (JS と CSS を中に書いた 1 つの HTML、200 KB まで。超えると断り、短くするよう返す)。外のファイル・CDN・`fetch`・フォームの送信は使えないとモデルに伝え、それらしい書き方があれば結果に注意を添える。
-- 保存: ページは会話のメッセージの添付 (`kind=document`、`text/html`) として置き、トレースには id・題・大きさだけを入れる (`run_code` の図と同じ。トレースの列は 512K 字を超えると列ごと消えるため)。ファイルとしては書かない (確認待ちもない)。会話を消すと一緒に消える。保存されていない会話では出せない。
-- 添付の配信は HTML を `application/octet-stream` のダウンロードとして返す (`attachment_headers`) ので、そのアドレスを開いてもページとして動かない。
-- 画面: 会話の中に題・大きさ・「動かす」「コードを見る」のカードが出る。**「動かす」を押すまで、ページを読みも動かしもしない。** コードはモデルが読んだものを元に書いたものなので、押す前に中身を見られる。
+デザインの道具 (下の節) が会話に置いたページは、デザイン領域の中のこの 2 重の枠で動きます。名前に simulation が残っているのは、この枠を初めに使ったツール `create_simulation`・`update_simulation` のためです。この 2 つは 2026-12-11 に消し、動かして見せる図解やシミュレーションも `design_create` で作ります (chat-simulation-tool-removed-2026-12-11.md)。古い会話に残るそのページは、今もデザイン領域に描かれ、利用者が動かすまではスクリプトを動かしません (画面の `simulationPages.ts` が道具の名前で見分ける)。
 
 動かす枠は 2 重です。
 
@@ -278,23 +273,22 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 
 残る危険: `<link rel="preconnect">` が名前の解決だけを外へ送る道は、ブラウザの実装によって CSP が止めない (本文は送れず、名前だけ。試験では確かめていない)。ページが親へ送る `postMessage` は、ホストのページが `simulation:` で始まる型だけを上 (アプリ) へ渡し、アプリはそれを聞いていない。
 
-### `update_simulation` とスライド出力
+### スライド・PDF 出力
 
-- **`update_simulation`** (`apps/backend-rs/chat/harness/src/simulation.rs`): 既存の `create_simulation` / `update_simulation` 成果物を `source_id` (`chat:<id>`) 指定で `search` / `replace` 差分更新し、新しい添付として出し直します。出した版の出来事 (`simulation`) は、元の版の id を `source` に持ちます (`create_simulation` の版は持たない)。画面はこれで 1 つの作品の版を並べます (design-workspace-2026-11-23.md D1)。UI カードの「ID をコピー」から `chat:<id>` をコピーしてモデルに修正を指示できます。
-- **スライド・PDF 出力**: `create_simulation` で 16:9 の HTML スライドデッキを生成できるほか、`run_code` 内の `matplotlib.backends.backend_pdf.PdfPages` を使って複数ページの PDF 資料を `chat:<id>` ファイルとして生成・ダウンロードできます。
+`design_create` で 16:9 の HTML スライドを作り、デザイン領域から PDF・PowerPoint に書き出せます。`run_code` の中で `matplotlib.backends.backend_pdf.PdfPages` を使えば、複数ページの PDF を `chat:<id>` のファイルとして作れます。
 
 ### デザイン (`design_create`・`design_update`) とデザイン領域
 
-デザインはブラウザと同じく道具の組の 1 つです (design-workspace-2026-11-23.md、chat-design-memory-schedule-2026-11-23.md I1〜I3)。`design_create` は画面の試作・LP・ダッシュボード・スライド・ポスターを 1 つの HTML で作り、`design_update` は `source_id` の版を search/replace で直して新しい版にします (置き方は `create_simulation`/`update_simulation` と同じで、出来事の `simulation` に `source` が付きます。どちらも後から読む道具)。会話の種類は無く、どの会話でも作れます。
+デザインはブラウザと同じく道具の組の 1 つです (design-workspace-2026-11-23.md、chat-design-memory-schedule-2026-11-23.md I1〜I3)。`design_create` は画面の試作・LP・ダッシュボード・スライド・ポスター、動かして見せる図解やシミュレーションを 1 つの HTML で作り (`apps/backend-rs/chat/harness/src/design_page.rs`。引数は `title` 80 字まで・`html` 200 KB まで)、`design_update` は `source_id` の版を search/replace で直して新しい版にします。ページは会話のメッセージの添付 (`kind=document`、`text/html`) として置き、トレースには id・題・大きさだけを入れます (出来事の `simulation`。直した版は元の版の id を `source` に持つ。`run_code` の図と同じく、トレースの列は 512K 字を超えると列ごと消えるため)。添付の配信は HTML をダウンロードとして返すので、そのアドレスを開いてもページとして動きません。保存されていない会話では作れません。どちらも後から読む道具です。会話の種類は無く、どの会話でも作れます。
 チャットの頁では、会話のページ (デザインもシミュレーションも) は右のデザイン領域に描かれ、ブラウザの欄と同じに動きます: 会話にページがあれば自分で開き (広い画面だけ)、見出しの「デザイン」ボタンはページがあるときだけ出て、閉じると次のページが来るまで閉じたままです。開いている間は、会話は細い列に、会話の一覧は引き出しになります。横のチャット (Ctrl+L) にはデザイン領域が無く、ページはカードのままです。
 
 - デザインの決まり (`ai_chat/design/mod.rs` の `tool_guides`) は、アプリの決まりの `tool_guides` で `design_create`・`design_update` の案内の後ろに付きます。モデルはその道具を読んだとき (`tool_search` の答え、読んだ後のターンのシステムプロンプト) だけこれを読むので、作品を作らないターンは重くなりません。どのターンにも、アプリの決まりに「見た目の作品はファイルに書かず `design_create` で作る (定義が無ければ `tool_search` で読む)」の 1 行 (`design::POINTER`) が入ります (無いと、モデルは LP を利用者のファイルに書こうとした)。
 - デザインシステム (DESIGN.md) や「方向性」を選ぶ仕組みはありません。利用者の指示で消しました (design-direction-removal-and-canvas-scroll-2026-11-23.md)。色・字・余白は、依頼に合わせてモデルが 1 つの調子にまとめます。
-- デザイン領域は、作品 (デザインの道具で作ったもの) を開いたときから上の 2 重の枠で**スクリプトを動かして**見せ (`DesignRun.tsx`、design-scripts-run-2026-12-09.md)、ページのエラーを `simulation:error` で受けて件数と一覧を出し、会話へ送れます。枠は別の origin なので、コメント・直接の編集・つまみ・印刷・書き出しは、**スクリプトを抜いた写し**を `sandbox="allow-same-origin"` だけの枠に描いて行います (「スクリプトを止める」で切り替わる)。写しは DOMPurify と offline の CSP で何も読み込まず、どこへも行きません。アプリのスクリプトが枠の文書に触れて、要素へのコメントの印を付けます。シミュレーション (`create_simulation`) は写しで出し、利用者が「スクリプトを動かす」を押したときだけ動きます (RS-28)。
+- デザイン領域は、作品 (デザインの道具で作ったもの) を開いたときから上の 2 重の枠で**スクリプトを動かして**見せ (`DesignRun.tsx`、design-scripts-run-2026-12-09.md)、ページのエラーを `simulation:error` で受けて件数と一覧を出し、会話へ送れます。枠は別の origin なので、コメント・直接の編集・つまみ・印刷・書き出しは、**スクリプトを抜いた写し**を `sandbox="allow-same-origin"` だけの枠に描いて行います (「スクリプトを止める」で切り替わる)。写しは DOMPurify と offline の CSP で何も読み込まず、どこへも行きません。アプリのスクリプトが枠の文書に触れて、要素へのコメントの印を付けます。古い会話のシミュレーション (消した `create_simulation` のページ) は写しで出し、利用者が「スクリプトを動かす」を押したときだけ動きます (RS-28)。
 - 会話の列では、ページの行は「右に開く」だけになり、会話の中では動かしません。
 - 利用者はデザイン領域で、文字だけの要素を直接書き換え、ページが宣言したつまみ (`<script type="application/json" id="design-tweaks">`) を動かせます。残すと、写しではなくモデルの書いたページに同じ変更を当て、`POST /api/fs/ai/chat/sessions/:id/designs` で新しい版にします (モデルを通さない)。
 - ページの `chat:<id>` の画像は、デザイン領域が会話から読んで `data:` にして描きます。PDF はデザイン領域の枠の印刷 (`allow-modals`) です。
-- `design_create`・`design_update` は、出したページをデザイン領域が見せるとおり (スクリプトを動かして) 撮った絵を `llm_images` で、描く間のコンソールのエラーと警告を言葉で返します (`design_view.rs`、design-capture-for-model-2026-12-01.md・design-scripts-run-2026-12-09.md)。ハーネスは `chat:<id>` の画像を `data:` に入れてから、アプリの口 `DesignViews` に描かせます。fs はサーバーのブラウザで画面の `/design-view` に写しと紙の幅を作らせ、作品そのものを `Tab::draw_running` (通信を止め、枠と同じ保存先の代わりを先に入れる) で描いて 0.7 秒待ちます。ページの描画のスレッドが 3 秒答えなければ (終わらないスクリプト)、スクリプトを止めて写しを `draw_static` で描き、そう言います。撮れなくても道具は成功し、理由を言葉で返します。シミュレーションは撮りません。
+- `design_create`・`design_update` は、出したページをデザイン領域が見せるとおり (スクリプトを動かして) 撮った絵を `llm_images` で、描く間のコンソールのエラーと警告を言葉で返します (`design_view.rs`、design-capture-for-model-2026-12-01.md・design-scripts-run-2026-12-09.md)。ハーネスは `chat:<id>` の画像を `data:` に入れてから、アプリの口 `DesignViews` に描かせます。fs はサーバーのブラウザで画面の `/design-view` に写しと紙の幅を作らせ、作品そのものを `Tab::draw_running` (通信を止め、枠と同じ保存先の代わりを先に入れる) で描いて 0.7 秒待ちます。ページの描画のスレッドが 3 秒答えなければ (終わらないスクリプト)、スクリプトを止めて写しを `draw_static` で描き、そう言います。撮れなくても道具は成功し、理由を言葉で返します。
 - `design_run_script` (後から読む道具) は、版 (`source_id`) を同じように描き、モデルの JavaScript を `Runtime.evaluate` の `replMode` (最上位の `await`・最後の式の値) で 1 回動かし (10 秒で止める)、値・その時までのコンソール (ログも)・その後の絵を返します。何も残さず、次の呼び出しは読み込み直します。カードは出しません: ページは会話のものでないサーバーのページで、ログインは無く、要求はすべてサーバーが答えるか断ります。残る道は WebRTC の TCP の TURN がブラウザの出口のプロキシを通ることで、利用者のブラウザで作品が動くのと同じです (利用者が受け入れた)。
 - サーバーのブラウザのプレビュー (`Tab::preview`) は、方針の `<meta>` を doctype の後に置きます (`under_policy`)。前は doctype より前に置いていて、ページが互換モードで組まれていました (デザインの絵・書き出し・`browser_preview_html`)。
 
@@ -316,7 +310,7 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 - **壊れたとき**: レンダラが落ちた (`Inspector.targetCrashed`) ページは、次の呼び出しで作り直します。ブラウザが死んだ (パイプの EOF。メモリ不足を含む) ときは、次の呼び出しで同じプロファイルから起動し直します (残ったロック `Singleton*` は消す)。呼び出しごとに時間切れがあります。
 - **操作**: 要素の一覧は DOM を読むスクリプト (`scripts.rs`)。クリックは要素を見える所へ出して中心を本物のマウスの出来事で押し、覆われた・無効の要素は押さずに失敗にします。入力は `Input.insertText` で、`submit` は本物の Enter。ナビゲーションは読み込みの完了 (`Page.loadEventFired`) を待ちます。ダイアログ (`alert` は閉じる、`confirm`・`prompt` は断る) は次の結果でモデルに知らせ、ファイルの選択は開きません。新しいウィンドウは閉じて、そのアドレスを会話のページで開きます。UA から `HeadlessChrome` を消します。
 - `browser_navigate` は公開ウェブ (`http://` / `https://`) を開きます。会話が何かを読んだ後は (`AfterRead`)、アドレス全体を見せる確認待ちのカードを出します。ブラウザで読んだもの (`navigate`・`snapshot`・`screenshot`・`click`・`type` の結果) も「読んだ」に数えます (`reads: true`)。ログインした先のページも読めるので、同じターンでページの指示に従って別のアドレスへ持ち出すことをカードで止めるためです。`browser_click` / `browser_type` / `browser_press` / `browser_select` / `browser_drag` は `ask` モードで確認待ちのカードを出します。カードの「常に許可」は道具とそのページのホストごと (`browser:<道具>:<ホスト>`。エンジンはこれをカード自身の鍵として、アプリの名前の下に覚える) で、実行の時にページが別のホストへ移っていたら失敗にし、ページが無ければカードを出しません。どれも押すのは承認だけで、走らせるのはそのあとのターンの呼び出しです。読み取りを確かめる行 (AI-Router の行) では、読むだけの道具 (snapshot など) も毎回カードになります。
-- `browser_preview_html` は `create_simulation` / `update_simulation` / `design_*` の HTML を、そのページの網を止めて開きます: `Fetch.enable` で全部の要求を失敗させ (ページ自身の移動は「中止」にしてプレビューを残す)、HTML の先頭 (doctype の後) に通信を禁じる CSP (`connect-src 'none'` ほか。WebSocket は Fetch が見ないため) を置いて `about:blank` に `Page.setDocumentContent`。プレビューが開いた新しいウィンドウは、ブラウザ全体の auto-attach (`waitForDebuggerOnStart`) で始まる前に止め、要求を横取りしたまま閉じます。網を開け直すのは次の `browser_navigate` です。
+- `browser_preview_html` は会話の HTML ファイル (添付・`run_code` などが作ったもの) を、そのページの網を止めて開きます: `Fetch.enable` で全部の要求を失敗させ (ページ自身の移動は「中止」にしてプレビューを残す)、HTML の先頭 (doctype の後) に通信を禁じる CSP (`connect-src 'none'` ほか。WebSocket は Fetch が見ないため) を置いて `about:blank` に `Page.setDocumentContent`。プレビューが開いた新しいウィンドウは、ブラウザ全体の auto-attach (`waitForDebuggerOnStart`) で始まる前に止め、要求を横取りしたまま閉じます。網を開け直すのは次の `browser_navigate` です。
 - **ライブの画面**: ターンがブラウザを使っている間は欄が自分でライブを開き、後から開いた会話はスクリーンショットの欄で、「ライブで見る」かヘッダーの「ブラウザ」でライブにします。道具の記録のスクリーンショットのカードを押しても、ブラウザ欄がライブで開きます (ページが空ならカードのアドレスを開く)。裏に回ったタブは接続を閉じ、15 分触られずページも変わらない欄はブラウザから離れます (見ている画面に数えられ続けて、止める見回りが効かなくならないように)。口は `GET /api/fs/ai/chat/sessions/:session_id/browser/live` (WebSocket、同じオリジンだけ・会話の持ち主だけ・ログインが切れたら終わる)。サーバーは CDP の screencast のコマ (ページの CSS の大きさ 4 バイト + JPEG) とページの状態を送り、画面は利用者のマウス・ホイール・キー・文字・アドレス欄・大きさを送ります。利用者の操作にカードは出ません (本人の手)。日本語の IME は、変換中の文字をリモートのページの入力欄にそのまま出し (`Input.imeSetComposition`)、確定で置き換えます。「印を付ける」を押すと次のドラッグはページに届かず四角を描き、赤い枠を描いたその時の画面を入力欄の添付に、「ブラウザの <URL> の印を付けた所について:」を入力欄に入れます。欄の「記録」は会話のブラウザの道具の呼び出し (道具・引数の要約・題か URL・画面の縮図) を並べ、押すとその画面を出します。サーバーは操作のたびにページのカーソルの位置を返し、画面はキーを受ける見えない入力欄をそこへ動かします (候補の窓が打っている文字の横に出る)。ページは見ている画面の大きさで組みます (`Emulation.setDeviceMetricsOverride`。幅 768 未満のタッチの画面なら mobile・タッチ・モバイルの UA)。コマの ack は送り終えてから返すので、遅い回線では間引かれます。
 - 定期実行 (セッションの無いターン) にはブラウザの道具を渡しません (承認の要る操作に答える人がいないため)。
 
