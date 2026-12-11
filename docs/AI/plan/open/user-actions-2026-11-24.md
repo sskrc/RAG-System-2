@@ -53,6 +53,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U54 | (Issue #35) dev で: xlsx を会話に添付し、`sheet_read` にその `chat:<id>` を渡して値と式が返るか。`sheet_edit` で新しい `chat:<id>` が会話に出て、元のファイルは変わらないか。同じターンで新しい id をもう一度読み・直せるか | `sheet-tools-chat-files-2026-12-11.md` (plan・prs) | |
 | U55 | (Issue #37) dev で 1 万〜10 万項目のフォルダを一覧と格子の両方で開き: 行がフォルダの大きさより先に出て、大きさが後から埋まるか。スクロールと矢印のキーが滑らかか。検索が打つのに付いてくるか。タブに戻ったときに「…」がちらつかないか | `explorer-huge-folders-2026-12-11.md` (plan・prs) | |
 | U56 | (Issue #39) dev で: `Kaldi.pptx` などを会話に添付し「デザインで開く」を押して、どの頁にも背景が出て文字を直せるか・PPTX と PDF の書き出しが通り、PPTX が背景の絵の上の文字の枠になるか。チャットで「この PPTX の 3 枚目の題を変えて」と頼み、`design_import` → `design_update` と進むか。頁番号・日付のフィールドが絵と HTML で 2 重に出ないか | `pptx-into-design-2026-12-11.md` (plan・prs) | |
+| U57 | (Issue #38) dev のチャットで Gemma4-E4B と Qwen の行それぞれに: SPA のメニューを開いて項目を押す・フォームを埋めて送る (`browser_fill_form` は `tool_search` で読む行だけ)・confirm のダイアログを出させ `browser_handoff` を頼まれる・ファイルの入力に会話のファイルを渡す (毎回カードが出て「常に許可」が無い)。カードに要素の役と名前が出るか | `browser-tools-vs-playwright-mcp-2026-12-11.md` (plan・prs) | |
 
 ## 声・音楽 (マイク・耳・ほかの機械)
 

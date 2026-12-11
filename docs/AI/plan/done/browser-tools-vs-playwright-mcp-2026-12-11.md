@@ -184,7 +184,7 @@ Issue #38「Playwright MCPと今のブラウザツールを比較する。改善
 | S8 | クリックの種類・1 文字ずつの入力・時間の待ち・複数選択 | ✅ |
 | S9 | `browser_file_upload` (D1 の後) | ✅ |
 | S10 | `browser_fill_form` | ✅ |
-| S11 | 文書・dev での通し (目の確認は user-actions へ) | 文書は ✅ (chat-harness.md・AI_Chat.md)。dev での通しは user-actions へ移す (coordinator) |
+| S11 | 文書・dev での通し (目の確認は user-actions へ) | 文書は ✅ (chat-harness.md・AI_Chat.md)。dev での通しは user-actions の U57 へ移した |
 
 結果 (2026-12-11): `cargo test -p fs --lib -- services::browser ai_chat::browser_host` と番人 (`the_rules_guide_the_tools_offered`・`every_tool_is_named_by_a_whole_first_sentence`・`a_click_card_only_approves`) を `RAG_TEST_CHROMIUM` 付きで 56 件通した (本物の Chromium の試験も飛ばさずに走った)。記録は prs の browser-tools-vs-playwright-mcp-2026-12-11.md。
 
