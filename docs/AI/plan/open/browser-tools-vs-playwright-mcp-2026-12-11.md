@@ -30,7 +30,7 @@ Issue #38「Playwright MCPと今のブラウザツールを比較する。改善
 
 | # | 決め |
 | --- | --- |
-| K1 | **番号 (ref) はタブの一生で使い回さない**。タブが次の番号 (`next_ref`) を持ち、snapshot の台本は番号の無い要素にだけ新しい番号を振る。役割か名前が変わった要素は新しい番号にする (Playwright の `_ariaRef` と同じ考え、research §2.1)。番号が二度出ないので、古い番号が別の要素を押すことは起きず、「その番号はもう無い」と失敗する |
+| K1 | **番号 (ref) はタブの一生で使い回さない**。タブが次の番号 (`next_ref`) を持ち、snapshot の台本は番号の無い要素にだけ新しい番号を振る。役割か名前が変わった要素は新しい番号にする (Playwright の `_ariaRef` と同じ考え、research §2.1)。番号が二度出ないので、古い番号が別の要素を押すことは起きず、「その番号はもう無い」と失敗する。ただしこれは**1 つの番号が 1 つの要素にだけ、タブが振った所にだけある**ときに限る: 番号は DOM の属性 `data-rag-ref` なので、`cloneNode(true)` (カルーセルの輪・ドラッグの影) は属性ごと写し、ページが自分で属性を書くこともできる (今は snapshot のたびに全部消すので消える、`scripts.rs` L112)。そこで snapshot のたびに、2 つ以上の要素にある番号と、タブが振っていない番号 (`next_ref` 以上) を外して振り直す (Playwright は番号を DOM でなく要素の JS の値 `_ariaRef` に持つので写しに付かない、research §2.1)。LOCATE も、番号が 2 つ以上に当たったら押さずに失敗する |
 | K2 | **snapshot はページの中の台本で木にする** (CDP の `Accessibility` は使わない)。比べた 3 点: ① 同じオリジンの枠・開いた shadow root を読み、`data-rag-ref` で LOCATE が要素を引ける形を保てる (台本 ○ / CDP の木 は LOCATE を DOM の別の道に作り直す) ② `cursor:pointer` と `pointer-events` を見られる (台本 ○ / CDP の木 ×: 要素ごとに CSS を聞くことになる) ③ 普段のページで新しい CDP の通知を有効にしない (台本 ○: 今と同じ `Runtime.evaluate` / CDP の木: ページから気付かれるかは未確認)。役割と名前の計算の正しさは、試験の中でだけ CDP の `Accessibility.getPartialAXTree` と突き合わせて確かめる (S2 の試験) |
 | K3 | **操作の後の差分は Rust の純粋な関数で取る** (台本は木を JSON で返すだけ)。同一性は番号 (K1)。差分は木の形で、`+`/`-` の行と、変わっていない先祖の行を付ける (Playwright の `snapshotDiff.ts` と同じ形。モデルが見たことのある形に寄せる) |
 | K4 | **大きさの上限** (dev の Qwen の行は文脈 16k): 操作の後の差分は 3,000 字まで。別の文書へ移った後 (navigate・history・handoff・クリックでの移動) は新しいページの木の頭を 4,000 字まで。超えたら「大きく変わった (要素 N→M 件)。browser_snapshot で読んでください」の 1 行。明示の `browser_snapshot` は今の 20,000 字のまま |
@@ -38,7 +38,7 @@ Issue #38「Playwright MCPと今のブラウザツールを比較する。改善
 | K6 | **操作の前に待つ**: 要素が見える・止まっている (2 回続けて同じ矩形)・覆われていない・有効になるまで、5,000ms (Playwright の既定 `timeouts.action`) まで 100ms ごとに LOCATE をやり直す。番号の要素が無いときは待たない (K1 で、番号の要素が戻ることは無い)。セレクタが 2 つ以上に当たったら押さずに「N 件に当たった。ref_id で指してください」 |
 | K7 | **操作の後の落ち着き**は、ページの中で DOM の変化が 300ms 止まるまで (最大 3 秒) 待つ台本 (`MutationObserver`、`Runtime.evaluate` の Promise を待つ) で見る。通信の通知は有効にしない (F6)。ナビゲーションの待ち (`settle_after`) はそのまま |
 | K8 | **カードの要素の説明はサーバーが見た要素から作る** (モデルの書いた説明は使わない。カードは「ページの文に言わされたクリック」を止めるためのもの)。直前の木で覚えた番号 → 役割・名前を使い、カードに固定し、実行の時に LOCATE で今の役割・名前と照らす (ホストの見直し F2 と同じ形)。違えば押さずに失敗 |
-| K9 | **新しい道具は 2 つだけ** (`browser_file_upload`・`browser_fill_form`)、どちらも後で読む。そのほか (探す・部分を読む・クリックの種類・1 文字ずつ・時間の待ち) は今の道具の引数にする (F9) |
+| K9 | **新しい道具は 2 つだけ** (`browser_file_upload`・`browser_fill_form`)、どちらも後で読む。後で読む道具には、dev の既定の Gemma4-E4B は届かなかった (`tool_search` を呼ばない、browser-tools-more-2026-11-29.md S11)。だから S9・S10 と、S6 の「browser_file_upload で選べます」の知らせが効くのは、`tool_search` を呼ぶ行だけ。そのほか (探す・部分を読む・クリックの種類・1 文字ずつ・時間の待ち) は今の道具の引数にする (F9) |
 
 ## 段
 
@@ -46,9 +46,10 @@ Issue #38「Playwright MCPと今のブラウザツールを比較する。改善
 
 - `scripts.rs` の `SNAPSHOT`: `renumber` で全部の `data-rag-ref` を消す所 (L79・L111-L121) をやめる。引数に `firstRef` を受け、`data-rag-ref` の無い要素 (と、役割か名前が前と変わった要素) に `firstRef` から振り、使った次の番号 `nextRef` を返す。前の役割と名前は要素の `data-rag-sig` に置く (`data-rag-ref` と同じくページから見える。research の注記どおり、ページはこれらに嘘をつける)。
 - `tab.rs`: `Tab` に `next_ref: AtomicU64` (1 から、タブの一生で戻さない)。`snapshot_from` が渡して受け取る。続きを読む呼び出し (`element_offset` など) は文書の順で並べる (番号の順でなく)。
+- 不変の条件: 1 つの番号は 1 つの要素にだけある。snapshot は始めに全文書の `data-rag-ref` を数え、2 つ以上の要素にある値と `firstRef` 以上の値 (タブが振っていない値) を外す (外した要素は新しい番号をもらう)。`find` は番号でも当たりを全部数え、2 つ以上なら押さない。
 - `scripts.rs` の `find` の失敗の文 (L61) を「e5 は今のページにありません (ページが変わったか、要素が消えました)。browser_snapshot で番号を取り直してください」にする。
 - `browser_host.rs` の `guide` の Snapshot の行から「続きを読む間は番号が変わりません」を「番号は同じ要素に付いたまま変わりません」に。
-- 試験 (本物の Chromium、`services/browser/tests.rs`、`RAG_TEST_CHROMIUM=/home/riichi/claude-tmp/chs/chrome-headless-shell-linux64/chrome-headless-shell` を付けて走らせる。付けないと黙って飛ぶ): snapshot → 文字の変わらないボタンは 2 回目も同じ番号・文字を変えたボタンは新しい番号・足した要素は新しい番号・消えた要素の番号は `Refused`・別のページへ移った後に前のページの番号を渡すと `Refused` (同じ番号の別の要素を押さない)。
+- 試験 (本物の Chromium、`services/browser/tests.rs`、`RAG_TEST_CHROMIUM=/home/riichi/claude-tmp/chs/chrome-headless-shell-linux64/chrome-headless-shell` を付けて走らせる。付けないと黙って飛ぶ): snapshot → 文字の変わらないボタンは 2 回目も同じ番号・文字を変えたボタンは新しい番号・足した要素は新しい番号・消えた要素の番号は `Refused`・別のページへ移った後に前のページの番号を渡すと `Refused` (同じ番号の別の要素を押さない)・番号の付いたボタンを `cloneNode(true)` で写したページで、次の snapshot が写しと元に別の番号を付け、古い番号では押さない・ページが自分で `data-rag-ref="999999"` を書いた要素は番号を外される。
 
 ### S2 snapshot を木にする (K2)
 

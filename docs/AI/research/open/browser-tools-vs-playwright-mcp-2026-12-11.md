@@ -66,9 +66,9 @@ browser-tools-vs-playwright-mcp-2026-12-11.md (plan) に書く。確かめてい
 
 | | Playwright | こちら |
 | --- | --- | --- |
-| 待つか | クリックの前に「1 つに決まる・見える・止まっている (動いていない)・出来事を受ける (覆われていない)・有効・inert でない」が揃うまで待ち、時間内に揃わなければ失敗 ([D] L6-L16)。時間は既定 5,000ms (`timeouts.action`、[C] L109-L114) | 待たない。`LOCATE` を 1 回だけ走らせ、無い・見えない・無効・覆われていれば、その場で失敗 (`tab` L935-L949 `locate`・`js` L177-L221 `LOCATE`)。覆われている判定は中心の 1 点 (`elementFromPoint`) |
+| 待つか | クリックの前に「1 つに決まる・見える・止まっている (動いていない)・出来事を受ける (覆われていない)・有効・inert でない」が揃うまで待ち、時間内に揃わなければ失敗 ([D] L8-L17)。時間は既定 5,000ms (`timeouts.action`、[C] L109-L114) | 待たない。`LOCATE` を 1 回だけ走らせ、無い・見えない・無効・覆われていれば、その場で失敗 (`tab` L935-L949 `locate`・`js` L177-L221 `LOCATE`)。覆われている判定は中心の 1 点 (`elementFromPoint`) |
 | 止まっているか | 見る (Stable) | 見ない (動いている途中の要素の中心を押しうる) |
-| 入力の欄 | `fill` は Visible・Enabled・Editable を待つ ([D] L33) | 入力できる要素か (`input`・`textarea`・contenteditable) を 1 回見る (`js` L205-L218) |
+| 入力の欄 | `fill` は Visible・Enabled・Editable を待つ ([D] L32) | 入力できる要素か (`input`・`textarea`・contenteditable) を 1 回見る (`js` L205-L218) |
 
 ### 2.3 操作の後に返すもの
 
@@ -78,14 +78,14 @@ browser-tools-vs-playwright-mcp-2026-12-11.md (plan) に書く。確かめてい
 - 操作の後は、まず仕事が落ち着くのを待つ (`waitForCompletion`): 操作の後 `settle` (既定 500ms) 待ち、その間に出た要求のうち文書・CSS・スクリプト・XHR・fetch の応答が終わるのを最大 5 秒待つ。ナビゲーションになったら `load` を最大 10 秒待つ ([S]/utils.ts L20-L56)。
 - 返し方 (0.0.87 の版。PR #44623、2026-12-10): 結果は `### Page` (URL・題・2xx 以外の HTTP の状態・コンソールのエラーと警告の数)・`### Modal state`・`### Snapshot rN` (版の番号)・`### Events` の節に分かれる ([S]/response.ts L273-L385・L388-L404)。
   操作の後の snapshot の全体は**ファイルに書いてリンクだけ**を返し、前の版からの変化が 4,000 字以下で全体より小さければ、木の形の差分 (`-`/`+` の行、変わっていない先祖の行つき) を `### Snapshot changes since rN` として本文に入れる。変化が無ければ `- None` で版も変えない ([S]/response.ts L52・L295・L333-L352、[S]/snapshotDiff.ts L25-L72)。
-  例 ([T]/mcp/snapshot-diff.spec.ts L30-L54): ボタンを押すと `-     - checkbox "Agree" [ref=e7]` / `+     - checkbox "Agree" [checked] [ref=e7]` が返る。大きく変わったら差分は付かない (同 L83-L95)。
+  例 ([T]/mcp/snapshot-diff.spec.ts L30-L57): ボタンを押すと `-     - checkbox "Agree" [ref=e7]` / `+     - checkbox "Agree" [checked] [ref=e7]` が返る。大きく変わったら差分は付かない (同 L90-L102)。
   `browser_snapshot` を明示して呼んだときだけ、木を本文にそのまま返す ([S]/response.ts L295・L341-L342)。差分の同一性は ref で取る ([S]/snapshotDiff.ts L37-L38)。
 - 操作の結果には、実行した操作を Playwright のコードにしたもの (`### Ran Playwright code`) も付く ([S]/response.ts L287-L292)。
 
 **こちら**:
 
 - click・type・press・select・drag は、要素の短い名前とページの状態 (URL・題・`loading`/`complete`・ダイアログ) だけを返す (`bh` L968-L1000、`tab` L958-L967 `click` ほか)。何が変わったか (チェックが入った・メニューが開いた・エラーの文が出た) は返さない。確かめるには `browser_snapshot` をもう一度呼ぶ。そのとき番号は振り直される (§2.1)。
-- hover は `<tag> の上にマウスを置きました。開いたものは browser_snapshot で見てください。` だけ、wait は待った結果だけ、scroll は位置だけ (`bh` L1029-L1040・L1053-L1055)。この 3 つは `reads: false` で、試験が固定している (`bh` L324 `host_spec`・L1194-L1196)。中身を返す道具は `reads: true` で、読みを確かめる行ではカードになる (利用者の判断で今のまま、browser-server-chromium-remaining-2026-11-29.md R6)。
+- hover は `<tag> の上にマウスを置きました。開いたものは browser_snapshot で見てください。` だけ、wait は待った結果だけ、scroll は位置だけ (`bh` L1029-L1040・L1053-L1055)。この 3 つは `reads: false` (`bh` L324 `host_spec`)。試験が固定しているのは hover と wait だけ (`bh` L1194-L1196)。中身を返す道具は `reads: true` で、読みを確かめる行ではカードになる (利用者の判断で今のまま、browser-server-chromium-remaining-2026-11-29.md R6)。
 - navigate は URL・題・状態・`timedOut`・error だけ (`bh` L935-L940)。HTTP の状態 (404 など) は返さない。
 - 操作の後の待ち: クリックとキーは 700ms のあいだにナビゲーションが始まったかを見て、始まれば `load` を最大 15 秒、そのあと 300ms (`tab` L117-L119・L859-L866 `settle_after`)。XHR・fetch の終わりは待たない (通知を有効にしていないので、見る手段も無い。§2.6)。
 
@@ -106,7 +106,7 @@ browser-tools-vs-playwright-mcp-2026-12-11.md (plan) に書く。確かめてい
 | | Playwright | こちら |
 | --- | --- | --- |
 | click | `doubleClick`・`button` (left/right/middle)・`modifiers` (Alt・Control・ControlOrMeta・Meta・Shift) ([S]/snapshot.ts L58-L62) | 左の 1 回だけ (`tab` L951-L956 `mouse_click`)。座標 `{x, y}` (直前のスクリーンショットの画素) はある (`bh` L670-L673) |
-| type | `fill` で一度に入れる。`slowly: true` で 1 文字ずつキーを押す (「ページのキーの処理を起こすため」)。`submit` で Enter ([S]/keyboard.ts L79-L122) | `Input.insertText` で一度に入れる (`tab` L993)。1 文字ずつの道は無い。コードから読んだ: `insertText` は `keydown`/`keyup` を出さないので、キーの出来事で候補を出す欄では候補が出ないことがある (実測なし) |
+| type | `fill` で一度に入れる。`slowly: true` で 1 文字ずつキーを押す (「ページのキーの処理を起こすため」)。`submit` で Enter ([S]/keyboard.ts L79-L122) | `Input.insertText` で一度に入れる (`tab` L993)。1 文字ずつの道は無い。未確認: CDP の `Input.insertText` は「IME の確定のように文字を入れる」もので `keydown`/`keyup` を出さない、と理解しているが、CDP の文書でも実測でも確かめていない (キーの出来事で候補を出す欄で候補が出ないかどうかも未確認) |
 | まとめて入力 | `browser_fill_form {fields:[{target, name, type: textbox/checkbox/radio/combobox/slider, value}]}` ([S]/form.ts L22-L56) | 無い (1 欄ずつ、ask ではカードも 1 欄ずつ) |
 | チェック | `fill_form` の checkbox/radio で `setChecked` | クリックで切り替える |
 | キー | `browser_press_key {key}` (Enter のときだけ snapshot と落ち着き待ち) ([S]/keyboard.ts L22-L44) | `browser_press {key, ref_id?}` (`Control+A` の形、要素へのフォーカス付き) (`bh` L204-L215)。同等以上 |
@@ -123,34 +123,36 @@ browser-tools-vs-playwright-mcp-2026-12-11.md (plan) に書く。確かめてい
 
 ### 2.7 道具ごとの対応
 
+Playwright の列の L は [R] の行、こちらの列の L は `bh` の `definition` の行。
+
 | Playwright (既定の core) | こちら | 差 |
 | --- | --- | --- |
-| browser_navigate | browser_navigate | P は snapshot を返す。こちらは URL・題・状態 |
-| browser_navigate_back | browser_history {back/forward/reload} | こちらの方が広い |
-| browser_snapshot {target, depth, boxes, filename} | browser_snapshot {text_offset, element_offset} | 木か平らか・部分を読む引数 (§2.1) |
-| browser_find {text/regex, maxResults} | — | 無い |
-| browser_click {target, element, doubleClick, button, modifiers} | browser_click {ref_id/selector/x,y} | 種類 (§2.5)・`element` (下) |
-| browser_type {target, element, text, submit, slowly} | browser_type {ref_id/selector, text, submit} | `slowly` が無い |
-| browser_fill_form | — | 無い |
-| browser_select_option {values[]} | browser_select {value/label} | 複数選択が無い |
-| browser_hover・browser_drag | browser_hover・browser_drag | 同じ。P の hover は snapshot を返す |
-| browser_drop | — | 無い |
-| browser_press_key | browser_press | こちらの方が広い |
-| browser_wait_for | browser_wait | 時間だけの待ちが無い |
-| browser_handle_dialog | — (自動で受ける・断る) | 方針で無い |
-| browser_file_upload | — | 無い (選択の窓は黙って消える) |
-| browser_tabs | — | 方針で無い |
-| browser_resize | — | 無い。こちらのページは見ている画面の大きさで組む (`tab` L775-L800 `lay_out`・`resize`、chat-harness.md「ライブの画面」) |
-| browser_take_screenshot {target, fullPage, type, scale} | browser_screenshot {full_page} | 要素だけの撮影が無い |
-| browser_evaluate {function, target?} | browser_evaluate {expression} | 要素を渡せない。こちらは毎回持ち主のカード |
-| browser_console_messages・browser_network_requests・browser_network_request | browser_console・browser_network | §2.6 |
-| browser_emulate_media | — | 無い |
-| browser_run_code_unsafe | — | 無い (P 自身が「RCE と同じ」と書く [R] L1157-L1165) |
-| browser_close | — | 無い (止めるのはサーバーの見回り) |
-| (vision) browser_mouse_click_xy・drag_xy・wheel ほか | browser_click {x, y} | こちらは左クリックだけ |
-| (pdf) browser_pdf_save | browser_pdf | 同じ |
-| (network・storage・testing・devtools・config) | — | 無い |
-| — | browser_scroll・browser_handoff・browser_preview_html | P に無い |
+| browser_navigate [R] L1098 | browser_navigate L151-L155 | P は snapshot を返す。こちらは URL・題・状態 |
+| browser_navigate_back [R] L1107 | browser_history {back/forward/reload} L253-L257 | こちらの方が広い |
+| browser_snapshot {target, depth, boxes, filename} [R] L1178 | browser_snapshot {text_offset, element_offset} L156-L166 | 木か平らか・部分を読む引数 (§2.1) |
+| browser_find {text/regex, maxResults} [R] L1066 | — | 無い |
+| browser_click {target, element, doubleClick, button, modifiers} [R] L966 | browser_click {ref_id/selector/x,y} L167-L179 | 種類 (§2.5)・`element` (§2.8) |
+| browser_type {target, element, text, submit, slowly} [R] L1205 | browser_type {ref_id/selector, text, submit} L180-L192 | `slowly` が無い |
+| browser_fill_form [R] L1057 | — | 無い |
+| browser_select_option {values[]} [R] L1167 | browser_select {value/label} L216-L228 | 複数選択が無い |
+| browser_hover [R] L1088・browser_drag [R] L998 | browser_hover L229-L239・browser_drag L240-L252 | 同じ。P の hover は snapshot を返す |
+| browser_drop [R] L1010 | — | 無い |
+| browser_press_key [R] L1138 | browser_press L204-L215 | こちらの方が広い |
+| browser_wait_for [R] L1218 | browser_wait L258-L270 | 時間だけの待ちが無い |
+| browser_handle_dialog [R] L1078 | — (自動で受ける・断る) | 方針で無い |
+| browser_file_upload [R] L1048 | — | 無い (選択の窓は黙って消える) |
+| browser_tabs [R] L1234 | — | 方針で無い |
+| browser_resize [R] L1147 | — | 無い。こちらのページは見ている画面の大きさで組む (`tab` L775-L800 `lay_out`・`resize`、chat-harness.md「ライブの画面」) |
+| browser_take_screenshot {target, fullPage, type, scale} [R] L1190 | browser_screenshot {full_page} L296-L300 | 要素だけの撮影が無い |
+| browser_evaluate {function, target?} [R] L1035 | browser_evaluate {expression} L291-L295 | 要素を渡せない。こちらは毎回持ち主のカード |
+| browser_console_messages [R] L987・browser_network_requests [R] L1126・browser_network_request [R] L1115 | browser_console L281-L285・browser_network L286-L290 | §2.6 |
+| browser_emulate_media [R] L1022 | — | 無い |
+| browser_run_code_unsafe [R] L1157 | — | 無い (P 自身が「RCE と同じ」と書く [R] L1157-L1165) |
+| browser_close [R] L979 | — | 無い (止めるのはサーバーの見回り) |
+| (vision) browser_mouse_click_xy・drag_xy・wheel ほか [R] L1607-L1673 | browser_click {x, y} L167-L179 | こちらは左クリックだけ |
+| (pdf) browser_pdf_save [R] L1675-L1687 | browser_pdf L276-L280 | 同じ |
+| (network・storage・testing・devtools・config) [R] L1252-L1746 | — | 無い |
+| — | browser_scroll L193-L203・browser_handoff L271-L275・browser_preview_html L301-L311 | P に無い |
 
 ### 2.8 承認のカード
 
@@ -187,5 +189,5 @@ browser-tools-vs-playwright-mcp-2026-12-11.md (plan) に書く。確かめてい
 | (依頼に無かった) ダイアログの知らせが消える | コードから読んだ (§2.4)。カードの前と実行の前の `Tab::page()` が取り出して捨てる |
 | (依頼に無かった) confirm を断ったと言わない・ダイアログは最後の 1 つだけ | その通り (§2.4) |
 | (依頼に無かった) ファイルの選択が黙って消える | その通り (§2.4) |
-| (依頼に無かった) セレクタが複数に当たっても最初の 1 つを押す | その通り (§2.1)。Playwright は「1 つに決まる」まで待つ ([D] L11) |
+| (依頼に無かった) セレクタが複数に当たっても最初の 1 つを押す | その通り (§2.1)。Playwright は「1 つに決まる」まで待つ ([D] L12) |
 | (依頼に無かった) HTTP の状態を返さない | その通り (§2.3)。Playwright は 2xx 以外を `### Page` に出す |
