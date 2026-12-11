@@ -27,6 +27,15 @@
 //! with the call: the user's "undo" does not take back what the tool typed
 //! (checked on dev 2026-12-05). The copy kept before the change is the way
 //! back.
+//!
+//! A file of the conversation (`chat:<id>`) is never written: its id is its
+//! version (sheet-tools-chat-files-2026-12-11.md). `sheet_read` opens it read
+//! only, as a document of the chat's own (`services::office_documents`).
+//! `sheet_edit` types into a working copy of it and hands the saved copy to
+//! the conversation as a new file, which the answer names: the next call goes
+//! on from that one. Nothing of the user's tree changes, so no card is asked
+//! for; the file is put in a folder only when the user says so
+//! (`save_chat_files`).
 
 use super::share_tools::app_card;
 use super::*;
@@ -35,13 +44,20 @@ use crate::services::office_socket::{cells_of_text, OfficeError, OfficeView, Sav
 use ai_host_contract::contract::{HostApproval, HostPhase, HostToolCall, HostToolOutcome, HostToolSpec};
 use ai_host_contract::schema::object_schema;
 
+/// What a view opens: a file of the tree by its uuid, or a document of the
+/// chat's own by its `ai_<uuid>` (`services::office_documents`).
+pub(crate) enum ViewOf {
+    File(String),
+    Own(String),
+}
+
 /// What opens a view of a file on the office server. The API holds the WOPI
 /// keys and the office server's address, a layer above the chat: it gives the
 /// chat this when it builds its router (`ServerState::office`).
 pub(crate) trait OfficeDocuments: Send + Sync {
-    /// A view of the file `file_uuid`, as `uid`'s and named as the AI's, in
-    /// the language `lang`.
-    fn open_view(&self, uid: u32, file_uuid: &str, lang: &str) -> futures::future::BoxFuture<'static, Result<OfficeView, OfficeError>>;
+    /// A view of `of`, as `uid`'s and named as the AI's, in the language
+    /// `lang`.
+    fn open_view(&self, uid: u32, of: ViewOf, lang: &str) -> futures::future::BoxFuture<'static, Result<OfficeView, OfficeError>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,18 +88,19 @@ impl SheetTool {
 
     pub(super) fn guide(self) -> &'static [&'static str] {
         match self {
-            Self::Read => &["sheet_read は、表計算のファイル (xlsx・xls・ods・csv) を Office で開いたまま読みます。シートの一覧と、範囲の値と式 (=式 → 値) が返ります。利用者が画面で直して保存していない中身も読めます。", "セルを直すのは sheet_edit です。読んだあとで直すときは、sheet_read を読み直さずに sheet_edit を呼びます。"],
+            Self::Read => &["sheet_read は、表計算のファイル (xlsx・xls・ods・csv) を Office で開いたまま読みます。path は、フォルダのファイルなら / から始まる path、会話のファイルなら chat:<id> です。シートの一覧と、範囲の値と式 (=式 → 値) が返ります。利用者が画面で直して保存していない中身も読めます。", "セルを直すのは sheet_edit です。読んだあとで直すときは、sheet_read を読み直さずに sheet_edit を呼びます。"],
             Self::Edit => &[
                 "sheet_edit は、表計算のファイルのセルを Office で開いたまま直します。直した所は、利用者が開いている画面にすぐ出ます。cells の at は書き始めのセル、values は行の配列です。",
                 "values の文字列は文字のまま入ります (00123 も 1-2 も書いたとおり)。= から始まる文字列は式、数と true/false はそのまま、{\"typed\": \"2026-12-05\"} は人が打ったように読まれます (日付・10% など)。空の文字列はセルを空にし、null はそのままにします。",
                 "太字にする範囲は bold (例: \"bold\": [\"E1\"])、外すのは not_bold、中身を消すのは clear に並べます。cells と同じ呼び出しで渡せます。順は clear → cells → bold・not_bold です。",
                 "直したあとの値を読み返して返します。#NAME? などの誤りが出たら、式を直してください。利用者の画面の「元に戻す」では戻りません。",
+                "会話のファイル (chat:<id>) は書き換えません。直したものは新しい会話のファイルになり、結果にその chat:<id> が書かれます。続けて読む・直すときは、その新しい chat:<id> を渡します。フォルダに置くのは、利用者が頼んだときだけです (save_chat_files)。",
             ],
         }
     }
 
     fn spec(self) -> HostToolSpec {
-        let path = json!({"type": "string", "description": "表計算のファイルの path (/ から始まる)"});
+        let path = json!({"type": "string", "description": "表計算のファイル: フォルダのファイルの path (/ から始まる) か、会話のファイルの chat:<id>"});
         let sheet = json!({"type": "string", "description": "シートの名前。省くと最初のシート"});
         match self {
             // The read and the edit come together: a model given only the read called it again
@@ -391,19 +408,69 @@ fn added_sheets_of(arguments: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The spreadsheet at the call's `path`, as `uid` sees it.
-fn sheet_file(state: &ServerChat, uid: u32, arguments: &Value) -> Result<(String, Arc<Inode>), String> {
-    let path = arguments.get("path").and_then(Value::as_str).map(str::trim).filter(|path| !path.is_empty()).ok_or("path に表計算のファイルの path を渡してください。")?;
+/// The spreadsheet a call names.
+enum SheetFile {
+    /// A file of the user's tree: read and changed where it is.
+    Stored { path: String, inode: Arc<Inode> },
+    /// A file of the conversation: read as it is, never changed.
+    Chat { reference: String, name: String, path: PathBuf },
+}
+
+/// The conversation a call runs in: where a `chat:<id>` is found, and the
+/// line a new file of the conversation goes in by. None of either outside a
+/// conversation's turn.
+pub(super) struct SheetConversation<'a> {
+    pub(super) session: Option<&'a str>,
+    pub(super) line: Option<&'a super::turns::engine::ChatLine>,
+}
+
+fn is_sheet(name: &str) -> bool {
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+    SHEET_EXTENSIONS.contains(&extension.as_str())
+}
+
+fn not_a_sheet(named: &str) -> String {
+    format!("{named} は表計算のファイルではありません ({} だけを開けます)。", SHEET_EXTENSIONS.join("・"))
+}
+
+/// The spreadsheet at the call's `path` (a path of the tree, or `chat:<id>`),
+/// as `uid` sees it.
+async fn sheet_file(state: &ServerChat, uid: u32, conversation: &SheetConversation<'_>, arguments: &Value) -> Result<SheetFile, String> {
+    let path = arguments.get("path").and_then(Value::as_str).map(str::trim).filter(|path| !path.is_empty()).ok_or("path に表計算のファイルの path か chat:<id> を渡してください。")?;
+    if let Some(id) = reference_id(path) {
+        let (name, path) = chat_sheet(state, uid, conversation, id).await?;
+        let reference = super::chat_files::reference(id);
+        if !is_sheet(&name) {
+            return Err(not_a_sheet(&format!("{reference} ({name})")));
+        }
+        return Ok(SheetFile::Chat { reference, name, path });
+    }
     let path = normalize_virtual_path(path);
     let inode = lookup_path(state, &path, uid).map_err(|missing| format!("{missing}"))?;
     if inode.kind != FileKind::File {
         return Err(format!("{path} はファイルではありません。"));
     }
-    let extension = inode.name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
-    if !SHEET_EXTENSIONS.contains(&extension.as_str()) {
-        return Err(format!("{path} は表計算のファイルではありません ({} だけを開けます)。", SHEET_EXTENSIONS.join("・")));
+    if !is_sheet(&inode.name) {
+        return Err(not_a_sheet(&path));
     }
-    Ok((path, inode))
+    Ok(SheetFile::Stored { path, inode })
+}
+
+/// The name and the bytes' place of the conversation's file `id`: one the
+/// conversation keeps (`chat_files::resolve`), or one a tool made in this turn,
+/// which is in the engine's store until the turn ends and the conversation
+/// takes it in (an edit's file, read or edited again in the same turn).
+async fn chat_sheet(state: &ServerChat, uid: u32, conversation: &SheetConversation<'_>, id: &str) -> Result<(String, PathBuf), String> {
+    match super::chat_files::resolve(state, uid, conversation.session, id) {
+        Ok(file) => Ok((file.name, file.path)),
+        Err(missing) => match conversation.line {
+            Some(line) => match line.file_path(id).await {
+                Ok((record, path)) => Ok((record.name, path)),
+                Err(_) => Err(missing.message),
+            },
+            None => Err(missing.message),
+        },
+    }
 }
 
 /// The sheet a call names, from the ones the document has: the first one when
@@ -488,64 +555,86 @@ fn sheets_line(view: &OfficeView) -> String {
         .join("・")
 }
 
-/// A call of one of the tools, for `uid`: a card first for an edit.
-pub(super) async fn run_sheet_tool(state: &ServerChat, uid: u32, tool: SheetTool, call: &HostToolCall) -> HostToolOutcome {
+/// A call of one of the tools, for `uid`: a card first for an edit of a file
+/// of the tree.
+pub(super) async fn run_sheet_tool(state: &ServerChat, uid: u32, conversation: SheetConversation<'_>, tool: SheetTool, call: &HostToolCall) -> HostToolOutcome {
     if !tool.offered(state) {
         return HostToolOutcome::failed(format!("{} は使えません (管理者が無効にしているか、Office がありません)", tool.name()), false);
     }
-    let (path, inode) = match sheet_file(state, uid, &call.arguments) {
+    let file = match sheet_file(state, uid, &conversation, &call.arguments).await {
         Ok(found) => found,
         Err(words) => return HostToolOutcome::failed(words, true),
     };
-    match tool {
-        SheetTool::Read => match tokio::time::timeout(CALL_TIMEOUT, read(state, uid, &path, &inode, &call.arguments)).await {
+    if tool == SheetTool::Read {
+        let read = async {
+            match &file {
+                SheetFile::Stored { path, inode } => read(state, uid, ViewOf::File(inode.file_uuid.clone()), path, &call.arguments).await,
+                SheetFile::Chat { reference, name, path } => {
+                    // Held until the view has closed.
+                    let document = state.chat.office_documents.reading(uid, name, path);
+                    read(state, uid, ViewOf::Own(document.id.clone()), reference, &call.arguments).await
+                }
+            }
+        };
+        return match tokio::time::timeout(CALL_TIMEOUT, read).await {
             Ok(outcome) => outcome,
             Err(_) => HostToolOutcome::failed("Office の答えが遅く、読み終えられませんでした。", true),
-        },
-        SheetTool::Edit => {
-            let (edits, cells) = match edits_of(&call.arguments) {
-                Ok(edits) => edits,
-                // The model read a refused call as half done and said so (dev, 12-05): it is told
-                // nothing was changed, and the shapes an edit takes.
-                Err(words) => return HostToolOutcome::failed(format!("{words}。{NOTHING_CHANGED}"), true),
+        };
+    }
+    let (edits, cells) = match edits_of(&call.arguments) {
+        Ok(edits) => edits,
+        // The model read a refused call as half done and said so (dev, 12-05): it is told
+        // nothing was changed, and the shapes an edit takes.
+        Err(words) => return HostToolOutcome::failed(format!("{words}。{NOTHING_CHANGED}"), true),
+    };
+    let added = added_sheets_of(&call.arguments);
+    if edits.is_empty() && added.is_empty() {
+        return HostToolOutcome::failed("cells・clear・bold・not_bold・add_sheets のどれかに、直すことを渡してください。", true);
+    }
+    let (path, inode) = match file {
+        SheetFile::Stored { path, inode } => (path, inode),
+        // Nothing of the tree changes: no card, whichever phase asks.
+        SheetFile::Chat { reference, name, path } => {
+            let Some(line) = conversation.line else {
+                return HostToolOutcome::failed("会話のファイルは、会話のターンの中でだけ直せます。", false);
             };
-            let added = added_sheets_of(&call.arguments);
-            if edits.is_empty() && added.is_empty() {
-                return HostToolOutcome::failed("cells・clear・bold・not_bold・add_sheets のどれかに、直すことを渡してください。", true);
-            }
-            // A view of a file the user may only read takes no typing: said before the card.
-            if !check_writable(&state.app, &inode, uid) {
-                return HostToolOutcome::failed(format!("{path} に書き込む権限がありません。"), true);
-            }
-            if !(call.phase == HostPhase::Execute && call.operation_ref.is_some()) {
-                let sheet = call.arguments.get("sheet").and_then(Value::as_str).map(|sheet| format!("シート「{sheet}」の")).unwrap_or_default();
-                let mut detail = added.iter().map(|name| format!("シート「{name}」を足す")).collect::<Vec<_>>();
-                detail.extend(edits.iter().map(Edit::shown));
-                return app_card(
-                    tool.name(),
-                    call,
-                    (path.clone(), inode.name.clone()),
-                    format!("「{}」の{sheet}セルを直します ({cells} セル)", inode.name),
-                    detail.join("\n"),
-                    "",
-                    vec![path.clone()],
-                );
-            }
-            // One edit of a file at a time: two calls typing into one document would mix their cells.
-            let _held = state.chat.sheet_edits.lock(inode.file_uuid.clone()).await;
-            match tokio::time::timeout(CALL_TIMEOUT, edit(state, uid, &path, &inode, &call.arguments, &edits, &added)).await {
+            return match tokio::time::timeout(CALL_TIMEOUT, edit_chat(state, uid, line, &reference, &name, &path, &call.arguments, &edits, &added)).await {
                 Ok(outcome) => outcome,
-                Err(_) => HostToolOutcome::failed("Office の答えが遅く、直し終えられませんでした。どこまで入ったかは sheet_read で確かめてください。", true),
-            }
+                Err(_) => HostToolOutcome::failed(format!("Office の答えが遅く、直し終えられませんでした。新しいファイルは作っていません ({reference} はそのままです)。"), true),
+            };
         }
+    };
+    // A view of a file the user may only read takes no typing: said before the card.
+    if !check_writable(&state.app, &inode, uid) {
+        return HostToolOutcome::failed(format!("{path} に書き込む権限がありません。"), true);
+    }
+    if !(call.phase == HostPhase::Execute && call.operation_ref.is_some()) {
+        let sheet = call.arguments.get("sheet").and_then(Value::as_str).map(|sheet| format!("シート「{sheet}」の")).unwrap_or_default();
+        let mut detail = added.iter().map(|name| format!("シート「{name}」を足す")).collect::<Vec<_>>();
+        detail.extend(edits.iter().map(Edit::shown));
+        return app_card(
+            tool.name(),
+            call,
+            (path.clone(), inode.name.clone()),
+            format!("「{}」の{sheet}セルを直します ({cells} セル)", inode.name),
+            detail.join("\n"),
+            "",
+            vec![path.clone()],
+        );
+    }
+    // One edit of a file at a time: two calls typing into one document would mix their cells.
+    let _held = state.chat.sheet_edits.lock(inode.file_uuid.clone()).await;
+    match tokio::time::timeout(CALL_TIMEOUT, edit(state, uid, &path, &inode, &call.arguments, &edits, &added)).await {
+        Ok(outcome) => outcome,
+        Err(_) => HostToolOutcome::failed("Office の答えが遅く、直し終えられませんでした。どこまで入ったかは sheet_read で確かめてください。", true),
     }
 }
 
-async fn open(state: &ServerChat, uid: u32, inode: &Inode) -> Result<OfficeView, HostToolOutcome> {
+async fn open(state: &ServerChat, uid: u32, of: ViewOf) -> Result<OfficeView, HostToolOutcome> {
     let Some(office) = state.chat.office.get().cloned() else {
         return Err(HostToolOutcome::failed("Office がありません。", false));
     };
-    let view = office.open_view(uid, &inode.file_uuid, "en-US").await.map_err(office_failed)?;
+    let view = office.open_view(uid, of, "en-US").await.map_err(office_failed)?;
     if view.status.kind != "spreadsheet" {
         view.close().await;
         return Err(HostToolOutcome::failed("Office はこのファイルを表計算として開きませんでした。", true));
@@ -553,12 +642,13 @@ async fn open(state: &ServerChat, uid: u32, inode: &Inode) -> Result<OfficeView,
     Ok(view)
 }
 
-async fn read(state: &ServerChat, uid: u32, path: &str, inode: &Inode, arguments: &Value) -> HostToolOutcome {
-    let mut view = match open(state, uid, inode).await {
+/// `named`: how the answer names the file (its path, or `chat:<id>`).
+async fn read(state: &ServerChat, uid: u32, of: ViewOf, named: &str, arguments: &Value) -> HostToolOutcome {
+    let mut view = match open(state, uid, of).await {
         Ok(view) => view,
         Err(failed) => return failed,
     };
-    let outcome = read_in(&mut view, path, arguments).await;
+    let outcome = read_in(&mut view, named, arguments).await;
     view.close().await;
     outcome
 }
@@ -618,7 +708,7 @@ async fn save_and_wait(state: &ServerChat, view: &mut OfficeView, inode: &Inode)
 }
 
 async fn edit(state: &ServerChat, uid: u32, path: &str, inode: &Inode, arguments: &Value, edits: &[Edit], added: &[String]) -> HostToolOutcome {
-    let mut view = match open(state, uid, inode).await {
+    let mut view = match open(state, uid, ViewOf::File(inode.file_uuid.clone())).await {
         Ok(view) => view,
         Err(failed) => return failed,
     };
@@ -642,19 +732,8 @@ async fn edit_in(state: &ServerChat, view: &mut OfficeView, path: &str, inode: &
         Ok(backup) => backup,
         Err(words) => return HostToolOutcome::failed(words, true),
     };
-    match apply(view, arguments, edits, added).await {
-        Ok(Ok(sheet)) => {
-            let mut report = Vec::new();
-            for edit in edits.iter().filter(|edit| matches!(edit, Edit::Write { .. })) {
-                match read_area(view, &sheet, edit.area()).await {
-                    Ok(rows) => report.push(shown_area(&sheet, edit.area(), &rows)),
-                    Err(error) => report.push(format!("{} を読み返せませんでした: {error}", edit.area().name())),
-                }
-            }
-            let mut seen = FORMULA_ERRORS.iter().filter(|(mark, _)| report.iter().any(|text| text.contains(mark))).map(|(mark, means)| format!("{mark} は{means}")).collect::<Vec<_>>();
-            if seen.is_empty() && report.iter().any(|text| text.contains("Err:")) {
-                seen.push("Err: で始まる値は式の誤り".to_string());
-            }
+    match typed(view, arguments, edits, added).await {
+        Ok(report) => {
             let saved = match save_and_wait(state, view, inode).await {
                 Ok(true) => "保存しました。",
                 Ok(false) => "保存を頼みましたが、ファイルが新しくなったことを確かめられませんでした。",
@@ -664,21 +743,117 @@ async fn edit_in(state: &ServerChat, view: &mut OfficeView, path: &str, inode: &
             if backup.is_none() {
                 out.push_str(" (直す前の写しは残せませんでした)");
             }
-            if !seen.is_empty() {
-                out.push_str(&format!("\n式の誤りが出ているセルがあります。直してください ({})。", seen.join("。")));
-            }
-            let formatted = edits.iter().filter(|edit| !matches!(edit, Edit::Write { .. })).map(Edit::shown).collect::<Vec<_>>();
-            if !formatted.is_empty() {
-                out.push_str(&format!("\n行ったこと: {}", formatted.join("・")));
-            }
-            for text in report {
-                out.push_str("\n\n");
-                out.push_str(&text);
-            }
+            out.push_str(&report);
             HostToolOutcome::done(out)
         }
-        Ok(Err(words)) => HostToolOutcome::failed(words, true),
-        Err(error) => HostToolOutcome::failed(format!("直している途中で Office との間が切れました ({error})。どこまで入ったかは sheet_read で確かめてください。"), true),
+        Err(Untyped::Refused(words)) => HostToolOutcome::failed(words, true),
+        Err(Untyped::Cut(error)) => HostToolOutcome::failed(format!("直している途中で Office との間が切れました ({error})。どこまで入ったかは sheet_read で確かめてください。"), true),
+    }
+}
+
+/// Why an edit's typing did not end.
+enum Untyped {
+    /// The call asked for what the document cannot take (a sheet it has not).
+    Refused(String),
+    /// The office server's line broke off.
+    Cut(OfficeError),
+}
+
+/// Types the edits into `view` and reads back what they wrote: what the answer
+/// says after its first line (the formulas' errors and what they mean, the
+/// formatting done, each written range as it reads now).
+async fn typed(view: &mut OfficeView, arguments: &Value, edits: &[Edit], added: &[String]) -> Result<String, Untyped> {
+    let sheet = match apply(view, arguments, edits, added).await {
+        Ok(Ok(sheet)) => sheet,
+        Ok(Err(words)) => return Err(Untyped::Refused(words)),
+        Err(error) => return Err(Untyped::Cut(error)),
+    };
+    let mut report = Vec::new();
+    for edit in edits.iter().filter(|edit| matches!(edit, Edit::Write { .. })) {
+        match read_area(view, &sheet, edit.area()).await {
+            Ok(rows) => report.push(shown_area(&sheet, edit.area(), &rows)),
+            Err(error) => report.push(format!("{} を読み返せませんでした: {error}", edit.area().name())),
+        }
+    }
+    let mut seen = FORMULA_ERRORS.iter().filter(|(mark, _)| report.iter().any(|text| text.contains(mark))).map(|(mark, means)| format!("{mark} は{means}")).collect::<Vec<_>>();
+    if seen.is_empty() && report.iter().any(|text| text.contains("Err:")) {
+        seen.push("Err: で始まる値は式の誤り".to_string());
+    }
+    let mut out = String::new();
+    if !seen.is_empty() {
+        out.push_str(&format!("\n式の誤りが出ているセルがあります。直してください ({})。", seen.join("。")));
+    }
+    let formatted = edits.iter().filter(|edit| !matches!(edit, Edit::Write { .. })).map(Edit::shown).collect::<Vec<_>>();
+    if !formatted.is_empty() {
+        out.push_str(&format!("\n行ったこと: {}", formatted.join("・")));
+    }
+    for text in report {
+        out.push_str("\n\n");
+        out.push_str(&text);
+    }
+    Ok(out)
+}
+
+/// An edit of the conversation's file `reference`: typed into a working copy
+/// of it (`source`), saved, and the copy handed to the conversation as a new
+/// file named `name`. The file `reference` names is not touched.
+#[allow(clippy::too_many_arguments)]
+async fn edit_chat(state: &ServerChat, uid: u32, line: &super::turns::engine::ChatLine, reference: &str, name: &str, source: &std::path::Path, arguments: &Value, edits: &[Edit], added: &[String]) -> HostToolOutcome {
+    let kept = format!("新しいファイルは作っていません ({reference} はそのままです)。");
+    // Held until the new file has been taken in: let go, the copy goes.
+    let copy = match state.chat.office_documents.working_copy(uid, name, source).await {
+        Ok(copy) => copy,
+        Err(error) => return HostToolOutcome::failed(format!("直すための写しを作れませんでした ({error})。{kept}"), true),
+    };
+    let mut view = match open(state, uid, ViewOf::Own(copy.id.clone())).await {
+        Ok(view) => view,
+        Err(failed) => return failed,
+    };
+    let done = typed_into_copy(&mut view, &copy.document, arguments, edits, added, &kept).await;
+    view.close().await;
+    let (report, changed) = match done {
+        Ok(done) => done,
+        Err(failed) => return failed,
+    };
+    if !changed {
+        return HostToolOutcome::done(format!("直しても中身が変わらなかったので、新しいファイルは作っていません ({reference} のままです)。{report}"));
+    }
+    let made = match line.upload_file_path(name, &copy.document.path()).await {
+        Ok(made) => made,
+        Err(error) => return HostToolOutcome::failed(format!("直したファイルを会話に入れられませんでした ({error})。{reference} はそのままです。"), true),
+    };
+    let new_reference = super::chat_files::reference(&made.id);
+    let content = format!(
+        "{reference} は会話のファイルなので書き換えず、直したものを新しい会話のファイル {new_reference} ({name}) にしました。続けて読む・直すときは {new_reference} を渡してください。{report}"
+    );
+    HostToolOutcome::Done { content, summary: None, sources: Vec::new(), images: Vec::new(), data: None, files: vec![made.id] }
+}
+
+/// The edits typed into the working copy's view and saved: the report, and
+/// whether the copy changed (a save landed).
+async fn typed_into_copy(view: &mut OfficeView, copy: &crate::services::office_documents::OwnDocument, arguments: &Value, edits: &[Edit], added: &[String], kept: &str) -> Result<(String, bool), HostToolOutcome> {
+    if view.status.readonly {
+        return Err(HostToolOutcome::failed(format!("Office が直すための写しを読み取り専用で開きました。{kept}"), true));
+    }
+    let report = match typed(view, arguments, edits, added).await {
+        Ok(report) => report,
+        Err(Untyped::Refused(words)) => return Err(HostToolOutcome::failed(format!("{words} {kept}"), true)),
+        Err(Untyped::Cut(error)) => return Err(HostToolOutcome::failed(format!("直している途中で Office との間が切れました ({error})。{kept}"), true)),
+    };
+    let before = copy.saves();
+    match view.save().await {
+        Ok(Saved::Unmodified) => Ok((report, false)),
+        Ok(Saved::Written) => {
+            let deadline = Instant::now() + STORED_TIMEOUT;
+            while copy.saves() == before {
+                if Instant::now() >= deadline {
+                    return Err(HostToolOutcome::failed(format!("直した写しの保存が終わったことを確かめられませんでした。{kept}"), true));
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+            Ok((report, true))
+        }
+        Err(error) => Err(HostToolOutcome::failed(format!("直した写しを保存できませんでした ({error})。{kept}"), true)),
     }
 }
 
@@ -786,6 +961,34 @@ mod tests {
         assert!(edits_of(&json!({"cells": [{"values": [["a"]]}]})).is_err(), "no cell to start at");
         assert!(edits_of(&json!({"bold": [true]})).is_err(), "a range is a string");
         assert!(edits_of(&json!({"cells": [{"at": "XFD1", "values": [["a", "b"]]}]})).is_err(), "past the sheet's edge");
+    }
+
+    /// A `chat:<id>` names a spreadsheet of the conversation: one it keeps, or
+    /// one a tool made in this turn, which only the turn's line has yet (an
+    /// edit's new file, read or edited again in the same turn)
+    /// (sheet-tools-chat-files-2026-12-11.md).
+    #[tokio::test]
+    async fn a_file_of_the_conversation_is_a_spreadsheet_by_its_id() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        let (turn, sent, made) = super::super::chat_files::test_conversation(&state, 1000, ("売上.xlsx", xlsx, b"PK"), ("chart.png", "image/png", b"png")).await;
+        let none = SheetConversation { session: Some(&turn.session_id), line: None };
+        let found = sheet_file(&state, 1000, &none, &json!({"path": format!("chat:{sent}")})).await;
+        assert!(matches!(&found, Ok(SheetFile::Chat { reference, name, .. }) if *reference == format!("chat:{sent}") && name == "売上.xlsx"), "kept");
+        let picture = sheet_file(&state, 1000, &none, &json!({"path": format!("chat:{made}")})).await.err().unwrap();
+        assert!(picture.contains("表計算のファイルではありません"), "{picture}");
+        let elsewhere = SheetConversation { session: None, line: None };
+        assert!(sheet_file(&state, 1000, &elsewhere, &json!({"path": format!("chat:{sent}")})).await.is_err(), "outside its conversation");
+
+        super::super::scripted_line::install(&state, 1000);
+        let line = super::super::chat_line::chat_line(&state, 1000, &turn.session_id).unwrap();
+        let this_turn = line.upload_file("税込.xlsx", b"PK2".as_slice()).await.unwrap();
+        assert!(sheet_file(&state, 1000, &none, &json!({"path": format!("chat:{}", this_turn.id)})).await.is_err(), "not kept yet");
+        let with_line = SheetConversation { session: Some(&turn.session_id), line: Some(&line) };
+        let found = sheet_file(&state, 1000, &with_line, &json!({"path": format!("chat:{}", this_turn.id)})).await;
+        assert!(matches!(&found, Ok(SheetFile::Chat { name, path, .. }) if name == "税込.xlsx" && std::fs::read(path).unwrap() == b"PK2"), "made in this turn");
+        let _ = std::fs::remove_dir_all(pool);
     }
 
     #[test]

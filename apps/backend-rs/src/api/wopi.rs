@@ -35,6 +35,10 @@ fn parse_share_identifier(identifier: &str) -> Option<(&str, Option<&str>)> {
 /// (chat-attachment-office-2026-11-30.md).
 const CHAT_IDENTIFIER_PREFIX: &str = "chat_";
 
+/// WOPI file identifiers for a document the chat's spreadsheet tools opened
+/// that is no file of the tree: `ai_<uuid>` (`services::office_documents`).
+use crate::services::office_documents::OWN_DOCUMENT_PREFIX;
+
 #[derive(Deserialize)]
 pub struct ShareWopiTokenQuery {
     /// The file inside a folder share to open. Without it the token is for
@@ -233,18 +237,22 @@ impl OfficeViews {
 }
 
 impl crate::ai_chat::OfficeDocuments for OfficeViews {
-    fn open_view(&self, uid: u32, file_uuid: &str, lang: &str) -> futures::future::BoxFuture<'static, Result<crate::services::office_socket::OfficeView, crate::services::office_socket::OfficeError>> {
+    fn open_view(&self, uid: u32, of: crate::ai_chat::ViewOf, lang: &str) -> futures::future::BoxFuture<'static, Result<crate::services::office_socket::OfficeView, crate::services::office_socket::OfficeError>> {
         use crate::services::office_socket::{OfficeError, OfficeView};
         let state = self.0.upgrade();
-        let file_uuid = file_uuid.to_string();
+        // A file of the tree by its uuid, or a document of the chat's own by its `ai_<uuid>`.
+        let identifier = match of {
+            crate::ai_chat::ViewOf::File(file_uuid) => file_uuid,
+            crate::ai_chat::ViewOf::Own(id) => id,
+        };
         let lang = lang.to_string();
         Box::pin(async move {
             let state = state.ok_or_else(|| OfficeError::Unreachable("the server is stopping".to_string()))?;
             let base = wopi_callback_base().ok_or_else(|| OfficeError::Unreachable("no WOPI callback URL is set (FS_WOPI_CALLBACK_URL)".to_string()))?;
-            let wopi_src = format!("{base}/api/wopi/files/{file_uuid}");
+            let wopi_src = format!("{base}/api/wopi/files/{identifier}");
             let claims = WopiClaims {
                 sub: uid.to_string(),
-                uuid: file_uuid,
+                uuid: identifier,
                 exp: unix_timestamp_secs() + wopi_token_ttl_secs(),
                 sid: None,
                 chat: None,
@@ -268,6 +276,102 @@ impl crate::ai_chat::OfficeDocuments for OfficeViews {
             Err(failure)
         })
     }
+}
+
+/// A document of the chat's own (`ai_<uuid>`, `services::office_documents`)
+/// and the user its view is for: the token must be one the server signed for
+/// its own view of it (`ai`, no conversation's claim, no login session) and
+/// name the user the document was opened for. A document let go is not there.
+fn resolve_own_document(
+    state: &ApiState,
+    identifier: &str,
+    access_token: Option<&str>,
+) -> Result<(u32, Arc<crate::services::office_documents::OwnDocument>), AppError> {
+    let claims = decode_wopi_claims(state, access_token, identifier)?;
+    if !claims.ai || claims.chat.is_some() || claims.sid.is_some() {
+        return Err(AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token"));
+    }
+    let uid = claims.sub.parse::<u32>().map_err(|_| AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token subject"))?;
+    match state.chat.office_documents.get(identifier) {
+        Some(document) if document.owner == uid => Ok((uid, document)),
+        _ => Err(AppError::not_found("File not found")),
+    }
+}
+
+/// CheckFileInfo of a document of the chat's own: writable when it is a
+/// working copy, its version the saves it has taken.
+async fn own_file_info(state: &Arc<ApiState>, identifier: &str, access_token: Option<&str>) -> axum::response::Response {
+    let (uid, document) = match resolve_own_document(state, identifier, access_token) {
+        Ok(found) => found,
+        Err(error) => {
+            log_wopi("WARN", format!("CheckFileInfo rejected for {identifier}: {error}"));
+            return error.into_response();
+        }
+    };
+    let meta = match tokio::fs::metadata(document.path()).await {
+        Ok(meta) => meta,
+        Err(error) => return AppError::internal(error.to_string()).into_response(),
+    };
+    let writable = document.writable();
+    let name = users::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned()).unwrap_or_else(|| format!("User {uid}"));
+    let response = CheckFileInfoResponse {
+        base_file_name: document.name.clone(),
+        owner_id: uid.to_string(),
+        size: meta.len(),
+        user_id: uid.to_string(),
+        version: document.saves().to_string(),
+        user_can_write: writable,
+        read_only: !writable,
+        supports_update: writable,
+        supports_locks: false,
+        user_can_not_write_relative: true,
+        user_friendly_name: format!("AI ({name})"),
+        last_modified_time: wopi_timestamp(meta.modified().unwrap_or(std::time::UNIX_EPOCH)),
+    };
+    (StatusCode::OK, Json(response)).into_response()
+}
+
+/// GetFile of a document of the chat's own.
+async fn own_file_contents(state: &Arc<ApiState>, identifier: &str, access_token: Option<&str>) -> axum::response::Response {
+    let (_, document) = match resolve_own_document(state, identifier, access_token) {
+        Ok(found) => found,
+        Err(error) => return error.into_response(),
+    };
+    match tokio::fs::File::open(document.path()).await {
+        Ok(file) => (StatusCode::OK, [("Content-Type", "application/octet-stream")], Body::from_stream(ReaderStream::new(file))).into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
+    }
+}
+
+/// PutFile of a document of the chat's own: into its working copy, never into
+/// the file it was copied from. A document that is only read takes none. The
+/// only editor is the tool's own view, so there is no other save to conflict with.
+async fn own_put_file(state: &Arc<ApiState>, identifier: &str, access_token: Option<&str>, request: axum::extract::Request) -> axum::response::Response {
+    let (_, document) = match resolve_own_document(state, identifier, access_token) {
+        Ok(found) => found,
+        Err(error) => return error.into_response(),
+    };
+    if !document.writable() {
+        return AppError::forbidden("This document is read-only").into_response();
+    }
+    let limit = crate::api::BODY_LIMIT_FILE as u64;
+    let declared = request
+        .headers()
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit) {
+        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
+    }
+    let staged = match Staged::receive(request.into_body().into_data_stream(), Cap::at_most(limit)).await {
+        Ok(staged) => staged,
+        Err(error) => return AppError::from(error).into_response(),
+    };
+    if document.replace(staged).is_err() {
+        return AppError::forbidden("This document is read-only").into_response();
+    }
+    let modified = tokio::fs::metadata(document.path()).await.and_then(|meta| meta.modified()).unwrap_or(std::time::UNIX_EPOCH);
+    (StatusCode::OK, Json(serde_json::json!({ "LastModifiedTime": wopi_timestamp(modified) }))).into_response()
 }
 
 /// Decode and verify a token, requiring it to have been issued for
@@ -605,6 +709,9 @@ pub async fn check_file_info(
     if identifier.starts_with(CHAT_IDENTIFIER_PREFIX) {
         return chat_file_info(&state, &identifier, query.access_token.as_deref()).await;
     }
+    if identifier.starts_with(OWN_DOCUMENT_PREFIX) {
+        return own_file_info(&state, &identifier, query.access_token.as_deref()).await;
+    }
     let target = match resolve_target(&state, &identifier, query.access_token.as_deref()).await
     {
         Ok(target) => target,
@@ -667,6 +774,9 @@ pub async fn get_file(
     if identifier.starts_with(CHAT_IDENTIFIER_PREFIX) {
         return chat_file_contents(&state, &identifier, query.access_token.as_deref()).await;
     }
+    if identifier.starts_with(OWN_DOCUMENT_PREFIX) {
+        return own_file_contents(&state, &identifier, query.access_token.as_deref()).await;
+    }
     let target = match resolve_target(&state, &identifier, query.access_token.as_deref()).await
     {
         Ok(target) => target,
@@ -710,6 +820,10 @@ pub async fn put_file(
     // A conversation's file is never written: it is saved into the app first.
     if identifier.starts_with(CHAT_IDENTIFIER_PREFIX) {
         return AppError::forbidden("A file of a conversation is read-only").into_response();
+    }
+    // A working copy of the chat's spreadsheet tools: the copy is written, never the file it came from.
+    if identifier.starts_with(OWN_DOCUMENT_PREFIX) {
+        return own_put_file(&state, &identifier, query.access_token.as_deref(), request).await;
     }
 
     let uid = match validate_wopi_token(&state, query.access_token.as_deref(), &identifier) {
@@ -971,6 +1085,51 @@ mod tests {
         let gone = get_file(Path(identifier.clone()), query(&visitor), State(state.clone())).await.into_response();
         assert_eq!(gone.status(), StatusCode::NOT_FOUND, "the link is gone");
         let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A document of the chat's spreadsheet tools (`ai_<uuid>`,
+    /// sheet-tools-chat-files-2026-12-11.md): a file of a conversation opened
+    /// to read takes no save; a working copy takes the save into the copy and
+    /// never into the file it came from. Only the server's own token for the
+    /// user it was opened for reaches it, and only while it is held.
+    #[tokio::test]
+    async fn a_document_of_the_chats_own_is_saved_into_its_copy_alone() {
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let state = test_state();
+        let dir = std::env::temp_dir().join(format!("wopi-own-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("売上.xlsx");
+        std::fs::write(&source, b"before").unwrap();
+        let query = |token: &str| Query(WopiQuery { access_token: Some(token.to_string()) });
+        let own_token = |uid: u32, id: &str| sign_claims(&state, &WopiClaims { sub: uid.to_string(), uuid: id.to_string(), exp: unix_timestamp_secs() + 60, sid: None, chat: None, ai: true }).unwrap();
+        let put = |body: &'static [u8]| axum::http::Request::post("/").body(Body::from(body)).unwrap();
+
+        let read = state.chat.office_documents.reading(1000, "売上.xlsx", &source);
+        let token = own_token(1000, &read.id);
+        let info = json(check_file_info(Path(read.id.clone()), query(&token), State(state.clone())).await.into_response()).await;
+        assert_eq!((info["BaseFileName"].as_str(), info["ReadOnly"].as_bool(), info["UserFriendlyName"].as_str().map(|name| name.starts_with("AI ("))), (Some("売上.xlsx"), Some(true), Some(true)));
+        let got = get_file(Path(read.id.clone()), query(&token), State(state.clone())).await.into_response();
+        assert_eq!(&axum::body::to_bytes(got.into_body(), usize::MAX).await.unwrap()[..], b"before");
+        assert_eq!(put_file(Path(read.id.clone()), query(&token), State(state.clone()), put(b"after")).await.into_response().status(), StatusCode::FORBIDDEN);
+
+        let copy = state.chat.office_documents.working_copy(1000, "売上.xlsx", &source).await.unwrap();
+        let token = own_token(1000, &copy.id);
+        let info = json(check_file_info(Path(copy.id.clone()), query(&token), State(state.clone())).await.into_response()).await;
+        assert_eq!((info["UserCanWrite"].as_bool(), info["Version"].as_str()), (Some(true), Some("0")));
+        assert_eq!(put_file(Path(copy.id.clone()), query(&token), State(state.clone()), put(b"after")).await.into_response().status(), StatusCode::OK);
+        assert_eq!(std::fs::read(copy.document.path()).unwrap(), b"after");
+        assert_eq!(copy.document.saves(), 1);
+        assert_eq!(std::fs::read(&source).unwrap(), b"before", "the conversation's file is never written");
+
+        // Another user's token, a token that is not the server's own view, and a document let go find nothing.
+        assert_eq!(get_file(Path(copy.id.clone()), query(&own_token(2000, &copy.id)), State(state.clone())).await.into_response().status(), StatusCode::NOT_FOUND);
+        let not_ai = issue_token(&state, "1000".to_string(), copy.id.clone(), None, None).unwrap().access_token;
+        assert_eq!(get_file(Path(copy.id.clone()), query(&not_ai), State(state.clone())).await.into_response().status(), StatusCode::UNAUTHORIZED);
+        let id = copy.id.clone();
+        drop(copy);
+        assert_eq!(get_file(Path(id.clone()), query(&token), State(state.clone())).await.into_response().status(), StatusCode::NOT_FOUND);
+        drop(read);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A PutFile body that notes whether anything read it.

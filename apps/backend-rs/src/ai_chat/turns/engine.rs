@@ -390,8 +390,8 @@ pub trait Line: Send + Sync {
     async fn upload_file(&self, name: &str, bytes: &[u8]) -> Result<FileRecord>;
     /// The bytes of a file of this conversation, up to `max_bytes`.
     async fn file_content(&self, id: &str, max_bytes: usize) -> Result<Vec<u8>>;
-    /// Where the bytes of a file of this conversation lie, and how many there are.
-    async fn file_path(&self, id: &str) -> Result<(PathBuf, u64)>;
+    /// A file of this conversation, and where its bytes lie.
+    async fn file_path(&self, id: &str) -> Result<(FileRecord, PathBuf)>;
 }
 
 /// The engine as one user of one conversation asks it.
@@ -472,10 +472,10 @@ impl ChatLine {
         self.0.file_content(id, max_bytes).await
     }
 
-    /// Where the bytes of a file of this conversation lie, and how many there
-    /// are: for a copy made file to file, of a file too large to hold in memory.
+    /// A file of this conversation (its name, its size) and where its bytes
+    /// lie: for a copy made file to file, of a file too large to hold in memory.
     /// The place is the engine's: it is read, never written, moved or linked.
-    pub async fn file_path(&self, id: &str) -> Result<(PathBuf, u64)> {
+    pub async fn file_path(&self, id: &str) -> Result<(FileRecord, PathBuf)> {
         self.0.file_path(id).await
     }
 }
@@ -596,10 +596,11 @@ impl Line for EngineLine {
         Ok(bytes)
     }
 
-    async fn file_path(&self, id: &str) -> Result<(PathBuf, u64)> {
+    async fn file_path(&self, id: &str) -> Result<(FileRecord, PathBuf)> {
         let id = id.strip_prefix(ai_host_contract::chat_files::PREFIX).unwrap_or(id);
         let record = self.engine.files.get_in(&self.holder(), id).ok_or(FileError::NotFound)?;
-        Ok((self.engine.files.path_of(&record), record.bytes))
+        let path = self.engine.files.path_of(&record);
+        Ok((record, path))
     }
 }
 

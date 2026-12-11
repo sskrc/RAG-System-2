@@ -60,6 +60,8 @@ pub(super) struct Script {
     /// The files given to it (name, size), and what it can give back by id.
     pub uploads: Vec<(String, usize)>,
     pub files: HashMap<String, Vec<u8>>,
+    /// The names the files given to it came with (a file a test put in by id has its id).
+    names: HashMap<String, String>,
     next_turn: usize,
     next_file: usize,
 }
@@ -279,6 +281,7 @@ impl Line for ScriptedLine {
         let id = format!("file_{:032x}", script.next_file);
         script.uploads.push((name.to_string(), bytes.len()));
         script.files.insert(id.clone(), bytes.to_vec());
+        script.names.insert(id.clone(), name.to_string());
         let mime = if bytes.starts_with(b"\x89PNG") { "image/png" } else { "audio/mpeg" };
         Ok(FileRecord::for_test(&id, name, mime, bytes.len() as u64))
     }
@@ -293,11 +296,15 @@ impl Line for ScriptedLine {
 
     /// The file's bytes, written out where the test's temporary files go (the
     /// engine's lie in its store).
-    async fn file_path(&self, id: &str) -> Result<(PathBuf, u64)> {
-        let bytes = self.script.lock().files.get(id).cloned().ok_or_else(|| Error::Refused(Refusal::new("file_not_found")))?;
+    async fn file_path(&self, id: &str) -> Result<(FileRecord, PathBuf)> {
+        let (bytes, name) = {
+            let script = self.script.lock();
+            let bytes = script.files.get(id).cloned().ok_or_else(|| Error::Refused(Refusal::new("file_not_found")))?;
+            (bytes, script.names.get(id).cloned().unwrap_or_else(|| id.to_string()))
+        };
         let path = std::env::temp_dir().join(format!("scripted-line-{}-{id}", uuid::Uuid::new_v4()));
         std::fs::write(&path, &bytes).map_err(|error| Error::Unreadable(error.to_string()))?;
-        Ok((path, bytes.len() as u64))
+        Ok((FileRecord::for_test(id, &name, "application/octet-stream", bytes.len() as u64), path))
     }
 }
 

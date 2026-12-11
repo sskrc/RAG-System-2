@@ -14,6 +14,7 @@ pub mod context;
 pub(crate) mod fake_router;
 pub mod index_router;
 pub mod liveness;
+pub mod office_documents;
 pub mod office_socket;
 pub mod subtitle_translate;
 pub mod media_metadata;

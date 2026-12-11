@@ -1092,8 +1092,8 @@ mod isolation_tests {
     async fn the_engine_tells_where_a_file_of_the_conversation_lies() {
         let (state, pool, a, b, _row, held) = alice().await;
         let engine = state.chat_context().engine.clone().unwrap();
-        let (path, bytes) = engine.line(ALICE, &a).file_path(&held).await.unwrap();
-        assert_eq!((std::fs::read(&path).unwrap(), bytes), (PNG.to_vec(), PNG.len() as u64));
+        let (record, path) = engine.line(ALICE, &a).file_path(&held).await.unwrap();
+        assert_eq!((std::fs::read(&path).unwrap(), record.bytes), (PNG.to_vec(), PNG.len() as u64));
         assert!(engine.line(ALICE, &b).file_path(&held).await.is_err(), "her other conversation");
         assert!(engine.line(BOB, &a).file_path(&held).await.is_err(), "another user");
         let _ = std::fs::remove_dir_all(pool);

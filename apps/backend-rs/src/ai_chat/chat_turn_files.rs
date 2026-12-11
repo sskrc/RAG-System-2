@@ -220,7 +220,7 @@ pub(super) async fn bring_in(state: &ServerChat, line: &UserLine, uid: u32, sess
             }
         };
         let (source, bytes) = match line.file_path(id).await {
-            Ok(found) => found,
+            Ok((record, source)) => (source, record.bytes),
             Err(error) => {
                 tracing::warn!(%error, id, "AI chat: a file the chat server made could not be taken in");
                 lose(format!("{name} は、もう見つかりません。"));

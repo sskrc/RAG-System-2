@@ -38,6 +38,10 @@ pub struct ServerState {
     /// tools (`sheet_tools::OfficeDocuments`): the API sets it with its router,
     /// as it holds the WOPI keys (claude-sheet-collabora-2026-12-04.md).
     pub(crate) office: std::sync::OnceLock<Arc<dyn super::sheet_tools::OfficeDocuments>>,
+    /// The documents the spreadsheet tools open that are no file of the tree
+    /// (a file of a conversation, a working copy of one): the WOPI routes
+    /// serve them by their `ai_<uuid>` (sheet-tools-chat-files-2026-12-11.md).
+    pub(crate) office_documents: crate::services::office_documents::OwnDocuments,
     /// One spreadsheet edit of a file at a time, by its uuid.
     pub(super) sheet_edits: crate::common::keyed_locks::KeyedLocks<String>,
     /// A test's line to the engine, scripted (`scripted_line`): used in place of

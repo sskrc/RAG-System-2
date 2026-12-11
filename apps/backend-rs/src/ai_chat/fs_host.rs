@@ -96,7 +96,7 @@ impl FileTool {
             FileTool::SearchRag => FileToolFacts { sources: Sources::Kept, ..file_tool("search_rag", P::Files, Role::Reads) },
             FileTool::SearchFiles => file_tool("search_files", P::Files, Role::Reads),
             FileTool::ListFiles => file_tool("list_files", P::Files, Role::Reads),
-            FileTool::ListChatFiles => FileToolFacts { guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・view_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"], ..file_tool("list_chat_files", P::Files, Role::Reads) },
+            FileTool::ListChatFiles => FileToolFacts { guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・view_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・sheet_read・sheet_edit・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"], ..file_tool("list_chat_files", P::Files, Role::Reads) },
             FileTool::ReadFile => FileToolFacts { guide: &["read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。"], ..file_tool("read_file", P::Files, Role::Reads) },
             FileTool::OpenOriginalFile => FileToolFacts { guide: &["検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。"], sources: Sources::Kept, ..file_tool("open_original_file", P::Files, Role::Reads) },
             FileTool::ViewFile => FileToolFacts { guide: &["ファイルの見た目 (図・レイアウト・3D の形・基板・医用画像など) を確かめるときは view_file を使ってください。文書は page で頁を、どのファイルも region (画像に対する比率) で場所を選べ、選んだ場所は高い解像度で描き直されます。まず全体を見て、細かいところを region で見てください。画像は文脈を多く使うので、要るところだけを見てください。"], sources: Sources::Kept, ..file_tool("view_file", P::Files, Role::Reads) },
@@ -1095,7 +1095,8 @@ impl HostTools for FsHost {
             return super::album_tools::run_album_tool(&self.state, self.uid, tool, &call).await;
         }
         if let Some(tool) = super::sheet_tools::SheetTool::named(&call.name) {
-            return super::sheet_tools::run_sheet_tool(&self.state, self.uid, tool, &call).await;
+            let conversation = super::sheet_tools::SheetConversation { session: self.turn.as_ref().map(|turn| turn.session_id.as_str()), line: self.line.as_ref() };
+            return super::sheet_tools::run_sheet_tool(&self.state, self.uid, conversation, tool, &call).await;
         }
         // The browser's tools run on the screen (`OurHost::on_screen`): here is only their card, and
         // the click on it.
