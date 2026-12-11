@@ -27,10 +27,12 @@ interface SimulationCardProps {
  * open above the button (`simulationReviewed.ts`): the reader runs what they
  * could read. It runs in `simulation-frame.html`: a sandbox with an opaque
  * origin (no session, no storage of the app's) under a policy that loads
- * nothing and opens no connection of its own kind, held by
+ * only the scripts, styles, fonts and pictures of https: addresses and opens no
+ * connection of its own kind (html-external-scripts-2026-12-11.md), held by
  * `simulation-host.html`, whose policy keeps the frame from being sent to
- * another address. WebRTC is the one way out that policy does not close in
- * every browser (the policy file says), which is why the code is shown first.
+ * another address. Such an address, and WebRTC in a browser without
+ * `webrtc 'block'` (the policy file says), can carry what the page holds out,
+ * which is why the code is shown first.
  * The two pages are the package's (`assets/`) and the app serves them; where
  * it does is `ChatHost.simulationPage`, which has no default: without it the
  * card says the app cannot run simulations and still shows the source

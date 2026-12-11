@@ -51,7 +51,9 @@ describe('the simulation frame', () => {
         expect(served).toContain('img-src data: blob: https:');
         expect(served).toContain('font-src data: https:');
         expect(served).toContain('media-src data: blob:');
-        // https: is the one scheme of the web named, and no host, no wildcard, not the app's own origin.
+        // https: is the one scheme of the web named, and no host, no wildcard, no 'self'. (Where the app is served over
+        // https, https: matches its own origin too: a request of the frame goes there without the session, the frame's
+        // origin being opaque and the session cookie SameSite=Lax; html-external-scripts-2026-12-11.md.)
         expect(served.join(' ')).not.toMatch(/http:|wss?:|\*|'self'|\.[a-z]{2,}\b/);
         expect(served).toContain("form-action 'none'");
         expect(served).toContain("base-uri 'none'");

@@ -36,7 +36,8 @@ const deskStyle = (desk: string) => `<style data-design-desk>
 
 /**
  * A design running (design-scripts-run-2026-12-09.md D1–D3): its scripts run in the chat's two frames
- * (`SandboxFrame`: an opaque origin, a policy that loads nothing), laid out at the width of a desktop, a tablet or
+ * (`SandboxFrame`: an opaque origin, a policy that loads only https scripts, styles, fonts and pictures and opens
+ * no connection: html-external-scripts-2026-12-11.md), laid out at the width of a desktop, a tablet or
  * a phone, or of its paper, and scaled down to the space there is, as the canvas lays out the copy without scripts.
  * The frame is another origin, so nothing here reaches into it: the page scrolls itself, and its sheets are laid on
  * a desk by a style put after the page.

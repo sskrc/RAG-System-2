@@ -18,6 +18,10 @@ AIChatのデザインツールも同様に」。
   ほかのビューアは今のまま何も読まない)。
 - モデルが見る絵 (`design_create`・`design_update`・`design_run_script`) と `browser_preview_html` も、サーバーから外へ要求を出す。
   デザインの絵と `design_run_script` は確認なしで、定期実行のターンでも出る。
+- `https:` は、アプリが https で出ているとき、アプリ自身の origin にも当たる (前は `default-src 'none'` で止まっていた)。枠や文書が
+  `<img src="/api/…">` などでアプリへ要求できるが、枠の origin は opaque で、セッションのクッキーは `SameSite=Lax` なので、ログインの身元は
+  付かない (`api/auth.rs`)。無認証の配置 (demo) では、その GET にもアプリが答える。答えを読むには CORS が要るので、ページが読めるのは
+  表示 (画像) までで、中身の読み出しは無い。
 - 利用者が 2026-12-11 (Issue #36) にこれを既定として求めた。
 
 ## `connect-src` を開けなかった理由
@@ -75,7 +79,7 @@ AIChatのデザインツールも同様に」。
 
 - `chat.simulation.note`・`firstRun` (ja・en): 枠は https の外のファイルを読み、その要求のアドレスでページの中身を外へ送れる、と。
   `chat.capabilities.tools.browser_preview_html` (ja・en)。
-- `HtmlPreviewPane.tsx` のコメント。
+- `HtmlPreviewPane.tsx`・`DesignRun.tsx`・`SimulationCard.tsx` のコメント。
 
 ### 文書と e2e
 
