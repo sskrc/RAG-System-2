@@ -23,8 +23,8 @@
 - `tsc -p tsconfig.app.json --noEmit` はきれい。
 - `src/chat` と `controlNames`・`cssModuleClasses`・`clickables` の vitest 121 ファイル 929 件が通った。
 - `src/__tests__/style` のうち `breakpoints` (単独で 10 件)・`important`・`styleConventions` ほかは通った。`cssModules` の 3 件の
-  失敗は、ほかの作業中の変更 (`FileExplorer.module.css`・`PhotoFilterBar.module.css`・`RemoveBackgroundAction.tsx`) のもので、
-  この変更のファイルではない。
+  失敗は、前から落ちている番人 (`FileExplorer.module.css`・`PhotoFilterBar.module.css`・`RemoveBackgroundAction.tsx`、12-09 の
+  `chat-upstream-errors-2026-12-09.md` にもある) で、この変更のファイルではない。
 - ESLint (変えたファイル) は通った。
 
 ## 追い: 横向きの電話の札 (同じ日)
