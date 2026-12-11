@@ -19,6 +19,10 @@ interface FileGridCardProps {
     isSelected: boolean;
     isDragOver: boolean;
     isFocused: boolean;
+    /** A folder whose size is still being counted: "…" rather than 0. */
+    sizePending: boolean;
+    /** Whether the tile scales in as it mounts. Off in a folder large enough to window, where tiles mount on every scroll. */
+    animated: boolean;
     /** The tile's `id`, which the explorer names with `aria-activedescendant`. */
     optionId: string;
     selectionActive?: boolean;
@@ -44,6 +48,8 @@ const FileGridCard = React.memo<FileGridCardProps>(({
     isSelected,
     isDragOver,
     isFocused,
+    sizePending,
+    animated,
     optionId,
     selectionActive,
     isMobile,
@@ -63,7 +69,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
             role="option"
             aria-selected={isSelected}
             data-file-id={file.id}
-            initial={{ opacity: 0, scale: 0.9 }}
+            initial={animated ? { opacity: 0, scale: 0.9 } : false}
             animate={{ opacity: 1, scale: 1 }}
             whileHover={{ y: -4, background: 'var(--surface-hover)' }}
             onClick={(e) => onTap(e, file)}
@@ -114,7 +120,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                     {file.name || '/'}
                 </div>
                 <div className="file-grid-size">
-                    {formatSize(file.size)}
+                    {sizePending ? '…' : formatSize(file.size)}
                 </div>
             </div>
         </motion.div>
@@ -126,6 +132,8 @@ interface FileGridProps {
     files: Inode[];
     selectedFiles: Inode[];
     loading: boolean;
+    /** Folder sizes may still come (`useDirectoryListing`): a folder reading 0 shows "…". */
+    sizesPending?: boolean;
     onFileClick: (e: React.MouseEvent, file: Inode) => void;
     onFileDoubleClick: (file: Inode) => void;
     onFileContextMenu?: (e: React.MouseEvent, file: Inode) => void;
@@ -163,6 +171,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
     files,
     selectedFiles,
     loading,
+    sizesPending = false,
     onFileClick,
     onFileDoubleClick,
     onFileContextMenu,
@@ -329,6 +338,8 @@ const FileGridInner: React.FC<FileGridProps> = ({
                     isSelected={selectedIds.has(file.id)}
                     isDragOver={dragOverIno === file.id || touchDropTargetIno === file.id}
                     isFocused={focusedFileId === file.id}
+                    sizePending={sizesPending && file.kind === 'Directory' && file.size === 0}
+                    animated={files.length < WINDOWING_MIN_ITEMS}
                     optionId={fileOptionId(idPrefix, file.id)}
                     selectionActive={selectionActive}
                     isMobile={isMobile}

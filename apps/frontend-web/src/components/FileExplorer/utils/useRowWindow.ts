@@ -12,19 +12,29 @@ import { gridColumnCount, measureRowPitch, type WindowInput } from './windowing'
  */
 export type RowMetrics = Pick<
     WindowInput,
-    'columns' | 'rowHeight' | 'scrollTop' | 'viewportHeight' | 'headerOffset'
+    'columns' | 'rowHeight' | 'scrollTop' | 'viewportHeight' | 'headerOffset' | 'pending'
 >;
 
+/** Measured and found nothing to measure by: `computeWindow` renders everything. */
 const UNMEASURED: RowMetrics = {
     columns: 0,
     rowHeight: 0,
     scrollTop: 0,
     viewportHeight: 0,
     headerOffset: 0,
+    pending: false,
 };
 
+/**
+ * Not measured yet: on mount, and while the rows are too few to window. The
+ * first render past `WINDOWING_MIN_ITEMS` mounts a bounded window instead of
+ * every row, and the measurement it schedules replaces this.
+ */
+const PENDING: RowMetrics = { ...UNMEASURED, pending: true };
+
 const sameMetrics = (a: RowMetrics, b: RowMetrics) =>
-    a.columns === b.columns
+    a.pending === b.pending
+    && a.columns === b.columns
     && a.rowHeight === b.rowHeight
     && a.scrollTop === b.scrollTop
     && a.viewportHeight === b.viewportHeight
@@ -57,7 +67,7 @@ export const useRowMetrics = ({
     rowSelector,
     columns,
 }: Options): RowMetrics => {
-    const [metrics, setMetrics] = useState<RowMetrics>(UNMEASURED);
+    const [metrics, setMetrics] = useState<RowMetrics>(PENDING);
 
     // Read through a ref so the scroll listener never needs re-subscribing.
     // Written in an insertion effect (the same trick as useEventCallback):
@@ -73,8 +83,11 @@ export const useRowMetrics = ({
         const scrollElement = options.getScrollElement();
         const rowsElement = options.getRowsElement();
 
+        // Too few rows: nothing to window, and the next time there are enough
+        // the first render is bounded until this measures them.
+        const fallback = options.enabled ? UNMEASURED : PENDING;
         if (!options.enabled || !scrollElement || !rowsElement) {
-            setMetrics((previous) => (sameMetrics(previous, UNMEASURED) ? previous : UNMEASURED));
+            setMetrics((previous) => (sameMetrics(previous, fallback) ? previous : fallback));
             return;
         }
 
@@ -99,6 +112,7 @@ export const useRowMetrics = ({
                 : scrollElement.scrollTop,
             viewportHeight: scrollElement.clientHeight,
             headerOffset,
+            pending: false,
         };
 
         setMetrics((previous) => (sameMetrics(previous, next) ? previous : next));

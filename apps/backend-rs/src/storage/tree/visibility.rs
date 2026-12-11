@@ -236,4 +236,31 @@ impl TreeStore {
             .optional()?;
         Ok(hit.is_some())
     }
+
+    /// [`Self::is_visible_via_descendants`] of many folders at once: the ones
+    /// among `inos` that `uid` reads something below. A listing asked it once
+    /// per subfolder, a query each (explorer-huge-folders-2026-12-11.md).
+    pub fn visible_via_descendants(&self, inos: &[u64], uid: u32) -> Result<HashSet<u64>, BoxError> {
+        let names = crate::common::acl::Subject::of(uid).names_json();
+        let mut out = HashSet::new();
+        for chunk in inos.chunks(BULK_CHUNK) {
+            let conn = self.reader();
+            let sql = format!(
+                "SELECT DISTINCT ino FROM inode_visibility
+                 WHERE ino IN ({}) AND principal IN (SELECT value FROM json_each(?))",
+                placeholders(chunk.len())
+            );
+            let mut params: Vec<Box<dyn rusqlite::ToSql>> = chunk
+                .iter()
+                .map(|ino| Box::new(*ino as i64) as Box<dyn rusqlite::ToSql>)
+                .collect();
+            params.push(Box::new(names.clone()));
+            let mut stmt = conn.prepare_cached(&sql)?;
+            let rows = stmt.query_map(params_from_iter(params.iter().map(|p| p.as_ref())), |row| row.get::<_, i64>(0))?;
+            for row in rows {
+                out.insert(row? as u64);
+            }
+        }
+        Ok(out)
+    }
 }

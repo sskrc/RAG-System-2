@@ -58,3 +58,64 @@ fn a_shared_folder_does_not_report_the_size_of_files_the_reader_cannot_see() {
     assert_eq!(warmed[&dir.id], 20 + 3);
     assert_eq!(warmed[&sub.id], 20);
 }
+
+/// The listing stream sends every row before it counts a folder's size
+/// (explorer-huge-folders-2026-12-11.md): rows, `listed`, the sizes, `end`.
+/// A folder row says 0 until its size comes; one seen only through what is
+/// below it gets no size at all (SR-53), as `inode_for_viewer` gives none.
+#[tokio::test]
+async fn the_listing_stream_sends_the_rows_before_the_folder_sizes() {
+    let state = test_state();
+    let mut top = make_inode(920_001, ROOT_INODE, "top", FileKind::Directory, 1001);
+    top.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+    let top = put(&state, top);
+    let mut open = make_inode(920_002, top.id, "open", FileKind::Directory, 1001);
+    open.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+    let open = put(&state, open);
+    let ghost = put(&state, make_inode(920_003, top.id, "ghost", FileKind::Directory, 1001));
+    let closed = put(&state, make_inode(920_004, top.id, "closed", FileKind::Directory, 1001));
+    put(&state, file(920_005, open.id, 1002, 40));
+    let mut seen = file(920_006, ghost.id, 1001, 9);
+    seen.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+    put(&state, seen);
+    put(&state, file(920_007, closed.id, 1001, 500));
+
+    // The batched visibility keeps what `check_visible` says of each child.
+    let children = state.metadata.get_children_metadata(top.id).unwrap();
+    let kept: Vec<u64> = crate::services::access::visible_among(&state, children.clone(), 1002)
+        .iter()
+        .map(|child| child.id)
+        .collect();
+    let one_by_one: Vec<u64> = children
+        .iter()
+        .filter(|child| check_visible(&state, child, 1002))
+        .map(|child| child.id)
+        .collect();
+    assert_eq!(kept, one_by_one);
+    assert!(kept.contains(&ghost.id) && !kept.contains(&closed.id));
+
+    let response = get_children_stream(crate::api::util::AuthUid(1002), Path(top.id), State(state.clone()))
+        .await
+        .into_response();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    let events: Vec<&str> = body.split("\n\n").filter(|event| !event.trim().is_empty()).collect();
+    let rows: Vec<serde_json::Value> = events
+        .iter()
+        .take_while(|event| event.starts_with("data:"))
+        .map(|event| serde_json::from_str(event.trim_start_matches("data:").trim()).unwrap())
+        .collect();
+    let mut names: Vec<&str> = rows.iter().map(|row| row["name"].as_str().unwrap()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["ghost", "open"]);
+    assert!(rows.iter().all(|row| row["size"] == 0), "no folder is counted before the rows are out");
+    let rest = &events[rows.len()..];
+    assert_eq!(rest.first().copied(), Some("event: listed\ndata: done"));
+    assert_eq!(rest.last().copied(), Some("event: end\ndata: done"));
+    let sizes: Vec<serde_json::Value> = rest
+        .iter()
+        .filter_map(|event| event.strip_prefix("event: sizes\ndata: "))
+        .map(|data| serde_json::from_str(data).unwrap())
+        .collect();
+    assert_eq!(sizes, [serde_json::json!({ open.id.to_string(): 40 })], "the ghost folder gets no size");
+}

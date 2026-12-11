@@ -53,7 +53,7 @@ use listing::DEFAULT_CHILDREN_LIMIT;
 pub use metadata::{get_link_status, get_metadata, get_metadata_by_uuid};
 pub use save::{rotate_image_file, update_file_content};
 pub(crate) use size::{inode_for_response, inode_for_viewer};
-use size::{needs_recursive_size, recursive_sizes};
+use size::{recursive_sizes, shape_for_viewer};
 
 #[derive(Serialize)]
 pub struct LinkStatusResponse {

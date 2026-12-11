@@ -35,6 +35,14 @@ interface FileListRowProps {
     isSelected: boolean;
     isFocused: boolean;
     isDropTarget: boolean;
+    /** A folder whose size is still being counted: "…" rather than 0. */
+    sizePending: boolean;
+    /**
+     * Whether the row fades in and out. Off in a folder large enough to
+     * window: rows mount and unmount on every scroll there, and each one
+     * animating (and measured on its way out) made scrolling heavy.
+     */
+    animated: boolean;
     /** The row's `id`, which the explorer names with `aria-activedescendant`. */
     optionId: string;
     /** Pixels the row is pulled out by (iOS-style swipe reveal). */
@@ -66,6 +74,8 @@ const FileListRow = React.memo<FileListRowProps>(({
     isSelected,
     isFocused,
     isDropTarget,
+    sizePending,
+    animated,
     optionId,
     reveal,
     isSwiped,
@@ -93,9 +103,9 @@ const FileListRow = React.memo<FileListRowProps>(({
             role="none"
             className="file-list-swipe-wrap"
             data-swipe-open={swipeOpen ? 'true' : undefined}
-            initial={{ opacity: 0, y: 5 }}
+            initial={animated ? { opacity: 0, y: 5 } : false}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -5 }}
+            exit={animated ? { opacity: 0, y: -5 } : undefined}
         >
             {isSwiped && (
                 <motion.div
@@ -194,7 +204,7 @@ const FileListRow = React.memo<FileListRowProps>(({
             </div>
             <div className={`file-list-cell-kind ${styles.kindCell}`}>{file.kind}</div>
             <div className="file-list-cell-size">
-                {formatSize(file.size)}
+                {sizePending ? '…' : formatSize(file.size)}
             </div>
                 <div className={`file-list-cell-modified ${styles.modifiedCell}`}>
                     {new Date(file.mtime).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
@@ -230,6 +240,8 @@ interface FileListProps {
     /** Files from the OS dropped onto a folder row: upload them into it. */
     onUploadToFolder?: (entries: FileSystemEntry[], targetFolder: Inode) => void;
     loading?: boolean;
+    /** Folder sizes may still come (`useDirectoryListing`): a folder reading 0 shows "…". */
+    sizesPending?: boolean;
     isMobile?: boolean;
     /** Touch selection mode: show the per-row checkboxes selection gestures are scoped to. */
     selectionActive?: boolean;
@@ -255,6 +267,7 @@ const FileListInner: React.FC<FileListProps> = ({
     onDropToCurrent,
     onUploadToFolder,
     loading,
+    sizesPending = false,
     isMobile,
     selectionActive,
     touchDropTargetIno,
@@ -304,6 +317,7 @@ const FileListInner: React.FC<FileListProps> = ({
         [files, renderingAll, startIndex, endIndex]
     );
     const deleteLabel = t('common.delete');
+    const animated = files.length < WINDOWING_MIN_ITEMS;
 
     const handleFileTap = useEventCallback((e: React.MouseEvent, file: Inode) => {
         onFileFocus?.(file);
@@ -350,6 +364,33 @@ const FileListInner: React.FC<FileListProps> = ({
         handleContainerDragOver,
         handleContainerDrop,
     } = useFolderDropTargets({ onOpenFolder: onFileDoubleClick, onDropToFolder, onDropToCurrent, onUploadToFolder });
+
+    const rows = visibleFiles.map((file) => (
+        <FileListRow
+            key={file.id}
+            file={file}
+            isSelected={selectedIds.has(file.id)}
+            isFocused={focusedFileId === file.id}
+            isDropTarget={dragOverIno === file.id || touchDropTargetIno === file.id}
+            sizePending={sizesPending && file.kind === 'Directory' && file.size === 0}
+            animated={animated}
+            optionId={fileOptionId(idPrefix, file.id)}
+            reveal={swipe?.fileId === file.id ? swipe.reveal : 0}
+            swipeOpen={swipe?.fileId === file.id && Boolean(swipe?.open)}
+            swipeDragging={Boolean(swipe?.dragging)}
+            isSwiped={swipe?.fileId === file.id}
+            selectionActive={selectionActive}
+            isMobile={isMobile}
+            deleteLabel={deleteLabel}
+            onTap={handleFileTap}
+            onContextMenu={handleContextMenu}
+            onDragStart={handleDragStart}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            onSwipeDeleteRow={handleSwipeDeleteRow}
+        />
+    ));
 
     return (
         <div
@@ -455,37 +496,20 @@ const FileListInner: React.FC<FileListProps> = ({
                             </div>
                         </motion.div>
                     )}
-                    {visibleFiles.map((file) => (
-                        <FileListRow
-                            key={file.id}
-                            file={file}
-                            isSelected={selectedIds.has(file.id)}
-                            isFocused={focusedFileId === file.id}
-                            isDropTarget={dragOverIno === file.id || touchDropTargetIno === file.id}
-                            optionId={fileOptionId(idPrefix, file.id)}
-                            reveal={swipe?.fileId === file.id ? swipe.reveal : 0}
-                            swipeOpen={swipe?.fileId === file.id && Boolean(swipe?.open)}
-                            swipeDragging={Boolean(swipe?.dragging)}
-                            isSwiped={swipe?.fileId === file.id}
-                            selectionActive={selectionActive}
-                            isMobile={isMobile}
-                            deleteLabel={deleteLabel}
-                            onTap={handleFileTap}
-                            onContextMenu={handleContextMenu}
-                            onDragStart={handleDragStart}
-                            onDragOver={handleDragOver}
-                            onDragLeave={handleDragLeave}
-                            onDrop={handleDrop}
-                            onSwipeDeleteRow={handleSwipeDeleteRow}
-                        />
-                    ))}
-                    {files.length === 0 && !loading && (
-                        <div className={styles.emptyState}>
-                            <div className={styles.emptyIconSlot}><HardDrive size={48} className={styles.emptyIcon} /></div>
-                            {t('explorer.noFiles')}
-                        </div>
-                    )}
                 </AnimatePresence>
+                {/* A large folder's rows stay out of AnimatePresence: it would
+                    hold and measure every row the window drops. */}
+                {animated ? (
+                    <AnimatePresence mode="popLayout">
+                        {rows}
+                        {files.length === 0 && !loading && (
+                            <div className={styles.emptyState}>
+                                <div className={styles.emptyIconSlot}><HardDrive size={48} className={styles.emptyIcon} /></div>
+                                {t('explorer.noFiles')}
+                            </div>
+                        )}
+                    </AnimatePresence>
+                ) : rows}
                 {paddingBottom > 0 && <div aria-hidden style={{ height: `${paddingBottom}px` }} />}
             </div>
             <OverlayScrollbar targetRef={scrollRef} />

@@ -9,6 +9,15 @@ pub fn check_visible(state: &AppContext, inode: &crate::common::inode::Inode, ui
     state.files.policy().may_see(inode, uid)
 }
 
+/// [`crate::fsops::Policy::visible_among`].
+pub fn visible_among(
+    state: &AppContext,
+    inodes: Vec<std::sync::Arc<crate::common::inode::Inode>>,
+    uid: u32,
+) -> Vec<std::sync::Arc<crate::common::inode::Inode>> {
+    state.files.policy().visible_among(inodes, uid)
+}
+
 /// [`crate::fsops::Policy::sees_only_through_descendants`].
 pub fn seen_only_through_descendants(state: &AppContext, inode: &crate::common::inode::Inode, uid: u32) -> bool {
     state.files.policy().sees_only_through_descendants(inode, uid)

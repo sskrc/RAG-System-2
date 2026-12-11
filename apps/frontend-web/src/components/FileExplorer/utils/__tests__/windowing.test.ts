@@ -47,6 +47,33 @@ describe('computeWindow — refusing to guess', () => {
     });
 });
 
+describe('computeWindow — before the first measurement', () => {
+    // Mounting every row of a large folder for the frame before it is
+    // measured froze the tab (explorer-huge-folders-2026-12-11.md).
+    const pending: WindowInput = { itemCount: 100_000, columns: 0, rowHeight: 0, scrollTop: 0, viewportHeight: 0, pending: true };
+
+    it('mounts the first rows only, to be measured', () => {
+        const result = computeWindow(pending);
+        expect(result.renderingAll).toBe(false);
+        expect(result.startIndex).toBe(0);
+        expect(result.endIndex).toBe(WINDOWING_MIN_ITEMS - 1);
+    });
+
+    it('keeps the row that must stay mounted', () => {
+        const result = computeWindow({ ...pending, ensureIndex: 50_000 });
+        expect(result.startIndex).toBeLessThanOrEqual(50_000);
+        expect(result.endIndex).toBeGreaterThanOrEqual(50_000);
+        expect(result.endIndex - result.startIndex + 1).toBe(WINDOWING_MIN_ITEMS);
+        const atTheEnd = computeWindow({ ...pending, ensureIndex: 99_999 });
+        expect(atTheEnd.endIndex).toBe(99_999);
+    });
+
+    it('renders a small folder whole, and everything once a measurement failed', () => {
+        expect(computeWindow({ ...pending, itemCount: WINDOWING_MIN_ITEMS - 1 }).renderingAll).toBe(true);
+        expect(computeWindow({ ...pending, pending: false }).renderingAll).toBe(true);
+    });
+});
+
 describe('computeWindow — the window itself', () => {
     it('starts at the top with only trailing padding', () => {
         const result = computeWindow(base);

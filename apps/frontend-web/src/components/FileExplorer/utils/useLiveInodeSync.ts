@@ -44,20 +44,27 @@ export const fsEventTargets = (events: FsEvent[], recentlyUploaded: ReadonlySet<
     return { refresh, remove, thumbnails };
 };
 
+/**
+ * Past this many rows to read again in one batch of events (a copy of a
+ * thousand files into the open folder), the folder is read afresh instead:
+ * one listing rather than a request per row (explorer-huge-folders-2026-12-11.md).
+ */
+const LIVE_REFRESH_MAX = 50;
+
 interface LiveInodeSyncOptions {
     currentIno: number;
     /** False while the page is hidden: the event stream closes. */
     enabled: boolean;
-    /** The open folder's rows (`useDirectoryListing`): a row read again, a row gone. */
+    /** The open folder's rows (`useDirectoryListing`): rows read again, rows gone, each batch in one pass. */
     rows: {
-        upsert: (inode: Inode) => boolean;
-        remove: (ino: number) => void;
+        upsert: (inodes: readonly Inode[]) => boolean[];
+        remove: (inos: ReadonlySet<number>) => void;
     };
     /** A file left the folder or was deleted: whoever holds it (selection, preview) lets go. */
     onGone: (ino: number) => void;
     /** A file was read again; `here` says whether it is still in the open folder. */
     onChanged: (inode: Inode, here: boolean) => void;
-    /** The event stream came back after a drop: the events in between are lost, so the folder is read afresh. */
+    /** Read the folder afresh: the event stream came back after a drop (the events in between are lost), or too many rows changed at once. */
     reload: () => void;
 }
 
@@ -68,42 +75,58 @@ interface LiveInodeSyncOptions {
 export const useLiveInodeSync = ({ currentIno, enabled, rows, onGone, onChanged, reload }: LiveInodeSyncOptions) => {
     const recentlyUploadedRef = useRef<Set<number>>(new Set());
 
-    const remove = useEventCallback((ino: number) => {
-        rows.remove(ino);
-        onGone(ino);
+    const remove = useEventCallback((inos: ReadonlySet<number>) => {
+        rows.remove(inos);
+        inos.forEach((ino) => onGone(ino));
     });
 
-    /** A row as the server now has it: replaced (or added) in the open folder, dropped if it moved out. */
-    const upsert = useEventCallback((inode: Inode) => {
-        onChanged(inode, rows.upsert(inode));
+    /** Rows as the server now has them: replaced (or added) in the open folder, dropped if they moved out. */
+    const upsert = useEventCallback((inodes: readonly Inode[]) => {
+        const here = rows.upsert(inodes);
+        inodes.forEach((inode, index) => onChanged(inode, here[index]));
     });
 
-    const refresh = useEventCallback(async (ino: number) => {
-        try {
-            const resp = await apiClient.get(apiUrl(routes.metadata, { ino }));
-            upsert(resp.data as Inode);
-        } catch (err) {
-            if (isApiError(err) && err.status === 404) {
-                remove(ino);
-                return;
+    /** Read rows again, and apply what came back in one pass. */
+    const refreshAll = useEventCallback(async (inos: readonly number[]) => {
+        const results = await Promise.all(inos.map(async (ino) => {
+            try {
+                const resp = await apiClient.get<Inode>(apiUrl(routes.metadata, { ino }));
+                return { ino, inode: resp.data };
+            } catch (err) {
+                if (isApiError(err) && err.status === 404) return { ino, gone: true };
+                console.warn('Failed to refresh inode metadata:', err);
+                return { ino };
             }
-            console.warn('Failed to refresh inode metadata:', err);
+        }));
+        const read: Inode[] = [];
+        const gone = new Set<number>();
+        for (const result of results) {
+            if (result.inode) read.push(result.inode);
+            else if (result.gone) gone.add(result.ino);
         }
+        remove(gone);
+        upsert(read);
     });
+
+    const refresh = useEventCallback((ino: number) => refreshAll([ino]));
 
     /** An upload's row: in now, and its own events skipped for a while. */
     const putUploaded = useEventCallback((inode: Inode) => {
         const uploaded = recentlyUploadedRef.current;
         uploaded.add(inode.id);
         window.setTimeout(() => uploaded.delete(inode.id), RECENT_UPLOAD_MS);
-        upsert(inode);
+        upsert([inode]);
     });
 
     const handleEvents = useEventCallback((events: FsEvent[]) => {
         const targets = fsEventTargets(events, recentlyUploadedRef.current);
         targets.thumbnails.forEach((ino) => bumpThumbnailNonce(ino));
-        targets.remove.forEach((ino) => remove(ino));
-        targets.refresh.forEach((ino) => { void refresh(ino); });
+        remove(targets.remove);
+        if (targets.refresh.size > LIVE_REFRESH_MAX) {
+            reload();
+            return;
+        }
+        if (targets.refresh.size > 0) void refreshAll([...targets.refresh]);
     });
 
     useFsWatcher(currentIno, handleEvents, enabled, reload);

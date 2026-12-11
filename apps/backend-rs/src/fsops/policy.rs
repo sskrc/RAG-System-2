@@ -37,6 +37,35 @@ impl Policy {
         inode.kind == FileKind::Directory && self.metadata.is_visible_via_descendants(inode.id, uid).unwrap_or(false)
     }
 
+    /// [`Self::may_see`] of a folder's children, keeping the ones `uid` sees
+    /// in their order. The folders it reads nothing of directly are asked
+    /// about what is below them together, in chunks, instead of a query each
+    /// (explorer-huge-folders-2026-12-11.md). A failed query hides them, as
+    /// [`Self::may_see`] does.
+    pub fn visible_among(&self, inodes: Vec<Arc<Inode>>, uid: u32) -> Vec<Arc<Inode>> {
+        if self.is_admin(uid) {
+            return inodes;
+        }
+        let subject = Subject::of(uid);
+        let through_below: Vec<u64> = inodes
+            .iter()
+            .filter(|inode| inode.kind == FileKind::Directory && !acl::reads(inode, subject))
+            .map(|inode| inode.id)
+            .collect();
+        let below = if through_below.is_empty() {
+            Default::default()
+        } else {
+            self.metadata.visible_via_descendants(&through_below, uid).unwrap_or_else(|error| {
+                tracing::warn!(%error, "which folders are seen through what is below them could not be read");
+                Default::default()
+            })
+        };
+        inodes
+            .into_iter()
+            .filter(|inode| acl::reads(inode, subject) || below.contains(&inode.id))
+            .collect()
+    }
+
     /// For an inode [`Self::may_see`] passed: whether `uid` sees it only
     /// through something below it. Such a folder's ACL and attributes
     /// describe what the caller cannot read (security-review-fixes-2026-10-06.md SR-53).

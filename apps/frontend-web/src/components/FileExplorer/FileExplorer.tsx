@@ -472,6 +472,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         focusedFileId: selection.cursorId,
         optionIdPrefix: fileOptionPrefix,
         loading,
+        sizesPending: listing.sizesPending,
         onFileClick: selection.handleFileClick,
         onFileDoubleClick: openFile,
         onFileContextMenu: handleFileContextMenu,

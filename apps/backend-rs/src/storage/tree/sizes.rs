@@ -17,11 +17,26 @@ impl TreeStore {
         inos: &[u64],
         viewer: Option<u32>,
     ) -> Result<HashMap<u64, u64>, BoxError> {
-        if inos.is_empty() {
-            return Ok(HashMap::new());
+        let mut out = HashMap::with_capacity(inos.len());
+        // In chunks: one `IN (...)` of every folder of a large listing went
+        // past SQLite's parameter limit (32766), and the error read as "every
+        // size is 0" (explorer-huge-folders-2026-12-11.md). Each chunk takes
+        // a read connection of its own, so a long walk does not hold one.
+        for chunk in inos.chunks(BULK_CHUNK) {
+            self.recursive_sizes_chunk(chunk, viewer, &mut out)?;
         }
+        Ok(out)
+    }
+
+    /// [`Self::recursive_sizes_filtered`] for at most [`BULK_CHUNK`] folders.
+    fn recursive_sizes_chunk(
+        &self,
+        inos: &[u64],
+        viewer: Option<u32>,
+        out: &mut HashMap<u64, u64>,
+    ) -> Result<(), BoxError> {
         let conn = self.reader();
-        let marks = vec!["?"; inos.len()].join(",");
+        let marks = placeholders(inos.len());
         // What the viewer reads of the files (`common::acl`): no ghost
         // traversal, which is for folders.
         let mut visible = String::new();
@@ -52,12 +67,11 @@ impl TreeStore {
             params_from_iter(params.iter().map(|p| p.as_ref())),
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
         )?;
-        let mut out = HashMap::with_capacity(inos.len());
         for row in rows {
             let (root, total) = row?;
             out.insert(root as u64, total.max(0) as u64);
         }
-        Ok(out)
+        Ok(())
     }
 }
 impl TreeStore {
@@ -107,16 +121,4 @@ impl TreeStore {
     ) -> Result<HashMap<u64, u64>, BoxError> {
         self.recursive_sizes_filtered(inos, Some(uid))
     }
-
-
-
-
-
-
-
-
-
-
-
-
 }

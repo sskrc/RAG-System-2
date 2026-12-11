@@ -14,7 +14,13 @@
  *
  * The safety rule throughout: **when a measurement is missing, render
  * everything**. A wrong window shows the user an empty folder; a missing
- * window only costs performance.
+ * window only costs performance. The one exception is the frame before the
+ * first measurement (`pending`): the rows are mounted then so they can be
+ * measured, and mounting all of a 100k-row folder for that one frame is what
+ * froze the tab on every mount, list/grid switch and first frame past
+ * `WINDOWING_MIN_ITEMS` (explorer-huge-folders-2026-12-11.md). That frame
+ * renders the first `WINDOWING_MIN_ITEMS`, and the measurement that follows
+ * either windows properly or, failing, renders everything.
  */
 
 export interface WindowInput {
@@ -41,6 +47,12 @@ export interface WindowInput {
      * lands and the next measurement tightens it again.
      */
     ensureIndex?: number;
+    /**
+     * The rows have not been measured yet, and a measurement is coming (the
+     * frame after they mount). Not set when a measurement was tried and
+     * failed: that renders everything.
+     */
+    pending?: boolean;
 }
 
 export interface WindowResult {
@@ -85,8 +97,26 @@ export const computeWindow = ({
     headerOffset = 0,
     overscanRows = DEFAULT_OVERSCAN_ROWS,
     ensureIndex,
+    pending = false,
 }: WindowInput): WindowResult => {
     if (itemCount <= 0) return renderEverything(0);
+    if (itemCount < WINDOWING_MIN_ITEMS) return renderEverything(itemCount);
+
+    if (pending) {
+        // The first rows, or the ones around the row that must stay mounted.
+        // No spacers: there is no row height to size them by yet.
+        const half = Math.floor(WINDOWING_MIN_ITEMS / 2);
+        const start = ensureIndex !== undefined && ensureIndex >= WINDOWING_MIN_ITEMS
+            ? Math.min(ensureIndex - half, itemCount - WINDOWING_MIN_ITEMS)
+            : 0;
+        return {
+            startIndex: start,
+            endIndex: start + WINDOWING_MIN_ITEMS - 1,
+            paddingTop: 0,
+            paddingBottom: 0,
+            renderingAll: false,
+        };
+    }
 
     // Anything unmeasured (a container that has not laid out yet, a row height
     // of zero) means we cannot say what is visible. Render it all.
@@ -94,7 +124,7 @@ export const computeWindow = ({
         Number.isFinite(rowHeight) && rowHeight > 0
         && Number.isFinite(viewportHeight) && viewportHeight > 0
         && Number.isFinite(columns) && columns >= 1;
-    if (!measured || itemCount < WINDOWING_MIN_ITEMS) return renderEverything(itemCount);
+    if (!measured) return renderEverything(itemCount);
 
     const perRow = Math.floor(columns);
     const totalRows = Math.ceil(itemCount / perRow);

@@ -37,17 +37,33 @@ pub(crate) fn inode_for_response(
 /// properties, SMB attributes) and its subtree size, all of which describe
 /// what the caller cannot read (security-review-fixes-2026-10-06.md SR-53).
 pub(crate) fn inode_for_viewer(state: &crate::api::ApiState, inode_arc: &Arc<Inode>, uid: u32) -> Inode {
-    if !crate::services::access::seen_only_through_descendants(state, inode_arc, uid) {
-        return inode_for_response(state, inode_arc, uid);
+    let (mut inode, sized) = shape_for_viewer(state, inode_arc, uid);
+    if sized {
+        inode.size = recursive_sizes(state, &[inode.id], uid)
+            .get(&inode.id)
+            .copied()
+            .unwrap_or(0);
     }
-    let mut inode = inode_arc.as_ref().clone();
-    inode.acl = Acl::default();
-    inode.xattrs.clear();
     inode
 }
 
+/// [`inode_for_viewer`] without counting the folder's size: the inode as
+/// the caller may see it, and whether its size is a subtree total still to
+/// be counted ([`recursive_sizes`]). A listing sends its rows first and the
+/// folders' sizes after them (explorer-huge-folders-2026-12-11.md).
+pub(super) fn shape_for_viewer(state: &crate::api::ApiState, inode_arc: &Arc<Inode>, uid: u32) -> (Inode, bool) {
+    let mut inode = inode_arc.as_ref().clone();
+    if crate::services::access::seen_only_through_descendants(state, inode_arc, uid) {
+        inode.acl = Acl::default();
+        inode.xattrs.clear();
+        return (inode, false);
+    }
+    let sized = needs_recursive_size(&inode);
+    (inode, sized)
+}
+
 /// Whether this inode's reported size is the sum of its subtree.
-pub(super) fn needs_recursive_size(inode: &Inode) -> bool {
+fn needs_recursive_size(inode: &Inode) -> bool {
     inode.kind == FileKind::Directory
 }
 
@@ -97,8 +113,17 @@ pub(super) fn recursive_sizes(
     let fresh = match viewer {
         None => state.metadata.get_recursive_sizes(&missing),
         Some(uid) => state.metadata.get_recursive_sizes_visible_to(&missing, uid),
-    }
-    .unwrap_or_default();
+    };
+    // A failed count is not a size of 0: it was cached as one for every
+    // folder asked, and shown so (explorer-huge-folders-2026-12-11.md). The
+    // folders are left out instead, and asked about again next time.
+    let fresh = match fresh {
+        Ok(fresh) => fresh,
+        Err(error) => {
+            tracing::warn!(%error, folders = missing.len(), "folder sizes could not be counted");
+            return out;
+        }
+    };
     let now = std::time::Instant::now();
     let mut entries = cache.lock();
     if entries.len() > DIR_SIZE_CACHE_MAX {

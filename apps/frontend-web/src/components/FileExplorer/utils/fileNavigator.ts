@@ -2,6 +2,7 @@ import React from 'react';
 import type { Inode } from '../../../types';
 import { KEYBOARD_INTERACTIVE_SELECTOR, isKeyboardEditableTarget } from '../../../shortcuts/editableTarget';
 import useEventCallback from '../../../hooks/useEventCallback';
+import { gridColumnCount } from './windowing';
 
 // The check itself lives in `shortcuts/editableTarget.ts` so the dispatcher and
 // the navigator can never disagree about who owns a key. Re-exported here for
@@ -10,12 +11,9 @@ export { isKeyboardEditableTarget };
 
 const fileKey = (file: Inode) => String(file.id);
 
-export const findFileElement = (container: HTMLElement | null, file: Inode) => {
-    if (!container) return null;
-    const key = fileKey(file);
-    return Array.from(container.querySelectorAll<HTMLElement>('[data-file-id]'))
-        .find((element) => element.dataset.fileId === key) ?? null;
-};
+/** The row or tile of `file` in `container`: one selector, not a scan of every row. */
+export const findFileElement = (container: HTMLElement | null, file: Inode) =>
+    container?.querySelector<HTMLElement>(`[data-file-id="${fileKey(file)}"]`) ?? null;
 
 const isFileNavigatorEmptyTarget = (container: HTMLElement | null, target: EventTarget | null) => {
     if (!(target instanceof Element)) return false;
@@ -26,12 +24,6 @@ const isFileNavigatorEmptyTarget = (container: HTMLElement | null, target: Event
 };
 
 export type FileNavigatorViewMode = 'list' | 'grid';
-
-export type GridNavItem = {
-    file: Inode;
-    element: HTMLElement;
-    rect: DOMRect;
-};
 
 const getSequentialNavigationTarget = (
     files: Inode[],
@@ -52,82 +44,36 @@ const getSequentialNavigationTarget = (
     return files[nextIndex] ?? null;
 };
 
-const getGridNavigationTarget = (
+/**
+ * The tile an arrow moves to in a grid of `columns` tiles a row, from the
+ * files' order: Left and Right step one (across rows), Up and Down a row,
+ * Down into a shorter last row lands on its last tile, and the edges stay
+ * put. This read every tile's position from the page, a scan of the rows per
+ * file for every key (explorer-huge-folders-2026-12-11.md), and with the
+ * grid windowed the tiles out of view were not there to read.
+ */
+export const gridNavigationTarget = (
     files: Inode[],
-    container: HTMLElement | null,
+    columns: number,
     direction: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
     currentFile: Inode | null
-) => {
-    if (!container || files.length === 0) return null;
-
-    const items = files
-        .map((file) => {
-            const element = findFileElement(container, file);
-            if (!element) return null;
-            return {
-                file,
-                element,
-                rect: element.getBoundingClientRect(),
-            } satisfies GridNavItem;
-        })
-        .filter((item): item is GridNavItem => Boolean(item));
-
-    if (items.length === 0) return null;
-
-    if (!currentFile) {
-        return direction === 'ArrowUp' || direction === 'ArrowLeft'
-            ? items[items.length - 1]?.file ?? null
-            : items[0]?.file ?? null;
+): Inode | null => {
+    if (files.length === 0) return null;
+    const last = files.length - 1;
+    const index = currentFile ? files.findIndex(file => file.id === currentFile.id) : -1;
+    if (index === -1) return direction === 'ArrowUp' || direction === 'ArrowLeft' ? files[last] : files[0];
+    const perRow = Math.max(1, Math.floor(columns));
+    switch (direction) {
+        case 'ArrowLeft':
+            return files[Math.max(0, index - 1)];
+        case 'ArrowRight':
+            return files[Math.min(last, index + 1)];
+        case 'ArrowUp':
+            return files[index - perRow >= 0 ? index - perRow : index];
+        default:
+            if (index + perRow <= last) return files[index + perRow];
+            return Math.floor(last / perRow) > Math.floor(index / perRow) ? files[last] : files[index];
     }
-
-    const currentItem = items.find(item => fileKey(item.file) === fileKey(currentFile));
-    if (!currentItem) {
-        return direction === 'ArrowUp' || direction === 'ArrowLeft'
-            ? items[items.length - 1]?.file ?? null
-            : items[0]?.file ?? null;
-    }
-
-    const sortedByPosition = [...items].sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
-    const rows: GridNavItem[][] = [];
-    const rowThreshold = 12;
-
-    for (const item of sortedByPosition) {
-        const currentRow = rows[rows.length - 1];
-        if (currentRow && Math.abs(item.rect.top - currentRow[0].rect.top) <= rowThreshold) {
-            currentRow.push(item);
-        } else {
-            rows.push([item]);
-        }
-    }
-
-    const rowIndex = rows.findIndex(row => row.some(item => fileKey(item.file) === fileKey(currentFile)));
-    if (rowIndex === -1) return null;
-
-    const row = rows[rowIndex];
-    const colIndex = row.findIndex(item => fileKey(item.file) === fileKey(currentFile));
-    if (colIndex === -1) return null;
-
-    if (direction === 'ArrowLeft') {
-        if (colIndex > 0) return row[colIndex - 1].file;
-        if (rowIndex > 0) return rows[rowIndex - 1][rows[rowIndex - 1].length - 1].file;
-        return row[0].file;
-    }
-
-    if (direction === 'ArrowRight') {
-        if (colIndex < row.length - 1) return row[colIndex + 1].file;
-        if (rowIndex < rows.length - 1) return rows[rowIndex + 1][0].file;
-        return row[row.length - 1].file;
-    }
-
-    if (direction === 'ArrowUp') {
-        if (rowIndex === 0) return row[colIndex].file;
-        const prevRow = rows[rowIndex - 1];
-        return prevRow[Math.min(colIndex, prevRow.length - 1)].file;
-    }
-
-    const nextRow = rows[rowIndex + 1];
-    if (!nextRow) return row[colIndex].file;
-    return nextRow[Math.min(colIndex, nextRow.length - 1)].file;
 };
 
 /** How a selection change came about; a host decides from it what else to do (open details now, or after the double-click window). */
@@ -336,7 +282,14 @@ export const useFileNavigatorSelection = ({
             const current = cursorFile();
             target = viewMode === 'list'
                 ? getSequentialNavigationTarget(files, e.key as ArrowKey, current)
-                : getGridNavigationTarget(files, fileNavigatorRef.current, e.key as ArrowKey, current);
+                // Any tile's parent is the grid; with no columns read (not
+                // laid out) the arrows step one at a time.
+                : gridNavigationTarget(
+                    files,
+                    gridColumnCount(fileNavigatorRef.current?.querySelector('[data-file-id]')?.parentElement ?? null),
+                    e.key as ArrowKey,
+                    current,
+                );
         } else {
             return;
         }

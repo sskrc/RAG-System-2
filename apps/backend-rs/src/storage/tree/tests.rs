@@ -1021,6 +1021,23 @@ fn recursive_size_for_a_viewer_counts_only_the_files_the_viewer_sees() {
     assert_eq!(store.get_recursive_sizes_visible_to(&[dir], 14242).unwrap()[&dir], 300);
 }
 
+/// More folders than SQLite takes parameters in one statement (32766 in
+/// the bundled build): the batch is chunked, not an error a caller reads
+/// as "every size is 0" (explorer-huge-folders-2026-12-11.md).
+#[test]
+fn recursive_sizes_answer_more_folders_than_one_statement_takes() {
+    let store = store();
+    let a = add(&store, create_test_dir(2), ROOT_INODE, "a");
+    let mut f = create_test_inode(3);
+    f.size = 7;
+    add(&store, f, a, "f");
+    // Unknown inos are absent, not an error, so the batch needs no rows.
+    let mut inos: Vec<u64> = (1_000_000..1_040_000).collect();
+    inos.push(a);
+    assert_eq!(store.get_recursive_sizes(&inos).unwrap().get(&a), Some(&7));
+    assert_eq!(store.get_recursive_sizes_visible_to(&inos, 1000).unwrap().get(&a), Some(&7));
+}
+
 #[test]
 fn read_connection_sees_committed_writes_on_disk_db() {
     let dir = std::env::temp_dir().join(format!(
