@@ -24,6 +24,6 @@ sskrc/RAG-System-2#40。AI-Router の側は、v0.13.0 で ACE-Step を専用の�
 | T3 | 道具 `generate_music_ace_step` (定義・表・実行)。`min_seconds`。楽譜を作らないエンジンには `output` を出さない | ✅ |
 | T4 | 画面: `chatTools.generated.ts`・言葉 (ja・en)・`capabilityGuide.ts` | ✅ |
 | T5 | 試験 (Rust・画面) | ✅ |
-| T6 | dev・demo に入れる | |
+| T6 | dev・demo に入れる | ✅ |
 
 実装の記録は `ace-step-music-tool-2026-12-12.md` (prs)。
