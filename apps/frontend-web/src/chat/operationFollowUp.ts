@@ -34,9 +34,11 @@ export type OperationFollowUp = { operation_id: string; outcome: OperationOutcom
  * tool of every app, and the server ignores both.
  */
 export const alwaysAllowKey = (operation: Record<string, unknown> | undefined): string => {
-    // A card only its owner's click runs (`owner_only`: a hand-off, a script on a page) has none:
-    // no policy lets it through, so "always allow" would promise what it does not do.
-    if (operation?.owner_only === true) return '';
+    // A card only its owner's click runs (`owner_only`: a hand-off), or that or full access
+    // (`owner_or_full_access`: a script on a page,
+    // chat-browser-evaluate-full-access-2026-12-12.md), has none: the server keeps no "always
+    // allow" for it, so the button would promise what it does not do.
+    if (operation?.owner_only === true || operation?.owner_or_full_access === true) return '';
     const key = typeof operation?.approval_key === 'string' ? operation.approval_key.trim() : '';
     if (key) return key;
     const kind = typeof operation?.kind === 'string' ? operation.kind.trim() : '';

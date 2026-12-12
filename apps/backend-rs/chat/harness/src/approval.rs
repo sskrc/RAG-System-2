@@ -42,6 +42,12 @@ pub const WRITES_FIELD: &str = "writes";
 /// The field of a card that runs only on its owner's click, under every policy
 /// (a schedule that would be let write: what a turn read must not make one).
 pub const OWNER_ONLY_FIELD: &str = "owner_only";
+/// The field of a card that runs on its owner's click or in full access, and
+/// never by "always allow" or in an unattended turn: a script on a page with
+/// the user's logins (chat-browser-evaluate-full-access-2026-12-12.md). Full
+/// access is the user saying, for this turn, not to be asked; "always allow"
+/// would say it for every turn after.
+pub const OWNER_OR_FULL_ACCESS_FIELD: &str = "owner_or_full_access";
 
 /// The places a turn was given, trimmed, without the empty ones.
 fn places(writable: &[String]) -> Vec<String> {
@@ -94,6 +100,12 @@ pub fn writes_of(pending: &Value) -> Option<Vec<String>> {
 /// question, or a card that says so (`OWNER_ONLY_FIELD`).
 pub fn owner_only(pending: &Value) -> bool {
     is_question(pending) || pending.get(OWNER_ONLY_FIELD).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// Whether the card runs only on its owner's click or in full access
+/// (`OWNER_OR_FULL_ACCESS_FIELD`).
+pub fn owner_or_full_access(pending: &Value) -> bool {
+    pending.get(OWNER_OR_FULL_ACCESS_FIELD).and_then(Value::as_bool).unwrap_or(false)
 }
 
 impl ApprovalPolicy {
@@ -152,10 +164,11 @@ impl ApprovalPolicy {
     }
 
     /// Whether the card waits for its owner though its kind is let: one only
-    /// its owner may run, or in an unattended turn one that writes, deletes or
-    /// moves outside the places let.
+    /// its owner may run, one only its owner or full access may run in a turn
+    /// that is not full access, or in an unattended turn one that writes,
+    /// deletes or moves outside the places let.
     pub fn holds(&self, pending: &Value) -> bool {
-        if owner_only(pending) {
+        if owner_only(pending) || (owner_or_full_access(pending) && !self.full_access) {
             return true;
         }
         match (&self.unattended, writes_of(pending)) {
@@ -659,6 +672,13 @@ mod tests {
             assert!(policy.holds(&question) && policy.holds(&owners), "{policy:?}");
         }
         assert!(!policy(true, &[]).holds(&card(Some(&["/a"]))), "full access is not held to places");
+        // A script on a logged-in page (chat-browser-evaluate-full-access-2026-12-12.md): full
+        // access runs it; "always allow" and an unattended turn do not.
+        let script = json!({"kind": "host_tool", "approval_key": "browser:browser_evaluate:example.com", "owner_or_full_access": true});
+        assert!(!policy(true, &[]).holds(&script), "full access runs it");
+        for policy in [unattended(&["/"]), policy(false, &["browser:browser_evaluate:example.com"]), policy(false, &[])] {
+            assert!(policy.holds(&script), "{policy:?}");
+        }
         assert!(policy(false, &[]).auto_reason("host_tool").is_none(), "an asking turn asks");
     }
 

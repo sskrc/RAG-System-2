@@ -659,7 +659,7 @@
                     "full": "Permissions: full access"
                 },
                 "listPlaces": "Permissions: writing, deleting and moving allowed only inside: {{places}}",
-                "fullWarning": "With full access, files can be changed or deleted without asking, even on instructions written in a document or page that was read. Use it only when needed."
+                "fullWarning": "With full access, files can be changed or deleted without asking, even on instructions written in a document or page that was read. JavaScript run on a browser page (code that can read your logins there) also runs without asking. Use it only when needed."
             },
             "fields": {
                 "title": "Name",

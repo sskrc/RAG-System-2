@@ -150,7 +150,7 @@ impl BrowserTool {
             Self::Pdf => &["browser_pdf は開いているページを PDF にして会話のファイル (chat:<id>) に保存します。"],
             Self::Console => &["browser_console は、開いているページのコンソールの出力と例外を読みます (最初に呼んだ時から記録を始めます。browser_preview_html のプレビューは最初から記録します)。自分で作ったページ (開いた HTML・サイト) の不具合を調べるのに使います。"],
             Self::Network => &["browser_network は、開いているページの通信 (アドレス・方法・状態・失敗) を読みます (最初に呼んだ時から記録を始めます。記録を始めたら browser_history の reload で読み直すと全部が見えます)。中身やヘッダは読みません。"],
-            Self::Evaluate => &["browser_evaluate は、開いているページで JavaScript の式を実行して値を返します。ログインしたページで動くので、毎回利用者の承認が要ります (常に許可はできません)。値は JSON にして返します。ページの外へ情報を送るコードは書かないでください。"],
+            Self::Evaluate => &["browser_evaluate は、開いているページで JavaScript の式を実行して値を返します。ログインしたページで動くので、利用者の承認が要ります (フルアクセスの会話では確認なしで動きます。常に許可はできず、定期実行では動きません)。値は JSON にして返します。ページの外へ情報を送るコードは書かないでください。"],
             // A design shows its own picture in its result (design-capture-for-model-2026-12-01.md).
             Self::PreviewHtml => &["browser_preview_html は会話の HTML ファイル (利用者の添付・run_code などが作ったもの) を、このブラウザのページで開いてスクリプトを動かし、視覚確認用のスクリーンショットを返します。デザイン (design_create・design_update) には使いません: その結果に、デザイン領域が描くとおりの絵とコンソールのエラーが付き、版の上でスクリプトを動かすのは design_run_script です。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューは、デザイン領域の枠と同じく、https の外のスクリプト・スタイル・フォント・画像 (CDN のライブラリなど) を読み、それ以外の通信 (fetch・WebSocket・http・ページの移動・フォーム) は止めます。結果の timedOut が true なら、外のファイルが時間内に読み終わらなかった途中の姿です。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
         }
@@ -803,6 +803,9 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall, page: Option<&Page
     let mut approval_key = format!("browser:{}", tool.name());
     // A hand-off runs on its owner's click alone, whatever the policy (its click is "done").
     let mut owner_only = false;
+    // A script on the page runs on its owner's click or in full access, never by "always allow"
+    // or in a schedule (chat-browser-evaluate-full-access-2026-12-12.md).
+    let mut owner_or_full_access = false;
     // What the card pins of where it acts: the tool, and the host of the page (an action's "always
     // allow" is the site's; the run checks the page is still there: L6).
     let mut target_path = tool.name().to_string();
@@ -842,7 +845,7 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall, page: Option<&Page
         if expression.chars().count() > 20_000 {
             return answer_of_error("expression が長すぎます (20,000 字まで)".into());
         }
-        owner_only = true;
+        owner_or_full_access = true;
         (
             format!("ブラウザのページで JavaScript を実行します ({} 字)", expression.chars().count()),
             "ログインしたページの中で動きます (クッキーや保存された情報を読み、外へ送ることもできるコードです)。内容を読んで、よければ承認してください。",
@@ -977,6 +980,9 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall, page: Option<&Page
         object.insert("approval_key".to_string(), Value::String(approval_key));
         if owner_only {
             object.insert(ai_harness::approval::OWNER_ONLY_FIELD.to_string(), Value::Bool(true));
+        }
+        if owner_or_full_access {
+            object.insert(ai_harness::approval::OWNER_OR_FULL_ACCESS_FIELD.to_string(), Value::Bool(true));
         }
     }
     if let Some(shown) = pending.get_mut("preview").and_then(Value::as_object_mut) {
@@ -1715,7 +1721,7 @@ mod tests {
         assert!(matches!(card_of(BrowserTool::Click, &call("browser_click", json!({"ref_id": "e1"})), None), HostToolOutcome::Failed { .. }), "no page, no card");
         assert_eq!(handoff["approval_key"], "browser:browser_handoff", "a hand-off is no site's");
         let script = pending(&card(BrowserTool::Evaluate, json!({"expression": "document.cookie"})));
-        assert!(ai_harness::approval::owner_only(&script), "a script on a page with the user's logins is its owner's click alone: {script}");
+        assert!(!ai_harness::approval::owner_only(&script) && ai_harness::approval::owner_or_full_access(&script), "a script on a page with the user's logins is its owner's click or full access (chat-browser-evaluate-full-access-2026-12-12.md): {script}");
         assert!(script["preview"]["arguments"].as_str().unwrap().contains("document.cookie"), "the code is shown");
         let point = pending(&card(BrowserTool::Click, json!({"x": 120, "y": 48.5})));
         assert!(point["summary"].as_str().unwrap_or_default().contains("(120, 48.5)") || point.to_string().contains("(120, 48.5)"), "a click by a picture's pixels says where: {point}");
