@@ -69,8 +69,8 @@ impl Reachability for ChatReach {
         self.router.as_ref().map(|router| router.answers(kind))
     }
 
-    fn music_engine(&self, family: ai_contract::ai_services::Family) -> Option<&ai_router_client::engines::MusicEngine> {
-        self.music.iter().find(|engine| engine.family == family)
+    fn music_engine(&self, service: &str) -> Option<&ai_router_client::engines::MusicEngine> {
+        self.music.iter().find(|engine| engine.service == service)
     }
 
     fn mesh_engines(&self) -> Option<&ai_router_client::engines::MeshEngines> {

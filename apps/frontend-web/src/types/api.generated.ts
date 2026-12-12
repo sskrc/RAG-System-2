@@ -183,7 +183,14 @@ export type MusicCapabilities = { length: MusicLength,
 /**
  * The longest piece, in seconds.
  */
-max_seconds: number, score: ScoreDialect | null, 
+max_seconds: number, 
+/**
+ * The shortest piece it makes when asked for seconds (`length` `duration`
+ * or `capped`); an engine that does not say it makes the protocol's
+ * shortest, [`MUSIC_MIN_SECONDS`] (ACE-Step's is 10:
+ * ace-step-music-gen-2026-12-12.md).
+ */
+min_seconds: number, score: ScoreDialect | null, 
 /**
  * The plans it takes; none when it makes no scores.
  */

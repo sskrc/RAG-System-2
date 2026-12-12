@@ -163,8 +163,8 @@ pub fn test_engines() -> Engines {
         }),
         music: Some(MusicEngines {
             engines: vec![
-                MusicEngine { family: Family::MusicGen, capabilities: yue2.clone(), limit_seconds: 120 },
-                MusicEngine { family: Family::Yue2Turbo, capabilities: MusicCapabilities::yue2_turbo(), limit_seconds: 120 },
+                MusicEngine { service: "music-gen".to_string(), family: Family::MusicGen, capabilities: yue2.clone(), limit_seconds: 120 },
+                MusicEngine { service: "yue2-turbo".to_string(), family: Family::Yue2Turbo, capabilities: MusicCapabilities::yue2_turbo(), limit_seconds: 120 },
             ],
         }),
         image_gen: Some(ImageEngines { max_side: 1024, max_count: 4, steps: None, negative: None, min_side: None, image_input: None }),

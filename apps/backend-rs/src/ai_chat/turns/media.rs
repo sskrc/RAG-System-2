@@ -38,7 +38,7 @@ use super::Turns;
 use crate::ai_chat::turns::files::{FileRecord, Kind};
 use crate::common::arbiter::media::MediaJobClass;
 use rag_core::ffmpeg::{conversion, CONVERSIONS};
-use ai_contract::ai_services::{Family, ServiceKind};
+use ai_contract::ai_services::ServiceKind;
 use ai_harness::text::trim_text;
 use ai_harness::tool_policy::ToolProvider as P;
 use ai_harness::*;
@@ -67,6 +67,7 @@ pub const SEPARATE: &str = "separate_audio";
 pub const IMAGE: &str = "generate_image";
 pub const MUSIC: &str = "generate_music";
 pub const MUSIC_TURBO: &str = "generate_music_turbo";
+pub const MUSIC_ACE: &str = "generate_music_ace_step";
 pub const COVER: &str = "cover_music";
 pub const TRANSCRIBE: &str = "transcribe_music";
 pub const MESH: &str = "generate_3d";
@@ -96,9 +97,11 @@ pub const WATCH_EVERY: Duration = Duration::from_millis(200);
 
 /// The engines (the endpoint table's services) a song is made by: the songs of
 /// `generate_music` are `music-gen`'s, those of `generate_music_turbo` and the
-/// covers YuE2-Turbo's.
+/// covers YuE2-Turbo's, those of `generate_music_ace_step` ACE-Step's
+/// (ace-step-music-tool-2026-12-12.md). A job names its engine so (`JobRequest::service`).
 const MUSIC_GEN: &str = "music-gen";
 const YUE2_TURBO: &str = "yue2-turbo";
+const ACE_STEP: &str = "ace-step";
 
 /// The kind of the chat's file a conversion makes. The formats a conversion
 /// makes, their types and the muxer ffmpeg writes each with (the output is a
@@ -290,8 +293,16 @@ fn music_output_property() -> Value {
     })
 }
 
-/// The fewest seconds AI-Router takes for a piece (`music_ask`).
-const MUSIC_MIN_SECONDS: u64 = 5;
+/// The fewest seconds a piece of `engine` may be: what it said (`min_seconds`; ACE-Step's is 10).
+fn music_shortest(engine: &MusicEngine) -> u64 {
+    u64::from(engine.capabilities.min_seconds)
+}
+
+/// Whether a song tool of `engine` offers a score (`output`): not where the engine said it makes none
+/// (ACE-Step), where a plan or a score would be refused.
+fn offers_score(engine: Option<&MusicEngine>) -> bool {
+    engine.is_none_or(|engine| engine.capabilities.scores())
+}
 
 /// The longest a piece of `engine` may be: its own longest, cut to the rows'.
 fn music_limit(engine: &MusicEngine) -> u64 {
@@ -306,20 +317,23 @@ fn music_properties(engine: Option<&MusicEngine>) -> (Value, bool) {
     let mut properties = json!({
         "tags": {"type": "string", "description": "曲の雰囲気やジャンルを表す語 (英語、コンマ区切り)。"},
         "lyrics": {"type": "string", "description": "歌詞 (省略すると、歌なしの曲)。"},
-        "output": music_output_property(),
     });
+    if let (true, Some(fields)) = (offers_score(engine), properties.as_object_mut()) {
+        fields.insert("output".to_string(), music_output_property());
+    }
     let duration = engine.and_then(|engine| {
         let limit = music_limit(engine);
+        let shortest = music_shortest(engine);
         // Left out, AI-Router sends none and the engine goes to its own longest (not cut to the rows').
         let longest = engine.capabilities.max_seconds;
         let description = match engine.capabilities.length {
-            MusicLength::Duration => format!("長さ (秒、{MUSIC_MIN_SECONDS}〜{limit})。"),
+            MusicLength::Duration => format!("長さ (秒、{shortest}〜{limit})。"),
             MusicLength::Capped => format!(
-                "長さの上限 (秒、{MUSIC_MIN_SECONDS}〜{limit})。長さは歌詞と楽譜で決まり、ここに達したらそこで止めます。歌詞が短ければ早く終わります。長くしたいなら歌詞の節を増やしてください。省くとエンジンの最長 ({longest} 秒) まで。"
+                "長さの上限 (秒、{shortest}〜{limit})。長さは歌詞と楽譜で決まり、ここに達したらそこで止めます。歌詞が短ければ早く終わります。長くしたいなら歌詞の節を増やしてください。省くとエンジンの最長 ({longest} 秒) まで。"
             ),
             MusicLength::Lyrics => return None,
         };
-        Some((json!({"type": "integer", "minimum": MUSIC_MIN_SECONDS, "maximum": limit, "description": description}), engine.capabilities.length == MusicLength::Duration))
+        Some((json!({"type": "integer", "minimum": shortest, "maximum": limit, "description": description}), engine.capabilities.length == MusicLength::Duration))
     });
     let required = duration.as_ref().is_some_and(|(_, required)| *required);
     if let (Some((duration, _)), Some(fields)) = (duration, properties.as_object_mut()) {
@@ -336,10 +350,10 @@ fn music_description(words: &str, engine: Option<&MusicEngine>) -> String {
     }
 }
 
-/// A song tool's definition, with `extra` fields: what the engine of `family`
+/// A song tool's definition, with `extra` fields: what the engine of the kind `service`
 /// takes (`music_properties`).
-fn music_def(offer: &Offer, name: &str, family: Family, words: &str, extra: Value) -> ToolDef {
-    let engine = offer.liveness.music_engine(family);
+fn music_def(offer: &Offer, name: &str, service: &str, words: &str, extra: Value) -> ToolDef {
+    let engine = offer.liveness.music_engine(service);
     let (mut properties, required) = music_properties(engine);
     if let (Some(fields), Value::Object(extra)) = (properties.as_object_mut(), extra) {
         fields.extend(extra);
@@ -349,7 +363,7 @@ fn music_def(offer: &Offer, name: &str, family: Family, words: &str, extra: Valu
 }
 
 fn def_music(offer: &Offer) -> ToolDef {
-    music_def(offer, MUSIC, Family::MusicGen, "曲を作ります。既定では音声のみ (ABC 楽譜なし) で、必要に応じて ABC 楽譜のみや両方を選べます。作ったファイルは chat:<id> で返ります。", json!({}))
+    music_def(offer, MUSIC, MUSIC_GEN, "曲を作ります。既定では音声のみ (ABC 楽譜なし) で、必要に応じて ABC 楽譜のみや両方を選べます。作ったファイルは chat:<id> で返ります。", json!({}))
 }
 
 fn def_music_turbo(offer: &Offer) -> ToolDef {
@@ -357,7 +371,13 @@ fn def_music_turbo(offer: &Offer) -> ToolDef {
         "candidates": {"type": "integer", "minimum": 1, "maximum": 2, "description": "作る本数 (1 か 2。省略すると 1)。"},
         "seed": {"type": "integer", "minimum": 0, "description": "同じ曲を作り直すときの種 (省略可)。"},
     });
-    music_def(offer, MUSIC_TURBO, Family::Yue2Turbo, "YuE2-Turbo で曲を作ります。2 本作って選ぶこともできます。既定では音声のみ (ABC 楽譜なし) で、必要に応じて ABC 楽譜のみや両方を選べます。作ったファイルは chat:<id> で返ります。", extra)
+    music_def(offer, MUSIC_TURBO, YUE2_TURBO, "YuE2-Turbo で曲を作ります。2 本作って選ぶこともできます。既定では音声のみ (ABC 楽譜なし) で、必要に応じて ABC 楽譜のみや両方を選べます。作ったファイルは chat:<id> で返ります。", extra)
+}
+
+/// ACE-Step 1.5's songs (`ace-step`, ace-step-music-tool-2026-12-12.md): of the seconds asked, an
+/// instrumental without lyrics, no score.
+fn def_music_ace(offer: &Offer) -> ToolDef {
+    music_def(offer, MUSIC_ACE, ACE_STEP, "ACE-Step 1.5 で曲を作ります。長さを秒 (duration) で指定します。歌詞を省くと歌なしの曲になります。楽譜は作りません。作ったファイルは chat:<id> で返ります。", json!({}))
 }
 
 /// Whether `duration` fits the engine AI-Router said (`music_properties`): one that
@@ -365,13 +385,13 @@ fn def_music_turbo(offer: &Offer) -> ToolDef {
 /// is final). Nothing said of the engine is AI-Router's to judge.
 fn check_duration(engine: Option<&MusicEngine>, args: &Value) -> Result<(), Failure> {
     let Some(engine) = engine else { return Ok(()) };
-    let limit = music_limit(engine);
-    let range = || Failure::retryable(format!("duration は {MUSIC_MIN_SECONDS}〜{limit} の整数 (秒) で渡してください。"));
+    let (shortest, limit) = (music_shortest(engine), music_limit(engine));
+    let range = || Failure::retryable(format!("duration は {shortest}〜{limit} の整数 (秒) で渡してください。"));
     match (engine.capabilities.length, args.get("duration").filter(|value| !value.is_null())) {
         (MusicLength::Lyrics, Some(_)) => Err(Failure::retryable("このエンジンは長さを歌詞と楽譜で決めるので、duration を受けません。duration を省いて呼び直してください (長くしたいなら歌詞の節を増やす)。")),
-        (MusicLength::Duration, None) => Err(Failure::retryable(format!("このエンジンには長さ duration ({MUSIC_MIN_SECONDS}〜{limit} 秒) が要ります。"))),
+        (MusicLength::Duration, None) => Err(Failure::retryable(format!("このエンジンには長さ duration ({shortest}〜{limit} 秒) が要ります。"))),
         (_, Some(seconds)) => match seconds.as_u64() {
-            Some(seconds) if (MUSIC_MIN_SECONDS..=limit).contains(&seconds) => Ok(()),
+            Some(seconds) if (shortest..=limit).contains(&seconds) => Ok(()),
             _ => Err(range()),
         },
         _ => Ok(()),
@@ -385,7 +405,7 @@ fn def_cover(offer: &Offer) -> ToolDef {
         "description": "作るもの。既定は audio (音声のみ)。カバーの音声と ABC 楽譜の両方が要るときは both。",
     });
     // `transcribe_music` is named only where it is offered (YuE2-Turbo alone has none).
-    let score_alone = if transcribes(offer.liveness.music_engine(Family::MusicGen)) { "録音から楽譜だけが要るときは、このツールでなく transcribe_music を使います。" } else { "" };
+    let score_alone = if transcribes(offer.liveness.music_engine(MUSIC_GEN)) { "録音から楽譜だけが要るときは、このツールでなく transcribe_music を使います。" } else { "" };
     let description = format!("音声や動画の旋律を元に、歌詞とスタイルを入れ替えたカバーを作ります。既定では音声のみで、ABC 楽譜も要るときは output を both にします。{score_alone}作ったファイルは chat:<id> で返ります。");
     tool_def(COVER, &description, target_schema(json!({"tags": {"type": "string"}, "lyrics": {"type": "string"}, "output": output}), &["tags", "lyrics"]))
 }
@@ -405,7 +425,7 @@ fn transcription_plans(engine: Option<&MusicEngine>) -> Vec<MusicPlan> {
 }
 
 fn def_transcribe(offer: &Offer) -> ToolDef {
-    let plans: Vec<&str> = transcription_plans(offer.liveness.music_engine(Family::MusicGen)).into_iter().map(MusicPlan::as_str).collect();
+    let plans: Vec<&str> = transcription_plans(offer.liveness.music_engine(MUSIC_GEN)).into_iter().map(MusicPlan::as_str).collect();
     let mut properties = json!({});
     if !plans.is_empty() {
         properties = json!({"plan": {"type": "string", "enum": plans, "description": "melody は旋律だけ、full は和声 (コード) も。省くとエンジンの既定。"}});
@@ -608,6 +628,7 @@ pub fn table() -> Vec<Tool> {
         Tool { spec: make(IMAGE, P::Generate, IMAGE_GEN, def_image, &["prompt"], ToolJob::Generation), needs: router(ServiceKind::ImageGen, None, false), makes_files: true },
         Tool { spec: make(MUSIC, P::Generate, SONGS, def_music, &["tags"], ToolJob::Generation), needs: router(ServiceKind::Music, Some(MUSIC_GEN), true), makes_files: true },
         Tool { spec: make(MUSIC_TURBO, P::Generate, SONGS, def_music_turbo, &["tags"], ToolJob::Generation), needs: router(ServiceKind::Music, Some(YUE2_TURBO), true), makes_files: true },
+        Tool { spec: make(MUSIC_ACE, P::Generate, SONGS, def_music_ace, &["tags"], ToolJob::Generation), needs: router(ServiceKind::Music, Some(ACE_STEP), true), makes_files: true },
         Tool { spec: reading(make(COVER, P::Generate, SONGS, def_cover, &["target", "tags"], ToolJob::Generation)), needs: router(ServiceKind::Music, None, true), makes_files: true },
         // A score alone, of a recording: a `cover` of `music-gen` with `only_score` (issue #16).
         Tool { spec: reading(make(TRANSCRIBE, P::Generate, SONGS, def_transcribe, &["target"], ToolJob::Generation)), needs: Needs::Router { service: ServiceKind::Music, engine: Some(MUSIC_GEN), jobs: true, transcribes: true }, makes_files: true },
@@ -831,7 +852,7 @@ impl ChatMedia {
         let needs = match tool.needs {
             Needs::Router { engine, jobs, transcribes: scores, .. } => {
                 self.reach.router.as_ref().is_some_and(|router| engine.is_none_or(|engine| router.engine_answers(engine)) && (!jobs || router.runs_jobs()))
-                    && (!scores || transcribes(self.reach.music_engine(Family::MusicGen)))
+                    && (!scores || transcribes(self.reach.music_engine(MUSIC_GEN)))
             }
             // A program that reads what it is given, or fetches from anywhere, runs only
             // where it can be confined (`Turns::confines_children`).
@@ -1084,11 +1105,12 @@ impl ChatMedia {
     /// A job of AI-Router's (`POST /v1/jobs`), on the holder's file `target` when it
     /// takes one, waited for; what it made is taken into the holder's files and
     /// AI-Router's copies are removed.
-    pub(super) async fn job(&self, kind: JobKind, target: Option<&str>, engine: Option<Family>, params: Value, inputs: &[Kind], call_id: &str) -> Result<Made, Failure> {
+    pub(super) async fn job(&self, kind: JobKind, target: Option<&str>, engine: Option<&str>, params: Value, inputs: &[Kind], call_id: &str) -> Result<Made, Failure> {
         self.job_filtered(kind, target, engine, params, inputs, OutputFilter::All, call_id).await
     }
 
-    async fn job_filtered(&self, kind: JobKind, target: Option<&str>, engine: Option<Family>, params: Value, inputs: &[Kind], filter: OutputFilter, call_id: &str) -> Result<Made, Failure> {
+    /// `engine`: the kind of engine as AI-Router's table names it (`music-gen`, `ace-step`), whose rows alone make it.
+    async fn job_filtered(&self, kind: JobKind, target: Option<&str>, engine: Option<&str>, params: Value, inputs: &[Kind], filter: OutputFilter, call_id: &str) -> Result<Made, Failure> {
         let router = self.router()?;
         let input = match target {
             Some(target) => Some(self.input_of(target, inputs)?),
@@ -1115,7 +1137,7 @@ impl ChatMedia {
             (None, None) => None,
         };
         let mut request = JobRequest::new(kind);
-        request.engine = engine;
+        request.service = engine.map(str::to_string);
         request.params = params;
         let mut outputs = ChatOutputs::new(self, filter, self.progress_target(call_id));
         let done = router.run_job(request, sent, &mut outputs).await.map_err(Failure::router)?;
@@ -1177,39 +1199,40 @@ impl ChatMedia {
                 self.job(JobKind::Separation, Some(target()?), None, params, &[Kind::Audio, Kind::Video], call_id).await
             }
             MUSIC => {
-                check_duration(self.reach.music_engine(Family::MusicGen), args)?;
+                check_duration(self.reach.music_engine(MUSIC_GEN), args)?;
                 let output = MusicOutput::parse(args)?;
                 let mut params = some(&["tags", "lyrics", "duration"]);
                 output.apply_params(&mut params, true);
-                self.job_filtered(JobKind::Music, None, Some(Family::MusicGen), params, &[], output.filter(), call_id).await
+                self.job_filtered(JobKind::Music, None, Some(MUSIC_GEN), params, &[], output.filter(), call_id).await
             }
             MUSIC_TURBO => {
-                check_duration(self.reach.music_engine(Family::Yue2Turbo), args)?;
+                check_duration(self.reach.music_engine(YUE2_TURBO), args)?;
                 let output = MusicOutput::parse(args)?;
                 let mut params = some(&["tags", "lyrics", "duration", "candidates", "seed"]);
                 output.apply_params(&mut params, false);
-                self.job_filtered(JobKind::Music, None, Some(Family::Yue2Turbo), params, &[], output.filter(), call_id).await
+                self.job_filtered(JobKind::Music, None, Some(YUE2_TURBO), params, &[], output.filter(), call_id).await
+            }
+            // ACE-Step makes no score: no plan is sent (it would be refused), and the sound is what comes back.
+            MUSIC_ACE => {
+                check_duration(self.reach.music_engine(ACE_STEP), args)?;
+                self.job_filtered(JobKind::Music, None, Some(ACE_STEP), some(&["tags", "lyrics", "duration"]), &[], OutputFilter::AudioOnly, call_id).await
             }
             COVER => {
                 let output = MusicOutput::parse(args)?;
                 if output == MusicOutput::Score {
-                    return Err(Failure::retryable(if transcribes(self.reach.music_engine(Family::MusicGen)) {
+                    return Err(Failure::retryable(if transcribes(self.reach.music_engine(MUSIC_GEN)) {
                         "cover_music は楽譜だけを作りません。録音から楽譜だけが要るなら transcribe_music を、カバーの音声と楽譜の両方なら output に both を渡してください。"
                     } else {
                         "cover_music は楽譜だけを作りません。カバーの音声と楽譜の両方なら output に both を渡してください。"
                     }));
                 }
-                let family = if self.router()?.engine_answers(YUE2_TURBO) {
-                    Family::Yue2Turbo
-                } else {
-                    Family::MusicGen
-                };
-                self.job_filtered(JobKind::Cover, Some(target()?), Some(family), some(&["tags", "lyrics"]), &[Kind::Audio, Kind::Video], output.filter(), call_id).await
+                let engine = if self.router()?.engine_answers(YUE2_TURBO) { YUE2_TURBO } else { MUSIC_GEN };
+                self.job_filtered(JobKind::Cover, Some(target()?), Some(engine), some(&["tags", "lyrics"]), &[Kind::Audio, Kind::Video], output.filter(), call_id).await
             }
             TRANSCRIBE => {
                 // Always `music-gen`'s: YuE2-Turbo, which a cover would go to, makes no score alone.
-                let params = transcription_params(self.reach.music_engine(Family::MusicGen), args)?;
-                self.job_filtered(JobKind::Cover, Some(target()?), Some(Family::MusicGen), params, &[Kind::Audio, Kind::Video], OutputFilter::ScoreOnly, call_id).await
+                let params = transcription_params(self.reach.music_engine(MUSIC_GEN), args)?;
+                self.job_filtered(JobKind::Cover, Some(target()?), Some(MUSIC_GEN), params, &[Kind::Audio, Kind::Video], OutputFilter::ScoreOnly, call_id).await
             }
             MESH => self.make_3d(args, call_id, Engine::Triposr).await,
             MESH_HQ => self.make_3d(args, call_id, Engine::Trellis2).await,
@@ -1515,6 +1538,7 @@ impl HostTools for ChatMedia {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ai_contract::ai_services::Family;
     use crate::common::converter::Converter;
     use crate::common::process::RunError;
     use std::time::Instant;
@@ -1611,7 +1635,7 @@ mod tests {
     #[test]
     fn the_table_says_what_each_tool_is() {
         let tools = table();
-        assert_eq!(tools.len(), 20);
+        assert_eq!(tools.len(), 21);
         for tool in &tools {
             let spec = &tool.spec;
             assert!(spec.heavy, "{}", spec.name);
@@ -1786,14 +1810,56 @@ mod tests {
             static MACHINE: std::sync::OnceLock<ai_harness::FixedDeployment> = std::sync::OnceLock::new();
             MACHINE.get_or_init(Default::default)
         }
-        fn music_engine(&self, family: Family) -> Option<&MusicEngine> {
-            (family == self.0.family).then_some(&self.0)
+        fn music_engine(&self, service: &str) -> Option<&MusicEngine> {
+            (service == self.0.service).then_some(&self.0)
         }
     }
 
+    /// An engine of the kind AI-Router's table names after `family` (`music-gen`, `yue2-turbo`).
     fn engine(family: Family, length: MusicLength, max_seconds: u32, limit_seconds: u32) -> MusicEngine {
         let capabilities = ai_contract::music::MusicCapabilities { length, max_seconds, ..ai_contract::music::MusicCapabilities::yue2_turbo() };
-        MusicEngine { family, capabilities, limit_seconds }
+        let service = match family {
+            Family::Yue2Turbo => YUE2_TURBO,
+            _ => MUSIC_GEN,
+        };
+        MusicEngine { service: service.to_string(), family, capabilities, limit_seconds }
+    }
+
+    /// ACE-Step as its server says itself: seconds make the length, 10 at the fewest, no score.
+    fn ace_step(limit_seconds: u32) -> MusicEngine {
+        let capabilities = ai_contract::music::MusicCapabilities {
+            length: MusicLength::Duration,
+            max_seconds: 240,
+            min_seconds: 10,
+            score: None,
+            plans: Vec::new(),
+            instrumental: true,
+            audio_input: false,
+        };
+        MusicEngine { service: ACE_STEP.to_string(), family: Family::MusicGen, capabilities, limit_seconds }
+    }
+
+    /// ACE-Step's tool (ace-step-music-tool-2026-12-12.md): a song of the kind `ace-step` alone, its
+    /// `duration` required within its own fewest seconds, and no score offered.
+    #[test]
+    fn the_ace_step_tool_asks_for_seconds_and_offers_no_score() {
+        let settings = TurnSettings::default();
+        let reach = Says(ace_step(120));
+        let parameters = def_music_ace(&Offer::new(&settings, &reach, &[])).parameters;
+        assert_eq!(parameters["properties"]["duration"]["minimum"], json!(10));
+        assert_eq!(parameters["properties"]["duration"]["maximum"], json!(120), "the row's limit, below the engine's");
+        assert_eq!(parameters["required"], json!(["tags", "duration"]));
+        assert!(parameters["properties"].get("output").is_none(), "no score: {parameters}");
+        // Another kind's engine is not ACE-Step's: nothing said, nothing described.
+        let other = Says(engine(Family::MusicGen, MusicLength::Duration, 60, 60));
+        assert!(def_music_ace(&Offer::new(&settings, &other, &[])).parameters["properties"].get("duration").is_none());
+        let ace = ace_step(120);
+        assert!(check_duration(Some(&ace), &json!({"duration": 9})).err().is_some_and(|failure| failure.retryable));
+        assert!(check_duration(Some(&ace), &json!({"duration": 10})).is_ok());
+        assert!(check_duration(Some(&ace), &json!({})).err().is_some_and(|failure| failure.message.contains("10〜120")));
+        let tool = table().into_iter().find(|tool| tool.spec.name == MUSIC_ACE).expect("the tool is in the table");
+        assert!(matches!(tool.needs, Needs::Router { service: ServiceKind::Music, engine: Some("ace-step"), jobs: true, .. }), "offered only where AI-Router has an ace-step row");
+        assert!(tool.makes_files);
     }
 
     /// `duration` is what the engine AI-Router said takes (music-duration-cap-2026-11-22.md):

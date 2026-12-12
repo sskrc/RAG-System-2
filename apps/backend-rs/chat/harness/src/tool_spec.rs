@@ -14,7 +14,7 @@
 //! argument shown is in the tool's schema.
 
 use super::*;
-use ai_contract::ai_services::{Family, ServiceKind};
+use ai_contract::ai_services::ServiceKind;
 use ai_contract::engine::SeparationModel;
 use ai_router_client::engines::{BackgroundRemovalEngines, MeshEngines, MusicEngine, UpscaleModel};
 use ai_host_contract::tool_policy::{ToolPolicy, ToolProvider as P};
@@ -159,11 +159,13 @@ pub trait Reachability: Send + Sync {
         None
     }
 
-    /// What AI-Router said the music engine of `family` makes (`GET /v1/engines`):
-    /// what decides a piece's length and the longest it may be. A tool that makes
-    /// songs describes its `duration` by it (music-duration-cap-2026-11-22.md); not
-    /// known (`None`, the default) is not described.
-    fn music_engine(&self, _family: Family) -> Option<&MusicEngine> {
+    /// What AI-Router said the music engine of the kind `service` makes (`GET /v1/engines`;
+    /// `music-gen`, `ace-step`, `yue2-turbo`, as AI-Router's table names it: ACE-Step and YuE2
+    /// speak one protocol, so a family does not tell them apart, ace-step-music-tool-2026-12-12.md):
+    /// what decides a piece's length and the longest it may be. A tool that makes songs describes
+    /// its `duration` by it (music-duration-cap-2026-11-22.md); not known (`None`, the default)
+    /// is not described.
+    fn music_engine(&self, _service: &str) -> Option<&MusicEngine> {
         None
     }
 
@@ -207,8 +209,8 @@ impl<T: Reachability + ?Sized> Reachability for Arc<T> {
         (**self).router_service(kind)
     }
 
-    fn music_engine(&self, family: Family) -> Option<&MusicEngine> {
-        (**self).music_engine(family)
+    fn music_engine(&self, service: &str) -> Option<&MusicEngine> {
+        (**self).music_engine(service)
     }
 
     fn mesh_engines(&self) -> Option<&MeshEngines> {

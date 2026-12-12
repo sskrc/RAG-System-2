@@ -75,6 +75,7 @@ const TOOL_GROUP: Readonly<Record<string, ToolGroupId>> = {
     design_import: 'design',
     generate_music: 'music',
     generate_music_turbo: 'music',
+    generate_music_ace_step: 'music',
     cover_music: 'music',
     transcribe_music: 'music',
 };

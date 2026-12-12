@@ -64,6 +64,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U10 | FM 音源を耳で聴く (F13)。決めてほしいもの: 画面の細部とキーの離し (M3)・MGSDRV の版 (M5)。実物の `.syx` を渡してもらう (M9) | `fm-music-viewer-remaining-2026-11-15.md` | |
 | U17 | TRELLIS.2 (`generate_3d_hq`): ai-router-dev は 11-30 に v0.9.0 の後の HEAD になった。V100 の機械の TRELLIS.2 のエンジンを `trellis2` の行として足す (向こうの #22 の T7 のあと)。会話で画像 1 枚から `generate_3d_hq` を頼み、進み具合に段と割合が出て、テクスチャ付きの glb が会話のファイルにできるか。`generate_3d` (TripoSR) が `triposr` の行へ行くか | `github-issues-12-18-2026-11-30.md` (B7)・Issue #18 | |
 | U41 | 12-07 の音のプレビューを耳で: HCA (本物の `.hca`、ACB/AWB の中も。自作の合成でしか確かめていない)・Wwise の `.wem` (組み直した Ogg Vorbis)・`.gig` の再生と鍵盤 (ベロシティで音が変わるか、ループが押している間伸びるか)。おかしければ見本を渡してもらう | `preview-format-candidates-v1b-v2a-w1-2026-12-07.md` (prs)・`preview-format-candidates-r3-2026-12-05.md` (plan の V1) | |
+| U58 | ACE-Step の曲 (`generate_music_ace_step`): ACE-Step 1.5 の機械に AI-Router の向こうの `ai-services/ace-step/` を立て、ai-router-dev の管理画面で種類「音楽生成 (ACE-Step)」の行を足す (AI-Router の `ace-step-music-gen-remaining-2026-12-12.md` の R1〜R6 と同じ機械)。dev のチャットに道具が出て、秒数どおりの曲 (歌詞あり・なし) ができ、耳で聴いておかしくないか。9 秒以下を頼むと 10 秒以上で頼み直すよう言われるか | `ace-step-music-tool-2026-12-12.md` (prs・plan) | |
 
 ## GitHub と秘密
 
