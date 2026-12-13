@@ -63,3 +63,6 @@ GitHub Issue #42「コンテキスト圧縮機能が欲しい」。調査は `ch
 - 試験を足した: fs の `a_summary_the_engine_made_is_kept_and_sent_with_the_turns_after_it` (ターンの終わりの要約を残し、
   次のターンに要約とそれより後だけを送る・`compacting` と道具の記録が画面に出る)、ハーネスの
   `a_summary_is_as_long_as_the_window_allows`、画面の traceTimeline の 1 件、ストアの上限の分け方。
+
+dev には c3572743 を 12-14 00:10 に入れ直した (走っているターン 0 を見てから `./async-setup.sh --dev rag-dev.toml`、8 分 2 秒、成功)。
+`/api/health` は 200、journal に error・panic は無い。
