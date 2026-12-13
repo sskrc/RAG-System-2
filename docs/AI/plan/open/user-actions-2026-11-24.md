@@ -65,6 +65,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U17 | TRELLIS.2 (`generate_3d_hq`): ai-router-dev は 11-30 に v0.9.0 の後の HEAD になった。V100 の機械の TRELLIS.2 のエンジンを `trellis2` の行として足す (向こうの #22 の T7 のあと)。会話で画像 1 枚から `generate_3d_hq` を頼み、進み具合に段と割合が出て、テクスチャ付きの glb が会話のファイルにできるか。`generate_3d` (TripoSR) が `triposr` の行へ行くか | `github-issues-12-18-2026-11-30.md` (B7)・Issue #18 | |
 | U41 | 12-07 の音のプレビューを耳で: HCA (本物の `.hca`、ACB/AWB の中も。自作の合成でしか確かめていない)・Wwise の `.wem` (組み直した Ogg Vorbis)・`.gig` の再生と鍵盤 (ベロシティで音が変わるか、ループが押している間伸びるか)。おかしければ見本を渡してもらう | `preview-format-candidates-v1b-v2a-w1-2026-12-07.md` (prs)・`preview-format-candidates-r3-2026-12-05.md` (plan の V1) | |
 | U58 | ACE-Step の曲 (`generate_music_ace_step`): ai-router-dev には `ace-step` の行 (V100 の機械の `:18510`) があり、dev・demo のチャットに道具が出ている (AI-Router の `ace-step-music-gen-remaining-2026-12-12.md` の R1〜R6 と同じ機械)。チャットから頼んで、秒数どおりの曲 (歌詞あり・なし) ができ、耳で聴いておかしくないか。9 秒以下を頼むと 10 秒以上で頼み直すよう言われるか | `ace-step-music-tool-2026-12-12.md` (prs・plan) | |
+| U59 | 会話の要約 (コンテキスト圧縮、Issue #42): dev (12-13 23:44 のビルド、表 `ai_chat_compactions` あり) で、文脈の窓の小さいモデル (例: 文脈 16k の行) と長い会話をする (長い文書を読ませる・道具を何度も使う)。ターンの初めに「会話が長くなったので、古い部分を要約しています...」が出て、道具の記録に「会話の要約」の 1 行 (開くと要約) が出るか。次のターンで、最初のころに決めたことや作ったファイルの `chat:<id>` をモデルが覚えているか。要約より前の言葉を編集して送り直すと、その版では要約が使われないか | `chat-context-compaction-2026-12-13.md` (plan・prs) の C6 | |
 
 ## GitHub と秘密
 

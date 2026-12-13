@@ -37,3 +37,11 @@ GitHub Issue #42「コンテキスト圧縮機能が欲しい」。調査は `ch
   上限を超えた分は収まっても要約する・1 件だけの長い履歴・要約を頼む文が窓に収まる・要約の置き方)と、
   `the_older_part_is_summarized_and_read_at_the_head` (要約を頼む → 次の段で頭に要約・要約した分は送らない・`compacting`)。
 - `cargo test -p fs -p ai-harness -p ai-host-contract --lib`・clippy、画面の `tsc` とチャットの vitest (75 ファイル)。
+
+## dev に入れた (2026-12-13)
+
+- 走っているターンが 0 なのを見て、dev の DB に `ai_chat_compactions` の `CREATE TABLE` を当て、`./async-setup.sh --dev rag-dev.toml`
+  を 1 回 (6 分 19 秒、成功)。途中で古いバイナリが 1 度起動して表を理由に拒んだ (23:38) が、新しいビルド (23:44) は起動し、
+  `/api/health` は 200、journal に error・panic は無い (写真のプレビューの既知の失敗を除く)。
+- demo・lan はまだ古いバイナリ。入れ直すときに、先に同じ表を作る (作ってから古いバイナリを起動すると拒む)。
+- 会話での確かめは user-actions の U59。
