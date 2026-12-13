@@ -337,7 +337,17 @@ instructions?: string,
  * the turn carries it as `<user_memory>`, below the user's instructions
  * (chat-design-memory-schedule-2026-11-23.md M1).
  */
-memory?: string, 
+memory?: string,
+/**
+ * A summary of the conversation before `messages`, which the model reads
+ * in place of it (chat-context-compaction-2026-12-13.md).
+ */
+summary?: string,
+/**
+ * How many of the first `messages` are past the caller's limit of the
+ * history: the turn summarizes them with `summary` rather than send them.
+ */
+held_back?: number,
 /**
  * The app's rules (who the assistant is, how its tools are used): among
  * the turn's own rules, above `instructions`.

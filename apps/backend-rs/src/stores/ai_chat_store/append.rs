@@ -180,34 +180,58 @@ impl AiChatStore {
         Ok(())
     }
 
-    /// The messages the next turn is given of the turns before `before_seq`,
-    /// the router's own form, oldest first. A turn the router wrote down
-    /// (`transcript`) is given as it came, with the calls and the thinking's
-    /// signatures; a turn with none (its stream was lost) is the user's
-    /// message and the answer as text. At most the newest `limit` rows.
-    pub fn transcript_for_prompt(&self, session_id: &str, before_seq: i64, limit: i64) -> StoreResult<Vec<Value>> {
+    /// What the next turn is given of the turns before `before_seq`
+    /// (chat-context-compaction-2026-12-13.md): the newest summary on the line
+    /// made before it, and the messages of the rows after what that summary
+    /// covers, the router's own form, oldest first. A turn the router wrote
+    /// down (`transcript`) is given as it came, with the calls and the
+    /// thinking's signatures; a turn with none (its stream was lost) is the
+    /// user's message and the answer as text. Of more than `limit` rows, the
+    /// older ones' messages come first and are counted in `held_back`: the
+    /// turn summarizes them rather than sending them.
+    pub fn prompt_history(&self, session_id: &str, before_seq: i64, limit: i64) -> StoreResult<PromptHistory> {
         if limit <= 0 {
-            return Ok(Vec::new());
+            return Ok(PromptHistory::default());
         }
         let conn = self.reader();
+        let summary: Option<(i64, String)> = conn
+            .query_row(
+                concat!(
+                    "SELECT c.through_seq, c.summary FROM ai_chat_compactions c \
+                     JOIN ai_chat_messages m ON m.id = c.message_id \
+                     WHERE m.session_id = ?1 AND m.seq < ?2 AND ",
+                    m_on_line!(),
+                    " ORDER BY m.seq DESC LIMIT 1"
+                ),
+                params![session_id, before_seq],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let after = summary.as_ref().map_or(0, |(through, _)| *through);
+        // The rows past the limit are read too, so the turn can summarize
+        // them; a few times the limit, as a summary that keeps failing must
+        // not make every turn read the whole conversation.
+        let read = limit.saturating_mul(HELD_BACK_ROWS_FACTOR);
         let mut stmt = conn.prepare(
             concat!(
-                "SELECT role, COALESCE(NULLIF(model_content, ''), content), transcript \
+                "SELECT seq, role, COALESCE(NULLIF(model_content, ''), content), transcript \
                  FROM ai_chat_messages \
-                 WHERE session_id = ?1 AND seq < ?2 AND status <> 'streaming' AND ",
+                 WHERE session_id = ?1 AND seq > ?2 AND seq < ?3 AND status <> 'streaming' AND ",
                 on_line!(),
-                " ORDER BY seq DESC LIMIT ?3"
+                " ORDER BY seq DESC LIMIT ?4"
             ),
         )?;
         let mut rows = stmt
-            .query_map(params![session_id, before_seq, limit], |row| {
-                Ok((MessageRole::from_name(&row.get::<_, String>(0)?), row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))
+            .query_map(params![session_id, after, before_seq, read], |row| {
+                Ok((row.get::<_, i64>(0)?, MessageRole::from_name(&row.get::<_, String>(1)?), row.get::<_, String>(2)?, row.get::<_, Option<String>>(3)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.reverse();
-        let mut messages: Vec<Value> = Vec::new();
+        let held_rows = rows.len().saturating_sub(usize::try_from(limit).unwrap_or(usize::MAX));
+        let mut history = PromptHistory { summary: summary.map(|(_, text)| text), ..PromptHistory::default() };
         let mut asked: Option<String> = None;
-        for (role, content, transcript) in rows {
+        for (at, (seq, role, content, transcript)) in rows.into_iter().enumerate() {
+            let before = history.messages.len();
             match role {
                 // Only a user message an answer follows is the prompt's: the
                 // answer's own transcript holds the one it answered.
@@ -219,13 +243,13 @@ impl AiChatStore {
                         // (the call it made was a card, taken out until it is
                         // answered) is not given: a model's server refuses an
                         // empty one.
-                        Some(items) => messages.extend(items.into_iter().filter(|message| !is_empty_assistant(message))),
+                        Some(items) => history.messages.extend(items.into_iter().filter(|message| !is_empty_assistant(message))),
                         None => {
                             if let Some(question) = asked.take().filter(|text| !text.trim().is_empty()) {
-                                messages.push(serde_json::json!({"role": "user", "content": question}));
+                                history.messages.push(serde_json::json!({"role": "user", "content": question}));
                             }
                             if !content.trim().is_empty() {
-                                messages.push(serde_json::json!({"role": "assistant", "content": content}));
+                                history.messages.push(serde_json::json!({"role": "assistant", "content": content}));
                             }
                         }
                     }
@@ -233,8 +257,31 @@ impl AiChatStore {
                 }
                 MessageRole::System => {}
             }
+            let given = history.messages.len() - before;
+            history.rows.push((seq, given));
+            if at < held_rows {
+                history.held_back += given;
+            }
         }
-        Ok(messages)
+        Ok(history)
+    }
+
+    /// The messages of [`Self::prompt_history`] alone, for a reader that
+    /// gives no summary.
+    pub fn transcript_for_prompt(&self, session_id: &str, before_seq: i64, limit: i64) -> StoreResult<Vec<Value>> {
+        Ok(self.prompt_history(session_id, before_seq, limit)?.messages)
+    }
+
+    /// Keep the summary the turn answered by `message_id` made of the rows up
+    /// to `through_seq`. A continuation of the same answer that makes another
+    /// keeps the newer.
+    pub fn save_compaction(&self, message_id: &str, through_seq: i64, summary: &str) -> StoreResult<()> {
+        self.writer().execute(
+            "INSERT INTO ai_chat_compactions (message_id, through_seq, summary, created_at) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT(message_id) DO UPDATE SET through_seq = excluded.through_seq, summary = excluded.summary, created_at = excluded.created_at",
+            params![message_id, through_seq, summary, crate::common::util::unix_now_secs_i64()],
+        )?;
+        Ok(())
     }
 
     /// Record the row that answers an assistant message, when its turn

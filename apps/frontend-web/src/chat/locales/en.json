@@ -63,6 +63,7 @@
         "stageSlotWait": "Waiting for a turn ({{ahead}} ahead)",
         "stageModelLoading": "Loading the model...",
         "stageStepRetry": "The AI's answer broke off. Trying again ({{n}}/{{total}})",
+        "stageCompacting": "The conversation is long: summarizing its older part...",
         "stageReconnecting": "The connection dropped. Reconnecting ({{n}}/{{total}})",
         "stageModelDownloading": "Downloading the model...",
         "stageTranscribing": "Transcribing",

@@ -241,7 +241,7 @@ export const withToolProgress = (message: Message, callId: string, line: string,
     )),
 });
 
-const WAITING_STAGES = ['slot_wait', 'queue_wait', 'model_loading', 'model_downloading', 'step_retry', 'reconnecting'];
+const WAITING_STAGES = ['slot_wait', 'queue_wait', 'model_loading', 'model_downloading', 'step_retry', 'reconnecting', 'compacting'];
 
 /** The wait is over once words arrive: a turn whose `inference` never came does not keep saying it waits. */
 export const withoutWait = (message: Message): Message => (
@@ -276,6 +276,10 @@ export const waitingLabel = (
             return t('chat.stageStepRetry', { n: message.statusProgress?.completed ?? 1, total: message.statusProgress?.total ?? 10 });
         case 'reconnecting':
             return t('chat.stageReconnecting', { n: message.statusProgress?.completed ?? 1, total: message.statusProgress?.total ?? 10 });
+        // The turns before do not fit the window: their older part is
+        // summarized first (chat-context-compaction-2026-12-13.md).
+        case 'compacting':
+            return t('chat.stageCompacting');
         default:
             return undefined;
     }

@@ -813,6 +813,8 @@ pub async fn drive(state: &ChatContext, uid: u32, row: &str, turn: Turn) -> (Vec
             followup,
             previous: Vec::new(),
             window: None,
+            summary: None,
+            held_back: 0,
             instructions: None,
             memory: None,
             files_note: None,

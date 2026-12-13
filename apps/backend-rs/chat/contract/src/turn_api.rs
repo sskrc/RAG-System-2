@@ -199,6 +199,15 @@ pub struct TurnBody {
     /// (chat-design-memory-schedule-2026-11-23.md M1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
+    /// A summary of the conversation before `messages`, which the model reads
+    /// in place of it (chat-context-compaction-2026-12-13.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// How many of the first `messages` are past the caller's limit of the
+    /// history: the turn summarizes them with `summary` rather than send them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<usize>"))]
+    pub held_back: usize,
     /// The app's rules (who the assistant is, how its tools are used): among
     /// the turn's own rules, above `instructions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,6 +231,10 @@ pub struct TurnBody {
     /// decision).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<Decision>,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 fn is_empty_input(input: &Input) -> bool {
@@ -396,6 +409,8 @@ mod tests {
             writable_places: vec!["/a".into()],
             instructions: Some("i".into()),
             memory: Some("[m_1] m".into()),
+            summary: Some("s".into()),
+            held_back: 2,
             app_prompt: Some(AppRules { identity: Some("x".into()), ..AppRules::default() }),
             end_user: Some("u".into()),
             language: Some(TurnLanguage::En),
@@ -405,7 +420,7 @@ mod tests {
             decision: Some(Decision::answered("op_1", vec![QuestionAnswer { selected: vec!["a".into()], ..QuestionAnswer::default() }])),
         };
         let wire = serde_json::to_value(&full).unwrap();
-        for key in ["model", "messages", "input", "tools", "builtin", "approval_mode", "always_allow", "writable_places", "instructions", "memory", "app_prompt", "end_user", "language", "priority", "thinking", "thinking_level", "decision"] {
+        for key in ["model", "messages", "input", "tools", "builtin", "approval_mode", "always_allow", "writable_places", "instructions", "memory", "summary", "held_back", "app_prompt", "end_user", "language", "priority", "thinking", "thinking_level", "decision"] {
             assert!(wire.get(key).is_some(), "{key}");
         }
         assert_eq!(wire["language"], "en");

@@ -765,3 +765,46 @@ fn every_line_reader_says_so() {
     }
     assert!(found.is_empty(), "a read of the conversation's messages that does not hold to the line (on_line!), or say it reads every row: {found:?}");
 }
+
+/// chat-context-compaction-2026-12-13.md: the next turn reads the newest
+/// summary on the line and the rows after what it covers; a summary whose
+/// answer an edit set aside is off the line with it; the rows past the limit
+/// come first, counted as held back, and a summary of them covers the rows
+/// whose messages it has whole.
+#[test]
+fn a_summary_on_the_line_stands_for_the_rows_it_covers() {
+    let store = store();
+    let session = store.create_session(1000, None, None).unwrap().id;
+    let said = |role: &str, text: &str| serde_json::json!({"role": role, "content": text});
+    let exchange = |asked: &str, answer: &str| {
+        let (question, asked_at) = store.append_message(&session, 1000, MessageRole::User, asked, None, MessageStatus::Complete, false).unwrap();
+        let (answered, answered_at) = store.append_message(&session, 1000, MessageRole::Assistant, answer, None, MessageStatus::Complete, false).unwrap();
+        store.append_transcript(&answered, &[said("user", asked), said("assistant", answer)]).unwrap();
+        (question, asked_at, answered, answered_at)
+    };
+    exchange("q1", "a1");
+    let (_, second_at, _, through) = exchange("q2", "a2");
+    let (third, _, made_by, _) = exchange("q3", "a3");
+    store.save_compaction(&made_by, through, "要約").unwrap();
+
+    let history = store.prompt_history(&session, i64::MAX, 40).unwrap();
+    assert_eq!(history.summary.as_deref(), Some("要約"));
+    assert_eq!(history.messages, vec![said("user", "q3"), said("assistant", "a3")], "only the rows after what it covers");
+    assert_eq!(history.held_back, 0);
+    let before = store.prompt_history(&session, second_at, 40).unwrap();
+    assert_eq!(before.summary, None, "a new version of q2 reads no summary made after it");
+    assert_eq!(before.messages, vec![said("user", "q1"), said("assistant", "a1")]);
+
+    // q3 edited: the answer that made the summary is set aside, and the summary with it.
+    store.append_version(&session, 1000, &third, "q3b", None).unwrap();
+    let history = store.prompt_history(&session, i64::MAX, 40).unwrap();
+    assert_eq!(history.summary, None);
+    assert_eq!(history.messages.len(), 4, "{:?}", history.messages);
+
+    // Past a limit of 2 rows (a2 and the new q3b), q1, a1 and q2 are held back.
+    let history = store.prompt_history(&session, i64::MAX, 2).unwrap();
+    assert_eq!(history.messages.len(), 4);
+    assert_eq!(history.held_back, 2);
+    assert_eq!(history.summarized_through(2), Some(second_at), "a summary of a1's messages covers up to q2, whose messages are a2's");
+    assert_eq!(history.summarized_through(1), Some(second_at - 2), "half of a1's covers q1 alone");
+}

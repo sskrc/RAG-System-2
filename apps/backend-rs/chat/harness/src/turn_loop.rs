@@ -69,6 +69,12 @@ pub struct TurnInput<'a> {
     pub previous: Vec<Prior>,
     /// The window the last step of the conversation had, when it is known.
     pub window: Option<u64>,
+    /// The summary of the conversation before `earlier`, which the model reads
+    /// in its place (chat-context-compaction-2026-12-13.md).
+    pub summary: Option<String>,
+    /// How many of the first `earlier` messages are past the caller's limit of
+    /// the history: summarized, never sent.
+    pub held_back: usize,
     /// The user's own instructions to the model.
     pub instructions: Option<String>,
     /// What the app remembers of the user, one note a line (`<user_memory>`,
@@ -117,6 +123,9 @@ pub struct TurnOutcome {
     /// sentence after them, the user's message, then what the steps added
     /// (the model's calls and thoughts, the tools' results, the answer).
     pub transcript_append: Vec<Value>,
+    /// The summary this turn made of the conversation's older part, for the
+    /// caller to keep (`Compaction`).
+    pub compaction: Option<Compaction>,
 }
 
 /// The messages a turn adds: the answered card's, the user's, and what the
@@ -158,6 +167,8 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
         followup,
         previous,
         window,
+        summary,
+        held_back,
         instructions,
         memory,
         files_note,
@@ -176,17 +187,17 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     } else {
         direct_system_prompt(&state.own.prompt(), language, instructions.as_deref(), memory.as_deref())
     };
-    let normalized_history_count = push_system_and_history(
-        &mut messages,
-        system_content,
-        &tool_schema,
-        &user_message,
-        &followup,
-        earlier,
-        previous,
-        window,
-        conversation,
-    );
+    // The turns before that do not fit are summarized (`compaction`).
+    let fixed_tokens = fixed_tokens(&system_content, &tool_schema, &user_message, &followup);
+    let (earlier, summary, compaction) = match earlier {
+        Some(earlier) => {
+            let (earlier, summary, compaction) = compact_earlier(state, models, language, tx, earlier, summary, held_back, window, fixed_tokens).await;
+            (Some(earlier), summary, compaction)
+        }
+        None => (None, summary, None),
+    };
+    let summary = summary.map(|summary| summary_message(&summary, language));
+    let normalized_history_count = push_system_and_history(&mut messages, system_content, fixed_tokens, summary, &followup, earlier, previous, window, conversation);
     push_user_messages(&mut messages, &files_note, &selected_note, &user_message, user_images);
     // What the steps add starts after the user's message.
     let added_from = messages.len();
@@ -212,72 +223,77 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     )
     .await;
 
-    // The steps (`AgentLoop`, the same as a task's child's).
-    let mut agent = AgentLoop::new(
-        state,
-        uid,
-        models,
-        approval,
-        conversation,
-        selected_parent_path,
-        tools,
-        tx,
-        AgentRole::Conversation,
-        max_agent_steps,
-        messages,
-        ctx,
-    )
-    .with_hosts(hosts);
-    let mut final_reply = String::new();
-    let mut stopped = false;
-    let mut step = 1usize;
-    while max_agent_steps == 0 || step <= max_agent_steps {
-        // What the user sent meanwhile goes in after the last step's results;
-        // not into a turn that was stopped (the screen gives it back).
-        if let Some(inbox) = steer.as_ref().filter(|_| !turn_stopped()) {
-            for message in inbox.take() {
-                push_steer(&mut agent, message, step).await;
+    let mut outcome = async {
+        // The steps (`AgentLoop`, the same as a task's child's).
+        let mut agent = AgentLoop::new(
+            state,
+            uid,
+            models,
+            approval,
+            conversation,
+            selected_parent_path,
+            tools,
+            tx,
+            AgentRole::Conversation,
+            max_agent_steps,
+            messages,
+            ctx,
+        )
+        .with_hosts(hosts);
+        let mut final_reply = String::new();
+        let mut stopped = false;
+        let mut step = 1usize;
+        while max_agent_steps == 0 || step <= max_agent_steps {
+            // What the user sent meanwhile goes in after the last step's results;
+            // not into a turn that was stopped (the screen gives it back).
+            if let Some(inbox) = steer.as_ref().filter(|_| !turn_stopped()) {
+                for message in inbox.take() {
+                    push_steer(&mut agent, message, step).await;
+                }
             }
-        }
-        match agent.step(step).await {
-            StepEnd::Next => step += 1,
-            // Already on screen: its `draft_token`s are the answer.
-            StepEnd::Answer(answer) => {
-                // A message that waits keeps the turn going, but not past the
-                // steps it has: one the loop does not take is the screen's to
-                // send as the next turn.
-                let waiting = match &steer {
-                    Some(inbox) if max_agent_steps == 0 || step < max_agent_steps => inbox.take_or_close(),
-                    _ => Vec::new(),
-                };
-                if waiting.is_empty() {
-                    final_reply = answer;
+            match agent.step(step).await {
+                StepEnd::Next => step += 1,
+                // Already on screen: its `draft_token`s are the answer.
+                StepEnd::Answer(answer) => {
+                    // A message that waits keeps the turn going, but not past the
+                    // steps it has: one the loop does not take is the screen's to
+                    // send as the next turn.
+                    let waiting = match &steer {
+                        Some(inbox) if max_agent_steps == 0 || step < max_agent_steps => inbox.take_or_close(),
+                        _ => Vec::new(),
+                    };
+                    if waiting.is_empty() {
+                        final_reply = answer;
+                        break;
+                    }
+                    // The reply was not the answer: it joins the trace, and the
+                    // model reads the message after it.
+                    agent.take_back(step, &answer, None).await;
+                    for message in waiting {
+                        push_steer(&mut agent, message, step + 1).await;
+                    }
+                    step += 1;
+                }
+                StepEnd::Stopped(written) => {
+                    if let Some(written) = written {
+                        final_reply = written;
+                    }
+                    stopped = true;
                     break;
                 }
-                // The reply was not the answer: it joins the trace, and the
-                // model reads the message after it.
-                agent.take_back(step, &answer, None).await;
-                for message in waiting {
-                    push_steer(&mut agent, message, step + 1).await;
+                StepEnd::Failed(error) => {
+                    return failed_outcome(tx, agent, step, error, &followup, &user_message, added_from).await;
                 }
-                step += 1;
-            }
-            StepEnd::Stopped(written) => {
-                if let Some(written) = written {
-                    final_reply = written;
+                StepEnd::Pending { result, pending } => {
+                    return waiting_outcome(state, uid, models, conversation, tx, agent, result, pending, final_reply, &followup, &user_message, added_from).await;
                 }
-                stopped = true;
-                break;
-            }
-            StepEnd::Failed(error) => {
-                return failed_outcome(tx, agent, step, error, &followup, &user_message, added_from).await;
-            }
-            StepEnd::Pending { result, pending } => {
-                return waiting_outcome(state, uid, models, conversation, tx, agent, result, pending, final_reply, &followup, &user_message, added_from).await;
             }
         }
+        finished_outcome(tx, agent, stopped, max_agent_steps, step, final_reply, &followup, &user_message, added_from).await
     }
-    finished_outcome(tx, agent, stopped, max_agent_steps, step, final_reply, &followup, &user_message, added_from).await
+    .await;
+    outcome.compaction = compaction;
+    outcome
 }
 
 /// The turn's tools: the core with the rest named, the question to the user
@@ -301,25 +317,69 @@ async fn turn_tools(
     tools
 }
 
+/// What this turn sends no matter what: the history gets what the window has
+/// left after it.
+fn fixed_tokens(system_content: &str, tool_schema: &[Value], user_message: &str, followup: &Option<OperationFollowup>) -> usize {
+    estimate_tokens(system_content)
+        + estimate_tokens(&serde_json::to_string(&tool_schema).unwrap_or_default())
+        + estimate_tokens(user_message)
+        + followup.as_ref().map_or(0, |followup| estimate_tokens(&followup.text))
+}
+
+/// The turns before this one, the summary they are read with, and the summary
+/// made now if any (chat-context-compaction-2026-12-13.md): when they do not
+/// fit what the window leaves them, or some are held back past the caller's
+/// limit, the older part is summarized with the summary before, and the rest
+/// goes as it is. A summary that cannot be made leaves the turn as it was:
+/// the held back messages are not sent, and the rest is cut to the window.
+#[allow(clippy::too_many_arguments)]
+async fn compact_earlier(
+    state: &ChatContext,
+    models: &TurnModels,
+    language: Language,
+    tx: &mpsc::Sender<Value>,
+    earlier: Vec<Value>,
+    summary: Option<String>,
+    held_back: usize,
+    window: Option<u64>,
+    fixed_tokens: usize,
+) -> (Vec<Value>, Option<String>, Option<Compaction>) {
+    let summary_cost = summary.as_deref().map_or(0, |summary| message_cost(&summary_message(summary, language)));
+    let budget = history_budget(window, fixed_tokens + summary_cost);
+    let Some(summarized) = messages_to_summarize(&earlier, held_back, budget) else {
+        return (earlier, summary, None);
+    };
+    let _ = tx.send(LoopEvent::Status { stage: "compacting".to_string(), ahead: None, completed: None, total: None, detail: None, step: None }.into_value()).await;
+    match compaction::summarize(state, models, language, summary.as_deref(), &earlier[..summarized], window).await {
+        Ok(made) => {
+            tracing::info!(summarized, kept = earlier.len() - summarized, chars = made.chars().count(), "AI chat: the conversation's older part was summarized");
+            let kept = earlier[summarized..].to_vec();
+            (kept, Some(made.clone()), Some(Compaction { summary: made, summarized }))
+        }
+        Err(error) => {
+            tracing::warn!(%error, summarized, "AI chat: the conversation's older part could not be summarized; it is cut to the window instead");
+            let kept = earlier[held_back.min(earlier.len())..].to_vec();
+            (kept, summary, None)
+        }
+    }
+}
+
 /// The system message, the earlier turns the window has room for, and the
 /// answered card's exchange. How many messages of the earlier turns went in.
+#[allow(clippy::too_many_arguments)]
 fn push_system_and_history(
     messages: &mut Vec<Value>,
     system_content: String,
-    tool_schema: &[Value],
-    user_message: &str,
+    fixed_tokens: usize,
+    summary: Option<Value>,
     followup: &Option<OperationFollowup>,
     earlier: Option<Vec<Value>>,
     previous: Vec<Prior>,
     window: Option<u64>,
     conversation: Option<&TurnRecord>,
 ) -> usize {
-    // What this turn sends no matter what: the history gets what the window
-    // has left after it.
-    let fixed_tokens = estimate_tokens(&system_content)
-        + estimate_tokens(&serde_json::to_string(&tool_schema).unwrap_or_default())
-        + estimate_tokens(user_message)
-        + followup.as_ref().map_or(0, |followup| estimate_tokens(&followup.text));
+    // The summary goes whatever the window: the history gets what is left.
+    let fixed_tokens = fixed_tokens + summary.as_ref().map_or(0, message_cost);
     let session = conversation.map(|conversation| conversation.session_id.as_str());
     let history = match earlier {
         Some(earlier) => fit_messages(earlier, window, fixed_tokens, session),
@@ -330,6 +390,7 @@ fn push_system_and_history(
         "role": "system",
         "content": system_content,
     }));
+    messages.extend(summary);
     messages.extend(history);
     if let Some(followup) = followup.as_ref() {
         followup.splice_into(messages);
@@ -408,7 +469,7 @@ async fn failed_outcome(
     let message = format!("(エラー: {})", shown_error(&error));
     let _ = tx.send(LoopEvent::Token { content: message.clone() }.into_value()).await;
     let transcript_append = append_of(followup.as_ref(), user_message, &agent.messages[added_from..]);
-    TurnOutcome { end: TurnEnd::Failed, final_reply: message, thinking: agent.thinking, ctx: agent.ctx, transcript_append }
+    TurnOutcome { end: TurnEnd::Failed, final_reply: message, thinking: agent.thinking, ctx: agent.ctx, transcript_append, compaction: None }
 }
 
 /// A call made a card the policy does not run now: the card is registered
@@ -446,7 +507,7 @@ async fn waiting_outcome(
     // conversation holds the card the user has to click, and
     // the continuation appends to this row.
     let transcript_append = append_of(followup.as_ref(), user_message, &agent.messages[added_from..]);
-    TurnOutcome { end: TurnEnd::WaitingApproval, final_reply, thinking: agent.thinking, ctx: agent.ctx, transcript_append }
+    TurnOutcome { end: TurnEnd::WaitingApproval, final_reply, thinking: agent.thinking, ctx: agent.ctx, transcript_append, compaction: None }
 }
 
 /// The steps ended with an answer, a stop, or no steps left: what the turn
@@ -472,7 +533,7 @@ async fn finished_outcome(
         let _ = tx.send(LoopEvent::Token { content: final_reply.clone() }.into_value()).await;
     }
     ctx.final_answer = final_reply.clone();
-    TurnOutcome { end: if stopped { TurnEnd::Stopped } else { TurnEnd::Answered }, final_reply, thinking, ctx, transcript_append }
+    TurnOutcome { end: if stopped { TurnEnd::Stopped } else { TurnEnd::Answered }, final_reply, thinking, ctx, transcript_append, compaction: None }
 }
 
 /// A message the user sent while the turn answered, to the model before step
@@ -554,7 +615,7 @@ pub fn fit_previous(previous: Vec<Prior>, window: Option<u64>, fixed_tokens: usi
 }
 
 /// What a whole message costs the window: its text, and the calls it makes.
-fn message_cost(message: &Value) -> usize {
+pub(crate) fn message_cost(message: &Value) -> usize {
     let text = message.get("content").map(|content| content.as_str().map(str::to_string).unwrap_or_else(|| content.to_string())).unwrap_or_default();
     let calls = message.get("tool_calls").map(|calls| calls.to_string()).unwrap_or_default();
     estimate_tokens(&text) + estimate_tokens(&calls)
@@ -644,6 +705,8 @@ mod tests {
             followup: None,
             previous,
             window: None,
+            summary: None,
+            held_back: 0,
             instructions: None,
             memory: None,
             files_note: None,
@@ -794,6 +857,43 @@ mod tests {
         assert_eq!(chat.files.lists(), 0, "the loop lists no files itself");
         let sent = seen.lock().unwrap()[0]["messages"].to_string();
         assert!(sent.contains("chat:f1") && sent.contains("memo.txt"), "{sent}");
+    }
+
+    /// chat-context-compaction-2026-12-13.md: what the caller holds back past
+    /// its limit is summarized by the turn's model with the summary before, in a
+    /// request without tools; the turn then reads the new summary at the head of
+    /// the history and the rest as it was, and hands the summary back to be kept.
+    #[tokio::test]
+    async fn the_older_part_is_summarized_and_read_at_the_head() {
+        let (base, seen) = recording_model(vec![json!({"content": "- 表を作った (chat:file_9)"}), json!({"content": "はい"})]).await;
+        let chat = state_on(&base);
+        let state = &chat.context;
+        let models = TurnModels::resolve(state, Some("row")).unwrap();
+        let approval = ApprovalPolicy::default();
+        let (tx, mut rx) = mpsc::channel(256);
+        let mut given = input(&models, &approval, Vec::new(), "続き");
+        given.summary = Some("前の要約".to_string());
+        given.held_back = 2;
+        let earlier = vec![
+            json!({"role": "user", "content": "古い頼み"}),
+            json!({"role": "assistant", "content": "古い答え"}),
+            json!({"role": "user", "content": "新しい頼み"}),
+            json!({"role": "assistant", "content": "新しい答え"}),
+        ];
+
+        let outcome = run_turn_over(state, given, Some(earlier), &tx).await;
+
+        assert_eq!(outcome.compaction, Some(Compaction { summary: "- 表を作った (chat:file_9)".to_string(), summarized: 2 }));
+        assert!(events_of(&mut rx).await.iter().any(|event| event["type"] == "status" && event["stage"] == "compacting"));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2, "the summary, then the step");
+        let asked = seen[0]["messages"].to_string();
+        assert!(asked.contains("前の要約") && asked.contains("古い頼み") && !asked.contains("新しい頼み"), "{asked}");
+        assert!(seen[0].get("tools").is_none_or(Value::is_null), "the summary is asked without tools: {}", seen[0]);
+        let step = seen[1]["messages"].as_array().unwrap();
+        assert_eq!(roles(step), ["system", "user", "user", "assistant", "user"]);
+        assert!(step[1]["content"].as_str().unwrap().contains("chat:file_9"), "{}", step[1]);
+        assert!(!seen[1]["messages"].to_string().contains("古い頼み"), "what was summarized is not sent");
     }
 
     /// In full access the model is not offered `ask_user` and is told to decide

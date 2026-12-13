@@ -100,6 +100,11 @@ pub enum TurnEvent {
         generation: Option<GenerationSpeed>,
         /// The row that answered.
         row: String,
+        /// The summary the turn made of the conversation's older part, which
+        /// the caller keeps and sends back as `summary`
+        /// (chat-context-compaction-2026-12-13.md).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        compaction: Option<ai_harness::Compaction>,
     },
 }
 
@@ -220,6 +225,7 @@ mod tests {
             context_usage: None,
             generation: Some(GenerationSpeed { tokens: 80, ms: 1400 }),
             row: "local".into(),
+            compaction: None,
         }
         .into_value();
         assert_eq!(end["status"], "waiting_answer");

@@ -3,7 +3,9 @@
 /// This used to be a hard 8 on both sides of the wire, and the client chose
 /// which 8. The history now comes from the session's rows, and how much of
 /// it goes in is decided by what the window has left (`turn_loop::fit_previous`); this
-/// is only the ceiling (ai-chat-session-storage-remaining-2026-09-28.md).
+/// is only the ceiling (ai-chat-session-storage-remaining-2026-09-28.md). The rows
+/// past it, after the conversation's last summary, are summarized by the turn
+/// rather than dropped (`held_back`, chat-context-compaction-2026-12-13.md).
 pub(super) fn chat_history_messages() -> i64 {
     crate::common::env::env_usize("AI_CHAT_HISTORY_MESSAGES", 40) as i64
 }

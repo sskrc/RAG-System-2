@@ -61,6 +61,7 @@ pub mod args;
 pub mod ask_user;
 pub mod chat_lookup;
 pub mod code_sandbox;
+pub mod compaction;
 #[cfg(test)]
 mod code_sandbox_tests;
 pub mod design_page;
@@ -106,6 +107,7 @@ pub use approval::*;
 pub use args::*;
 pub use ask_user::*;
 pub use chat_lookup::*;
+pub use compaction::*;
 pub use design_page::*;
 pub use dispatch::*;
 pub use error_text::*;

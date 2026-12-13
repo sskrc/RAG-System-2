@@ -129,6 +129,41 @@ pub struct ShownMessage {
     pub row_id: Option<String>,
 }
 
+/// What the next turn is given of the conversation before it
+/// (`AiChatStore::prompt_history`, chat-context-compaction-2026-12-13.md).
+#[derive(Debug, Clone, Default)]
+pub struct PromptHistory {
+    /// The newest summary on the line of what came before `messages`.
+    pub summary: Option<String>,
+    /// The rows after the summary, the router's own form, oldest first.
+    pub messages: Vec<Value>,
+    /// Each row's `seq` and how many of `messages` it gave, in order.
+    pub rows: Vec<(i64, usize)>,
+    /// How many of the first `messages` are of rows past the limit.
+    pub held_back: usize,
+}
+
+impl PromptHistory {
+    /// The last row whose messages are all among the first `summarized`: what
+    /// a summary of them covers. None when not one row's are.
+    pub fn summarized_through(&self, summarized: usize) -> Option<i64> {
+        let mut given = 0usize;
+        let mut through = None;
+        for (seq, count) in &self.rows {
+            given += count;
+            if given > summarized {
+                break;
+            }
+            through = Some(*seq);
+        }
+        through
+    }
+}
+
+/// How many times the row limit `prompt_history` reads, so the rows past it
+/// can be summarized.
+const HELD_BACK_ROWS_FACTOR: i64 = 4;
+
 /// One entry of the prompt the next turn is built from.
 #[derive(Debug, Clone)]
 pub struct PromptEntry {

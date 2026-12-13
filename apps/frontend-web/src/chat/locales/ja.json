@@ -63,6 +63,7 @@
         "stageSlotWait": "順番待ち (前に {{ahead}} 件)",
         "stageModelLoading": "モデル読み込み中...",
         "stageStepRetry": "AI の応答が途切れました。やり直しています ({{n}}/{{total}})",
+        "stageCompacting": "会話が長くなったので、古い部分を要約しています...",
         "stageReconnecting": "接続が切れました。つなぎ直しています ({{n}}/{{total}})",
         "stageModelDownloading": "モデルをダウンロード中...",
         "stageTranscribing": "文字起こし中",

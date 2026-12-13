@@ -979,6 +979,19 @@ CREATE INDEX idx_ai_chat_messages_session ON ai_chat_messages(session_id, seq);
 -- The rows set aside under a version, which come back with it.
 CREATE INDEX idx_ai_chat_messages_stashed ON ai_chat_messages(session_id, stashed_in);
 
+-- A summary of the conversation's older part, which the model reads in place
+-- of it (chat-context-compaction-2026-12-13.md, Issue #42): made by the turn
+-- whose answer is `message_id` when the earlier turns did not fit the window,
+-- and covering the rows up to `through_seq`. The next turns read the newest
+-- summary on the line and the rows after it; a summary whose answer was set
+-- aside by an edit is off the line with it.
+CREATE TABLE ai_chat_compactions (
+    message_id  TEXT    PRIMARY KEY REFERENCES ai_chat_messages(id) ON DELETE CASCADE,
+    through_seq INTEGER NOT NULL,
+    summary     TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+
 -- What the user attached to a message. Metadata only: the bytes live under
 -- `<pool>/ai-chat-attachments/<session_id>/<id>`, like every other
 -- derivative, because this database is the whole VFS's metadata and a 12 MB

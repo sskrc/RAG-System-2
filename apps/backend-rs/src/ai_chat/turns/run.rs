@@ -343,6 +343,8 @@ impl Run {
             followup,
             previous: Vec::new(),
             window,
+            summary: body.summary.clone(),
+            held_back: body.held_back,
             instructions: body.instructions.clone(),
             memory: body.memory.clone(),
             files_note: files.earlier_note(),
@@ -386,6 +388,7 @@ impl Run {
             context_usage: outcome.ctx.context_usage.map(UsageReading::from),
             generation: outcome.ctx.generation,
             row: models.shown_row(),
+            compaction: outcome.compaction,
         }
         .into_value())
         .await;

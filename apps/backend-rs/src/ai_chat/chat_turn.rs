@@ -29,6 +29,7 @@ use super::runtime::SessionAlive;
 use super::*;
 use super::turns::engine::{ChatLine as UserLine, SteerTaken, TurnEvent, TurnStream};
 use ai_contract::call::ContextUsage;
+use crate::stores::ai_chat_store::PromptHistory;
 use std::sync::Mutex as StdMutex;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -830,16 +831,19 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         message = format!("{}\n\n{message}", notes.join("\n"));
     }
 
-    // What the model has of the conversation so far, as the chat server wrote it.
-    let messages = match session_id.as_deref() {
+    // What the model has of the conversation so far, as the chat server wrote it:
+    // the newest summary of its older part, and the turns after it
+    // (chat-context-compaction-2026-12-13.md).
+    let mut history = match session_id.as_deref() {
         // A new version of a message reads what came before the message it edits
         // (chat-message-edit-branch-2026-11-30.md).
-        Some(session) => state.app.ai_chat_store.transcript_for_prompt(session, request.edit_seq.unwrap_or(i64::MAX), chat_history_messages()).unwrap_or_else(|error| {
+        Some(session) => state.app.ai_chat_store.prompt_history(session, request.edit_seq.unwrap_or(i64::MAX), chat_history_messages()).unwrap_or_else(|error| {
             tracing::warn!(%error, "AI chat: reading the conversation failed");
-            Vec::new()
+            PromptHistory::default()
         }),
-        None => Vec::new(),
+        None => PromptHistory::default(),
     };
+    let messages = std::mem::take(&mut history.messages);
     let mut tools = FsHost::for_card(&state, uid).tools();
     // A schedule's run has no browser: its tools act on pages with the owner's logins, and what is
     // asked of them (a click, a navigation once something was read) has no one to answer it
@@ -884,6 +888,12 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         thinking_level: request.thinking_level,
     };
     let mut body = turn_body(&shape);
+    if let Some(summary) = history.summary.as_deref() {
+        body["summary"] = json!(summary);
+    }
+    if history.held_back > 0 {
+        body["held_back"] = json!(history.held_back);
+    }
 
     // The card the user approved is one this turn may be asked to run (when its
     // click did not run it already: `chat_cards::take_ran`).
@@ -954,7 +964,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         }
     }
     let turn = opening.opened.lock().ok().and_then(|slot| slot.clone());
-    finish(&state, &line, uid, &tx, &control, turn.as_ref(), read, &request).await;
+    finish(&state, &line, uid, &tx, &control, turn.as_ref(), read, &request, &history).await;
 }
 
 /// Whether a turn runs its cards without the user's click, and for which.
@@ -1059,7 +1069,8 @@ fn failed_run_note(state: &ServerChat, uid: u32, request: &ChatRequest) -> Optio
 
 /// The turn is over: what the chat server said at its end is written into the
 /// conversation, and the screen is told it is closed.
-async fn finish(state: &ServerChat, line: &UserLine, uid: u32, tx: &mpsc::Sender<Value>, control: &Control, turn: Option<&OpenTurn>, read: Read, request: &ChatRequest) {
+#[allow(clippy::too_many_arguments)]
+async fn finish(state: &ServerChat, line: &UserLine, uid: u32, tx: &mpsc::Sender<Value>, control: &Control, turn: Option<&OpenTurn>, read: Read, request: &ChatRequest, history: &PromptHistory) {
     let Some(end) = read.end else {
         // The stream ended and the chat server has nothing more to say of it.
         // What streamed is the answer, as far as it went; a turn that was not
@@ -1106,6 +1117,18 @@ async fn finish(state: &ServerChat, line: &UserLine, uid: u32, tx: &mpsc::Sender
         }
     }
 
+    // The summary the turn made of the conversation's older part is shown with
+    // the turn, and kept for the next (chat-context-compaction-2026-12-13.md).
+    let compaction: Option<ai_harness::Compaction> = end.get("compaction").and_then(|compaction| serde_json::from_value(compaction.clone()).ok());
+    if let Some(compaction) = compaction.as_ref() {
+        let shown = json!({
+            "type": "tool_result", "tool": "compact_history", "label": "会話の要約", "call_id": format!("compact-{}", read.turn_id), "step": 0,
+            "content": compaction.summary, "summary": "文脈の窓に収めるため、会話の古い部分を要約しました",
+        });
+        ledger.trace.push(shown.clone());
+        let _ = tx.send(shown).await;
+    }
+
     if status == "failed" {
         let _ = tx.send(LoopEvent::Done.into_value()).await;
     } else {
@@ -1118,6 +1141,16 @@ async fn finish(state: &ServerChat, line: &UserLine, uid: u32, tx: &mpsc::Sender
     let transcript = list("transcript_append");
     if let Err(error) = state.app.ai_chat_store.append_transcript(&turn.record.assistant_message_id, &transcript) {
         tracing::warn!(%error, "AI chat: keeping what the turn added to the conversation failed");
+    }
+    if let Some(compaction) = compaction {
+        match history.summarized_through(compaction.summarized) {
+            Some(through) => {
+                if let Err(error) = state.app.ai_chat_store.save_compaction(&turn.record.assistant_message_id, through, &compaction.summary) {
+                    tracing::warn!(%error, "AI chat: keeping the summary of the conversation failed");
+                }
+            }
+            None => tracing::debug!(summarized = compaction.summarized, "AI chat: the summary covers no whole turn; it is not kept"),
+        }
     }
     let read_something = !request.attachments.is_empty() || transcript.iter().any(|message| message.get("role").and_then(Value::as_str) == Some("tool"));
     let ctx = TurnResult {
