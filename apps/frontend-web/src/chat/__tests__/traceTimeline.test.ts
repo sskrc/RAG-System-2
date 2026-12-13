@@ -84,6 +84,15 @@ describe('folding runs of plain lines', () => {
         expect(kinds(entries)).toEqual(['run(5)', 'call:8']);
     });
 
+    // chat-context-compaction-2026-12-13.md: the summary of the conversation's older
+    // part stands on its own line, under the label the server gave it.
+    it('never folds the line of the summary the turn made, and names it as the server did', () => {
+        const summary: ToolTraceItem = { type: 'tool_result', tool: 'compact_history', label: '会話の要約', call_id: 'compact-t1', step: 0, content: '- 表を作った' };
+        const entries = foldRuns(callEntries([summary, ...plainRun]), false);
+        expect(kinds(entries)[0]).toBe('call:0');
+        expect(toolLabel('compact_history', {}, 'ja', (key) => key)).toBeNull();
+    });
+
     it('does not fold fewer than two calls, or fewer than three lines', () => {
         expect(kinds(foldRuns(callEntries([thinking('一'), thinking('二'), thinking('三')]), false))).toEqual(['item:0', 'item:1', 'item:2']);
         expect(kinds(foldRuns(callEntries([thinking('一'), result('list_files', 'c1'), thinking('二')]), false))).toEqual(['item:0', 'call:1', 'item:2']);

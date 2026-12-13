@@ -327,7 +327,12 @@ impl Run {
         };
         let text = with_notes(&body.input.notes, text);
         let earlier = super::request::earlier(&body);
-        let has_read = !given.is_empty() || earlier.iter().any(|message| message.get("role").and_then(Value::as_str) == Some("tool")) || followup.as_ref().is_some_and(|followup| followup.reads);
+        // A summary of the turns before carries what their tools read (SC-51,
+        // chat-context-compaction-2026-12-13.md).
+        let has_read = !given.is_empty()
+            || body.summary.is_some()
+            || earlier.iter().any(|message| message.get("role").and_then(Value::as_str) == Some("tool"))
+            || followup.as_ref().is_some_and(|followup| followup.reads);
         let window = models.window(&ctx).await;
         let input = TurnInput {
             uid,

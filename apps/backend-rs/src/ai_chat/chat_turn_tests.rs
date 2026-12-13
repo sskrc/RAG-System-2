@@ -764,3 +764,35 @@ fn a_conversations_places_ride_an_asking_turn() {
     });
     assert_eq!((body["approval_mode"].as_str(), body["writable_places"].clone()), (Some("ask"), json!(["/notes"])));
 }
+
+/// chat-context-compaction-2026-12-13.md: the summary a turn made is kept for
+/// the rows it covers, said on the screen as it is made and in the trace when
+/// it is done, and the next turn is sent it with the turns after it alone.
+#[tokio::test]
+async fn a_summary_the_engine_made_is_kept_and_sent_with_the_turns_after_it() {
+    let (line, state, session) = fresh().await;
+    let first = json!([{"role": "user", "content": "表を作って"}, {"role": "assistant", "content": "作りました"}]);
+    let second = json!([{"role": "user", "content": "続けて"}, {"role": "assistant", "content": "続けました"}]);
+    line.plan(vec![started(), ended("done", "作りました", first)]);
+    run_turn(&state, request(&session, "表を作って")).await;
+    let mut end = ended("done", "続けました", second.clone());
+    if let Step::Say(event) = &mut end {
+        event["compaction"] = json!({"summary": "- 表を作った", "summarized": 2});
+    }
+    line.plan(vec![started(), event("status", json!({"stage": "compacting"})), end]);
+    let events = run_turn(&state, request(&session, "続けて")).await;
+
+    assert!(events.iter().any(|event| event["type"] == "status" && event["stage"] == "compacting"), "{events:?}");
+    let shown = events.iter().find(|event| event["tool"] == "compact_history").expect("the summary in the trace");
+    assert_eq!(shown["content"], "- 表を作った");
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    assert!(rows[3].tool_trace.as_ref().unwrap().to_string().contains("compact_history"), "kept with the answer");
+
+    line.plan(vec![started(), ended("done", "はい", json!([]))]);
+    run_turn(&state, request(&session, "次")).await;
+    let asked = line.started();
+    let body = &asked[2].1;
+    assert_eq!(body["summary"], "- 表を作った", "{body}");
+    assert_eq!(body["messages"], second, "only the turn after what the summary covers");
+    assert!(body.get("held_back").is_none());
+}

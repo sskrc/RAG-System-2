@@ -8,6 +8,16 @@ import type { ApprovalCard, HostToolCall, HostToolOutcome, HostToolSpec } from '
 
 // ---- What the loop makes (the screen of an app that runs the loop itself reads these as they are).
 
+/**
+ * A summary the turn made: the caller keeps it and sends it back as the
+ * turn body's `summary`, with the messages after the first `summarized`.
+ */
+export type Compaction = { summary: string, 
+/**
+ * How many of the turn's earlier messages it covers, from the first.
+ */
+summarized: number, };
+
 export type LeaseClass = "interactive" | "user_job" | "batch";
 
 export type ToolEventKind = "tool_result" | "tool_error";
@@ -233,7 +243,13 @@ generation: GenerationSpeed | null,
 /**
  * The row that answered.
  */
-row: string, };
+row: string, 
+/**
+ * The summary the turn made of the conversation's older part, which
+ * the caller keeps and sends back as `summary`
+ * (chat-context-compaction-2026-12-13.md).
+ */
+compaction?: Compaction, };
 
 export type ToolEndKind = "tool_end";
 

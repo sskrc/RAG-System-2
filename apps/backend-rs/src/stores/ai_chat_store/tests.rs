@@ -801,8 +801,10 @@ fn a_summary_on_the_line_stands_for_the_rows_it_covers() {
     assert_eq!(history.summary, None);
     assert_eq!(history.messages.len(), 4, "{:?}", history.messages);
 
-    // Past a limit of 2 rows (a2 and the new q3b), q1, a1 and q2 are held back.
-    let history = store.prompt_history(&session, i64::MAX, 2).unwrap();
+    // Within a limit of 5 rows nothing is held back; past a limit of 4, all but
+    // the newest 2 rows (a2 and the new q3b): q1, a1 and q2, whose messages are a1's.
+    assert_eq!(store.prompt_history(&session, i64::MAX, 5).unwrap().held_back, 0);
+    let history = store.prompt_history(&session, i64::MAX, 4).unwrap();
     assert_eq!(history.messages.len(), 4);
     assert_eq!(history.held_back, 2);
     assert_eq!(history.summarized_through(2), Some(second_at), "a summary of a1's messages covers up to q2, whose messages are a2's");

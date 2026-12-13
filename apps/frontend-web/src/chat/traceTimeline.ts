@@ -130,6 +130,10 @@ export const isPlainLine = (entry: TimelineEntry, tools: ChatTools = {}, drawn: 
     // why one did not come, which the tool had said was on the screen
     // (chat-large-tool-files-2026-11-25.md).
     if (trace.tool === 'files') return false;
+    // The summary the turn made of the conversation's older part
+    // (`compact_history`, chat-context-compaction-2026-12-13.md): the model
+    // reads it from now on in place of what it covers, so it stays in sight.
+    if (trace.tool === 'compact_history') return false;
     const operation = operationStatus(trace);
     const jobs = drawn.jobs !== false && Boolean(trace.jobs?.length);
     return !(trace.figures?.length || jobs || trace.simulation || browserScreenOfTrace(trace)?.screenshot_id

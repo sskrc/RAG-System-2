@@ -186,9 +186,10 @@ impl AiChatStore {
     /// covers, the router's own form, oldest first. A turn the router wrote
     /// down (`transcript`) is given as it came, with the calls and the
     /// thinking's signatures; a turn with none (its stream was lost) is the
-    /// user's message and the answer as text. Of more than `limit` rows, the
-    /// older ones' messages come first and are counted in `held_back`: the
-    /// turn summarizes them rather than sending them.
+    /// user's message and the answer as text. Past `limit` rows, all but the
+    /// newest half of `limit` are held back (`held_back` counts their
+    /// messages, which come first): the turn summarizes them rather than send
+    /// them, and the turns after it have room before the next summary.
     pub fn prompt_history(&self, session_id: &str, before_seq: i64, limit: i64) -> StoreResult<PromptHistory> {
         if limit <= 0 {
             return Ok(PromptHistory::default());
@@ -227,7 +228,8 @@ impl AiChatStore {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.reverse();
-        let held_rows = rows.len().saturating_sub(usize::try_from(limit).unwrap_or(usize::MAX));
+        let limit_rows = usize::try_from(limit).unwrap_or(usize::MAX);
+        let held_rows = if rows.len() > limit_rows { rows.len() - (limit_rows / 2).max(1) } else { 0 };
         let mut history = PromptHistory { summary: summary.map(|(_, text)| text), ..PromptHistory::default() };
         let mut asked: Option<String> = None;
         for (at, (seq, role, content, transcript)) in rows.into_iter().enumerate() {
