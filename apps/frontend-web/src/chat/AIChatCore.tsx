@@ -160,7 +160,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const [workspaceOpen, setWorkspaceOpen] = useState(false);
     const [workspaceDismissed, setWorkspaceDismissed] = useState(false);
     // The conversation list's column beside an open work area: out by default, as without one (the user's ask of
-    // 2026-12-15, chat-list-beside-workspace-default-2026-12-15.md); the header's toggle puts it away for the room,
+    // 2026-12-15, design-script-errors-in-toolbar-2026-12-15.md); the header's toggle puts it away for the room,
     // and that is kept for the next time the area opens (chat-sidebar-with-workspace-2026-12-11.md).
     const [listBesideWorkspace, setListBesideWorkspace] = useState(true);
     const pageCount = useMemo(() => (Workspace ? simulationPagesOf(thread.messages).length : 0), [Workspace, thread.messages]);

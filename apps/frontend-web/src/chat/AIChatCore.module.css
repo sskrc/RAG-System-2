@@ -58,7 +58,7 @@
    the left and the area takes the rest. The list's column stays beside them
    unless the header's toggle puts it away for the room; it is no longer a
    drawer at every width (chat-sidebar-with-workspace-2026-12-11.md,
-   chat-list-beside-workspace-default-2026-12-15.md). On a
+   design-script-errors-in-toolbar-2026-12-15.md). On a
    narrow screen the area sits above the conversation. */
 .withWorkspace {
   gap: var(--chat-x-space-4);
