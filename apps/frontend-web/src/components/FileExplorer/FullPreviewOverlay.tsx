@@ -38,7 +38,6 @@ import { useInlineMediaPage } from './Preview/useInlineMediaPage';
 import { useSwipeNavigation } from './Preview/useSwipeNavigation';
 import { planPreviewBody, type PreviewBodyPlan } from './Preview/planPreviewBody';
 import PreviewHeader from './Preview/PreviewHeader';
-import RemoveBackgroundAction from './Preview/RemoveBackgroundAction';
 import PreviewNavButton from './Preview/PreviewNavButton';
 import PreviewRotateControls from './Preview/PreviewRotateControls';
 import PreviewAiChatPanel from './Preview/PreviewAiChatPanel';
@@ -687,9 +686,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             info={hasInlineMediaPage ? { showing: mediaPage.section, onToggle: mediaPage.toggle } : null}
                             download={canDownloadContent ? { url: resolveUrl('content'), prominent: isShareMode } : null}
                             onClose={hideCloseButton ? null : handleClose}
-                            actions={!isShareMode && !detachedKey && lookupPhotoFileUuid
-                                ? <RemoveBackgroundAction fileUuid={lookupPhotoFileUuid} filename={actualFilename} />
-                                : null}
                         />
                         {/* What the body is, for the page the chat draws a file in
                             (`pages/FileView.tsx`): the server waits for it to be drawn. */}

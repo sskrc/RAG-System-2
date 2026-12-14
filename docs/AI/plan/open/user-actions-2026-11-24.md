@@ -70,6 +70,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U61 | 採譜の JSON・MIDI (`music-chat-transcribe-formats-2026-12-14.md`、AI-Router v0.15.0・sskrc/ai-router#27): dev のチャットで曲の音声を渡し「MIDI でも採譜して」と頼み、`transcribe_music` が `format` (`midi`・`all`) で呼ばれ、`score-1.mid`・`score-1.json` が会話のファイルになり、`.mid` がファイルの画面 (MIDI のプレーヤー) で鳴ることを見る。AI-Router を通した採譜は dev の YuE2-V100 で `all`・`json`・`midi` とも通してある (向こうの `music-gen-transcribe-formats-2026-12-14.md`) |  |  |
 | U62 | 楽譜の「再生」でコード記号が鳴る (`score-daw-chord-symbols-2026-12-14.md`): dev のファイルの画面で、コード記号のある `.abc` (YuE2 の曲・採譜の `score-1.abc`) を開き「再生」タブで鳴らし、旋律の下にピアノの和音とベースが鳴ること・`Chords` の列をミュートすると消えること・音の高さが記号に合うことを耳で見る |  |  |
 | U63 | チャットの MIDI の添付 (`chat-midi-not-a-recording-2026-12-14.md`): dev のチャットで採譜の `score-1.mid` (または付けた `.mid`) が音声のプレーヤーでなくファイルのカードで出て、開くとファイルの画面の MIDI のプレーヤーで鳴ることを見る |  |  |
+| U64 | 全画面プレビューの「背景を削除」の廃止 (`preview-remove-background-button-dropped-2026-12-15.md`): dev のエクスプローラーで写真を全画面で開き、上部のメニューに消しゴムのボタンが無いこと・詳細の横の面の「背景を削除」は残っていることを見る |  |  |
 
 ## GitHub と秘密
 
