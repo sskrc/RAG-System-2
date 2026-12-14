@@ -69,6 +69,20 @@ describe('MessageAttachments', () => {
         expect(onOpen).toHaveBeenLastCalledWith(score, [picture, score]);
     });
 
+    it("shows a MIDI file as a file the app's viewer opens, not as a recording (chat-midi-not-a-recording-2026-12-14.md)", () => {
+        const onOpen = vi.fn();
+        // As the server gives a transcription's MIDI back: a document of an audio/* type.
+        const midi: ChatAttachment = { ...score, id: 'm-1', name: 'score-1.mid', mime: 'audio/midi', previewUrl: '/api/app/chat/attachments/m-1' };
+        const wav: ChatAttachment = { ...score, id: 'w-1', name: 'music-1.wav', mime: 'audio/wav', previewUrl: '/api/app/chat/attachments/w-1' };
+        show(<MessageAttachments items={[midi, wav]} onOpenAttachment={onOpen} />, fakeChatHost({ AttachmentPreview: () => null }));
+        expect(container.querySelectorAll('audio')).toHaveLength(1);
+        expect(container.querySelector('audio')?.getAttribute('src')).toBe(wav.previewUrl);
+        const opens = Array.from(container.querySelectorAll('button')).filter((button) => button.title === 'chat.attachments.openTitle' || button.title.includes('score-1.mid'));
+        expect(opens.length).toBeGreaterThan(0);
+        act(() => opens[0].click());
+        expect(onOpen.mock.calls[0][0]).toBe(midi);
+    });
+
     it('offers nothing where no viewer is wired', () => {
         show(<MessageAttachments items={[score]} />);
         expect(scoreButtons()).toHaveLength(0);

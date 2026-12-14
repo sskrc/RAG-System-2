@@ -84,9 +84,21 @@ export const MAX_TOTAL_BINARY_ATTACHMENT_BYTES = 24 * 1024 * 1024;
  */
 export const MAX_UPLOAD_ATTACHMENT_BYTES = 5 * 1024 * 1024 * 1024;
 
+const MIDI_MIMES = new Set(['audio/midi', 'audio/x-midi', 'audio/mid']);
+const MIDI_EXTENSIONS = new Set(['mid', 'midi']);
+
+/**
+ * Whether a file is MIDI: `audio/*` by its type, but notes, not a sound. A browser's `<audio>`
+ * does not play it, so it is a file the app's viewer opens (its MIDI player), not a recording
+ * (chat-midi-not-a-recording-2026-12-14.md).
+ */
+export const isMidiAttachment = (mime: string, name: string) =>
+    MIDI_MIMES.has((mime || '').toLowerCase().split(';')[0].trim()) || MIDI_EXTENSIONS.has(fileExtension(name || ''));
+
 /** `audio` / `video` for a file the upload endpoint should take, else `null`. */
 export const mediaKindForFile = (mime: string, ext: string): 'audio' | 'video' | null => {
     const lower = mime.toLowerCase();
+    if (MIDI_EXTENSIONS.has(ext) || isMidiAttachment(mime, '')) return null;
     if (lower.startsWith('video/')) return 'video';
     if (lower.startsWith('audio/')) return 'audio';
     if (VIDEO_ATTACHMENT_EXTENSIONS.has(ext)) return 'video';
@@ -104,6 +116,7 @@ export const mediaKindOfAttachment = (
 ): 'audio' | 'video' | null => {
     if (attachment.kind === 'audio' || attachment.kind === 'video') return attachment.kind;
     if (attachment.kind !== 'document') return null;
+    if (isMidiAttachment(attachment.mime, attachment.name)) return null;
     const lower = (attachment.mime || '').toLowerCase();
     if (lower.startsWith('video/')) return 'video';
     if (lower.startsWith('audio/')) return 'audio';
