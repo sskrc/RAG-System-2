@@ -20,6 +20,10 @@ import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
 import { useHistoryPop } from '../../router';
 import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
+import PhotoTileMenu, { type PhotoTileMenuTarget } from './PhotoTileMenu';
+import { downloadPhoto } from './photoShared';
+import { navigate } from '../../router';
+import { explorerLink } from '../FileExplorer/utils/explorerUrl';
 import AlbumShareModal from './AlbumShareModal';
 import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 import { isImeComposing } from '../../utils/ime';
@@ -281,6 +285,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   const [shareOpen, setShareOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [tileMenu, setTileMenu] = useState<PhotoTileMenuTarget | null>(null);
   const selectionContainerRef = useRef<HTMLDivElement | null>(null);
   const albumSelection = usePhotoMultiSelect({
     enabled: activeAlbumId != null,
@@ -417,12 +422,13 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     }
   };
 
-  const removeSelected = async () => {
-    if (!album || selectedIds.size === 0) return;
+  // The picked photos, or the ones a right-click names (photo-context-menu-2026-12-15.md).
+  const removeAssets = async (ids: ReadonlySet<number>) => {
+    if (!album || ids.size === 0) return;
     setSaving(true);
     setError(null);
     try {
-      const removedIds = new Set(selectedIds);
+      const removedIds = new Set(ids);
       const { data } = await apiClient.delete<{ album: PhotoAlbum; changed_count: number }>(
         apiUrl(routes.photoAlbumItems, { id: album.id }),
         { data: { asset_ids: Array.from(removedIds) } },
@@ -443,9 +449,10 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     }
   };
 
-  const setCover = async () => {
-    if (!album || selectedIds.size !== 1) return;
-    const assetId = Array.from(selectedIds)[0];
+  const removeSelected = () => removeAssets(selectedIds);
+
+  const setCover = async (assetId: number | undefined = selectedIds.size === 1 ? Array.from(selectedIds)[0] : undefined) => {
+    if (!album || assetId === undefined) return;
     setSaving(true);
     setError(null);
     try {
@@ -536,6 +543,10 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                       asset.id,
                       () => onOpenAsset(asset, assets),
                     )}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      setTileMenu({ x: event.clientX, y: event.clientY, asset });
+                    }}
                     aria-pressed={selectionMode ? selected : undefined}
                     title={asset.filename}
                     className={`${styles.photoTile} ${selected ? styles.photoTileSelected : styles.photoTileUnselected}`}
@@ -570,6 +581,26 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                 {albumQuery.loadingMore && <Loader2 size={16} className="animate-spin" />}
                 {t('photos.albums.loadMore')}
               </button>
+            )}
+            {tileMenu && (
+              <PhotoTileMenu
+                target={tileMenu}
+                onClose={() => setTileMenu(null)}
+                actions={{
+                  open: (asset) => onOpenAsset(asset, assets),
+                  toggleSelected: (asset) => albumSelection.activateAsset(
+                    { shiftKey: false, ctrlKey: true, metaKey: false, preventDefault: () => undefined, stopPropagation: () => undefined },
+                    asset.id,
+                    () => undefined,
+                  ),
+                  isSelected: (asset) => selectedIds.has(asset.id),
+                  setAlbumCover: (asset) => { void setCover(asset.id); },
+                  // The picked ones when the photo is one of them, as the toolbar's button does.
+                  removeFromAlbum: (asset) => { void removeAssets(selectedIds.has(asset.id) ? selectedIds : new Set([asset.id])); },
+                  showInExplorer: (asset) => navigate(explorerLink({ file: asset.file_uuid })),
+                  download: downloadPhoto,
+                }}
+              />
             )}
             <PhotoSelectionToolbar
               open={selectionMode}

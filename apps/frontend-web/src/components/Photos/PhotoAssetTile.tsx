@@ -30,6 +30,10 @@ const PhotoAssetTile: React.FC<PhotoAssetTileProps> = ({ asset, items, showMatch
       data-file-id={asset.id}
       data-file-check={grid.selectionMode ? 'true' : undefined}
       onClick={(event) => grid.activate(event, asset, items, matchMs)}
+      onContextMenu={grid.openMenu ? (event) => {
+        event.preventDefault();
+        grid.openMenu?.(event, asset, items, matchMs);
+      } : undefined}
       role="button"
       tabIndex={0}
       aria-pressed={grid.selectionMode ? selected : undefined}

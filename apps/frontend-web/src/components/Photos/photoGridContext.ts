@@ -18,6 +18,8 @@ export interface PhotoGridContextValue {
    * the search found opens at `startMs`, where it matched.
    */
   activate: (event: PhotoSelectionActivationEvent, asset: PhotoAsset, items: PhotoAsset[], startMs?: number | null) => void;
+  /** A right-click on a tile: the photo's menu (photo-context-menu-2026-12-15.md). */
+  openMenu?: (event: React.MouseEvent, asset: PhotoAsset, items: PhotoAsset[], startMs?: number | null) => void;
   /** Off when the server does not make previews: a `pending` asset then stays so for good. */
   derivativeGenerationEnabled: boolean;
   regeneratingIds: ReadonlySet<number>;

@@ -152,6 +152,8 @@ const PlacesView: React.FC<{
     asset: PhotoAsset,
     items: PhotoAsset[],
   ) => void;
+  /** A right-click on a photo: its menu (photo-context-menu-2026-12-15.md). */
+  onAssetMenu?: (event: React.MouseEvent, asset: PhotoAsset, items: PhotoAsset[]) => void;
 }> = ({
   shareToken,
   gridColumns,
@@ -161,6 +163,7 @@ const PlacesView: React.FC<{
   selectedAssetIds = new Set<number>(),
   onToggleAssetSelection,
   onActivateAsset,
+  onAssetMenu,
 }) => {
   const { t } = useTranslation();
   const initialHistoryEntry = getPlacesUiHistoryEntry();
@@ -456,6 +459,10 @@ const PlacesView: React.FC<{
       data-file-id={asset.id}
       data-file-check={selectionMode ? 'true' : undefined}
       onClick={(event) => activate(event)}
+      onContextMenu={onAssetMenu ? (event) => {
+        event.preventDefault();
+        onAssetMenu(event, asset, items);
+      } : undefined}
       role="button"
       tabIndex={0}
       aria-pressed={selectionMode ? selected : undefined}

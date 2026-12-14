@@ -67,3 +67,14 @@ export const photoListPage = <T,>(data: unknown, key: 'clusters' | 'groups'): Ph
     hasMore: body.has_more === true,
   };
 };
+
+/** A photo's file, saved by the browser under its name. */
+export const downloadPhoto = (asset: Pick<PhotoAsset, 'content_url' | 'filename'>) => {
+  const link = document.createElement('a');
+  link.href = asset.content_url;
+  link.download = asset.filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+};

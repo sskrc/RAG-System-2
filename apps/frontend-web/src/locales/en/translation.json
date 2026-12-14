@@ -6916,6 +6916,14 @@
         }
     },
     "photos": {
+        "menu": {
+            "label": "Menu for {{name}}",
+            "open": "Open",
+            "select": "Select",
+            "unselect": "Deselect",
+            "showInExplorer": "Show in Explorer",
+            "regeneratePreview": "Regenerate preview"
+        },
         "summary": "{{assetCount}} media · {{peopleCount}} people · {{groupCount}} similar groups",
         "summaryWithoutSimilar": "{{assetCount}} media · {{peopleCount}} people",
         "searchPlaceholder": "Search photos by content, people, places or text in the image",

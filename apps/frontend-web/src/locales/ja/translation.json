@@ -6916,6 +6916,14 @@
         }
     },
     "photos": {
+        "menu": {
+            "label": "{{name}} のメニュー",
+            "open": "開く",
+            "select": "選択",
+            "unselect": "選択を外す",
+            "showInExplorer": "エクスプローラーで表示",
+            "regeneratePreview": "プレビューを作り直す"
+        },
         "summary": "メディア {{assetCount}} 件 · 人物 {{peopleCount}} 人 · 類似グループ {{groupCount}} 件",
         "summaryWithoutSimilar": "メディア {{assetCount}} 件 · 人物 {{peopleCount}} 人",
         "searchPlaceholder": "写真を検索 (内容・人物・場所・画像内の文字)",

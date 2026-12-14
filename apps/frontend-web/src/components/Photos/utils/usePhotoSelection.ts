@@ -37,11 +37,19 @@ export const usePhotoSelection = ({ enabled, scrollRef, scopeKey }: UsePhotoSele
     setSelectedIds,
   });
 
+  /** Pick one photo, or put it back, as a Ctrl+click does (the right-click menu's row). */
+  const toggle = (assetId: number) => activateAsset(
+    { shiftKey: false, ctrlKey: true, metaKey: false, preventDefault: () => undefined, stopPropagation: () => undefined },
+    assetId,
+    () => undefined,
+  );
+
   return {
     enabled,
     mode,
     selectedIds,
     activateAsset,
+    toggle,
     clearSelection,
     pickerOpen,
     setPickerOpen,

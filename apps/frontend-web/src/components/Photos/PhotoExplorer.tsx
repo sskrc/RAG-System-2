@@ -20,6 +20,11 @@ import PersonDetailView from './PersonDetailView';
 import PhotoGalleryView from './PhotoGalleryView';
 import PhotoNavigationHeader from './PhotoNavigationHeader';
 import PhotoLightbox from './PhotoLightbox';
+import PhotoTileMenu, { type PhotoTileMenuActions, type PhotoTileMenuTarget } from './PhotoTileMenu';
+import { downloadPhoto } from './photoShared';
+import { AlbumPickerModal } from './AlbumsView';
+import { navigate } from '../../router';
+import { explorerLink } from '../FileExplorer/utils/explorerUrl';
 import { buildGalleryColumns } from './photoGallery';
 import { subjectTarget, type PhotoSubject, type PhotoTab } from './photoRoute';
 import { clusterAsPhotoPerson, personFaceIdLookup, type PhotoPerson } from './photoTypes';
@@ -224,14 +229,42 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
     items: PhotoAsset[],
     startMs: number | null = null,
   ) => selection.activateAsset(event, asset.id, () => lightbox.open(asset, items, startMs)));
+  // A photo's right-click menu (photo-context-menu-2026-12-15.md): the photo, the list it was in, and the
+  // photos its album row adds (the picked ones when it is one of them).
+  const [tileMenu, setTileMenu] = useState<(PhotoTileMenuTarget & { items: PhotoAsset[]; startMs: number | null }) | null>(null);
+  const [menuAlbumIds, setMenuAlbumIds] = useState<number[] | null>(null);
+  const openTileMenu = useEventCallback((event: React.MouseEvent, asset: PhotoAsset, items: PhotoAsset[], startMs: number | null = null) => {
+    event.preventDefault();
+    setTileMenu({ x: event.clientX, y: event.clientY, asset, items, startMs });
+  });
+  const closeTileMenu = useCallback(() => setTileMenu(null), []);
+  const tileMenuActions: PhotoTileMenuActions = {
+    open: (asset) => lightbox.open(asset, tileMenu?.items ?? [asset], tileMenu?.startMs ?? null),
+    download: downloadPhoto,
+    ...(selection.enabled ? {
+      toggleSelected: (asset: PhotoAsset) => selection.toggle(asset.id),
+      isSelected: (asset: PhotoAsset) => selection.selectedIds.has(asset.id),
+      selectedCount: selection.selectedIds.size,
+      addToAlbum: (asset: PhotoAsset) => setMenuAlbumIds(
+        selection.selectedIds.has(asset.id) ? Array.from(selection.selectedIds) : [asset.id],
+      ),
+    } : {}),
+    ...(isSharedGallery ? {} : {
+      showInExplorer: (asset: PhotoAsset) => navigate(explorerLink({ file: asset.file_uuid })),
+    }),
+    ...(previewRegeneration.regenerate && photoDerivativeGenerationEnabled ? {
+      regeneratePreview: (asset: PhotoAsset) => { void previewRegeneration.regenerate?.(asset); },
+    } : {}),
+  };
   const photoGrid = useMemo<PhotoGridContextValue>(() => ({
     selectionMode: selection.mode,
     selectedIds: selection.selectedIds,
     activate: activateTile,
+    openMenu: openTileMenu,
     derivativeGenerationEnabled: photoDerivativeGenerationEnabled,
     regeneratingIds: previewRegeneration.regeneratingIds,
     regenerate: previewRegeneration.regenerate,
-  }), [activateTile, photoDerivativeGenerationEnabled, previewRegeneration.regenerate, previewRegeneration.regeneratingIds, selection.mode, selection.selectedIds]);
+  }), [activateTile, openTileMenu, photoDerivativeGenerationEnabled, previewRegeneration.regenerate, previewRegeneration.regeneratingIds, selection.mode, selection.selectedIds]);
 
   const header = (
     <PhotoNavigationHeader
@@ -350,6 +383,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
                   asset.id,
                   () => openFullPreview(asset, items),
                 )}
+                onAssetMenu={openTileMenu}
               />
             )}
           </main>
@@ -375,6 +409,17 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
             shareToken={shareToken}
             onFaceSelect={openPhotoSubjectFromPreview}
             onFacesChanged={loadPeopleAndClusters}
+          />
+          {tileMenu && <PhotoTileMenu target={tileMenu} actions={tileMenuActions} onClose={closeTileMenu} />}
+          <AlbumPickerModal
+            open={menuAlbumIds !== null}
+            assetIds={menuAlbumIds ?? []}
+            onClose={() => setMenuAlbumIds(null)}
+            onAdded={(album) => {
+              setMenuAlbumIds(null);
+              selection.clearSelection();
+              route.openAlbum(album.id);
+            }}
           />
         </div>
       </PhotoGridContext.Provider>
