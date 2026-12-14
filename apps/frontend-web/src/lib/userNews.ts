@@ -1,5 +1,6 @@
 import { apiUrl, routes } from './api';
 import { reconnectDelayMs } from '../hooks/useReconnectingEventSource';
+import { releaseWhileHidden } from './releaseWhileHidden';
 
 /**
  * `GET /api/fs/user/events` (the server's `user_events.rs`): what changed of the user's own, for the screens
@@ -10,6 +11,10 @@ import { reconnectDelayMs } from '../hooks/useReconnectingEventSource';
  * A dropped connection comes back after a wait that doubles (as `useReconnectingEventSource`'s); what was said
  * while it was down is lost, so the listeners are told to read everything again (`onResync`) when it is back,
  * and when the server says a reader fell behind (`{"type":"resync"}`).
+ *
+ * Every page listens (the transfers panel follows the jobs begun on other screens), so a page that stays
+ * hidden lets the connection go and opens it again when shown, as after a drop
+ * (`releaseWhileHidden`, editor-open-speed-2026-12-15.md S1).
  */
 
 /** One item of the user's news; the server names whose it is and passes on only the caller's. */
@@ -50,6 +55,9 @@ let source: EventSource | null = null;
 let timer: number | null = null;
 let failures = 0;
 let dropped = false;
+/** The page stayed hidden: no connection until it is shown. */
+let released = false;
+let stopReleasing: (() => void) | null = null;
 
 const tellAll = (tell: (listener: UserNewsListener) => void) => {
     for (const listener of Array.from(listeners)) tell(listener);
@@ -57,7 +65,7 @@ const tellAll = (tell: (listener: UserNewsListener) => void) => {
 
 const connect = () => {
     timer = null;
-    if (listeners.size === 0) return;
+    if (listeners.size === 0 || released) return;
     const opened = new EventSource(apiUrl(routes.userEvents), { withCredentials: true });
     source = opened;
     opened.onopen = () => {
@@ -82,18 +90,39 @@ const connect = () => {
     };
 };
 
-const disconnect = () => {
+const close = () => {
     if (timer !== null) window.clearTimeout(timer);
     timer = null;
     source?.close();
     source = null;
+};
+
+const disconnect = () => {
+    close();
+    stopReleasing?.();
+    stopReleasing = null;
+    released = false;
     failures = 0;
     dropped = false;
+};
+
+/** Hidden long enough: the connection goes, and what is said meanwhile is read again on return. */
+const release = () => {
+    released = true;
+    close();
+    dropped = true;
+};
+
+const resume = () => {
+    released = false;
+    failures = 0;
+    connect();
 };
 
 /** Listen to the user's news; the answer stops (the last one to stop closes the connection). */
 export const watchUserNews = (listener: UserNewsListener): (() => void) => {
     listeners.add(listener);
+    if (!stopReleasing) stopReleasing = releaseWhileHidden(release, resume);
     if (!source && timer === null) connect();
     return () => {
         listeners.delete(listener);

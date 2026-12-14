@@ -43,6 +43,7 @@ import { useTouchMultiSelect } from './utils/useTouchMultiSelect';
 import { useRowSwipeActions } from './utils/useRowSwipeActions';
 import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
 import type { OpenAs } from './Preview/archiveRoute';
+import { preloadTextEditorWhenIdle } from './Preview/textEditorModule';
 import styles from './FileExplorer.module.css';
 
 const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));
@@ -88,6 +89,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const [restoreFailure, setRestoreFailure] = useState<'dir' | 'file' | null>(null);
     if (restoreFailure !== null && currentIno !== 1) setRestoreFailure(null);
     const { files, loading } = listing;
+    // The text editor's code, once the first folder is on screen: opening a
+    // text file no longer waits for it (editor-open-speed-2026-12-15.md S2).
+    const listed = !loading;
+    useEffect(() => (listed ? preloadTextEditorWhenIdle() : undefined), [listed]);
     const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles } = useExplorerView(files, showHidden);
     const scrollContainerRef = React.useRef<HTMLDivElement>(null);
     const fileNavigatorRef = React.useRef<HTMLDivElement>(null);

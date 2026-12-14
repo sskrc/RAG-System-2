@@ -38,6 +38,8 @@ export const usePhotoEventStream = (shareToken: string | undefined, scopeQuery: 
   useReconnectingEventSource({
     url: () => apiUrl(routes.photoEvents, { share: shareToken, query: Object.fromEntries(new URLSearchParams(scopeQuery)) }),
     connectionKey: `${shareToken}?${scopeQuery}`,
+    // A hidden tab gives its connection back; shown again, the reopening reads everything (editor-open-speed-2026-12-15.md S1).
+    releaseWhenHidden: true,
     onMessage: (message) => {
       let event: PhotoEvent;
       try {

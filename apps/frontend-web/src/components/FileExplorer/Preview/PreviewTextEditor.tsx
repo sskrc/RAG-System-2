@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { formatSize } from '../../../utils/fileUtils';
 import type { PreviewText } from '../utils/previewText';
 import type { TextEditorChangeMeta } from './previewTypes';
+import { loadTextEditor } from './textEditorModule';
 
-const TextEditor = React.lazy(() => import('../Viewers/Code/TextEditor'));
+const TextEditor = React.lazy(loadTextEditor);
 
 type LoadedText = Extract<PreviewText, { kind: 'text' }>;
 

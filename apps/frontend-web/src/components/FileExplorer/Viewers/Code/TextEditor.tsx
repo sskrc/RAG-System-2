@@ -13,7 +13,6 @@ import {
     type MonacoApi,
 } from './editorShortcuts';
 import { Eye, Code, Play, Columns2 } from 'lucide-react';
-import yaml from 'js-yaml';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { MONACO_THEME } from '../Common/viewerPalette';
 import { useFileUrls } from '../Common/ShareContext';
@@ -21,7 +20,7 @@ import { schemeOfTheme, useTheme } from '../../../../theme';
 import StatusPane from '../../../common/StatusPane';
 import { below } from '../../../../theme/breakpoints';
 import { pickEditorPreview } from './editorPreviews';
-import { editorLanguageOf } from '../../../../utils/editorLanguages';
+import { editorLanguageOf, guessEditorLanguage } from '../../../../utils/editorLanguages';
 import { revealLineWhenThere } from './revealLine';
 
 type TextEditorViewMode = 'edit' | 'preview' | 'split';
@@ -90,26 +89,18 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const [isLanguagePickerOpen, setIsLanguagePickerOpen] = useState(false);
     // Ctrl+K M only applies to the file it was invoked on, like the view mode.
     const [languageOverride, setLanguageOverride] = useState<{ key: string; language: string } | null>(null);
-    const language = useMemo(() => {
-        const lang = editorLanguageOf(extension);
-        if (lang) return lang;
-
-        // Fallback to content-based detection
-        const trimmed = value.trim();
-        if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-            try { JSON.parse(trimmed); return 'json'; } catch { /* not JSON */ }
-        }
-        if (trimmed.startsWith('<') && (trimmed.endsWith('>') || trimmed.includes('>'))) {
-            if (trimmed.toLowerCase().startsWith('<?xml') || (trimmed.startsWith('<') && trimmed.endsWith('>'))) {
-                return 'xml';
-            }
-        }
-        if (trimmed.includes(': ') && !trimmed.startsWith('{')) {
-            try { yaml.load(trimmed); if (typeof yaml.load(trimmed) === 'object') return 'yaml'; } catch { /* not YAML */ }
-        }
-
-        return 'plaintext';
-    }, [extension, value]);
+    const knownLanguage = useMemo(() => editorLanguageOf(extension), [extension]);
+    // An extension that does not say (`.txt`, `.log`) is guessed from the
+    // text, once per file and from its head: guessing on every change parsed
+    // the whole text as JSON and twice as YAML per keystroke, ~90 ms a MB
+    // (editor-open-speed-2026-12-15.md S3).
+    const [guess, setGuess] = useState<{ key: string; language: string } | null>(null);
+    let guessed = guess?.key === viewModeKey ? guess.language : null;
+    if (knownLanguage === null && guessed === null && value !== '') {
+        guessed = guessEditorLanguage(value);
+        setGuess({ key: viewModeKey, language: guessed });
+    }
+    const language = knownLanguage ?? guessed ?? 'plaintext';
 
     // `images/a.png` in a markdown file, `logo.png` in an HTML one: a reference
     // relative to the file being previewed, which the app's own route is not a

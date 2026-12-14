@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent } from 'react';
+import { releaseWhileHidden } from '../lib/releaseWhileHidden';
 
 interface ReconnectingEventSourceOptions {
     /**
@@ -22,6 +23,14 @@ interface ReconnectingEventSourceOptions {
     /** First retry delay; it doubles per failure in a row, up to `maxRetryMs`. */
     retryMs?: number;
     maxRetryMs?: number;
+    /**
+     * Close while the page stays hidden, and open again when it is shown
+     * (`releaseWhileHidden`): a stream of news the page reads again after a
+     * drop anyway. `onDisconnect` runs for the close, `onOpen` for the
+     * reopening, as for a drop. Off for a stream whose end matters while
+     * hidden (a job's progress that starts its download).
+     */
+    releaseWhenHidden?: boolean;
 }
 
 /** Delay before reconnect attempt `failures` (1-based). */
@@ -42,7 +51,7 @@ export const reconnectDelayMs = (failures: number, retryMs: number, maxRetryMs: 
  * directory listing's stream is read once and falls back to JSON instead.
  */
 export function useReconnectingEventSource(options: ReconnectingEventSourceOptions) {
-    const { enabled = true, connectionKey, retryMs = 1500, maxRetryMs = 30_000 } = options;
+    const { enabled = true, connectionKey, retryMs = 1500, maxRetryMs = 30_000, releaseWhenHidden = false } = options;
 
     const buildUrl = useEffectEvent(() => options.url());
     const handleMessage = useEffectEvent((event: MessageEvent) => options.onMessage(event));
@@ -55,10 +64,11 @@ export function useReconnectingEventSource(options: ReconnectingEventSourceOptio
         let timer: number | null = null;
         let failures = 0;
         let stopped = false;
+        let released = false;
 
         const connect = () => {
             timer = null;
-            if (stopped) return;
+            if (stopped || released) return;
             const url = buildUrl();
             if (!url) return;
             source = new EventSource(url, { withCredentials: true });
@@ -77,12 +87,29 @@ export function useReconnectingEventSource(options: ReconnectingEventSourceOptio
             };
         };
 
+        const stopReleasing = releaseWhenHidden
+            ? releaseWhileHidden(() => {
+                released = true;
+                if (timer !== null) window.clearTimeout(timer);
+                timer = null;
+                if (!source) return;
+                source.close();
+                source = null;
+                handleDisconnect();
+            }, () => {
+                released = false;
+                failures = 0;
+                connect();
+            })
+            : null;
+
         connect();
 
         return () => {
             stopped = true;
+            stopReleasing?.();
             if (timer !== null) window.clearTimeout(timer);
             source?.close();
         };
-    }, [connectionKey, enabled, retryMs, maxRetryMs]);
+    }, [connectionKey, enabled, retryMs, maxRetryMs, releaseWhenHidden]);
 }

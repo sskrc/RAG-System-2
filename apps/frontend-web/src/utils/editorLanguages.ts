@@ -1,3 +1,5 @@
+import yaml from 'js-yaml';
+
 /**
  * The language the text editor (Monaco) highlights a file in, by extension.
  * One row per text extension: a text extension with no row fails
@@ -128,6 +130,34 @@ export const EDITOR_LANGUAGES: Readonly<Record<string, string>> = {
 };
 
 /** The editor language of this extension (the last dot segment, lowercased), or null to guess it from the content. */
+/** How much of the text the guess reads (editor-open-speed-2026-12-15.md S3). */
+export const LANGUAGE_GUESS_CHARS = 64 * 1024;
+
+/**
+ * The language of a text whose extension does not say: JSON, XML or YAML when
+ * its head reads as one, else plain text. Only the head, cut at a line end, is
+ * read: a long file is told by its start, and a JSON longer than that reads
+ * as plain text.
+ */
+export const guessEditorLanguage = (text: string): string => {
+    let head = text;
+    if (text.length > LANGUAGE_GUESS_CHARS) {
+        const cut = text.lastIndexOf('\n', LANGUAGE_GUESS_CHARS);
+        head = text.slice(0, cut > 0 ? cut : LANGUAGE_GUESS_CHARS);
+    }
+    const trimmed = head.trim();
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+        try { JSON.parse(trimmed); return 'json'; } catch { /* not JSON */ }
+    }
+    if (trimmed.startsWith('<') && (trimmed.toLowerCase().startsWith('<?xml') || trimmed.endsWith('>'))) {
+        return 'xml';
+    }
+    if (trimmed.includes(': ') && !trimmed.startsWith('{')) {
+        try { if (typeof yaml.load(trimmed) === 'object') return 'yaml'; } catch { /* not YAML */ }
+    }
+    return 'plaintext';
+};
+
 export const editorLanguageOf = (extension: string): string | null => {
     const language = EDITOR_LANGUAGES[extension];
     return language === undefined || language === GUESS_FROM_CONTENT ? null : language;

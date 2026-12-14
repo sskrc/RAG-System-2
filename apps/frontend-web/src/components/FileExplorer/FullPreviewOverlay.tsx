@@ -44,6 +44,7 @@ import PreviewAiChatPanel from './Preview/PreviewAiChatPanel';
 import { usePreviewTextWrite } from './Preview/usePreviewTextWrite';
 import { mayHoldRomSet, routeArchive, type OpenAs } from './Preview/archiveRoute';
 import PreviewTextEditor from './Preview/PreviewTextEditor';
+import { preloadTextEditor } from './Preview/textEditorModule';
 import InlineMediaPage from './Preview/InlineMediaPage';
 import RegistryViewerHost from './Preview/RegistryViewerHost';
 import GerberArchiveView from './Preview/GerberArchiveView';
@@ -194,6 +195,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [asTextFor, setAsTextFor] = useState<string | null>(null);
     const openedAsText = canOpenAsText && asTextFor === contentKey;
     const plan: PreviewBodyPlan<ViewerDefinition> = openedAsText ? { kind: 'text' } : viewerPlan;
+    // The text editor's code is read beside the head, not after it (editor-open-speed-2026-12-15.md S2).
+    const mayShowText = plan.kind === 'needs-head' || plan.kind === 'text';
+    useEffect(() => {
+        if (mayShowText) preloadTextEditor();
+    }, [mayShowText]);
     const hasInlineMediaPage = plan.kind === 'inline-media';
     const showsAsVideo = hasInlineMediaPage && isVideoFile(actualFilename);
     const [actionPhotoDetail, setActionPhotoDetail] = useState<{

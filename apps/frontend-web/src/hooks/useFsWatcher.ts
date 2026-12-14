@@ -31,7 +31,8 @@ export const affectsFolder = (event: FsEvent, ino: number) =>
  * until the page was reloaded, AR-91). Events sent while it was down are
  * lost, so `onResync` runs when a connection opens again after a drop, and
  * when the server says it fell behind (`{"type":"resync"}`): the caller reads
- * the folder afresh.
+ * the folder afresh. A tab hidden for a while closes the stream and opens it
+ * again when shown, the same as a drop (`releaseWhileHidden`).
  */
 export const useFsWatcher = (
     currentIno: number,
@@ -47,6 +48,8 @@ export const useFsWatcher = (
     useReconnectingEventSource({
         url: () => apiUrl(routes.fsEvents),
         enabled,
+        // A hidden tab gives its connection back and reads the folder again when shown (editor-open-speed-2026-12-15.md S1).
+        releaseWhenHidden: true,
         onMessage: (message) => {
             let event: FsEvent | { type: 'resync' };
             try {
