@@ -1,8 +1,9 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useSyncExternalStore } from 'react';
 import type { Inode } from '../../../types';
 import { apiUrl, routes } from '../../../lib/api';
 import { readRange } from '../../../lib/rangeBuffer';
 import { WEBM_SNIFF_BYTES, isAudioOnlyWebmHead } from './webmSniff';
+import { ShareContext } from '../Viewers/Common/ShareContext';
 
 /*
  * Whether a `.webm` in a listing is a sound (webm-audio-only-2026-12-15.md).
@@ -65,7 +66,12 @@ const subscribe = (listener: () => void) => {
 export const useWebmSound = (file: Inode | null | undefined): boolean => {
     const readable = Boolean(file && file.kind !== 'Directory' && file.file_uuid && isWebmName(file.name));
     const key = readable && file ? keyOf(file) : '';
-    const url = readable && file ? file.content_url || apiUrl(routes.file, { uuid: file.file_uuid }) : '';
+    // Under a share, through the share's route: the owner's would refuse a visitor, and a refusal
+    // sends a signed-in visitor to the sign-in page.
+    const { shareToken } = useContext(ShareContext);
+    const url = readable && file
+        ? file.content_url || apiUrl(routes.file, { uuid: file.file_uuid }, shareToken ? { share: shareToken } : undefined)
+        : '';
     useEffect(() => {
         if (!key) return undefined;
         wanting.set(key, (wanting.get(key) ?? 0) + 1);

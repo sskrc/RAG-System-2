@@ -31,6 +31,7 @@ vi.mock('../../../../lib/rangeBuffer', () => ({
 
 import { FileIcon } from '../../Components/FileIcon';
 import { forgetWebmSounds } from '../webmSound';
+import { ShareContext } from '../../Viewers/Common/ShareContext';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -108,8 +109,8 @@ describe('the reads of the listing', () => {
 
     it('does not read a file whose row went before its turn', async () => {
         // Three at a time: three slow reads fill the turns, and a fourth row waits.
-        const slow = [1, 2, 3].map((n) => draw(file(`slow${n}.webm`, `slow${n}`)));
-        const drawn = await Promise.all(slow);
+        const drawn = [];
+        for (const n of [1, 2, 3]) drawn.push(await draw(file(`slow${n}.webm`, `slow${n}`)));
         const waiting = await draw(file('later.webm', 'later'));
         waiting.unmount();
         await act(async () => {
@@ -118,5 +119,19 @@ describe('the reads of the listing', () => {
         });
         expect(reads.urls).toEqual(['/files/slow1', '/files/slow2', '/files/slow3']);
         drawn.forEach((row) => row.unmount());
+    });
+
+    it('reads a file of a share through the share, not the owner\'s route', async () => {
+        const host = document.createElement('div');
+        const root = createRoot(host);
+        const shared = { ...file('song.webm', 'u1'), content_url: null };
+        await act(async () => root.render(
+            <ShareContext.Provider value={{ shareToken: 'tok123' }}><FileIcon file={shared} /></ShareContext.Provider>,
+        ));
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+        expect(reads.urls).toHaveLength(1);
+        expect(reads.urls[0]).toContain('tok123');
+        expect(reads.urls[0]).toContain('u1');
+        act(() => root.unmount());
     });
 });
