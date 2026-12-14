@@ -16,7 +16,7 @@ const DRAWN = new Set(['image', 'video', 'audio', 'model', 'executable']);
 const rows = [...rust.matchAll(/^\s+(image|video|audio|text|document|model|executable|song)\("([^"]+)"\)/gm)]
     .map((m) => ({ kind: m[1], ext: m[2] }));
 
-/** The rows a file's first bytes can make an extension (`SHARED`): `.abc` as a score, `.dcr` as a Kodak RAW (a TIFF), `.ts` as a transport stream, `.m` (and `.m2`, `.mz`) as a PMD song. */
+/** The rows a file's first bytes can make an extension (`SHARED`): `.abc` as a score, `.dcr` as a Kodak RAW (a TIFF), `.ts` as a transport stream, `.webm` as a sound alone, `.m` (and `.m2`, `.mz`) as a PMD song. */
 const shared = [...rust.matchAll(/SharedExt \{ ext: "([^"]+)",[\s\S]*?row: (\w+)\(/g)]
     .map((m) => ({ kind: m[2], ext: m[1] }));
 
@@ -47,6 +47,7 @@ describe('server thumbnail extensions', () => {
             { kind: 'song', ext: 'syx' },
             { kind: 'song', ext: 'tfi' },
             { kind: 'video', ext: 'ts' },
+            { kind: 'audio', ext: 'webm' },
             { kind: 'song', ext: 'y12' },
         ]);
         // A song is data: the server draws nothing for it (the DRAWN set above has no `song`).

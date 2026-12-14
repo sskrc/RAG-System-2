@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Folder, Check, X, ChevronUp, ChevronDown, Play, HardDrive, FileText, Trash2 } from 'lucide-react';
 import type { Inode } from '../../../types';
 import { isImageFile, isVideoFile, isAudioFile, isExecutableIconFile, formatSize } from '../../../utils/fileUtils';
+import { useWebmSound } from '../utils/webmSound';
 import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { SWIPE_ACTION_WIDTH, type RowSwipeState } from '../utils/useRowSwipeActions';
@@ -92,6 +93,7 @@ const FileListRow = React.memo<FileListRowProps>(({
     onDrop,
     onSwipeDeleteRow,
 }) => {
+    const sound = useWebmSound(file);
     // The panel is exactly as wide as the gap the row has been pulled out of,
     // so both must move as one.
     const swipeTransition = swipeDragging
@@ -189,7 +191,7 @@ const FileListRow = React.memo<FileListRowProps>(({
                 {(isImageFile(file.name) || isVideoFile(file.name) || isAudioFile(file.name) || isExecutableIconFile(file.name)) && file.file_uuid ? (
                     <div className="file-list-icon-slot file-list-icon-slot--thumb">
                         <Thumbnail file={file} size={24} fallbackIconSize={18} />
-                        {isVideoFile(file.name) && (
+                        {isVideoFile(file.name) && !sound && (
                             <div className="file-list-thumb-badge">
                                 <Play size={8} fill="currentColor" />
                             </div>

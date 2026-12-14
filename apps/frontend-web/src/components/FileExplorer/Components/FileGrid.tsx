@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { HardDrive, Play, Image as ImageIcon, Music, FolderPlus, Check, X, FileText } from 'lucide-react';
 import type { Inode } from '../../../types';
 import { isImageFile, isVideoFile, isAudioFile, isExecutableIconFile, formatSize } from '../../../utils/fileUtils';
+import { useWebmSound } from '../utils/webmSound';
 import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { useTranslation } from 'react-i18next';
@@ -60,6 +61,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
     onDragLeave,
     onDrop,
 }) => {
+    const sound = useWebmSound(file);
     const cardClassName = `file-grid-card${isSelected ? ' is-selected' : ''}${isDragOver ? ' is-dragover' : ''}`;
     const previewClassName = `file-grid-preview ${file.kind === 'Directory' ? 'is-directory' : 'is-file'}`;
 
@@ -104,7 +106,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                     <div className="file-grid-media">
                         <Thumbnail file={file} />
                         <div className="file-grid-media-badge">
-                            {isVideoFile(file.name) ? <Play size={12} fill="currentColor" /> : isAudioFile(file.name) ? <Music size={12} /> : <ImageIcon size={12} />}
+                            {isVideoFile(file.name) && !sound ? <Play size={12} fill="currentColor" /> : isAudioFile(file.name) || sound ? <Music size={12} /> : <ImageIcon size={12} />}
                         </div>
                     </div>
                 ) : isExecutableIconFile(file.name) && file.file_uuid ? (

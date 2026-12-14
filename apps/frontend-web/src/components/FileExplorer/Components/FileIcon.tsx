@@ -1,8 +1,9 @@
 import React from 'react';
-import { File, Folder } from 'lucide-react';
+import { File, FileAudio, Folder } from 'lucide-react';
 import type { Inode } from '../../../types';
 import { utaformatixIcon, utaformatixInputFormat } from '../../../utils/utaformatixFormats';
 import { iconRuleFor, type IconTint } from './fileIconRules';
+import { useWebmSound } from '../utils/webmSound';
 import styles from './FileIcon.module.css';
 
 interface FileIconProps {
@@ -72,7 +73,10 @@ const TINTS = {
 } satisfies Record<IconTint, string>;
 
 const FileIconInner: React.FC<FileIconProps> = ({ file, size = 18 }) => {
+    // A `.webm` of sound alone shows as the sound it is, as an mp3 does (webm-audio-only-2026-12-15.md).
+    const sound = useWebmSound(file);
     if (!file?.name) return <File size={size} />;
+    if (sound) return <FileAudio size={size} className={styles.audio} />;
     if (file.kind === 'Directory') return <Folder size={size} className={styles.folderIcon} />;
 
     // A vocal-synth project shows its application's picture.

@@ -406,6 +406,16 @@ fn photo_needs(
         return None;
     }
     match unseen.remove(&inode.id) {
+        // A WebM made a photo before its head was read (webm-audio-only-2026-12-15.md), in which the index
+        // found no picture: the queue reads the head and takes a WebM of sound alone out of the photos.
+        // Only a WebM: another video of sound alone (`.mp4`) stays as the index left it, or every walk
+        // would queue it again for the skip it gets again.
+        Some(asset)
+            if asset.extension.eq_ignore_ascii_case("webm")
+                && asset.last_error.as_deref() == Some(crate::stores::photo_store::NO_VIDEO_STREAM) =>
+        {
+            Some(inode.id)
+        }
         Some(asset) if freshness(settings, &asset, inode, &AnalysisFacts::read(photo_store, task_queue, &asset, clip_model)) => None,
         _ => Some(inode.id),
     }
@@ -467,6 +477,12 @@ async fn run_photo_work_item(
         {
             PhotoWorkKind::Upsert
         }
+        kind => kind,
+    };
+    // Its name says a video and its bytes say a song (a WebM of sound alone): no photo, and an
+    // asset made of it before goes (webm-audio-only-2026-12-15.md W2).
+    let kind = match kind {
+        PhotoWorkKind::Upsert if bytes_say_no_photo(metadata, files, ino).await => PhotoWorkKind::Delete,
         kind => kind,
     };
     match kind {
@@ -567,6 +583,27 @@ fn handle_directory_moved(
             "photo event worker failed to count moved assets"
         ),
     }
+}
+
+/// Whether the file `ino`, of an extension two kinds of file share, is by its first bytes one that is
+/// no photo (`media_types::classify`): a WebM of sound alone. False when it cannot be read, or its
+/// name alone decides.
+async fn bytes_say_no_photo(metadata: &Arc<TreeStore>, files: &Arc<FileOps>, ino: u64) -> bool {
+    let Ok(Some(inode)) = metadata.get_inode(ino) else {
+        return false;
+    };
+    let Some(extension) = crate::common::media_types::extension_lower(&inode.name) else {
+        return false;
+    };
+    if inode.kind != FileKind::File || crate::common::media_types::head_needed(&extension) == 0 {
+        return false;
+    }
+    let Ok(readable) = files.read(&inode) else {
+        return false;
+    };
+    crate::common::media_types::ext_info_at_async(&extension, readable.path())
+        .await
+        .is_some_and(|row| row.photo_kind().is_none())
 }
 
 async fn handle_photo_file_event(
@@ -802,6 +839,32 @@ mod tests {
         );
     }
 
+    /// webm-audio-only-2026-12-15.md: a WebM the index found no picture in, made a photo before its
+    /// head was read, is looked at again (the queue then takes a sound out); another current one is not,
+    /// nor an `.mp4` of sound alone (no head says more of it, and it would be queued on every walk).
+    #[test]
+    fn the_catch_up_pass_looks_again_at_a_video_with_no_picture() {
+        let (state, metadata) = test_state_for_workers();
+        for (ino, name) in [(40, "song.webm"), (41, "clip.webm"), (42, "voice.mp4")] {
+            seed_photo_asset(&state, ino, name, "video", None);
+            match_mtime(&state, ino);
+        }
+        for ino in [40, 42] {
+            let skipped = serde_json::json!({ "status": "skipped", "error": crate::stores::photo_store::NO_VIDEO_STREAM });
+            state.photo_store.apply_index_result(ino, serde_json::from_value(skipped).unwrap()).unwrap();
+        }
+        assert_eq!(
+            state.photo_store.get_asset(40).unwrap().unwrap().last_error.as_deref(),
+            Some(crate::stores::photo_store::NO_VIDEO_STREAM)
+        );
+
+        let ai_off = crate::common::settings::Settings { ai_processing_enabled: false, ..Default::default() };
+        assert_eq!(
+            catch_up_items(metadata.as_ref(), &state.photo_store, &state.task_queue, &ai_off),
+            vec![PhotoWorkItem::Upsert(40)]
+        );
+    }
+
     /// AR-71: the catch-up pass asks what the startup scan asks. Unchanged
     /// files are redone when their analysis is not what the switches ask for
     /// now: a vector of another model, faces never looked for while face
@@ -935,4 +998,29 @@ mod tests {
         state.metadata.remove_inode(10).unwrap();
         assert_eq!(state.photo_store.take_removed_photo(10).unwrap(), None);
     }
+
+    /// webm-audio-only-2026-12-15.md W2: a WebM of sound alone is a song, not a photo; an asset made
+    /// of it before goes. One with a picture stays a video.
+    #[tokio::test]
+    async fn a_webm_of_sound_alone_is_no_photo() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let metadata = state.metadata.clone();
+        let write = |ino: u64, bytes: &[u8]| {
+            let inode = state.metadata.get_inode(ino).unwrap().unwrap();
+            std::fs::write(pool.join(&inode.file_uuid), bytes).unwrap();
+        };
+        seed_photo_asset(&state, 10, "song.webm", "video", None);
+        write(10, include_bytes!("../../core/tests/fixtures/webm/opus-only.webm"));
+        seed_photo_asset(&state, 11, "clip.webm", "video", None);
+        write(11, include_bytes!("../../core/tests/fixtures/webm/vp9-opus.webm"));
+        assert!(bytes_say_no_photo(&metadata, &state.files, 10).await);
+        assert!(!bytes_say_no_photo(&metadata, &state.files, 11).await);
+        // A name that alone decides is not read.
+        seed_photo_asset(&state, 12, "a.jpg", "image", None);
+        assert!(!bytes_say_no_photo(&metadata, &state.files, 12).await);
+
+        run(&state, &metadata, 10, PhotoWorkKind::Upsert).await;
+        assert!(state.photo_store.get_asset(10).unwrap().is_none(), "the song's asset went");
+    }
 }
+

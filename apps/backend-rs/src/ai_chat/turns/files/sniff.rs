@@ -114,6 +114,10 @@ pub fn media(head: &[u8]) -> Option<Sniffed> {
         }
     }
     if starts(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        // Sound alone (a recording, a song) is audio (webm-audio-only-2026-12-15.md W3).
+        if crate::common::media_types::is_audio_only_webm_head(head) {
+            return found(Kind::Audio, "audio/webm");
+        }
         return found(Kind::Video, "video/webm");
     }
     if at(4, b"ftyp") && head.len() >= 12 {
@@ -202,6 +206,15 @@ mod tests {
         assert_eq!(kind_of(b"ID3\x04\0\0\0\0\0\0"), (Kind::Audio, "audio/mpeg"));
         assert_eq!(kind_of(b"\0\0\0\x20ftypisom\0\0\x02\0"), (Kind::Video, "video/mp4"));
         assert_eq!(kind_of(b"%PDF-1.7\n"), (Kind::Document, "application/pdf"));
+    }
+
+    /// webm-audio-only-2026-12-15.md W3: a WebM of sound alone is sound; one with a picture a video.
+    #[test]
+    fn a_webm_is_sound_or_video_by_its_tracks() {
+        assert_eq!(kind_of(include_bytes!("../../../../core/tests/fixtures/webm/opus-only.webm")), (Kind::Audio, "audio/webm"));
+        assert_eq!(kind_of(include_bytes!("../../../../core/tests/fixtures/webm/vorbis-only.webm")), (Kind::Audio, "audio/webm"));
+        assert_eq!(kind_of(include_bytes!("../../../../core/tests/fixtures/webm/vp9-opus.webm")), (Kind::Video, "video/webm"));
+        assert_eq!(kind_of(include_bytes!("../../../../core/tests/fixtures/webm/truncated.webm")), (Kind::Video, "video/webm"));
     }
 
     /// A text is a text whatever it is called, and which text it is goes by its

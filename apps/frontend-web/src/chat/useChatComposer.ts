@@ -96,6 +96,9 @@ export const useChatComposer = () => {
                     uploadState: 'uploaded',
                     uploadProgress: 1,
                     mime: uploaded.mime || file.type,
+                    // The server reads what a recording is from its bytes: a `.webm` of sound
+                    // alone the browser called a video comes back a sound (webm-audio-only-2026-12-15.md).
+                    ...(recording ? { kind: uploaded.kind } : {}),
                     duration: typeof uploaded.duration === 'number' ? uploaded.duration : undefined,
                     ...(recording ? { transcriptState: 'running' as const } : {}),
                 });

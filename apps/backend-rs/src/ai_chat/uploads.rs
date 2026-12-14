@@ -348,13 +348,13 @@ pub(crate) async fn receive_upload(
             .map(|name| name.trim().to_string())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "file".to_string());
-        let mime = field
+        let mut mime = field
             .content_type()
             .map(str::to_string)
             .filter(|mime| !mime.is_empty() && mime != "application/octet-stream")
             .or_else(|| crate::common::media_types::content_type_for_name_opt(&name))
             .unwrap_or_else(|| "application/octet-stream".to_string());
-        let kind = StagedKind::of(&name, &mime);
+        let mut kind = StagedKind::of(&name, &mime);
         let id = Uuid::new_v4().simple().to_string();
         // Removed however the upload ends — a dropped connection drops this
         // future, and the `.part` used to stay (PA-199).
@@ -419,6 +419,17 @@ pub(crate) async fn receive_upload(
             .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
         // Renamed into place: nothing left for the guard.
         let _ = partial.keep();
+        // A WebM of sound alone is the recording it is, whatever the browser called it (`video/webm`
+        // for every `.webm` file): its card plays it as sound (webm-audio-only-2026-12-15.md W3).
+        if kind == StagedKind::Media(MediaKind::Video)
+            && crate::common::media_types::extension_lower(&name).as_deref() == Some("webm")
+            && crate::common::media_types::ext_info_at_async("webm", &path)
+                .await
+                .is_some_and(|row| row.kind == crate::common::media_types::Kind::Audio)
+        {
+            mime = "audio/webm".to_string();
+            kind = StagedKind::Media(MediaKind::Audio);
+        }
         let meta = UploadMeta {
             name: name.clone(),
             mime: mime.clone(),
@@ -557,6 +568,32 @@ mod tests {
             .unwrap();
         let multipart = Multipart::from_request(request, &()).await.unwrap();
         receive_upload(state.clone(), uid, multipart).await
+    }
+
+    /// webm-audio-only-2026-12-15.md W3: a `.webm` the browser calls `video/webm` is said to be the
+    /// sound it is when it has no picture; one with a picture stays a video.
+    #[tokio::test]
+    async fn a_webm_of_sound_alone_is_taken_as_audio() {
+        use axum::extract::FromRequest;
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        for (name, bytes, kind, mime) in [
+            ("song.webm", &include_bytes!("../../core/tests/fixtures/webm/opus-only.webm")[..], "audio", "audio/webm"),
+            ("clip.webm", &include_bytes!("../../core/tests/fixtures/webm/vp9-opus.webm")[..], "video", "video/webm"),
+        ] {
+            let mut body = format!("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: video/webm\r\n\r\n").into_bytes();
+            body.extend_from_slice(bytes);
+            body.extend_from_slice(b"\r\n--b--\r\n");
+            let request = axum::http::Request::post("/")
+                .header("content-type", "multipart/form-data; boundary=b")
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            let multipart = Multipart::from_request(request, &()).await.unwrap();
+            let taken = receive_upload(state.clone(), 1000, multipart).await.unwrap();
+            assert_eq!(taken["kind"], kind, "{name}");
+            assert_eq!(taken["mime"], mime, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&pool);
     }
 
     /// Any file is taken ahead of its message, not only a recording, and the

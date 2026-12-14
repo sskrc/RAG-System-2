@@ -42,6 +42,7 @@ import {
     looksLikeZipPackage,
 } from './Specialized/headSniff';
 import { MODEL3D_SHARED_EXTENSIONS, sniffModel3d } from './Specialized/model3d/sniff';
+import { isAudioOnlyWebmHead } from '../utils/webmSniff';
 import { CAE2D_SHARED_EXTENSIONS, sniffCae2d } from './Specialized/cae2d/sniff';
 import { DCC_SHARED_EXTENSIONS, sniffDcc } from './Specialized/dcc/sniff';
 import { looksLikeEmbeddedThumb } from './Specialized/embeddedThumb/sniff';
@@ -1596,7 +1597,20 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     defineViewer({
         id: 'audio-analysis',
         extensions: [...fromKinds('browserPlayableAudio'), 'webm'],
+        // A `.webm` the metadata says is sound alone, without reading its head.
         test: (name, meta) => utils.isBrowserPlayableAudio(name) || utils.isWebmAudioOnly(name, meta),
+        component: AudioAnalysisPlayer,
+        takes: ['seconds'],
+        props: (c) => ({ startSeconds: c.openAt?.seconds, handoff: c.openAt?.handoff }),
+    }),
+    defineViewer({
+        id: 'audio-analysis-webm',
+        extensions: ['webm'],
+        // Any other `.webm` of sound alone, by its head (webm-audio-only-2026-12-15.md): the metadata
+        // that lists its streams is only there once the file is indexed, and a chat's file has none.
+        // One the metadata says has a picture is not looked at; one the head does not show is a video.
+        test: (name, meta) => name.toLowerCase().endsWith('.webm') && !utils.webmHasVideoStream(meta),
+        sniff: { test: (head) => isAudioOnlyWebmHead(head) },
         component: AudioAnalysisPlayer,
         takes: ['seconds'],
         props: (c) => ({ startSeconds: c.openAt?.seconds, handoff: c.openAt?.handoff }),

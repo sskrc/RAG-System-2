@@ -692,13 +692,16 @@ pub(crate) fn stored_failure(raw: &str) -> String {
         .join("; ")
 }
 
+/// What the index says of a video with no picture in it (a WebM of sound alone, before its head was read).
+pub(crate) const NO_VIDEO_STREAM: &str = "no video stream";
+
 /// Fixed messages of this server's own, kept as they are.
 const PLAIN_FAILURES: &[&str] = &[
     derivative_status::ORIGINAL_NOT_FOUND,
     "AI processing is disabled",
     "Photo Explorer is disabled",
     "photo video analysis is disabled",
-    "no video stream",
+    NO_VIDEO_STREAM,
     "no Photo Explorer analysis features are enabled",
     "no analysis result",
 ];

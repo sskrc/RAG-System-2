@@ -71,7 +71,8 @@ describe('viewer registry index', () => {
     it('agrees with a full scan when rich metadata decides', () => {
         // `.webm` goes to the audio viewer when the file has no video stream
         // and to the video player otherwise — the one case that made a pure
-        // extension table insufficient.
+        // extension table insufficient. Without metadata its head decides
+        // (`audio-analysis-webm`, webm-audio-only-2026-12-15.md).
         const audioOnly = { streams: [{ codec_type: 'audio' }] };
         const withVideo = { streams: [{ codec_type: 'video' }, { codec_type: 'audio' }] };
 
@@ -206,6 +207,7 @@ describe('viewer registry index', () => {
             "tap: circuit-doc > testReport",
             "trc: motionCapture > signalPlot > automotive",
             "wav: audio-project > audio-analysis",
+            "webm: audio-analysis > audio-analysis-webm",
             "x3d: x3d > 3d",
             "xdf: edf > retro-archive",
             "xml: geomap > musicxml",

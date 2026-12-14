@@ -1034,7 +1034,7 @@ async fn coordinate_photo_task(
             let probe = crate::common::media_probe::probe_media(readable.path()).await;
             if probe.is_some_and(|probe| !probe.has_video()) {
                 return PhotoCoordinationOutcome::Completed(
-                    apply_skip("no video stream".to_string()).await,
+                    apply_skip(crate::stores::photo_store::NO_VIDEO_STREAM.to_string()).await,
                 );
             }
         }

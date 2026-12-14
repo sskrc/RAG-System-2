@@ -247,6 +247,17 @@ impl ChatMedia {
         if copied.is_err() {
             return Err(Failure::fatal("ダウンロードしたファイルが大きすぎるか、読めません"));
         }
+        // A sound-only download in WebM (`bestaudio`) is the song it is, not a video
+        // (webm-audio-only-2026-12-15.md W3).
+        let (kind, mime) = if extension == "webm"
+            && crate::common::media_types::ext_info_at_async("webm", scratch.path())
+                .await
+                .is_some_and(|row| row.kind == crate::common::media_types::Kind::Audio)
+        {
+            (Kind::Audio, "audio/webm")
+        } else {
+            (kind, mime)
+        };
         let kept = self.keep(scratch, &name, mime, kind).await?;
         Ok(Made::of_files(vec![kept], &[]))
     }

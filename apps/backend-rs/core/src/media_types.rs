@@ -574,7 +574,108 @@ pub const SHARED: &[SharedExt] = &[
     SharedExt { ext: "y12", head: crate::song_text::Y12_HEAD_BYTES, sniff: crate::song_text::looks_like_y12, row: song("y12") },
     SharedExt { ext: "ts", head: MPEG_TS_SNIFF_BYTES, sniff: is_mpeg_ts_head, row: video("ts").convert() },
     SharedExt { ext: "dcr", head: 4, sniff: is_tiff_head, row: image("dcr").photo().magick() },
+    SharedExt { ext: "webm", head: WEBM_SNIFF_BYTES, sniff: is_audio_only_webm_head, row: audio("webm").convert() },
 ];
+
+/// As much of a WebM as its tracks are found in: they come after the header, the seek head and the
+/// segment's info, a few hundred bytes in, a Vorbis track's setup a few KB more.
+pub const WEBM_SNIFF_BYTES: usize = 64 * 1024;
+
+/// A variable-length integer of EBML at `at`: its value (with the length marker kept for an id,
+/// taken off for a size) and how many bytes it took. `None` when the head ends inside it.
+fn ebml_vint(head: &[u8], at: usize, keep_marker: bool) -> Option<(u64, usize)> {
+    let first = *head.get(at)?;
+    let length = first.leading_zeros() as usize + 1;
+    if length > 8 {
+        return None;
+    }
+    let bytes = head.get(at..at + length)?;
+    let mut value = if keep_marker { u64::from(first) } else { u64::from(first) & (0xFF >> length) };
+    for byte in &bytes[1..] {
+        value = (value << 8) | u64::from(*byte);
+    }
+    Some((value, length))
+}
+
+/// An element at `at`: its id, where its body starts, and its size (`None`: "unknown", all ones).
+fn ebml_element(head: &[u8], at: usize) -> Option<(u64, usize, Option<u64>)> {
+    let (id, id_length) = ebml_vint(head, at, true)?;
+    let (size, size_length) = ebml_vint(head, at + id_length, false)?;
+    let unknown = size == (1u64 << (7 * size_length)) - 1;
+    Some((id, at + id_length + size_length, (!unknown).then_some(size)))
+}
+
+const EBML_HEADER: u64 = 0x1A45_DFA3;
+const EBML_SEGMENT: u64 = 0x1853_8067;
+const EBML_TRACKS: u64 = 0x1654_AE6B;
+const EBML_CLUSTER: u64 = 0x1F43_B675;
+const EBML_TRACK_ENTRY: u64 = 0xAE;
+const EBML_TRACK_TYPE: u64 = 0x83;
+
+/// A WebM (Matroska) whose tracks are sound and no picture: a song downloaded as `.webm`, a
+/// recording a browser made (`audio/webm`). Read element by element (webm-audio-only-2026-12-15.md):
+/// the header, the segment, the elements before its first cluster, the `Tracks` among them and each
+/// entry's `TrackType` (1 a video, 2 a sound). Only when the whole of `Tracks` is in the head: one cut
+/// may have a video track further on, and the file stays the video its name says. The page tells
+/// them apart the same way (`webmSniff.ts`).
+pub fn is_audio_only_webm_head(head: &[u8]) -> bool {
+    let Some((EBML_HEADER, body, Some(size))) = ebml_element(head, 0) else {
+        return false;
+    };
+    let Some((EBML_SEGMENT, mut at, segment_size)) = ebml_element(head, body.saturating_add(size as usize)) else {
+        return false;
+    };
+    let segment_end = segment_size.map_or(head.len(), |size| at.saturating_add(size as usize).min(head.len()));
+    while at < segment_end {
+        let Some((id, body, Some(size))) = ebml_element(head, at) else {
+            return false;
+        };
+        let end = body.saturating_add(size as usize);
+        match id {
+            EBML_CLUSTER => return false,
+            EBML_TRACKS if end <= head.len() => return tracks_are_sound_only(&head[body..end]),
+            EBML_TRACKS => return false,
+            _ => at = end,
+        }
+    }
+    false
+}
+
+/// Within `Tracks`: some track a sound, none a video.
+fn tracks_are_sound_only(tracks: &[u8]) -> bool {
+    let (mut sound, mut picture) = (false, false);
+    let mut at = 0;
+    while at < tracks.len() {
+        let Some((id, body, Some(size))) = ebml_element(tracks, at) else {
+            return false;
+        };
+        let end = body.saturating_add(size as usize);
+        if end > tracks.len() {
+            return false;
+        }
+        if id == EBML_TRACK_ENTRY {
+            let entry = &tracks[body..end];
+            let mut inner = 0;
+            while inner < entry.len() {
+                let Some((id, body, Some(size))) = ebml_element(entry, inner) else {
+                    return false;
+                };
+                let value_end = body.saturating_add(size as usize);
+                if value_end > entry.len() {
+                    return false;
+                }
+                if id == EBML_TRACK_TYPE {
+                    let kind = entry[body..value_end].iter().fold(0u64, |value, byte| (value << 8) | u64::from(*byte));
+                    sound |= kind == 2;
+                    picture |= kind == 1;
+                }
+                inner = value_end;
+            }
+        }
+        at = end;
+    }
+    sound && !picture
+}
 
 /// A TIFF's first four bytes (`II*\0` or `MM\0*`): what a Kodak `.dcr` camera
 /// RAW is, which Director's protected movie (`.dcr`, RIFX or XFIR) is not.
@@ -932,6 +1033,46 @@ pub fn conversion_formats_map() -> HashMap<String, Vec<&'static str>> {
 
 #[cfg(test)]
 mod tests {
+
+    /// webm-audio-only-2026-12-15.md: the same files the page's `webmSniff.ts` is tried with.
+    #[test]
+    fn a_webm_of_sound_alone_is_audio_and_any_other_stays_the_video_its_name_says() {
+        let opus = include_bytes!("../tests/fixtures/webm/opus-only.webm");
+        let vorbis = include_bytes!("../tests/fixtures/webm/vorbis-only.webm");
+        let both = include_bytes!("../tests/fixtures/webm/vp9-opus.webm");
+        let picture = include_bytes!("../tests/fixtures/webm/video-only.webm");
+        let cut = include_bytes!("../tests/fixtures/webm/truncated.webm");
+        assert!(is_audio_only_webm_head(opus));
+        assert!(is_audio_only_webm_head(vorbis));
+        assert!(!is_audio_only_webm_head(both));
+        assert!(!is_audio_only_webm_head(picture));
+        assert!(!is_audio_only_webm_head(cut));
+        assert!(!is_audio_only_webm_head(b""));
+        assert!(!is_audio_only_webm_head(b"not a webm at all"));
+        // Cut inside the tracks: a video track may follow, so it is not known to be sound alone.
+        let tracks = vorbis.windows(4).position(|window| window == [0x16, 0x54, 0xAE, 0x6B]).unwrap();
+        assert!(!is_audio_only_webm_head(&vorbis[..tracks + 40]));
+
+        assert_eq!(classify("webm", opus).map(|row| row.kind), Some(Kind::Audio));
+        assert!(classify("webm", opus).is_some_and(|row| row.photo_kind().is_none()), "a song is no photo");
+        assert_eq!(classify("webm", both).map(|row| row.kind), Some(Kind::Video));
+        assert_eq!(classify("webm", cut).map(|row| row.kind), Some(Kind::Video));
+        assert_eq!(head_needed("webm"), WEBM_SNIFF_BYTES);
+        // By name alone it is still the video, and may be either.
+        assert_eq!(ext_info("webm").map(|row| row.kind), Some(Kind::Video));
+        assert!(ext_rows("webm").any(|row| row.kind == Kind::Audio));
+    }
+
+    /// A head made up to lie about sizes ends the reading; it does not panic or run off the end.
+    #[test]
+    fn a_webm_head_that_lies_about_its_sizes_is_no_sound() {
+        let mut head = vec![0x1A, 0x45, 0xDF, 0xA3, 0x80, 0x18, 0x53, 0x80, 0x67, 0xFF];
+        head.extend([0x16, 0x54, 0xAE, 0x6B, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE]);
+        assert!(!is_audio_only_webm_head(&head));
+        let mut entry = vec![0x1A, 0x45, 0xDF, 0xA3, 0x80, 0x18, 0x53, 0x80, 0x67, 0xFF, 0x16, 0x54, 0xAE, 0x6B, 0x85];
+        entry.extend([0xAE, 0x85, 0x83, 0x81, 0x02]);
+        assert!(!is_audio_only_webm_head(&entry), "an entry longer than its tracks");
+    }
     use super::*;
 
     /// The lookup is a binary search: the rows are sorted, one per

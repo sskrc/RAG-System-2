@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 
 mod assets;
+pub(crate) use assets::NO_VIDEO_STREAM;
 mod albums;
 mod faces;
 mod people;

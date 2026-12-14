@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL as NodeURL } from 'node:url';
 
 /**
  * RAG-System's backend source, for the tests that hold a number, a list or a
@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
  * Not a test file: the tests import it.
  */
 
-const backendDir = (process.env.RAG_BACKEND_SOURCE_DIR ?? fileURLToPath(new URL('../../../backend-rs/', import.meta.url))).replace(/\/?$/, '/');
+const backendDir = (process.env.RAG_BACKEND_SOURCE_DIR ?? fileURLToPath(new NodeURL('../../../backend-rs/', import.meta.url))).replace(/\/?$/, '/');
 
 export const backendSource = (path: string): string => {
     let text: string;
@@ -32,6 +32,15 @@ export const backendSource = (path: string): string => {
     }
     if (!text.trim()) throw new Error(`${backendDir}${path} is empty`);
     return text;
+};
+
+/** A file of the backend's tests as bytes (`core/tests/fixtures/webm/opus-only.webm`): for a test that reads the same file the server's does. */
+export const backendBytes = (path: string): Uint8Array => {
+    try {
+        return new Uint8Array(readFileSync(`${backendDir}${path}`));
+    } catch {
+        throw new Error(`${backendDir}${path} is not there: it has moved, and the test that reads it has to follow`);
+    }
 };
 
 /** Every `.rs` file under a directory of the backend (`src`), joined: for a test that looks for a line anywhere in it. */

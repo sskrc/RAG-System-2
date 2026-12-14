@@ -61,6 +61,10 @@ export const isWebmAudioOnly = (name: string, metadata?: WebmAudioMetadata | nul
     return !metadata.streams.some((s) => s?.codec_type === 'video');
 };
 
+/** Whether the metadata (once the file is indexed) lists a picture among a WebM's streams. */
+export const webmHasVideoStream = (metadata?: WebmAudioMetadata | null) =>
+    Boolean(metadata?.streams?.some((s) => s?.codec_type === 'video'));
+
 export const isMidiFile = (name: string) => hasKind(name, 'midi');
 
 export const isMusicXmlFile = (name: string) => hasKind(name, 'musicXml');
