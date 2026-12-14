@@ -480,6 +480,12 @@ fn transcription_formats(engine: Option<&MusicEngine>) -> Vec<ScoreFormat> {
     ScoreFormat::ALL.into_iter().filter(|format| *format == ScoreFormat::Abc || said.contains(format)).collect()
 }
 
+/// The form a transcription is written in when the model names none: MIDI where the engine
+/// writes it (the user's ask of 2026-12-15, chat-transcribe-default-midi-2026-12-15.md), else ABC.
+fn default_transcription_format(formats: &[ScoreFormat]) -> ScoreFormat {
+    if formats.contains(&ScoreFormat::Midi) { ScoreFormat::Midi } else { ScoreFormat::Abc }
+}
+
 /// What a form of a transcription writes, for `format`'s description.
 fn score_format_words(format: ScoreFormat) -> &'static str {
     match format {
@@ -502,11 +508,16 @@ fn def_transcribe(offer: &Offer) -> ToolDef {
     if !formats.is_empty() {
         let words: Vec<&str> = formats.iter().map(|format| score_format_words(*format)).collect();
         let names: Vec<&str> = formats.iter().map(|format| format.as_str()).collect();
-        properties.insert("format".to_string(), json!({"type": "string", "enum": names, "description": format!("楽譜の形。{}。省くと abc。", words.join("、"))}));
+        let default = default_transcription_format(&formats).as_str();
+        properties.insert("format".to_string(), json!({"type": "string", "enum": names, "description": format!("楽譜の形。{}。省くと {default}。", words.join("、"))}));
     }
     // What SheetSage2 hears is a lead sheet: the model was found telling a "full transcription"
     // (chat-transcribe-music-lead-sheet-only-2026-12-14.md).
-    let written = if formats.is_empty() { "ABC 楽譜 (score-1.abc) だけを作ります" } else { "楽譜だけを作ります (既定は ABC 楽譜 score-1.abc。format で JSON・MIDI も)" };
+    let written = match default_transcription_format(&formats) {
+        _ if formats.is_empty() => "ABC 楽譜 (score-1.abc) だけを作ります",
+        ScoreFormat::Midi => "楽譜だけを作ります (既定は MIDI score-1.mid。format で ABC 楽譜・JSON も)",
+        _ => "楽譜だけを作ります (既定は ABC 楽譜 score-1.abc。format で JSON・MIDI も)",
+    };
     let description = format!(
         "音声や動画の曲を採譜して、{written}。音は作りません。譜になるのは歌の旋律と、歌の無いところの主な楽器の旋律 (2 声)、コード記号・調・構成・拍までで、ベース・伴奏の和音・ドラムなどのパートは譜になりません (パートごとの採譜はできません)。使うのは先頭の 10 分です。歌詞の文字起こしではありません (言葉が要るなら media_transcript)。作った楽譜は chat:<id> で返ります。"
     );
@@ -520,7 +531,8 @@ fn def_transcribe(offer: &Offer) -> ToolDef {
 /// music-chat-quality-2026-12-14.md); else the engine's own.
 ///
 /// A `format` other than ABC is `score_format` (AI-Router v0.15.0), one the engine said
-/// ([`transcription_formats`]); ABC is the protocol's own way and is not sent.
+/// ([`transcription_formats`]); ABC is the protocol's own way and is not sent. None given:
+/// [`default_transcription_format`] (MIDI where the engine writes it).
 fn transcription_params(engine: Option<&MusicEngine>, args: &Value) -> Result<Value, Failure> {
     let mut params = json!({"only_score": true});
     let plans = transcription_plans(engine);
@@ -535,9 +547,13 @@ fn transcription_params(engine: Option<&MusicEngine>, args: &Value) -> Result<Va
             params["plan"] = json!(plan.as_str());
         }
     }
-    if let Some(format) = args.get("format").filter(|format| !format.is_null()) {
-        let formats = transcription_formats(engine);
-        match format.as_str().and_then(ScoreFormat::parse) {
+    let formats = transcription_formats(engine);
+    match args.get("format").filter(|format| !format.is_null()) {
+        None => match default_transcription_format(&formats) {
+            ScoreFormat::Abc => {}
+            format => params["score_format"] = json!(format.as_str()),
+        },
+        Some(format) => match format.as_str().and_then(ScoreFormat::parse) {
             Some(ScoreFormat::Abc) => {}
             Some(format) if formats.contains(&format) => params["score_format"] = json!(format.as_str()),
             _ if formats.is_empty() => return Err(Failure::retryable("このエンジンは ABC 楽譜だけを作ります。format を省いて呼び直してください。")),
@@ -545,7 +561,7 @@ fn transcription_params(engine: Option<&MusicEngine>, args: &Value) -> Result<Va
                 let names: Vec<&str> = formats.iter().map(|format| format.as_str()).collect();
                 return Err(Failure::retryable(format!("format は {} のどれかを渡すか、省いてください。", names.join("・"))));
             }
-        }
+        },
     }
     Ok(params)
 }
@@ -2118,7 +2134,9 @@ mod tests {
         assert_eq!(params(&yue2, json!({"format": "midi"})), Ok(json!({"only_score": true, "plan": "full", "score_format": "midi"})));
         assert_eq!(params(&yue2, json!({"plan": "melody", "format": "all"})), Ok(json!({"only_score": true, "plan": "melody", "score_format": "all"})));
         assert_eq!(params(&yue2, json!({"format": "abc"})), Ok(json!({"only_score": true, "plan": "full"})), "ABC: the protocol's own way");
-        assert_eq!(params(&yue2, json!({"format": null})), Ok(json!({"only_score": true, "plan": "full"})));
+        // Not named: MIDI where the engine writes it (chat-transcribe-default-midi-2026-12-15.md).
+        assert_eq!(params(&yue2, json!({"format": null})), Ok(json!({"only_score": true, "plan": "full", "score_format": "midi"})));
+        assert_eq!(params(&yue2, json!({})), Ok(json!({"only_score": true, "plan": "full", "score_format": "midi"})));
         for bad in [json!("pdf"), json!(1)] {
             assert!(params(&yue2, json!({"format": bad})).is_err_and(|(retryable, message)| retryable && message.contains("abc・json・midi・all")), "{bad}");
         }
@@ -2126,15 +2144,17 @@ mod tests {
         json_only.capabilities.score_formats = vec![ScoreFormat::Json];
         assert_eq!(transcription_formats(Some(&json_only)), vec![ScoreFormat::Abc, ScoreFormat::Json]);
         assert!(params(&json_only, json!({"format": "midi"})).is_err_and(|(retryable, _)| retryable));
+        assert_eq!(params(&json_only, json!({})), Ok(json!({"only_score": true, "plan": "full"})), "no MIDI: ABC");
         let abc_only = engine(Family::MusicGen, MusicLength::Capped, 300, 300);
         assert!(transcription_formats(Some(&abc_only)).is_empty() && transcription_formats(None).is_empty());
         assert!(params(&abc_only, json!({"format": "json"})).is_err_and(|(retryable, message)| retryable && message.contains("省いて")));
         assert_eq!(params(&abc_only, json!({"format": "abc"})), Ok(json!({"only_score": true, "plan": "full"})));
+        assert_eq!(params(&abc_only, json!({})), Ok(json!({"only_score": true, "plan": "full"})));
         let settings = TurnSettings::default();
         let described = def_transcribe(&Offer::new(&settings, &Says(yue2), &[]));
         assert_eq!(described.parameters["properties"]["format"]["enum"], json!(["abc", "json", "midi", "all"]));
-        assert!(described.parameters["properties"]["format"]["description"].as_str().is_some_and(|words| words.contains("score-1.mid") && words.contains("省くと abc")));
-        assert!(described.description.contains("JSON・MIDI"), "{}", described.description);
+        assert!(described.parameters["properties"]["format"]["description"].as_str().is_some_and(|words| words.contains("score-1.mid") && words.contains("省くと midi")));
+        assert!(described.description.contains("既定は MIDI"), "{}", described.description);
         let plain = def_transcribe(&Offer::new(&settings, &Says(abc_only), &[]));
         assert!(plain.parameters["properties"].get("format").is_none(), "not said is not offered");
         // Neither says more than a lead sheet (chat-transcribe-music-lead-sheet-only-2026-12-14.md).
