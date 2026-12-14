@@ -43,7 +43,7 @@ use ai_harness::text::trim_text;
 use ai_harness::tool_policy::ToolProvider as P;
 use ai_harness::*;
 use crate::services::router_jobs::{InputFile, JobFault, JobSink, OutputHead, Place, Progress};
-use ai_contract::music::{MusicLength, MusicPlan};
+use ai_contract::music::{MusicLength, MusicPlan, ScoreFormat};
 use ai_router_client::engines::MusicEngine;
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::services::ImageRequest;
@@ -468,18 +468,49 @@ fn transcription_plans(engine: Option<&MusicEngine>) -> Vec<MusicPlan> {
     said.into_iter().filter(|plan| *plan != MusicPlan::Off).collect()
 }
 
+/// The forms a transcription may be written as (`format`): ABC, the protocol's own, with those the
+/// engine of `music-gen` said besides it (`score_formats`, AI-Router v0.15.0,
+/// music-chat-transcribe-formats-2026-12-14.md), in the protocol's order. Nothing said: none, and
+/// `format` is not offered (ABC is what it writes).
+fn transcription_formats(engine: Option<&MusicEngine>) -> Vec<ScoreFormat> {
+    let said = engine.map(|engine| engine.capabilities.score_formats.as_slice()).unwrap_or_default();
+    if said.is_empty() {
+        return Vec::new();
+    }
+    ScoreFormat::ALL.into_iter().filter(|format| *format == ScoreFormat::Abc || said.contains(format)).collect()
+}
+
+/// What a form of a transcription writes, for `format`'s description.
+fn score_format_words(format: ScoreFormat) -> &'static str {
+    match format {
+        ScoreFormat::Abc => "abc は ABC 楽譜 (score-1.abc、画面で譜面になる)",
+        ScoreFormat::Json => "json は音符・拍・調・コード・構成の JSON (score-1.json)",
+        ScoreFormat::Midi => "midi は MIDI (score-1.mid)",
+        ScoreFormat::All => "all はその 3 つ全部",
+    }
+}
+
 fn def_transcribe(offer: &Offer) -> ToolDef {
-    let plans: Vec<&str> = transcription_plans(offer.liveness.music_engine(MUSIC_GEN)).into_iter().map(MusicPlan::as_str).collect();
-    let mut properties = json!({});
+    let engine = offer.liveness.music_engine(MUSIC_GEN);
+    let plans: Vec<&str> = transcription_plans(engine).into_iter().map(MusicPlan::as_str).collect();
+    let mut properties = serde_json::Map::new();
     if !plans.is_empty() {
         let default = if plans.contains(&MusicPlan::Full.as_str()) { "省くと full。" } else { "省くとエンジンの既定。" };
-        properties = json!({"plan": {"type": "string", "enum": plans, "description": format!("melody は旋律だけ (コード記号なし)、full は旋律とコード記号。{default}")}});
+        properties.insert("plan".to_string(), json!({"type": "string", "enum": plans, "description": format!("melody は旋律だけ (コード記号なし)、full は旋律とコード記号。{default}")}));
     }
-    tool_def(
-        TRANSCRIBE,
-        "音声や動画の曲を採譜して、ABC 楽譜 (score-1.abc) だけを作ります。音は作りません。使うのは先頭の 10 分です。歌詞の文字起こしではありません (言葉が要るなら media_transcript)。作った楽譜は chat:<id> で返ります。",
-        target_schema(properties, &[]),
-    )
+    let formats = transcription_formats(engine);
+    if !formats.is_empty() {
+        let words: Vec<&str> = formats.iter().map(|format| score_format_words(*format)).collect();
+        let names: Vec<&str> = formats.iter().map(|format| format.as_str()).collect();
+        properties.insert("format".to_string(), json!({"type": "string", "enum": names, "description": format!("楽譜の形。{}。省くと abc。", words.join("、"))}));
+    }
+    // What SheetSage2 hears is a lead sheet: the model was found telling a "full transcription"
+    // (chat-transcribe-music-lead-sheet-only-2026-12-14.md).
+    let written = if formats.is_empty() { "ABC 楽譜 (score-1.abc) だけを作ります" } else { "楽譜だけを作ります (既定は ABC 楽譜 score-1.abc。format で JSON・MIDI も)" };
+    let description = format!(
+        "音声や動画の曲を採譜して、{written}。音は作りません。譜になるのは歌の旋律と、歌の無いところの主な楽器の旋律 (2 声)、コード記号・調・構成・拍までで、ベース・伴奏の和音・ドラムなどのパートは譜になりません (パートごとの採譜はできません)。使うのは先頭の 10 分です。歌詞の文字起こしではありません (言葉が要るなら media_transcript)。作った楽譜は chat:<id> で返ります。"
+    );
+    tool_def(TRANSCRIBE, &description, target_schema(Value::Object(properties), &[]))
 }
 
 /// What a transcription asks AI-Router (`params` of a `cover`): a score alone,
@@ -487,21 +518,35 @@ fn def_transcribe(offer: &Offer) -> ToolDef {
 /// (melody and chords, what a transcription made before) where the engine takes it, since a
 /// recording's own default is `melody` since AI-Router v0.14.0 (YuE2's for covers,
 /// music-chat-quality-2026-12-14.md); else the engine's own.
+///
+/// A `format` other than ABC is `score_format` (AI-Router v0.15.0), one the engine said
+/// ([`transcription_formats`]); ABC is the protocol's own way and is not sent.
 fn transcription_params(engine: Option<&MusicEngine>, args: &Value) -> Result<Value, Failure> {
     let mut params = json!({"only_score": true});
-    let Some(plan) = args.get("plan").filter(|plan| !plan.is_null()) else {
-        if transcription_plans(engine).contains(&MusicPlan::Full) {
-            params["plan"] = json!(MusicPlan::Full.as_str());
-        }
-        return Ok(params);
-    };
     let plans = transcription_plans(engine);
-    let named = plan.as_str().and_then(MusicPlan::parse).filter(|plan| plans.contains(plan));
-    let Some(plan) = named else {
-        let names: Vec<&str> = plans.iter().map(|plan| plan.as_str()).collect();
-        return Err(Failure::retryable(format!("plan は {} のどれかを渡すか、省いてください。", names.join("・"))));
-    };
-    params["plan"] = json!(plan.as_str());
+    match args.get("plan").filter(|plan| !plan.is_null()) {
+        None if plans.contains(&MusicPlan::Full) => params["plan"] = json!(MusicPlan::Full.as_str()),
+        None => {}
+        Some(plan) => {
+            let Some(plan) = plan.as_str().and_then(MusicPlan::parse).filter(|plan| plans.contains(plan)) else {
+                let names: Vec<&str> = plans.iter().map(|plan| plan.as_str()).collect();
+                return Err(Failure::retryable(format!("plan は {} のどれかを渡すか、省いてください。", names.join("・"))));
+            };
+            params["plan"] = json!(plan.as_str());
+        }
+    }
+    if let Some(format) = args.get("format").filter(|format| !format.is_null()) {
+        let formats = transcription_formats(engine);
+        match format.as_str().and_then(ScoreFormat::parse) {
+            Some(ScoreFormat::Abc) => {}
+            Some(format) if formats.contains(&format) => params["score_format"] = json!(format.as_str()),
+            _ if formats.is_empty() => return Err(Failure::retryable("このエンジンは ABC 楽譜だけを作ります。format を省いて呼び直してください。")),
+            _ => {
+                let names: Vec<&str> = formats.iter().map(|format| format.as_str()).collect();
+                return Err(Failure::retryable(format!("format は {} のどれかを渡すか、省いてください。", names.join("・"))));
+            }
+        }
+    }
     Ok(params)
 }
 
@@ -1360,7 +1405,7 @@ impl JobSink for ChatOutputs<'_> {
     }
 }
 
-/// Which outputs of a job are kept: all, audio only, or ABC score only.
+/// Which outputs of a job are kept: all, audio only, or the score only ([`is_score_output`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum OutputFilter {
     All,
@@ -1386,9 +1431,19 @@ impl OutputFilter {
     }
 }
 
+/// Whether an output of a song's job is its score: ABC, or the notes of a recording as JSON or
+/// MIDI (`score-1.json`・`score-1.mid`, AI-Router v0.15.0, music-chat-transcribe-formats-2026-12-14.md),
+/// by its name or its type. A song's job makes no other JSON, and its sound is not MIDI.
 fn is_score_output(output: &OutputHead) -> bool {
-    output.name.to_ascii_lowercase().ends_with(".abc")
-        || output.content_type.split(';').next().is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/vnd.abc"))
+    let name = output.name.to_ascii_lowercase();
+    let mime = output.content_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    [".abc", ".json", ".mid", ".midi"].iter().any(|ext| name.ends_with(ext)) || mime == "text/vnd.abc" || mime == "application/json" || is_midi(&mime)
+}
+
+/// Whether a type is MIDI's: `audio/*`, but notes, not a sound.
+fn is_midi(mime: &str) -> bool {
+    let mime = mime.split(';').next().unwrap_or_default().trim();
+    ["audio/midi", "audio/x-midi", "audio/mid"].iter().any(|midi| mime.eq_ignore_ascii_case(midi))
 }
 
 /// Requested output mode for music generation: audio only by default, or score / both.
@@ -1486,8 +1541,12 @@ pub async fn run_ffmpeg(input: &Path, before: &[String], after: &[String], forma
     }
 }
 
-/// The kind of a file by its type, as AI-Router said it.
+/// The kind of a file by its type, as AI-Router said it. MIDI is a document: as a sound it would
+/// be offered to a transcription, a cover or a transcript, which hear only sounds.
 fn kind_of(mime: &str) -> Kind {
+    if is_midi(mime) {
+        return Kind::Document;
+    }
     match mime.split('/').next().unwrap_or_default() {
         "image" => Kind::Image,
         "audio" => Kind::Audio,
@@ -1891,6 +1950,7 @@ mod tests {
             instrumental: true,
             audio_input: false,
             qualities: Vec::new(),
+            score_formats: Vec::new(),
         };
         MusicEngine { service: ACE_STEP.to_string(), family: Family::MusicGen, capabilities, limit_seconds }
     }
@@ -2044,5 +2104,57 @@ mod tests {
         assert!(cover(&Says(melody_only)).contains(TRANSCRIBE));
         assert!(!cover(&Says(engine(Family::Yue2Turbo, MusicLength::Lyrics, 360, 360))).contains(TRANSCRIBE), "not named where it is not offered");
         assert_eq!(def_cover(&Offer::new(&settings, &Says(engine(Family::MusicGen, MusicLength::Capped, 300, 300)), &[])).parameters["properties"]["output"]["enum"], json!(["audio", "both"]));
+    }
+
+    /// A transcription's `format` (music-chat-transcribe-formats-2026-12-14.md): ABC and the forms
+    /// the engine said, in the protocol's order; ABC is not sent, the others are `score_format`;
+    /// one not said is the model's to mend. An engine that said none is offered no `format`.
+    #[test]
+    fn a_transcription_is_written_in_the_forms_its_engine_says() {
+        let mut yue2 = engine(Family::MusicGen, MusicLength::Capped, 300, 300);
+        yue2.capabilities.score_formats = vec![ScoreFormat::All, ScoreFormat::Abc, ScoreFormat::Json, ScoreFormat::Midi];
+        assert_eq!(transcription_formats(Some(&yue2)), ScoreFormat::ALL.to_vec());
+        let params = |engine: &MusicEngine, args: Value| transcription_params(Some(engine), &args).map_err(|failure| (failure.retryable, failure.message));
+        assert_eq!(params(&yue2, json!({"format": "midi"})), Ok(json!({"only_score": true, "plan": "full", "score_format": "midi"})));
+        assert_eq!(params(&yue2, json!({"plan": "melody", "format": "all"})), Ok(json!({"only_score": true, "plan": "melody", "score_format": "all"})));
+        assert_eq!(params(&yue2, json!({"format": "abc"})), Ok(json!({"only_score": true, "plan": "full"})), "ABC: the protocol's own way");
+        assert_eq!(params(&yue2, json!({"format": null})), Ok(json!({"only_score": true, "plan": "full"})));
+        for bad in [json!("pdf"), json!(1)] {
+            assert!(params(&yue2, json!({"format": bad})).is_err_and(|(retryable, message)| retryable && message.contains("abc・json・midi・all")), "{bad}");
+        }
+        let mut json_only = yue2.clone();
+        json_only.capabilities.score_formats = vec![ScoreFormat::Json];
+        assert_eq!(transcription_formats(Some(&json_only)), vec![ScoreFormat::Abc, ScoreFormat::Json]);
+        assert!(params(&json_only, json!({"format": "midi"})).is_err_and(|(retryable, _)| retryable));
+        let abc_only = engine(Family::MusicGen, MusicLength::Capped, 300, 300);
+        assert!(transcription_formats(Some(&abc_only)).is_empty() && transcription_formats(None).is_empty());
+        assert!(params(&abc_only, json!({"format": "json"})).is_err_and(|(retryable, message)| retryable && message.contains("省いて")));
+        assert_eq!(params(&abc_only, json!({"format": "abc"})), Ok(json!({"only_score": true, "plan": "full"})));
+        let settings = TurnSettings::default();
+        let described = def_transcribe(&Offer::new(&settings, &Says(yue2), &[]));
+        assert_eq!(described.parameters["properties"]["format"]["enum"], json!(["abc", "json", "midi", "all"]));
+        assert!(described.parameters["properties"]["format"]["description"].as_str().is_some_and(|words| words.contains("score-1.mid") && words.contains("省くと abc")));
+        assert!(described.description.contains("JSON・MIDI"), "{}", described.description);
+        let plain = def_transcribe(&Offer::new(&settings, &Says(abc_only), &[]));
+        assert!(plain.parameters["properties"].get("format").is_none(), "not said is not offered");
+        // Neither says more than a lead sheet (chat-transcribe-music-lead-sheet-only-2026-12-14.md).
+        for definition in [&described, &plain] {
+            assert!(definition.description.contains("2 声") && definition.description.contains("ベース") && definition.description.contains("ドラム"), "{}", definition.description);
+        }
+    }
+
+    /// A transcription's JSON and MIDI are its score, not its sound; MIDI is kept as a document,
+    /// which no transcription, cover or transcript hears.
+    #[test]
+    fn the_notes_of_a_transcription_are_its_score_and_midi_is_no_sound() {
+        let head = |name: &str, content_type: &str| OutputHead { index: 0, name: name.to_string(), filename: name.to_string(), content_type: content_type.to_string(), bytes: None };
+        for (name, content_type) in [("score-1.abc", "text/vnd.abc"), ("score-1.json", "application/json"), ("score-1.mid", "audio/midi"), ("x", "audio/x-midi; charset=binary"), ("SCORE-1.MID", "application/octet-stream")] {
+            let output = head(name, content_type);
+            assert!(OutputFilter::ScoreOnly.allows(&output) && !OutputFilter::AudioOnly.allows(&output), "{name} {content_type}");
+        }
+        let music = head("music-1.wav", "audio/wav");
+        assert!(!OutputFilter::ScoreOnly.allows(&music) && OutputFilter::AudioOnly.allows(&music));
+        assert!(kind_of("audio/midi") == Kind::Document && kind_of("audio/x-midi") == Kind::Document);
+        assert!(kind_of("audio/wav") == Kind::Audio && kind_of("application/json") == Kind::Document && kind_of("text/vnd.abc") == Kind::Text);
     }
 }

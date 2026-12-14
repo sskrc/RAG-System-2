@@ -29,7 +29,7 @@ overrides:
   axios>follow-redirects: ^1.16.2
   monaco-editor>dompurify: ^3.4.17
   katex: ^0.19.1
-  '@sskrc/ai-router-types': file:vendor/ai-router-packages/sskrc-ai-router-types-0.14.0.tgz
+  '@sskrc/ai-router-types': file:vendor/ai-router-packages/sskrc-ai-router-types-0.15.0.tgz
 
 importers:
 
@@ -92,8 +92,8 @@ importers:
         specifier: npm:@jsr/sevenc-nanashi__valuetree-ts@0.2.1
         version: '@jsr/sevenc-nanashi__valuetree-ts@0.2.1'
       '@sskrc/ai-router-types':
-        specifier: file:../../vendor/ai-router-packages/sskrc-ai-router-types-0.14.0.tgz
-        version: file:vendor/ai-router-packages/sskrc-ai-router-types-0.14.0.tgz
+        specifier: file:../../vendor/ai-router-packages/sskrc-ai-router-types-0.15.0.tgz
+        version: file:vendor/ai-router-packages/sskrc-ai-router-types-0.15.0.tgz
       '@terrastruct/d2':
         specifier: 0.3.0
         version: 0.3.0
@@ -1441,9 +1441,9 @@ packages:
     resolution: {integrity: sha512-t09vSN3MdfsyCHoFcTRCH/iUtG7OJ0CsjzB8cjAmKc/va/kIgeDI/TxsigdncE/4be734m0cvIYwNaV4i2XqAw==}
     engines: {node: '>=10'}
 
-  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.14.0.tgz':
-    resolution: {integrity: sha512-V9weV86KoFLUmC+VoAzPo5IBhI/5oIyRZl+ESHUQdN2wk19u6Cfdi2JxrmBrQsnlOOvRZL8Tma/hyiK5yiA3lA==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.14.0.tgz}
-    version: 0.14.0
+  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.15.0.tgz':
+    resolution: {integrity: sha512-9dOBAWuX7+diwObJm8rZ8eDmZo1bfWXtvTE/IQStoWfFB8lBeg5L2gqJrBOEPYoCRxRQg4ffIimor3sxpktM/Q==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.15.0.tgz}
+    version: 0.15.0
 
   '@swc/helpers@0.5.24':
     resolution: {integrity: sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg==}
@@ -5976,7 +5976,7 @@ snapshots:
 
   '@sindresorhus/is@4.6.0': {}
 
-  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.14.0.tgz': {}
+  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.15.0.tgz': {}
 
   '@swc/helpers@0.5.24': {}
 

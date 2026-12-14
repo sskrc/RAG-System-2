@@ -208,13 +208,21 @@ audio_input: boolean,
  * The qualities it may be asked for; none (an engine that does not say):
  * it is asked none, and the field is not sent to it.
  */
-qualities: Array<MusicQuality>, };
+qualities: Array<MusicQuality>, 
+/**
+ * What it writes a score of a recording as besides the protocol's own ABC (`GET
+ * /api/ai/transcribe`'s `formats`); AI-Router fills it, an engine that has no such way has
+ * none. Read loosely: a format it does not know is dropped.
+ */
+score_formats: Array<ScoreFormat>, };
 
 export type MusicLength = "duration" | "lyrics" | "capped";
 
 export type MusicPlan = "full" | "melody" | "off";
 
 export type MusicQuality = "draft" | "standard" | "high";
+
+export type ScoreFormat = "abc" | "json" | "midi" | "all";
 
 export type ScoreDialect = "abc-yue2";
 
