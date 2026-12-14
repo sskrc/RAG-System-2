@@ -33,4 +33,7 @@
 
 ## 残り
 
-- YuE2-V100 が `qualities` を言うまでは、dev の `generate_music` に `quality` は出ない (sskrc/ai-router#27 に YuE2-V100 がすることを書いた)。言ったあと、品質ごとに作って聴き比べるのは利用者。
+- YuE2-V100 が `qualities` を言うまでは、dev の `generate_music` に `quality` は出ない (sskrc/ai-router#27 に YuE2-V100 がすることを書いた)。言ったあと、品質ごとに作って聴き比べるのは利用者 (user-actions の U60 へ移した)。
+- 画面の型: dev の画面は vite の開発サーバーで、型の確かめはしない。dev のコンテナで `rag-frontend-dev` として `tsc -b --noEmit` を流し、通った (`node_modules` の `@sskrc/ai-router-types` は 0.14.0)。
+- demo・lan は入れ替えていない。そちらの `transcribe_music` は、まだ `plan` を省いて頼む (YuE2-V100 の既定が `melody` になったので、コード記号の無い楽譜になる)。
+- 採譜の `json`・`midi` (YuE2-V100 の `/api/ai/transcribe` の `format`) は AI-Router の約束に入れていない。研究 `chat-transcribe-music-lead-sheet-only-2026-12-14.md` (採譜が旋律だけ) と関わるので、取り込むかは利用者が決める。
