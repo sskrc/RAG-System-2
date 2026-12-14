@@ -67,6 +67,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U58 | ACE-Step の曲 (`generate_music_ace_step`): ai-router-dev には `ace-step` の行 (V100 の機械の `:18510`) があり、dev・demo のチャットに道具が出ている (AI-Router の `ace-step-music-gen-remaining-2026-12-12.md` の R1〜R6 と同じ機械)。チャットから頼んで、秒数どおりの曲 (歌詞あり・なし) ができ、耳で聴いておかしくないか。9 秒以下を頼むと 10 秒以上で頼み直すよう言われるか | `ace-step-music-tool-2026-12-12.md` (prs・plan) | |
 | U59 | 会話の要約 (コンテキスト圧縮、Issue #42): dev (12-13 23:44 のビルド、表 `ai_chat_compactions` あり) で、文脈の窓の小さいモデル (例: 文脈 16k の行) と長い会話をする (長い文書を読ませる・道具を何度も使う)。ターンの初めに「会話が長くなったので、古い部分を要約しています...」が出て、道具の記録に「会話の要約」の 1 行 (開くと要約) が出るか。次のターンで、最初のころに決めたことや作ったファイルの `chat:<id>` をモデルが覚えているか。要約より前の言葉を編集して送り直すと、その版では要約が使われないか | `chat-context-compaction-2026-12-13.md` (plan・prs) の C6 | |
 | U60 | 曲の品質の段 `quality` (`music-chat-quality-2026-12-14.md`、AI-Router v0.14.0・sskrc/ai-router#27): YuE2-V100 が `GET /api/ai/music` で `qualities` を言うようにしたあと、dev のチャットの `generate_music`・`cover_music` に `quality` が出ることを見て、`draft`・`standard`・`high` で同じ曲を作り、時間と音の違いを耳で比べる。YuE2-V100 の側の作業 (段をステップ数・サンプラーに当てる) は向こうのリポジトリ |  |  |
+| U61 | 採譜の JSON・MIDI (`music-chat-transcribe-formats-2026-12-14.md`、AI-Router v0.15.0・sskrc/ai-router#27): dev のチャットで曲の音声を渡し「MIDI でも採譜して」と頼み、`transcribe_music` が `format` (`midi`・`all`) で呼ばれ、`score-1.mid`・`score-1.json` が会話のファイルになり、`.mid` がファイルの画面 (MIDI のプレーヤー) で鳴ることを見る。AI-Router を通した採譜は dev の YuE2-V100 で `all`・`json`・`midi` とも通してある (向こうの `music-gen-transcribe-formats-2026-12-14.md`) |  |  |
 
 ## GitHub と秘密
 

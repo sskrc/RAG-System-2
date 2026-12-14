@@ -24,6 +24,20 @@ AI-Router の側は v0.15.0 (向こうの `music-gen-transcribe-formats-2026-12-
 - `cargo test --workspace` (`RAG_WRITE_GENERATED=1`): `fs` 1,747 通過 (2 ignored) ほか全部通った。落ちたのは `rag-core` の `logging::tests::source_tree_logs_through_tracing_not_the_console` の 1 つだけで、前の記録 (`music-chat-quality-2026-12-14.md`) と同じく、この変更の前から落ちている。
 - `cargo clippy --workspace --all-targets`: 出たのは既存の `design_page.rs` の 1 件だけ。
 
-## dev に入れた
+## dev に入れた (2026-12-14)
 
-(dev に入れたあと書く)
+| | 前 | 後 | 流した回 |
+| --- | --- | --- | --- |
+| dev (`rag-system-dev`) | `facbb90b` (11:31 に起動) | `52ee7d56` | `./async-setup.sh --dev rag-dev.toml` 1 回 (12:53:23〜12:59:44、6 分 21 秒、終了コード 0) |
+
+- `systemd-run --user` の一時ユニットで流した。DB の形の変更は無いので、DB は触っていない。demo・lan には触っていない (利用者の指示は dev だけ)。
+- 確かめたこと: `rag-backend`・`rag-index-worker`・`caddy` が active。`rag-backend` は 12:59:44 に起動し、journal に warning 以上は無い。`:28080/` は 200。
+- 画面の型: dev のコンテナで `rag-frontend-dev` として `tsc -b --noEmit` を流し、通った (`node_modules` の `@sskrc/ai-router-types` は 0.15.0)。
+- `ai-router-dev` は先に v0.15.0 に入れ替わっている (向こうの `release-v0-15-0-2026-12-14.md`)。dev の AI-Router のトークンで `/v1/engines` を読むと、`music-gen` (YuE2-V100) の `score_formats` は `["all","abc","json","midi"]`、`ace-step` は `[]`。道具の定義はこの能力から作るので、dev の `transcribe_music` には `format` (`abc`・`json`・`midi`・`all`) が出るはず (定義を返す API は無いので、動いている定義そのものは見ていない。作り方は単体の試験で見た)。
+- 同じトークンで、`rag-system-dev` から `ai-router-dev` に `cover` + `only_score` + `score_format` を `all`・`json`・`midi` で 1 回ずつ頼み、本物の YuE2-V100 から `score-1.abc`・`score-1.json` (`notes` 12 個)・`score-1.mid` (`MThd`、292 B) が返った (12 秒の正弦波の旋律 C-E-G-E)。
+
+## 残り
+
+- チャットのモデルが実際に `format` を選んで呼び、`.mid` が画面で鳴るところは見ていない (会話を流すのは利用者。user-actions の U61 へ移した)。
+- demo・lan は入れ替えていない。そちらの `transcribe_music` は ABC だけで、説明にリードシートの限界はまだ無い。
+- YuE2-V100 の採譜はリードシート (旋律 2 声・コード・調・構成・拍) のままで、ベース・ドラムのパートを起こす道は無い。説明でそう言うようにしただけで、パートごとの採譜はエンジンの側の話。

@@ -20,4 +20,4 @@
 | C2 | `transcribe_music` の `format`・説明の限界 | ✅ |
 | C3 | 出力の楽譜の見分け (`.json`・`.mid`)・MIDI の種類 | ✅ |
 | C4 | 試験・`cargo test --workspace`・`cargo clippy` | ✅ |
-| C5 | commit・push、dev (`rag-system-dev`) を新しくし、画面の `tsc`・dev のチャットの道具の定義を見る | |
+| C5 | commit・push、dev (`rag-system-dev`) を新しくし、画面の `tsc`・dev の AI-Router が言う `score_formats` を見る | ✅ |

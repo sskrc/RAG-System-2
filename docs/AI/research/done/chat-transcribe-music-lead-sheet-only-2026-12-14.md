@@ -10,6 +10,8 @@
 
 この文書は事実だけを書く。直し方は書かない。
 
+(2026-12-14 追記) 道具の説明にリードシートの限界を書いた (`music-chat-transcribe-formats-2026-12-14.md`、plan・prs)。エンジンが起こすものは変わっていない。
+
 ## 道筋
 
 1. チャットの道具 `transcribe_music` (`apps/backend-rs/src/ai_chat/turns/media.rs`、`chat-transcribe-music-2026-11-26.md`) が、
