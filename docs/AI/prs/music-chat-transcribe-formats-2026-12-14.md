@@ -13,7 +13,8 @@ AI-Router の側は v0.15.0 (向こうの `music-gen-transcribe-formats-2026-12-
   - `transcription_params`: `abc` 以外は `params.score_format` にする。`abc` は送らない (今までの道)。言っていない形は、AI-Router に頼む前にモデルへ直させる。
 - **説明に限界を書いた**: 「譜になるのは歌の旋律と、歌の無いところの主な楽器の旋律 (2 声)、コード記号・調・構成・拍までで、ベース・伴奏の和音・ドラムなどのパートは譜になりません (パートごとの採譜はできません)」。調査にあった「フル採譜です」「特定パートの採譜が必要なら」という答えを、説明で止める。結果の文は変えていない。
 - **出力**: `is_score_output` が `.abc` だけを楽譜としていたので、`.json`・`.mid` (`application/json`・`audio/midi` ほか) も楽譜にした。`OutputFilter::ScoreOnly` はそれらを残し、`AudioOnly` は落とす。
-- **MIDI は音でない**: `kind_of` は `audio/*` を `Kind::Audio` にしていた。MIDI がそのままだと、採譜・カバー・文字起こしの入力 (`Kind::Audio`・`Kind::Video`) に選ばれる。MIDI の型 (`is_midi`) は `Kind::Document` にした。
+- **MIDI は音でない**: `kind_of` は `audio/*` を `Kind::Audio` にしていた。MIDI がそのままだと、採譜・カバー・文字起こしの入力 (`Kind::Audio`・`Kind::Video`) に選ばれる。MIDI の型 (`is_midi`) は `Kind::Document` にした。道具の出力を残す道 (`TurnFiles::keep` → `store.adopt`) は渡した種類をそのまま書き、`told_kind` (`ports.rs`。ほかの道具が `document` と言った音声・動画を音・動画に戻す) は通らない。`told_kind` が効く `append`・`adopt` は、ハーネスの道具が自分の id で書くファイルだけ。入力の種類は `input_of` が保存された種類で見る。
+- 画面: 採譜の道具はジョブを道具の中で待ち、作ったファイルは会話の添付になる (アプリのジョブの行ではない) ので、ジョブの行の出力を `.abc`・画像・音だけにする `jobOutputAttachments` は通らない。`.json`・`.mid` は普通のファイルの添付で、開くとファイルの画面になる。
 - 試験用の偽の AI-Router (`services/user_jobs/fake_router.rs`) は変えていない。楽譜の形を通す試験が無い (チャットの道具は、頼む中身と出力の見分けを単体で試す)。
 
 ## 試験
