@@ -89,6 +89,29 @@ pub struct SessionFile {
     pub made_by: MessageRole,
 }
 
+/// A file of one of a user's conversations, for the screen that lists them all
+/// (chat-files-view-2026-12-15.md): which conversation, its title, and when.
+#[derive(Debug, Clone, Serialize)]
+pub struct UserChatFile {
+    pub id: String,
+    pub session_id: String,
+    pub session_title: String,
+    pub name: String,
+    pub mime: String,
+    pub kind: String,
+    pub size: i64,
+    pub created_at: i64,
+    /// `uploaded`: the user's message carries it; `generated`: a tool or the model made it.
+    pub origin: &'static str,
+}
+
+/// Which of a user's conversation files to list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatFileOrigin {
+    Uploaded,
+    Generated,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ChatMessage {
     pub id: String,

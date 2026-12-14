@@ -28,8 +28,9 @@ let reading = 0;
 
 const isWebmName = (name: string) => name.toLowerCase().endsWith('.webm');
 
-const keyOf = (file: Pick<Inode, 'file_uuid' | 'content_version' | 'mtime'>) =>
-    `${file.file_uuid}:${file.content_version ?? file.mtime}`;
+/** The file's content: its uuid and version, or (a conversation's file, which has no uuid) the URL of its bytes, which never change. */
+const keyOf = (file: Pick<Inode, 'file_uuid' | 'content_version' | 'mtime' | 'content_url'>) =>
+    file.file_uuid ? `${file.file_uuid}:${file.content_version ?? file.mtime}` : `url:${file.content_url}`;
 
 const tell = () => listeners.forEach((listener) => listener());
 
@@ -61,10 +62,10 @@ const subscribe = (listener: () => void) => {
 /**
  * True once the head of `file` (a `.webm`) has been read and says sound and
  * no picture; false for any other file, and until then. A folder, a file
- * without its bytes' id and any other name are not read.
+ * without its bytes' id or their URL, and any other name are not read.
  */
 export const useWebmSound = (file: Inode | null | undefined): boolean => {
-    const readable = Boolean(file && file.kind !== 'Directory' && file.file_uuid && isWebmName(file.name));
+    const readable = Boolean(file && file.kind !== 'Directory' && (file.file_uuid || file.content_url) && isWebmName(file.name));
     const key = readable && file ? keyOf(file) : '';
     // Under a share, through the share's route: the owner's would refuse a visitor, and a refusal
     // sends a signed-in visitor to the sign-in page.

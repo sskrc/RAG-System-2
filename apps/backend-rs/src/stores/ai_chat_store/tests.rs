@@ -810,3 +810,58 @@ fn a_summary_on_the_line_stands_for_the_rows_it_covers() {
     assert_eq!(history.summarized_through(2), Some(second_at), "a summary of a1's messages covers up to q2, whose messages are a2's");
     assert_eq!(history.summarized_through(1), Some(second_at - 2), "half of a1's covers q1 alone");
 }
+
+/// chat-files-view-2026-12-15.md: every conversation's files of one user, newest first, what they
+/// attached or what was made; not another user's, not a row that is no file (a search's thumbnail,
+/// a camera frame's marker), not one of a branch set aside; page by page.
+#[test]
+fn a_users_files_of_every_conversation_are_listed_newest_first() {
+    let store = store();
+    let (alice, bob) = (1000, 1001);
+    let first = store.create_session(alice, None, None).unwrap().id;
+    let second = store.create_session(alice, None, None).unwrap().id;
+    let bobs = store.create_session(bob, None, None).unwrap().id;
+    let message = |session: &str, uid: u32, role: MessageRole| {
+        store.append_message(session, uid, role, "x", None, MessageStatus::Complete, false).unwrap().0
+    };
+    let asked = message(&first, alice, MessageRole::User);
+    let answered = message(&first, alice, MessageRole::Assistant);
+    let asked_again = message(&second, alice, MessageRole::User);
+    let set_aside = message(&second, alice, MessageRole::Assistant);
+    let bob_asked = message(&bobs, bob, MessageRole::User);
+    let add = |message: &str, position: i64, name: &str, mime: &str| {
+        store.add_attachment(message, position, "document", name, mime, 3, false, None).unwrap()
+    };
+    let song = add(&asked, 0, "song.mp3", "audio/mpeg");
+    let chart = add(&answered, 0, "chart.png", "image/png");
+    add(&answered, 1, &format!("{}1.jpg", ai_host_contract::chat_files::SEARCH_THUMBNAIL_PREFIX), "image/jpeg");
+    add(&asked_again, 0, "camera-frame", ai_host_contract::wire::CAMERA_FRAME_MIME);
+    let notes = add(&asked_again, 1, "notes.txt", "text/plain");
+    add(&set_aside, 0, "old.png", "image/png");
+    add(&bob_asked, 0, "bobs.txt", "text/plain");
+    {
+        let conn = store.writer();
+        conn.execute("UPDATE ai_chat_messages SET stashed_in = 'other' WHERE id = ?1", params![set_aside]).unwrap();
+        // Distinct times, the order they were added in.
+        for (at, id) in [(10, &song), (20, &chart), (30, &notes)] {
+            conn.execute("UPDATE ai_chat_attachments SET created_at = ?1 WHERE id = ?2", params![at, id]).unwrap();
+        }
+    }
+    let ids = |files: Vec<UserChatFile>| files.into_iter().map(|file| (file.name, file.origin)).collect::<Vec<_>>();
+
+    assert_eq!(
+        ids(store.list_user_files(alice, None, None, 10).unwrap()),
+        vec![("notes.txt".to_string(), "uploaded"), ("chart.png".to_string(), "generated"), ("song.mp3".to_string(), "uploaded")]
+    );
+    assert_eq!(ids(store.list_user_files(alice, Some(ChatFileOrigin::Generated), None, 10).unwrap()), vec![("chart.png".to_string(), "generated")]);
+    assert_eq!(
+        ids(store.list_user_files(alice, Some(ChatFileOrigin::Uploaded), None, 10).unwrap()),
+        vec![("notes.txt".to_string(), "uploaded"), ("song.mp3".to_string(), "uploaded")]
+    );
+    // The next page starts after the last row of the one before.
+    let page = store.list_user_files(alice, None, None, 2).unwrap();
+    let last = page.last().unwrap();
+    assert_eq!(last.session_id, first);
+    assert_eq!(ids(store.list_user_files(alice, None, Some((last.created_at, &last.id)), 10).unwrap()), vec![("song.mp3".to_string(), "uploaded")]);
+    assert_eq!(ids(store.list_user_files(bob, None, None, 10).unwrap()), vec![("bobs.txt".to_string(), "uploaded")]);
+}

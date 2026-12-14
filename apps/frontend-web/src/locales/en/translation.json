@@ -8452,5 +8452,38 @@
             "pptx": "PowerPoint (one slide per sheet: its text in text boxes you can edit, its pictures, shapes and backgrounds as an image)",
             "docx": "Word (its text can be edited; its layout is Word's reading)"
         }
+    },
+    "chatFiles": {
+        "title": "AI files",
+        "open": "Files",
+        "loadFailed": "Could not load the conversation files",
+        "empty": "No files in your conversations yet",
+        "noMatches": "No files match",
+        "more": "Showing the newest {{count}}",
+        "untitled": "Untitled conversation",
+        "origin": {
+            "label": "Source",
+            "all": "All",
+            "uploaded": "Uploaded",
+            "generated": "Generated",
+            "uploadedTo": "Uploaded to “{{title}}”",
+            "generatedIn": "Generated in “{{title}}”"
+        },
+        "session": {
+            "label": "Conversation",
+            "all": "All conversations"
+        },
+        "order": {
+            "label": "Order",
+            "newest": "Newest first",
+            "oldest": "Oldest first"
+        },
+        "openSession": "Open conversation",
+        "download": "Download",
+        "saveToFolder": "Save to folder",
+        "saveTitle": "Folder to save “{{name}}” in",
+        "saveHere": "Save here",
+        "saved": "Saved to {{path}}",
+        "saveFailed": "Could not save"
     }
 }

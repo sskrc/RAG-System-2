@@ -766,6 +766,9 @@
             "explain": "Inside the places chosen, this conversation writes, deletes and moves files (making a place and saving a file of the conversation included) without asking. Anything elsewhere, and any other kind of operation, still asks. It holds for this conversation only.",
             "fullWarning": "Files in the places chosen can be changed or deleted without asking, even on instructions written in a document or page that was read. Choose only the places needed.",
             "saveFailed": "Could not save: {{error}}"
+        },
+        "files": {
+            "open": "Files"
         }
     },
     "media": {

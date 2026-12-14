@@ -9,7 +9,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Brain, CalendarClock, Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, X } from 'lucide-react';
+import { Brain, CalendarClock, Check, Files, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, X } from 'lucide-react';
 import ConfirmDialog from './ui/ConfirmDialog';
 import { isImeComposing } from './ui/ime';
 import { useIsMobile } from './ui/viewport';
@@ -18,6 +18,7 @@ import ChatInstructionsDialog from './ChatInstructionsDialog';
 import ChatMemoryDialog from './ChatMemoryDialog';
 import ChatScheduleDialog from './ChatScheduleDialog';
 import { useChatTransport } from './chatTransport';
+import { useChatHost } from './chatHost';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
 import { controls } from './chatControls';
 import styles from './ChatSessionList.module.css';
@@ -81,6 +82,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     const hasMemory = Boolean(transport.memories);
     const [schedulesOpen, setSchedulesOpen] = useState(false);
     const hasSchedules = Boolean(transport.schedules);
+    const { showFiles } = useChatHost();
     // What is in the box, and what was last settled on: a Japanese word is
     // still being composed while the box already holds its kana, and asking
     // the server about half a word is noise.
@@ -329,6 +331,12 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
 
                 {/* The user's own settings for every conversation, at the foot of the list. */}
                 <div className={styles.footer}>
+                    {showFiles && (
+                        <button type="button" className={`${controls.plainButton} ${styles.settingsButton}`} onClick={showFiles}>
+                            <Files size={16} aria-hidden="true" />
+                            <span>{t('chat.files.open')}</span>
+                        </button>
+                    )}
                     <button type="button" className={`${controls.plainButton} ${styles.settingsButton}`} onClick={() => setInstructionsOpen(true)}>
                         <Settings size={16} aria-hidden="true" />
                         <span>{t('chat.instructions.open')}</span>

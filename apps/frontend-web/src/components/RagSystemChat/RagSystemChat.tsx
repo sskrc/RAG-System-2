@@ -1,12 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import AIChat from '../../chat/AIChat';
-import { navigate, tabFromPath, useLocationValue } from '../../router';
-import { chatSessionFromPath, chatSessionPath } from './chatAddress';
+import { currentUrl, navigate, tabFromPath, useLocationValue } from '../../router';
+import { chatSessionFromPath, chatSessionPath, isChatFilesView, withoutChatFiles } from './chatAddress';
 import { useTheme } from '../../theme';
 import { ChatHostContext } from '../../chat/chatHost';
 import { ChatTransportContext } from '../../chat/chatTransport';
 import { ragChatTransport } from './ragChatTransport';
 import { useRagChatHost } from './useRagChatHost';
+import styles from './RagSystemChat.module.css';
 
 /**
  * Whether the page is the chat's: the chat says what it shows only there. A
@@ -20,6 +21,9 @@ const onChatPage = () => tabFromPath(window.location.pathname) === 'chat';
  * (chat-design-memory-schedule-2026-11-23.md I2): loaded when it is first opened.
  */
 const DesignWorkspace = React.lazy(() => import('../Design/DesignWorkspace'));
+
+/** Every conversation's files, on a page of their own (chat-files-view-2026-12-15.md): loaded when first opened. */
+const ChatFilesView = React.lazy(() => import('../ChatFiles/ChatFilesView'));
 
 type RagSystemChatProps = Omit<React.ComponentProps<typeof AIChat>, 'openSessionId' | 'onActiveSessionChange'> & {
     /**
@@ -55,19 +59,35 @@ const RagSystemChat: React.FC<RagSystemChatProps> = ({ followsAddress = false, .
     };
     // Back on the chat's page with no conversation in the address (the
     // sidebar's link): the address says the one on show.
+    // The page of every conversation's files, over the chat, which stays as it was under it.
+    const filesOpen = useLocationValue((url) => followsAddress && isChatFilesView(url));
     useEffect(() => {
-        if (followsAddress && !addressed && shown && onChatPage()) navigate(chatSessionPath(shown), { replace: true });
+        if (followsAddress && !addressed && shown && onChatPage()) {
+            const url = currentUrl();
+            navigate(`${chatSessionPath(shown)}${url.search}`, { replace: true });
+        }
     }, [followsAddress, addressed, shown]);
     return (
         <ChatHostContext.Provider value={host}>
             <ChatTransportContext.Provider value={ragChatTransport}>
-                <AIChat
-                    {...props}
-                    // The side chat (Ctrl+L) is too narrow for a canvas: its pages stay cards.
-                    workspace={props.embedded ? undefined : DesignWorkspace}
-                    theme={theme}
-                    {...(followsAddress ? { openSessionId: addressed, onActiveSessionChange } : {})}
-                />
+                <div className={filesOpen ? styles.underFiles : styles.chat}>
+                    <AIChat
+                        {...props}
+                        // The side chat (Ctrl+L) is too narrow for a canvas: its pages stay cards.
+                        workspace={props.embedded ? undefined : DesignWorkspace}
+                        theme={theme}
+                        {...(followsAddress ? { openSessionId: addressed, onActiveSessionChange } : {})}
+                    />
+                </div>
+                {filesOpen && (
+                    <Suspense fallback={null}>
+                        <ChatFilesView
+                            onMenuClick={props.onMenuClick}
+                            onClose={() => navigate(withoutChatFiles(currentUrl()))}
+                            onOpenSession={(id) => navigate(chatSessionPath(id))}
+                        />
+                    </Suspense>
+                )}
             </ChatTransportContext.Provider>
         </ChatHostContext.Provider>
     );

@@ -285,6 +285,11 @@ export interface ChatHost {
      * first drawn.
      */
     ThumbnailSync?: ComponentType<{ ids: ReadonlySet<string> }>;
+    /**
+     * Show the app's page of every conversation's files (chat-files-view-2026-12-15.md).
+     * Without it the conversation list offers none.
+     */
+    showFiles?: () => void;
     /** Show a file (of any kind, `'folder'` too) where the app lists them. Without it a file's card has no button for it; the button's words are `words.showInApp`. */
     showInApp?: (file: AppFile) => void;
     /**

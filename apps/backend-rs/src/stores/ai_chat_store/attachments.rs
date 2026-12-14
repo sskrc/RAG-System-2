@@ -167,6 +167,69 @@ impl AiChatStore {
         Ok(rows)
     }
 
+    /// The files of every conversation `owner_uid` owns, newest first
+    /// (chat-files-view-2026-12-15.md): what `list_session_files` lists, for all
+    /// of them at once. Not the rows that are no file (`is_file`: a search's
+    /// thumbnail, a shared camera frame's marker), nor those of a branch set
+    /// aside (`stashed_in`). `before` is the last row of the page before
+    /// (`created_at`, `id`); `limit` rows at most.
+    pub fn list_user_files(
+        &self,
+        owner_uid: u32,
+        origin: Option<ChatFileOrigin>,
+        before: Option<(i64, &str)>,
+        limit: i64,
+    ) -> StoreResult<Vec<UserChatFile>> {
+        let conn = self.reader();
+        let origin_clause = match origin {
+            None => "",
+            Some(ChatFileOrigin::Uploaded) => " AND m.role = 'user'",
+            Some(ChatFileOrigin::Generated) => " AND m.role <> 'user'",
+        };
+        let sql = format!(
+            "SELECT a.id, m.session_id, s.title, a.name, a.mime, a.kind, a.size, a.created_at, m.role \
+             FROM ai_chat_attachments a \
+             JOIN ai_chat_messages m ON m.id = a.message_id \
+             JOIN ai_chat_sessions s ON s.id = m.session_id \
+             WHERE s.owner_uid = ?1 AND m.stashed_in IS NULL \
+               AND a.mime <> ?2 AND substr(a.name, 1, length(?3)) <> ?3{origin_clause} \
+               AND (?4 IS NULL OR a.created_at < ?4 OR (a.created_at = ?4 AND a.id < ?5)) \
+             ORDER BY a.created_at DESC, a.id DESC \
+             LIMIT ?6"
+        );
+        let (before_at, before_id) = match before {
+            Some((at, id)) => (Some(at), id.to_string()),
+            None => (None, String::new()),
+        };
+        let mut statement = conn.prepare(&sql)?;
+        let rows = statement
+            .query_map(
+                params![
+                    owner_uid as i64,
+                    ai_host_contract::wire::CAMERA_FRAME_MIME,
+                    ai_host_contract::chat_files::SEARCH_THUMBNAIL_PREFIX,
+                    before_at,
+                    before_id,
+                    limit.max(0),
+                ],
+                |row| {
+                    Ok(UserChatFile {
+                        id: row.get(0)?,
+                        session_id: row.get(1)?,
+                        session_title: row.get(2)?,
+                        name: row.get(3)?,
+                        mime: row.get(4)?,
+                        kind: row.get(5)?,
+                        size: row.get(6)?,
+                        created_at: row.get(7)?,
+                        origin: if row.get::<_, String>(8)? == "user" { "uploaded" } else { "generated" },
+                    })
+                },
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// Delete the words a camera frame left (chat-camera-text-2026-10-30.md):
     /// the marker row's preview, and `strip` applied to its message's
     /// `model_content`, so the words are gone from what the next turn sends.

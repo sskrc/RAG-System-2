@@ -8452,5 +8452,38 @@
             "pptx": "PowerPoint (紙ごとに 1 枚のスライド。文字は直せる文字の枠で入り、図・写真・背景は画像で入ります)",
             "docx": "Word (文字を直せます。配置は Word の読み方になります)"
         }
+    },
+    "chatFiles": {
+        "title": "AI のファイル",
+        "open": "ファイル",
+        "loadFailed": "会話のファイルを読めませんでした",
+        "empty": "会話にファイルはまだありません",
+        "noMatches": "当てはまるファイルはありません",
+        "more": "新しい方から {{count}} 件まで出しています",
+        "untitled": "名前のない会話",
+        "origin": {
+            "label": "出どころ",
+            "all": "すべて",
+            "uploaded": "アップロード",
+            "generated": "生成物",
+            "uploadedTo": "「{{title}}」に上げたファイル",
+            "generatedIn": "「{{title}}」で生成"
+        },
+        "session": {
+            "label": "会話",
+            "all": "すべての会話"
+        },
+        "order": {
+            "label": "並び",
+            "newest": "新しい順",
+            "oldest": "古い順"
+        },
+        "openSession": "会話を開く",
+        "download": "ダウンロード",
+        "saveToFolder": "フォルダーに保存",
+        "saveTitle": "「{{name}}」を保存するフォルダー",
+        "saveHere": "ここに保存",
+        "saved": "{{path}} に保存しました",
+        "saveFailed": "保存できませんでした"
     }
 }

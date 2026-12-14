@@ -205,6 +205,8 @@ export const routes = {
     aiChatMemory: fs('ai/chat/memories/:id', 'DELETE'),
     /** The caller's own instructions to the chat (`ChatPreferences`). */
     aiChatPreferences: fs('ai/chat/preferences', 'GET', 'PUT'),
+    /** The files of all of the caller's conversations, newest first (`ChatFileList`; `?origin=uploaded|generated`, `?before=` the page before's `next`) (chat-files-view-2026-12-15.md). */
+    aiChatFiles: fs('ai/chat/files', 'GET'),
     /** A file of a conversation, read through the conversation (`?preview=1`: a lighter picture); another conversation's id is not found (chat-file-isolation-2026-11-20.md). */
     /** The browser's tools run on this tab: it claims a call of a turn (204 once, 409 when taken), then answers it (browser-b1b-2026-11-20.md). */
     aiChatBrowserLive: fs('ai/chat/sessions/:session_id/browser/live', 'GET'),

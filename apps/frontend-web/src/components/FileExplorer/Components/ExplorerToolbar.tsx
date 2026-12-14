@@ -32,6 +32,8 @@ interface ExplorerToolbarProps {
     onUploadFolder?: () => void | Promise<void>;
     toolbarActions?: React.ReactNode;
     isMobile: boolean;
+    /** The page's name under the trail; the explorer's when not given (the conversation files' page names its own). */
+    title?: string;
 }
 
 const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
@@ -43,7 +45,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
         search, onSearchChange, searchInputRef,
         viewMode, onViewModeChange, fileInputRef, folderInputRef, onUpload, onUploadFolder,
         toolbarActions,
-        isMobile
+        isMobile,
+        title,
     } = props;
 
     const [createMenuOpen, setCreateMenuOpen] = React.useState(false);
@@ -110,7 +113,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     {/* `flex: 1` is `1 1 0%`; the two branches this used to switch between were the same value. */}
                     <div className={styles.headingText}>
                         <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} />
-                        <h2 className="explorer-title ui-text-ellipsis">{t('explorer.title')}</h2>
+                        <h2 className="explorer-title ui-text-ellipsis">{title ?? t('explorer.title')}</h2>
                     </div>
                     {isMobile && (
                         <div className={styles.mobileActions}>

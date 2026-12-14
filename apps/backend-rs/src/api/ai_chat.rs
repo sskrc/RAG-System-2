@@ -10,7 +10,7 @@
 use crate::api::error::AppError;
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
-use crate::stores::ai_chat_store::{ChatSearchHit, ChatSession, SessionPatch};
+use crate::stores::ai_chat_store::{ChatFileOrigin, ChatSearchHit, ChatSession, SessionPatch, UserChatFile};
 use crate::api::error::ErrorCode;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -283,6 +283,55 @@ pub async fn list_sessions(
         }),
     )
         .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FileListQuery {
+    /// `uploaded` or `generated`; anything else (or none) is both.
+    pub origin: Option<String>,
+    /// `<created_at>:<id>`: the last row of the page before (`next`).
+    pub before: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FileListResponse {
+    pub files: Vec<UserChatFile>,
+    /// What to send as `before` for the next page; none when this was the last.
+    pub next: Option<String>,
+}
+
+/// `GET /ai/chat/files` — the files of every conversation of the caller's,
+/// newest first (chat-files-view-2026-12-15.md): what they attached
+/// (`?origin=uploaded`), what the tools made (`generated`), or both. Their
+/// bytes are read through their conversation (`attachments/:id`), as before.
+pub async fn list_files(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    Query(query): Query<FileListQuery>,
+) -> impl IntoResponse {
+    let origin = match query.origin.as_deref() {
+        Some("uploaded") => Some(ChatFileOrigin::Uploaded),
+        Some("generated") => Some(ChatFileOrigin::Generated),
+        _ => None,
+    };
+    let before = match query.before.as_deref().map(str::trim).filter(|before| !before.is_empty()) {
+        None => None,
+        Some(before) => match before.split_once(':').and_then(|(at, id)| Some((at.parse::<i64>().ok()?, id))) {
+            Some(found) => Some(found),
+            None => return AppError::bad_request("before is <created_at>:<id>").into_response(),
+        },
+    };
+    let page_size = query.limit.unwrap_or(200).clamp(1, 500);
+    // One extra row answers "is there another page?" without a COUNT.
+    let mut files = match state.ai_chat_store.list_user_files(uid, origin, before, page_size + 1) {
+        Ok(files) => files,
+        Err(error) => return internal_error(error),
+    };
+    let more = files.len() as i64 > page_size;
+    files.truncate(page_size as usize);
+    let next = if more { files.last().map(|file| format!("{}:{}", file.created_at, file.id)) } else { None };
+    (StatusCode::OK, Json(FileListResponse { files, next })).into_response()
 }
 
 #[derive(Debug, Deserialize)]
@@ -1301,4 +1350,50 @@ mod isolation_tests {
         assert_eq!(read("preview=maybe"), None);
     }
 
+}
+
+/// chat-files-view-2026-12-15.md: the list of the caller's conversation files, page by page.
+#[cfg(test)]
+mod file_list_tests {
+    use super::*;
+    use crate::api::test_support::test_state_with_pool;
+    use crate::stores::ai_chat_store::{MessageRole, MessageStatus};
+
+    async fn listed(state: &Arc<ApiState>, uid: u32, origin: Option<&str>, before: Option<String>, limit: i64) -> (StatusCode, serde_json::Value) {
+        let query = FileListQuery { origin: origin.map(str::to_string), before, limit: Some(limit) };
+        let response = list_files(AuthUid(uid), State(state.clone()), Query(query)).await.into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null))
+    }
+
+    #[tokio::test]
+    async fn the_callers_files_come_page_by_page_with_their_conversation() {
+        let (state, _pool) = test_state_with_pool();
+        let store = &state.ai_chat_store;
+        let session = store.create_session(2000, None, None).unwrap().id;
+        let (message, _) = store.append_message(&session, 2000, MessageRole::User, "見て", None, MessageStatus::Complete, false).unwrap();
+        for position in 0..3 {
+            store.add_attachment(&message, position, "image", &format!("{position}.png"), "image/png", 3, false, None).unwrap();
+        }
+        let (status, first) = listed(&state, 2000, None, None, 2).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(first["files"].as_array().unwrap().len(), 2);
+        assert_eq!(first["files"][0]["session_id"], session.as_str());
+        assert_eq!(first["files"][0]["origin"], "uploaded");
+        let next = first["next"].as_str().expect("a next page").to_string();
+        let (_, second) = listed(&state, 2000, None, Some(next), 2).await;
+        assert_eq!(second["files"].as_array().unwrap().len(), 1);
+        assert!(second["next"].is_null());
+        let seen: std::collections::HashSet<_> = first["files"].as_array().unwrap().iter().chain(second["files"].as_array().unwrap())
+            .map(|file| file["id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(seen.len(), 3, "every file once");
+
+        let (_, generated) = listed(&state, 2000, Some("generated"), None, 10).await;
+        assert_eq!(generated["files"], serde_json::json!([]));
+        let (_, other) = listed(&state, 2001, None, None, 10).await;
+        assert_eq!(other["files"], serde_json::json!([]), "another user's are not listed");
+        let (status, _) = listed(&state, 2000, None, Some("yesterday".to_string()), 10).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
 }

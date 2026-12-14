@@ -628,6 +628,12 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/search",
             get(ai_chat::search_sessions),
         )
+        // The files of all of the caller's conversations, newest first (chat-files-view-2026-12-15.md).
+        // Their bytes are read through their conversation, as before.
+        .route(
+            "/api/fs/ai/chat/files",
+            get(ai_chat::list_files),
+        )
         // The next message the box offers after an answer (chat-input-suggestion-2026-11-28.md).
         .route(
             "/api/fs/ai/chat/sessions/:session_id/suggestion",

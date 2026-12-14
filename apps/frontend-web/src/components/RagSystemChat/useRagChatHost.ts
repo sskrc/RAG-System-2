@@ -3,7 +3,7 @@ import { PlantUmlServerContext } from '../Markdown/plantUmlServer';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUserJobs } from '../../contexts/UserJobsContext';
 import { pollFailureIsFinal } from '../../contexts/jobOutcome';
-import { navigate } from '../../router';
+import { currentUrl, navigate } from '../../router';
 import { getJob } from '../../services/UserJobService';
 import PathPickerModal from '../common/PathPickerModal';
 import { useUser } from '../UserContext';
@@ -18,6 +18,7 @@ import ChatShareDialog from './ChatShareDialog';
 import { importDesign } from '../Design/designApi';
 import { chatJobOf, userJobSeedOf } from './chatJobs';
 import { appFileUuid } from './presentedFileInode';
+import { chatFilesAddress } from './chatAddress';
 import { RAG_CARD_KINDS } from './ragCardKinds';
 import { RAG_CHAT_TOOLS } from './fileToolLabels';
 import enTranslation from '../../locales/en/translation.json';
@@ -42,6 +43,9 @@ const showInExplorer: NonNullable<ChatHost['showInApp']> = (file) => {
     if (!uuid) return;
     navigate(explorerLink(file.kind === 'folder' ? { dir: uuid } : { file: uuid }));
 };
+
+/** Every conversation's files, on the chat's page (chat-files-view-2026-12-15.md): Back closes it. */
+const showChatFiles = () => navigate(chatFilesAddress(currentUrl()));
 
 /** The explorer's folder picker as the chat's picker of a place: the place is the folder's (or the file's) path. */
 const RagPlacePicker: ComponentType<ChatPlacePickerProps> = ({ onPick, ...rest }) => (
@@ -89,6 +93,7 @@ export const useRagChatHost = (): ChatHost => {
         // Only where the instance allows links (`allow_sharing`).
         ...(sharingAllowed ? { ShareDialog: ChatShareDialog } : {}),
         showInApp: showInExplorer,
+        showFiles: showChatFiles,
         importDesign,
         cardKinds: RAG_CARD_KINDS,
         tools: RAG_CHAT_TOOLS,

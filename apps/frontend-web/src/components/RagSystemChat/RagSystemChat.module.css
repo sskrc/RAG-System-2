@@ -1,0 +1,9 @@
+/* The chat as it is laid out (`display: contents`: the wrapper adds no box), or hidden under the files' page (chat-files-view-2026-12-15.md). */
+
+.chat {
+  display: contents;
+}
+
+.underFiles {
+  display: none;
+}
