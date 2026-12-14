@@ -29,8 +29,9 @@ export const affectsFolder = (event: FsEvent, ino: number) =>
  *
  * A dropped stream comes back (it used to stay down after an HTTP error
  * until the page was reloaded, AR-91). Events sent while it was down are
- * lost, so `onResync` runs when a connection opens again after a drop: the
- * caller reads the folder afresh.
+ * lost, so `onResync` runs when a connection opens again after a drop, and
+ * when the server says it fell behind (`{"type":"resync"}`): the caller reads
+ * the folder afresh.
  */
 export const useFsWatcher = (
     currentIno: number,
@@ -47,11 +48,16 @@ export const useFsWatcher = (
         url: () => apiUrl(routes.fsEvents),
         enabled,
         onMessage: (message) => {
-            let event: FsEvent;
+            let event: FsEvent | { type: 'resync' };
             try {
-                event = JSON.parse(message.data) as FsEvent;
+                event = JSON.parse(message.data) as FsEvent | { type: 'resync' };
             } catch (err) {
                 console.error('Failed to parse FS event:', err);
+                return;
+            }
+            // The server fell behind and lost some: the folder is read again (live-sync-photos-2026-12-15.md P1).
+            if (event.type === 'resync') {
+                onResync?.();
                 return;
             }
             if (!affectsFolder(event, currentIno)) return;

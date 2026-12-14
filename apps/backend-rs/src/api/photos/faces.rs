@@ -90,6 +90,7 @@ pub async fn assign_cluster_to_person(
                     person_ids: vec![person.id],
                     cluster_ids: vec![cluster_id],
                     reason: "cluster_assigned".to_string(),
+                    actor: Some(uid),
                 },
             );
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
@@ -121,7 +122,7 @@ pub async fn move_face(
     }
     match state.photo_store.move_face_to_cluster(face_id, payload.target_cluster_id) {
         Ok(Some(face)) => {
-            emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_moved");
+            emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_moved", Some(uid));
             (StatusCode::OK, Json(face)).into_response()
         }
         Ok(None) => AppError::not_found("Face not found").into_response(),
@@ -145,7 +146,7 @@ pub async fn mark_not_a_face(
         .set_face_manual_status(face_id, crate::stores::photo_store::ManualStatus::NotAFace)
     {
         Ok(Some(face)) => {
-            emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_status_changed");
+            emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_status_changed", Some(uid));
             (StatusCode::OK, Json(face)).into_response()
         }
         Ok(None) => AppError::not_found("Face not found").into_response(),

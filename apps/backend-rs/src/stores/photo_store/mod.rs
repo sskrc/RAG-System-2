@@ -650,6 +650,9 @@ pub struct PhotoStore {
     /// Lexical documents written since the last bounded merge step of the
     /// full-text index (see `merge_search_index_step`).
     search_writes_since_merge: std::sync::atomic::AtomicUsize,
+    /// Where a change to a user's own albums or index settings is told, for their other screens
+    /// (live-sync-photos-2026-12-15.md P6). A store not given one tells no one.
+    news: crate::common::user_news::UserNews,
 }
 
 #[cfg(test)]
@@ -729,7 +732,18 @@ impl PhotoStore {
         Ok(Self {
             db,
             search_writes_since_merge: std::sync::atomic::AtomicUsize::new(0),
+            news: crate::common::user_news::UserNews::default(),
         })
+    }
+
+    /// The store, telling the users' screens on `news`.
+    pub fn with_news(mut self, news: crate::common::user_news::UserNews) -> Self {
+        self.news = news;
+        self
+    }
+
+    fn tell_albums(&self, owner_uid: u32) {
+        self.news.photos(owner_uid, crate::common::user_news::PhotosChange::Albums);
     }
 }
 

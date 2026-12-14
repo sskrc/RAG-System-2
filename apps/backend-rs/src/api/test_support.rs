@@ -99,7 +99,7 @@ fn state_over_with_storage(
         media_metadata_store: Arc::new(
             crate::stores::media_metadata::MediaMetadataStore::new(db.clone()).unwrap(),
         ),
-        photo_store: Arc::new(crate::stores::photo_store::PhotoStore::new(db.clone()).unwrap()),
+        photo_store: Arc::new(crate::stores::photo_store::PhotoStore::new(db.clone()).unwrap().with_news(user_news.clone())),
         ai_chat_store: Arc::new(
             crate::stores::ai_chat_store::AiChatStore::new(db.clone()).unwrap().with_news(user_news.clone()),
         ),

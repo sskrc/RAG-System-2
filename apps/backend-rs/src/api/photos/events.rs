@@ -65,8 +65,11 @@ pub(crate) fn photo_event_stream(
     BroadcastStream::new(rx).filter_map(move |res| {
         let state = state.clone();
         let query = query.clone();
-        let Ok(FsEvent::PhotoUpdate { event }) = res else {
-            return None;
+        let event = match res {
+            Ok(FsEvent::PhotoUpdate { event }) => event,
+            Ok(_) => return None,
+            // Fell behind the bus: the view reads everything again (live-sync-photos-2026-12-15.md P1).
+            Err(_) => return Some(Ok(crate::api::util::resync_event())),
         };
         if !photo_event_relevant(&state, uid, &query, &event) {
             return None;
@@ -132,6 +135,7 @@ pub(crate) fn redact_photo_event_for_client(event: PhotoEvent) -> PhotoEvent {
             person_ids,
             cluster_ids,
             reason,
+            actor: None,
         },
         PhotoEvent::SimilarityChanged {
             group_id,
@@ -160,6 +164,7 @@ pub(crate) fn emit_photo_people_changed_for_asset(
     state: &crate::api::ApiState,
     asset_id: Option<i64>,
     reason: &str,
+    actor: Option<u32>,
 ) {
     let (person_ids, cluster_ids) = asset_id
         .map(|id| state.photo_store.face_scope_ids(id))
@@ -171,6 +176,7 @@ pub(crate) fn emit_photo_people_changed_for_asset(
             person_ids,
             cluster_ids,
             reason: reason.to_string(),
+            actor,
         },
     );
 }
@@ -216,6 +222,10 @@ pub(crate) fn photo_event_relevant(
             photo_basic_event_matches(query, virtual_path, media_type)
                 && deleted_photo_was_seen_by(state, uid, readers)
         }
+        // Whoever made a people change hears it on their own screens, even when they see none of
+        // the people it names any more: a person they deleted, a folder with no one in it
+        // (live-sync-photos-2026-12-15.md P3). Not on a share's stream.
+        PhotoEvent::PeopleChanged { actor: Some(actor), .. } if *actor == uid && query.scope_root.is_none() => true,
         // A share's listener hears of its own photos only: the share's maker
         // seeing the photo was the whole test (SC-39). A similarity change
         // no photo is behind says nothing of the share.
@@ -373,6 +383,7 @@ pub(crate) fn people_event_as_seen_by(
             person_ids,
             cluster_ids,
             reason,
+            actor,
         } if !state.is_admin_uid(uid) => {
             let (person_ids, cluster_ids) =
                 seen_people_and_clusters(state, uid, &person_ids, &cluster_ids);
@@ -381,6 +392,7 @@ pub(crate) fn people_event_as_seen_by(
                 person_ids,
                 cluster_ids,
                 reason,
+                actor,
             }
         }
         other => other,
@@ -571,6 +583,7 @@ mod scope_tests {
             person_ids: Vec::new(),
             cluster_ids: Vec::new(),
             reason: "asset_deleted".into(),
+            actor: None,
         };
         assert!(!heard(20_002, &people(Some(5))));
         // A change to no photo that names no one: admins only (SR-94).
@@ -638,5 +651,23 @@ mod stream_slot_tests {
         let third = take_photo_stream(&open, uid, 2).unwrap();
         drop((second, third));
         assert!(open.holds_none(&uid), "nothing left behind");
+    }
+
+    /// A stream that fell behind the bus says so first, so the view reads everything again
+    /// (live-sync-photos-2026-12-15.md P1); what follows is heard as before.
+    #[tokio::test]
+    async fn a_stream_that_fell_behind_says_read_everything_again() {
+        let state = crate::api::test_support::test_state();
+        let (tx, rx) = tokio::sync::broadcast::channel(1);
+        let scan = || FsEvent::PhotoUpdate { event: PhotoEvent::ScanCompleted { scanned: 0, changed: 0, removed: 0 } };
+        for _ in 0..3 {
+            tx.send(scan()).unwrap();
+        }
+        let query: PhotoEventsQuery = serde_json::from_value(serde_json::json!({})).unwrap();
+        let mut stream = Box::pin(photo_event_stream(state, 0, query, rx));
+        let first = futures::StreamExt::next(&mut stream).await.unwrap().unwrap();
+        assert!(format!("{first:?}").contains("resync"), "{first:?}");
+        let next = futures::StreamExt::next(&mut stream).await.unwrap().unwrap();
+        assert!(format!("{next:?}").contains("scan_completed"), "{next:?}");
     }
 }

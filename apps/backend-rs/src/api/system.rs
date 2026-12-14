@@ -76,7 +76,11 @@ pub async fn stream_events(
     let stream = BroadcastStream::new(rx).filter_map(move |res| {
         // Held for as long as the stream is.
         let _held = &slot;
-        let event = res.ok()?;
+        // Fell behind the bus: what was missed is not known, so the screen reads its folder again
+        // (live-sync-photos-2026-12-15.md P1).
+        let Ok(event) = res else {
+            return Some(Ok(crate::api::util::resync_event()));
+        };
         let event = fs_event_for_viewer(&state, uid, &event)?;
         Event::default()
             .json_data(event)

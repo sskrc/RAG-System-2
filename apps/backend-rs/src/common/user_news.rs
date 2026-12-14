@@ -36,6 +36,19 @@ pub enum ChatChange {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UserNewsItem {
     Chat { session_id: String, change: ChatChange },
+    /// Something of the user's own in the photos changed (`{"type":"photos","change":…}`;
+    /// live-sync-photos-2026-12-15.md P6).
+    Photos { change: PhotosChange },
+}
+
+/// What of a user's own in the photos changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PhotosChange {
+    /// An album: made, renamed, deleted, photos put in or taken out, its cover.
+    Albums,
+    /// Which folders and kinds of file the user's photos are drawn from (the index settings).
+    Settings,
 }
 
 /// The bus. Cloned into whatever tells news (the chat's store, the turn) and read by the stream.
@@ -63,6 +76,11 @@ impl UserNews {
     /// A change to `uid`'s conversation `session_id`.
     pub fn chat(&self, uid: u32, session_id: &str, change: ChatChange) {
         self.tell(uid, UserNewsItem::Chat { session_id: session_id.to_string(), change });
+    }
+
+    /// A change to `uid`'s photos of their own (albums, index settings).
+    pub fn photos(&self, uid: u32, change: PhotosChange) {
+        self.tell(uid, UserNewsItem::Photos { change });
     }
 
     /// Everything told from now on, everyone's: the reader keeps its own user's.

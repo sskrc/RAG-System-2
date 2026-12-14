@@ -23,7 +23,7 @@ fn event_for(reader: u32, received: Result<(u32, UserNewsItem), BroadcastStreamR
     match received {
         Ok((owner, item)) if owner == reader => Event::default().json_data(item).ok(),
         Ok(_) => None,
-        Err(BroadcastStreamRecvError::Lagged(_)) => Some(Event::default().data(r#"{"type":"resync"}"#)),
+        Err(BroadcastStreamRecvError::Lagged(_)) => Some(crate::api::util::resync_event()),
     }
 }
 
@@ -85,9 +85,12 @@ mod tests {
         for screen in [&mut tab, &mut laptop] {
             let heard: Vec<ChatChange> = std::iter::from_fn(|| screen.try_recv().ok())
                 .filter_map(|(owner, item)| (owner == 1000).then_some(item))
-                .map(|UserNewsItem::Chat { session_id, change }| {
-                    assert_eq!(session_id, session);
-                    change
+                .map(|item| match item {
+                    UserNewsItem::Chat { session_id, change } => {
+                        assert_eq!(session_id, session);
+                        change
+                    }
+                    other => panic!("{other:?}"),
                 })
                 .collect();
             assert_eq!(heard, expected);
@@ -97,5 +100,34 @@ mod tests {
             .collect();
         assert_eq!(to_stranger.len(), 1, "only the stranger's own conversation: {to_stranger:?}");
         assert!(to_stranger[0].contains(&theirs));
+    }
+
+    /// The owner's screens hear of each change to their albums and their index settings; no one
+    /// else does (live-sync-photos-2026-12-15.md P6).
+    #[test]
+    fn a_users_albums_and_photo_settings_reach_their_screens_only() {
+        use crate::common::user_news::PhotosChange;
+        let news = UserNews::default();
+        let store = crate::stores::photo_store::PhotoStore::new(Arc::new(crate::stores::db::Database::open_temp().unwrap()))
+            .unwrap()
+            .with_news(news.clone());
+        let mut screen = news.subscribe();
+        let album = store.create_album(1000, "旅行".into(), None).unwrap().id;
+        store.update_album(album, 1000, "夏の旅行".into(), None).unwrap();
+        // Another's album is not theirs to rename: nothing changed, nothing told.
+        assert!(store.update_album(album, 1001, "x".into(), None).unwrap().is_none());
+        assert_eq!(store.remove_album_items(album, 1000, &[42]).unwrap(), 0);
+        assert!(store.delete_album(album, 1000).unwrap());
+        store.save_user_index_settings(1000, "all".into(), Vec::new(), Vec::new()).unwrap();
+
+        let heard: Vec<(u32, UserNewsItem)> = std::iter::from_fn(|| screen.try_recv().ok()).collect();
+        let photos = |change| (1000, UserNewsItem::Photos { change });
+        assert_eq!(
+            heard,
+            vec![photos(PhotosChange::Albums), photos(PhotosChange::Albums), photos(PhotosChange::Albums), photos(PhotosChange::Settings)],
+        );
+        assert!(sent(1001, Ok(heard[0].clone())).is_none());
+        assert!(sent(1000, Ok(heard[3].clone())).is_some());
+        assert_eq!(serde_json::to_string(&heard[3].1).unwrap(), r#"{"type":"photos","change":"settings"}"#);
     }
 }

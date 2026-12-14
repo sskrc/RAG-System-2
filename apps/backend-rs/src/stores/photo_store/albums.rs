@@ -74,8 +74,10 @@ impl PhotoStore {
             params![owner_uid as i64, title, description, now],
         )?;
         let album_id = conn.last_insert_rowid();
-        load_album(&conn, album_id, owner_uid)?
-            .ok_or_else(|| "created photo album not found".into())
+        let album = load_album(&conn, album_id, owner_uid)?.ok_or("created photo album not found")?;
+        drop(conn);
+        self.tell_albums(owner_uid);
+        Ok(album)
     }
 
     pub fn update_album(
@@ -97,7 +99,10 @@ impl PhotoStore {
         if changed == 0 {
             return Ok(None);
         }
-        load_album(&conn, album_id, owner_uid).map_err(Into::into)
+        let album = load_album(&conn, album_id, owner_uid)?;
+        drop(conn);
+        self.tell_albums(owner_uid);
+        Ok(album)
     }
 
     pub fn delete_album(
@@ -110,6 +115,10 @@ impl PhotoStore {
             "DELETE FROM photo_albums WHERE id = ?1 AND owner_uid = ?2",
             params![album_id, owner_uid as i64],
         )?;
+        drop(conn);
+        if changed > 0 {
+            self.tell_albums(owner_uid);
+        }
         Ok(changed > 0)
     }
 
@@ -159,6 +168,10 @@ impl PhotoStore {
             )?;
         }
         tx.commit()?;
+        drop(conn);
+        if added > 0 {
+            self.tell_albums(owner_uid);
+        }
         Ok(added)
     }
 
@@ -209,6 +222,10 @@ impl PhotoStore {
             )?;
         }
         tx.commit()?;
+        drop(conn);
+        if removed > 0 {
+            self.tell_albums(owner_uid);
+        }
         Ok(removed)
     }
 
@@ -242,6 +259,7 @@ impl PhotoStore {
         )?;
         tx.commit()?;
         drop(conn);
+        self.tell_albums(owner_uid);
         self.get_album(album_id, owner_uid)
     }
 

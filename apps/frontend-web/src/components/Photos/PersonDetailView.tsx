@@ -107,6 +107,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
       || batch.has('derivatives_invalidated')
       || batch.anyDeleted
       || batch.has('people_changed')
+      || batch.resync
     ) {
       reloadPhotos(LIVE_RELOAD);
       return;

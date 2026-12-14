@@ -24,6 +24,7 @@ export const usePhotoSummary = (shareToken: string | undefined, hub: PhotoEventH
   usePhotoEvents((batch) => {
     if (
       batch.has('scan_completed')
+      || batch.resync
       || batch.changedAssetIds.size > 0
       || batch.has('assets_moved')
       || batch.anyDeleted

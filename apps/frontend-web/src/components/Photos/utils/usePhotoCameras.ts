@@ -20,7 +20,7 @@ export const usePhotoCameras = (shareToken: string | undefined, hub?: PhotoEvent
   const cameras = useApiResource<PhotoCameraOption[]>(apiUrl(routes.photoCameras, { share: shareToken }));
 
   usePhotoEvents((batch) => {
-    if (batch.has('scan_completed') || batch.changedAssetIds.size > 0 || batch.anyDeleted) cameras.refresh();
+    if (batch.has('scan_completed') || batch.resync || batch.changedAssetIds.size > 0 || batch.anyDeleted) cameras.refresh();
   }, hub);
 
   return Array.isArray(cameras.data) ? cameras.data : NO_CAMERAS;

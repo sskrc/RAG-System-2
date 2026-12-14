@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient, apiUrl, routes } from '../../lib/api';
+import React, { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { apiClient, apiUrl, isApiError, routes } from '../../lib/api';
+import { watchUserNews } from '../../lib/userNews';
+import { usePhotoEvents } from './photoEvents';
 import { useTranslation } from 'react-i18next';
 import {
   Check,
@@ -25,7 +27,7 @@ import { downloadPhoto } from './photoShared';
 import { navigate } from '../../router';
 import { explorerLink } from '../FileExplorer/utils/explorerUrl';
 import AlbumShareModal from './AlbumShareModal';
-import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
+import { LIVE_RELOAD, photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 import { isImeComposing } from '../../utils/ime';
 import styles from './AlbumsView.module.css';
 import { useModalLayer } from '../../hooks/useModalLayer';
@@ -297,18 +299,21 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setSelectedIds,
   });
 
-  const loadAlbums = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  /** `silent`: read again because of a change elsewhere, without the spinner, and a failure says nothing. */
+  const loadAlbums = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const { data } = await apiClient.get<PhotoAlbumListResponse>(apiUrl(routes.photoAlbums), {
         params: { limit: 200 },
       });
       setAlbums(normalizeAlbums(data?.albums));
     } catch (requestError: unknown) {
-      setError(readError(requestError, t('photos.albums.errors.load')));
+      if (!silent) setError(readError(requestError, t('photos.albums.errors.load')));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [t]);
 
@@ -330,6 +335,12 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     },
     onStart: () => setError(null),
     onError: (requestError, phase) => {
+      // Deleted elsewhere while open (live-sync-photos-2026-12-15.md P7): it closes, with no error.
+      if (phase === 'reload' && isApiError(requestError) && requestError.status === 404) {
+        setActiveAlbumId(null);
+        setAlbumIdInUrl(null);
+        return;
+      }
       setError(readError(requestError, t('photos.albums.errors.loadDetail')));
       if (phase === 'open') {
         setActiveAlbumId(null);
@@ -343,6 +354,25 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   useEffect(() => {
     void loadAlbums();
   }, [loadAlbums]);
+
+  // The user's albums changed on another screen (made, renamed, deleted, photos put in or taken
+  // out, by them or by the chat), or a photo went: the list and the open album are read again,
+  // keeping what is loaded (live-sync-photos-2026-12-15.md P7).
+  const albumsChanged = useEffectEvent(() => {
+    void loadAlbums(true);
+    if (activeAlbumId != null) albumQuery.reload(LIVE_RELOAD);
+  });
+  useEffect(() => watchUserNews({
+    onItem: (item) => {
+      if (item.type === 'photos' && item.change === 'albums') albumsChanged();
+    },
+    onResync: () => albumsChanged(),
+  }), []);
+  usePhotoEvents((batch) => {
+    if (!batch.anyDeleted && !batch.resync && !batch.has('assets_moved')) return;
+    void loadAlbums(true);
+    if (activeAlbumId != null) albumQuery.reload(LIVE_RELOAD);
+  });
 
   useHistoryPop(() => setActiveAlbumId(getAlbumIdFromUrl()));
 

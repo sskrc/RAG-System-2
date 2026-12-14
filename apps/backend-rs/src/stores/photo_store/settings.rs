@@ -114,6 +114,8 @@ impl PhotoStore {
             )?;
         }
         tx.commit()?;
+        drop(conn);
+        self.news.photos(uid, crate::common::user_news::PhotosChange::Settings);
         Ok(())
     }
 

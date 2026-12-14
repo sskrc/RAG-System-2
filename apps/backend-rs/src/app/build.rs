@@ -82,15 +82,17 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     // Where each inode's content is: the native store, or a mount's source.
     let sources = Arc::new(crate::storage::sources::Sources::new(native));
 
+    // What changed of a user's own, for their other screens (chat-live-sync-2026-12-15.md).
+    let user_news = crate::common::user_news::UserNews::default();
     let photo_store = Arc::new(
-        crate::stores::photo_store::PhotoStore::new(db.clone()).map_err(|e| store_error("photo store", &e))?,
+        crate::stores::photo_store::PhotoStore::new(db.clone())
+            .map_err(|e| store_error("photo store", &e))?
+            .with_news(user_news.clone()),
     );
     let media_metadata_store = Arc::new(
         crate::stores::media_metadata::MediaMetadataStore::new(db.clone())
             .map_err(|e| store_error("media metadata store", &e))?,
     );
-    // What changed of a user's own, for their other screens (chat-live-sync-2026-12-15.md).
-    let user_news = crate::common::user_news::UserNews::default();
     let ai_chat_store = Arc::new(
         crate::stores::ai_chat_store::AiChatStore::new(db.clone())
             .map_err(|e| store_error("chat store", &e))?

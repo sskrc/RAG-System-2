@@ -192,6 +192,14 @@ export const usePhotoLightbox = ({ shareToken, isShared, subject, hub, onError }
       setItems((prev) => prev.filter((item) => !batch.isDeleted(item)));
     }
     const openId = openIdRef.current;
+    // Who is in it changed (a face moved, a person named), or anything may have: its detail is
+    // read again (live-sync-photos-2026-12-15.md P5).
+    if (openId !== null && !batch.changedAssetIds.has(openId) && (batch.resync || batch.peopleChangedAssetIds.has(openId))) {
+      void apiClient.get<PhotoAssetDetail>(apiUrl(routes.photoAsset, { id: openId }, { share: shareToken }))
+        .then(({ data }) => setDetail((prev) => (prev?.asset.id === openId ? data : prev)))
+        .catch(() => undefined);
+      return;
+    }
     if (openId === null || !batch.changedAssetIds.has(openId)) return;
     void batch.details().then((details) => {
       const changed = details.get(openId);

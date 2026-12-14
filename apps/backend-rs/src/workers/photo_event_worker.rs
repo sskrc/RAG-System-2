@@ -682,6 +682,7 @@ impl GonePhoto {
                     person_ids: Vec::new(),
                     cluster_ids: Vec::new(),
                     reason: "asset_deleted".to_string(),
+                    actor: None,
                 },
             );
         }

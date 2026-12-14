@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, apiUrl, routes } from '../../lib/api';
+import { usePhotoEvents } from './photoEvents';
 import { useTranslation } from 'react-i18next';
 import { Check, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
 import PhotoMap from './PhotoMap';
@@ -80,6 +81,11 @@ const GROUPING_RADIUS_KM: Record<PlaceGrouping, number> = {
   region: 80,
 };
 const GROUPING_STORAGE_KEY = 'photoPlacesGrouping';
+
+/** The changes to a photo that can move it to another place: its file, a rescan, its analysis. */
+const PLACE_CHANGES: ReadonlySet<string> = new Set(['file_event', 'rescan', 'analysed']);
+/** How long the places wait after the last such change before they are read again. */
+const PLACES_SETTLE_MS = 2_000;
 
 const loadStoredGrouping = (): PlaceGrouping => {
   try {
@@ -279,6 +285,26 @@ const PlacesView: React.FC<{
     return result;
   }, [places, grouping, t]);
 
+  // Read the places again, quietly: a photo was added, moved, read again or went, or the stream may
+  // have missed something (live-sync-photos-2026-12-15.md P8). Indexing says much in a row, so a
+  // read waits for a quiet moment.
+  const [placesGeneration, setPlacesGeneration] = useState(0);
+  const placesTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (placesTimerRef.current) clearTimeout(placesTimerRef.current);
+  }, []);
+  usePhotoEvents((batch) => {
+    if (batch.anyDeleted) setPlaceAssets((prev) => prev.filter((asset) => !batch.isDeleted(asset)));
+    const placesMayHaveChanged = batch.resync || batch.anyDeleted || batch.has('scan_completed') || batch.has('assets_moved')
+      || batch.events.some((event) => event.type === 'asset_changed' && PLACE_CHANGES.has(event.reason));
+    if (!placesMayHaveChanged) return;
+    if (placesTimerRef.current) clearTimeout(placesTimerRef.current);
+    placesTimerRef.current = setTimeout(() => {
+      placesTimerRef.current = null;
+      setPlacesGeneration((generation) => generation + 1);
+    }, PLACES_SETTLE_MS);
+  });
+
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -309,12 +335,12 @@ const PlacesView: React.FC<{
           if (!cancelled && !silent) setLoading(false);
         });
     };
-    fetchPlaces(false);
+    fetchPlaces(placesGeneration > 0);
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [shareToken, t]);
+  }, [shareToken, t, placesGeneration]);
 
   // What the gallery is fetched by. Closing a preview goes Back, and the
   // popstate hands over the selection read out of history.state: a new

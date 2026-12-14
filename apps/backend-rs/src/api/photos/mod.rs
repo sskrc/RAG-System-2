@@ -711,6 +711,7 @@ mod tests {
             person_ids,
             cluster_ids,
             reason: "person_updated".to_string(),
+            actor: None,
         };
         let heard = |uid: u32, event: &PhotoEvent| photo_event_relevant(&state, uid, &everywhere, event);
 
@@ -718,6 +719,24 @@ mod tests {
         let hanako = changed(vec![fx.hanako], vec![fx.theirs]);
         assert!(!heard(1000, &hanako));
         assert!(heard(2000, &hanako));
+        // Who made a change hears it on every screen of theirs, though they see no one it names (a
+        // person they deleted is no longer there to be seen; live-sync-photos-2026-12-15.md P3), but
+        // not on a share's stream; making it gives no one else's screens anything.
+        let by = |actor: u32| match changed(vec![fx.hanako], vec![fx.theirs]) {
+            PhotoEvent::PeopleChanged { asset_id, person_ids, cluster_ids, reason, .. } => {
+                PhotoEvent::PeopleChanged { asset_id, person_ids, cluster_ids, reason, actor: Some(actor) }
+            }
+            _ => unreachable!(),
+        };
+        assert!(heard(1000, &by(1000)));
+        assert!(!photo_event_relevant(&state, 1000, &in_a_share, &by(1000)));
+        assert!(!heard(1000, &by(3000)));
+        match people_event_as_seen_by(&state, 1000, by(1000)) {
+            PhotoEvent::PeopleChanged { person_ids, cluster_ids, .. } => {
+                assert!(person_ids.is_empty() && cluster_ids.is_empty(), "the ids it does not see stay home");
+            }
+            other => panic!("{other:?}"),
+        }
         assert!(heard(0, &hanako), "an admin");
         let taro = changed(vec![fx.taro], vec![fx.mine]);
         assert!(heard(1000, &taro));
@@ -833,6 +852,7 @@ mod tests {
                 person_ids: vec![person],
                 cluster_ids: Vec::new(),
                 reason: "person_updated".to_string(),
+                actor: None,
             };
             photo_event_relevant(&state, uid, &everywhere, &event)
         };
@@ -914,6 +934,7 @@ mod tests {
             person_ids: vec![fx.taro],
             cluster_ids: vec![fx.mine],
             reason: "face_moved".into(),
+            actor: None,
         };
         assert!(heard(1000, &everywhere, people.clone()).is_some());
         assert!(heard(1000, &in_a_share, people).is_none());

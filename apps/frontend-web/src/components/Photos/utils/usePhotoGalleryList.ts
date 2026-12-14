@@ -120,6 +120,7 @@ export const usePhotoGalleryList = ({ shareToken, hub, search, filters, enabled,
   usePhotoEvents((batch) => {
     if (batch.anyDeleted) setItems((prev) => prev.filter((asset) => !batch.isDeleted(asset)));
     const mustReload = batch.has('scan_completed')
+      || batch.resync
       || batch.has('assets_moved')
       || batch.has('derivatives_invalidated')
       || batch.anyDeleted

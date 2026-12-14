@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { EventBatch } from '../../../utils/eventBatch';
 import { apiClient, isApiError, apiUrl, routes } from '../../../lib/api';
 import { useReconnectingEventSource } from '../../../hooks/useReconnectingEventSource';
+import { watchUserNews } from '../../../lib/userNews';
 import { createPhotoEventBatch, PhotoEventHub, type ChangedAssetDetail, type PhotoEvent } from '../photoEvents';
 import type { PhotoAssetDetail } from '../photoTypes';
 
@@ -18,6 +19,10 @@ import type { PhotoAssetDetail } from '../photoTypes';
 export const usePhotoEventStream = (shareToken: string | undefined, scopeQuery: string): PhotoEventHub => {
   const [hub] = useState(() => new PhotoEventHub());
   const [batch] = useState(() => new EventBatch<PhotoEvent>());
+  // Whether a connection opened before: the next one (after a drop, or for another tab or person)
+  // missed what was said in between.
+  const openedRef = useRef(false);
+  const add = (event: PhotoEvent) => batch.add(event, (events) => hub.publish(createPhotoEventBatch(events, fetchDetail)));
 
   const fetchDetail = async (assetId: number): Promise<ChangedAssetDetail | null> => {
     try {
@@ -41,11 +46,32 @@ export const usePhotoEventStream = (shareToken: string | undefined, scopeQuery: 
         console.error('Failed to parse photo event:', err);
         return;
       }
-      batch.add(event, (events) => hub.publish(createPhotoEventBatch(events, fetchDetail)));
+      add(event);
+    },
+    // Opened again: what was said while it was down, or about the tab the view was not on, is
+    // read again by every part (live-sync-photos-2026-12-15.md P2). The server says the same when
+    // the stream fell behind.
+    onOpen: () => {
+      if (openedRef.current) add({ type: 'resync' });
+      openedRef.current = true;
     },
   });
 
   useEffect(() => () => batch.cancel(), [batch]);
+
+  // The user's own photo settings changed on another screen (which folders the photos come from):
+  // everything is read again (live-sync-photos-2026-12-15.md P7). A share's visitor has none.
+  const settingsChanged = useEffectEvent(() => add({ type: 'resync' }));
+  useEffect(() => {
+    if (shareToken) return undefined;
+    return watchUserNews({
+      onItem: (item) => {
+        if (item.type === 'photos' && item.change === 'settings') settingsChanged();
+      },
+      // Missed while the user's stream was down: the photo stream's own coming back reads everything.
+      onResync: () => undefined,
+    });
+  }, [shareToken]);
 
   return hub;
 };

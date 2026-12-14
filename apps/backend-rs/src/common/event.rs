@@ -112,6 +112,11 @@ pub enum PhotoEvent {
         person_ids: Vec<i64>,
         cluster_ids: Vec<i64>,
         reason: String,
+        /// Who made the change, when a person did (not a worker): their own screens hear of it even
+        /// when they see none of the people it names any more, a person they deleted
+        /// (live-sync-photos-2026-12-15.md P3). Never sent to a client.
+        #[serde(default, skip_serializing)]
+        actor: Option<u32>,
     },
     SimilarityChanged {
         asset_id: Option<i64>,

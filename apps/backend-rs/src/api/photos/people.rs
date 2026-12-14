@@ -112,6 +112,7 @@ pub async fn create_person_group(
                     person_ids: member_person_ids,
                     cluster_ids: Vec::new(),
                     reason: "person_group_created".to_string(),
+                    actor: Some(uid),
                 },
             );
             (StatusCode::CREATED, Json(group)).into_response()
@@ -152,6 +153,7 @@ pub async fn move_people_to_person_group(
                     person_ids: payload.person_ids,
                     cluster_ids: Vec::new(),
                     reason: "person_group_members_moved".to_string(),
+                    actor: Some(uid),
                 },
             );
             (StatusCode::OK, Json(group)).into_response()
@@ -188,6 +190,7 @@ pub async fn unassign_people_from_person_groups(
                     person_ids: payload.person_ids,
                     cluster_ids: Vec::new(),
                     reason: "person_group_members_unassigned".to_string(),
+                    actor: Some(uid),
                 },
             );
             StatusCode::NO_CONTENT.into_response()
@@ -254,6 +257,7 @@ pub async fn patch_person_group(
                     person_ids: member_person_ids,
                     cluster_ids: Vec::new(),
                     reason: "person_group_updated".to_string(),
+                    actor: Some(uid),
                 },
             );
             (StatusCode::OK, Json(group)).into_response()
@@ -289,6 +293,7 @@ pub async fn delete_person_group(
                     person_ids: group.members,
                     cluster_ids: Vec::new(),
                     reason: "person_group_deleted".to_string(),
+                    actor: Some(uid),
                 },
             );
             StatusCode::NO_CONTENT.into_response()
@@ -375,6 +380,7 @@ pub async fn create_person(
                     person_ids: vec![person.id],
                     cluster_ids: person.cluster_ids.clone(),
                     reason: "person_created".to_string(),
+                    actor: Some(uid),
                 },
             );
             (StatusCode::CREATED, Json(person_as_seen_by(&state, person, uid))).into_response()
@@ -447,6 +453,7 @@ pub async fn patch_person(
                     person_ids: vec![person.id],
                     cluster_ids: person.cluster_ids.clone(),
                     reason: "person_updated".to_string(),
+                    actor: Some(uid),
                 },
             );
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
@@ -482,6 +489,7 @@ pub async fn delete_person(
                     person_ids: vec![person_id],
                     cluster_ids: Vec::new(),
                     reason: "person_deleted".to_string(),
+                    actor: Some(uid),
                 },
             );
             StatusCode::NO_CONTENT.into_response()
@@ -534,6 +542,7 @@ pub async fn merge_person(
                     person_ids: vec![source_person_id, person.id],
                     cluster_ids: person.cluster_ids.clone(),
                     reason: "people_merged".to_string(),
+                    actor: Some(uid),
                 },
             );
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()

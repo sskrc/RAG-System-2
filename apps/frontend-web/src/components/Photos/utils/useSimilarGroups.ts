@@ -32,7 +32,7 @@ export const useSimilarGroups = (shareToken: string | undefined, hub: PhotoEvent
   const reload = useCallback(() => setReadCount((count) => count + 1), []);
 
   usePhotoEvents((batch) => {
-    if (batch.has('similarity_changed') || batch.anyDeleted || batch.has('scan_completed')) reload();
+    if (batch.has('similarity_changed') || batch.anyDeleted || batch.has('scan_completed') || batch.resync) reload();
   }, hub);
 
   return { groups, setGroups, reload };

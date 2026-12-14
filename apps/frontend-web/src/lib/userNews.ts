@@ -1,0 +1,99 @@
+import { apiUrl, routes } from './api';
+import { reconnectDelayMs } from '../hooks/useReconnectingEventSource';
+
+/**
+ * `GET /api/fs/user/events` (the server's `user_events.rs`): what changed of the user's own, for the screens
+ * they have open (chat-live-sync-2026-12-15.md, live-sync-photos-2026-12-15.md). One connection for the page,
+ * however many parts listen (the chat's tab and its side panel, the photos): a browser talks to one site over
+ * few connections, and each long stream holds one. It opens with the first listener and closes with the last.
+ *
+ * A dropped connection comes back after a wait that doubles (as `useReconnectingEventSource`'s); what was said
+ * while it was down is lost, so the listeners are told to read everything again (`onResync`) when it is back,
+ * and when the server says a reader fell behind (`{"type":"resync"}`).
+ */
+
+/** One item of the user's news; the server names whose it is and passes on only the caller's. */
+export type UserNewsItem =
+    | { type: 'chat'; session_id: string; change: string }
+    | { type: 'photos'; change: 'albums' | 'settings' };
+
+export interface UserNewsListener {
+    onItem: (item: UserNewsItem) => void;
+    /** Some items may have been missed: read again what is shown. */
+    onResync: () => void;
+}
+
+const RETRY_MS = 1500;
+const MAX_RETRY_MS = 30_000;
+
+/** An item of the stream; null for one this page does not know. */
+export const readUserNews = (data: string): UserNewsItem | 'resync' | null => {
+    let item: unknown;
+    try {
+        item = JSON.parse(data);
+    } catch {
+        return null;
+    }
+    if (!item || typeof item !== 'object') return null;
+    const { type, session_id: sessionId, change } = item as { type?: unknown; session_id?: unknown; change?: unknown };
+    if (type === 'resync') return 'resync';
+    if (type === 'chat' && typeof sessionId === 'string' && typeof change === 'string') return { type, session_id: sessionId, change };
+    if (type === 'photos' && (change === 'albums' || change === 'settings')) return { type, change };
+    return null;
+};
+
+const listeners = new Set<UserNewsListener>();
+let source: EventSource | null = null;
+let timer: number | null = null;
+let failures = 0;
+let dropped = false;
+
+const tellAll = (tell: (listener: UserNewsListener) => void) => {
+    for (const listener of Array.from(listeners)) tell(listener);
+};
+
+const connect = () => {
+    timer = null;
+    if (listeners.size === 0) return;
+    const opened = new EventSource(apiUrl(routes.userEvents), { withCredentials: true });
+    source = opened;
+    opened.onopen = () => {
+        failures = 0;
+        if (!dropped) return;
+        dropped = false;
+        tellAll((listener) => listener.onResync());
+    };
+    opened.onmessage = (event: MessageEvent<string>) => {
+        const read = readUserNews(event.data);
+        if (read === 'resync') tellAll((listener) => listener.onResync());
+        else if (read) tellAll((listener) => listener.onItem(read));
+    };
+    opened.onerror = () => {
+        opened.close();
+        if (source !== opened) return;
+        source = null;
+        if (listeners.size === 0) return;
+        failures += 1;
+        dropped = true;
+        timer = window.setTimeout(connect, reconnectDelayMs(failures, RETRY_MS, MAX_RETRY_MS));
+    };
+};
+
+const disconnect = () => {
+    if (timer !== null) window.clearTimeout(timer);
+    timer = null;
+    source?.close();
+    source = null;
+    failures = 0;
+    dropped = false;
+};
+
+/** Listen to the user's news; the answer stops (the last one to stop closes the connection). */
+export const watchUserNews = (listener: UserNewsListener): (() => void) => {
+    listeners.add(listener);
+    if (!source && timer === null) connect();
+    return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) disconnect();
+    };
+};

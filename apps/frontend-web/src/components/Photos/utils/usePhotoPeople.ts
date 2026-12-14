@@ -39,7 +39,7 @@ export const usePhotoPeople = (shareToken: string | undefined, hub: PhotoEventHu
   }, [reload]);
 
   usePhotoEvents((batch) => {
-    if (batch.has('people_changed') || batch.anyDeleted || batch.has('scan_completed')) void reload();
+    if (batch.has('people_changed') || batch.anyDeleted || batch.has('scan_completed') || batch.resync) void reload();
   }, hub);
 
   return { people, clusters, loaded, reload };

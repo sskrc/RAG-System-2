@@ -4,12 +4,17 @@ import { useTranslation } from 'react-i18next';
 import { readError } from '../photoShared';
 import type { PersonGroup } from '../peopleTypes';
 import { listPersonGroups } from '../photoPeopleApi';
+import { usePhotoEvents } from '../photoEvents';
 
 /**
  * The person folders, read once when the view opens and again after each
  * change. A shared gallery has no folders (no public route for them): it
  * reads nothing and counts as loaded, so a folder id in the history closes
  * at once (PA-255).
+ *
+ * They are also read again when the people change on another screen, or the
+ * photos' stream says it may have missed something (live-sync-photos-2026-12-15.md
+ * P4): quietly, without the spinner, and a failure keeps what is shown.
  *
  * `onError` is the view's one error line: a read clears it when it starts
  * and fills it when it fails, so an action that failed sets its message
@@ -24,18 +29,24 @@ export const usePersonGroups = (
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    onError(null);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) {
+      setLoading(true);
+      onError(null);
+    }
     try {
       setGroups(await listPersonGroups());
       setLoaded(true);
     } catch (error: unknown) {
-      onError(readError(error, t('photos.peopleWorkspace.errors.loadGroups')));
+      if (!quiet) onError(readError(error, t('photos.peopleWorkspace.errors.loadGroups')));
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [onError, t]);
+
+  usePhotoEvents((batch) => {
+    if (available && loaded && (batch.has('people_changed') || batch.resync)) void load(true);
+  });
 
   useEffect(() => {
     if (available && !loaded) void load();
