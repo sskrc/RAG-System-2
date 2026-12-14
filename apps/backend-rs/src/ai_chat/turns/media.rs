@@ -309,6 +309,36 @@ fn music_limit(engine: &MusicEngine) -> u64 {
     u64::from(engine.limit_seconds.min(engine.capabilities.max_seconds))
 }
 
+/// The qualities a piece of `engine` may be asked for (`quality`): the steps it said it takes
+/// (`qualities`, AI-Router v0.14.0, music-chat-quality-2026-12-14.md); none where it said none
+/// or nothing was said, and then the field is not offered.
+fn music_qualities(engine: Option<&MusicEngine>) -> Vec<Value> {
+    engine.map(|engine| engine.capabilities.qualities.iter().filter_map(|quality| serde_json::to_value(quality).ok()).collect()).unwrap_or_default()
+}
+
+fn quality_property(qualities: Vec<Value>) -> Value {
+    json!({
+        "type": "string",
+        "enum": qualities,
+        "description": "仕上がりと時間の釣り合い。draft は速さ優先 (試しに聴く)、standard はいつもの作り方、high は時間をかけて音を良くする。省くと standard と同じ。",
+    })
+}
+
+/// Whether `quality` is one `engine` said it takes: one it did not is the model's to mend,
+/// said before AI-Router is asked (which would refuse it, `quality_not_supported`).
+fn check_quality(engine: Option<&MusicEngine>, args: &Value) -> Result<(), Failure> {
+    let Some(quality) = args.get("quality").filter(|value| !value.is_null()) else { return Ok(()) };
+    let qualities = music_qualities(engine);
+    if qualities.contains(quality) {
+        return Ok(());
+    }
+    if qualities.is_empty() {
+        return Err(Failure::retryable("このエンジンは quality を受けません。quality を省いて呼び直してください。"));
+    }
+    let names: Vec<&str> = qualities.iter().filter_map(Value::as_str).collect();
+    Err(Failure::retryable(format!("quality は {} のどれかを渡すか、省いてください。", names.join("・"))))
+}
+
 /// A song tool's fields, and whether `duration` is required: `duration` as the
 /// engine AI-Router said decides a piece's length (music-duration-cap-2026-11-22.md).
 /// It is asked for where the seconds make the length, may be given where they
@@ -320,6 +350,10 @@ fn music_properties(engine: Option<&MusicEngine>) -> (Value, bool) {
     });
     if let (true, Some(fields)) = (offers_score(engine), properties.as_object_mut()) {
         fields.insert("output".to_string(), music_output_property());
+    }
+    let qualities = music_qualities(engine);
+    if let (false, Some(fields)) = (qualities.is_empty(), properties.as_object_mut()) {
+        fields.insert("quality".to_string(), quality_property(qualities));
     }
     let duration = engine.and_then(|engine| {
         let limit = music_limit(engine);
@@ -407,7 +441,17 @@ fn def_cover(offer: &Offer) -> ToolDef {
     // `transcribe_music` is named only where it is offered (YuE2-Turbo alone has none).
     let score_alone = if transcribes(offer.liveness.music_engine(MUSIC_GEN)) { "録音から楽譜だけが要るときは、このツールでなく transcribe_music を使います。" } else { "" };
     let description = format!("音声や動画の旋律を元に、歌詞とスタイルを入れ替えたカバーを作ります。既定では音声のみで、ABC 楽譜も要るときは output を both にします。{score_alone}作ったファイルは chat:<id> で返ります。");
-    tool_def(COVER, &description, target_schema(json!({"tags": {"type": "string"}, "lyrics": {"type": "string"}, "output": output}), &["tags", "lyrics"]))
+    let mut properties = json!({"tags": {"type": "string"}, "lyrics": {"type": "string"}, "output": output});
+    let qualities = music_qualities(cover_engine(offer.liveness));
+    if let (false, Some(fields)) = (qualities.is_empty(), properties.as_object_mut()) {
+        fields.insert("quality".to_string(), quality_property(qualities));
+    }
+    tool_def(COVER, &description, target_schema(properties, &["tags", "lyrics"]))
+}
+
+/// The engine a cover goes to: YuE2-Turbo's where AI-Router has one, else `music-gen`'s (`run`).
+fn cover_engine(reach: &dyn ai_harness::Reachability) -> Option<&MusicEngine> {
+    reach.music_engine(YUE2_TURBO).or_else(|| reach.music_engine(MUSIC_GEN))
 }
 
 /// Whether the engine of `music-gen` AI-Router said transcribes a recording into
@@ -428,7 +472,8 @@ fn def_transcribe(offer: &Offer) -> ToolDef {
     let plans: Vec<&str> = transcription_plans(offer.liveness.music_engine(MUSIC_GEN)).into_iter().map(MusicPlan::as_str).collect();
     let mut properties = json!({});
     if !plans.is_empty() {
-        properties = json!({"plan": {"type": "string", "enum": plans, "description": "melody は旋律だけ、full は和声 (コード) も。省くとエンジンの既定。"}});
+        let default = if plans.contains(&MusicPlan::Full.as_str()) { "省くと full。" } else { "省くとエンジンの既定。" };
+        properties = json!({"plan": {"type": "string", "enum": plans, "description": format!("melody は旋律だけ (コード記号なし)、full は旋律とコード記号。{default}")}});
     }
     tool_def(
         TRANSCRIBE,
@@ -438,18 +483,25 @@ fn def_transcribe(offer: &Offer) -> ToolDef {
 }
 
 /// What a transcription asks AI-Router (`params` of a `cover`): a score alone,
-/// with the plan the model gave, which must be one the engine takes.
+/// with the plan the model gave, which must be one the engine takes. None given: `full`
+/// (melody and chords, what a transcription made before) where the engine takes it, since a
+/// recording's own default is `melody` since AI-Router v0.14.0 (YuE2's for covers,
+/// music-chat-quality-2026-12-14.md); else the engine's own.
 fn transcription_params(engine: Option<&MusicEngine>, args: &Value) -> Result<Value, Failure> {
     let mut params = json!({"only_score": true});
-    if let Some(plan) = args.get("plan").filter(|plan| !plan.is_null()) {
-        let plans = transcription_plans(engine);
-        let named = plan.as_str().and_then(MusicPlan::parse).filter(|plan| plans.contains(plan));
-        let Some(plan) = named else {
-            let names: Vec<&str> = plans.iter().map(|plan| plan.as_str()).collect();
-            return Err(Failure::retryable(format!("plan は {} のどれかを渡すか、省いてください。", names.join("・"))));
-        };
-        params["plan"] = json!(plan.as_str());
-    }
+    let Some(plan) = args.get("plan").filter(|plan| !plan.is_null()) else {
+        if transcription_plans(engine).contains(&MusicPlan::Full) {
+            params["plan"] = json!(MusicPlan::Full.as_str());
+        }
+        return Ok(params);
+    };
+    let plans = transcription_plans(engine);
+    let named = plan.as_str().and_then(MusicPlan::parse).filter(|plan| plans.contains(plan));
+    let Some(plan) = named else {
+        let names: Vec<&str> = plans.iter().map(|plan| plan.as_str()).collect();
+        return Err(Failure::retryable(format!("plan は {} のどれかを渡すか、省いてください。", names.join("・"))));
+    };
+    params["plan"] = json!(plan.as_str());
     Ok(params)
 }
 
@@ -1200,8 +1252,9 @@ impl ChatMedia {
             }
             MUSIC => {
                 check_duration(self.reach.music_engine(MUSIC_GEN), args)?;
+                check_quality(self.reach.music_engine(MUSIC_GEN), args)?;
                 let output = MusicOutput::parse(args)?;
-                let mut params = some(&["tags", "lyrics", "duration"]);
+                let mut params = some(&["tags", "lyrics", "duration", "quality"]);
                 output.apply_params(&mut params, true);
                 self.job_filtered(JobKind::Music, None, Some(MUSIC_GEN), params, &[], output.filter(), call_id).await
             }
@@ -1215,7 +1268,8 @@ impl ChatMedia {
             // ACE-Step makes no score: no plan is sent (it would be refused), and the sound is what comes back.
             MUSIC_ACE => {
                 check_duration(self.reach.music_engine(ACE_STEP), args)?;
-                self.job_filtered(JobKind::Music, None, Some(ACE_STEP), some(&["tags", "lyrics", "duration"]), &[], OutputFilter::AudioOnly, call_id).await
+                check_quality(self.reach.music_engine(ACE_STEP), args)?;
+                self.job_filtered(JobKind::Music, None, Some(ACE_STEP), some(&["tags", "lyrics", "duration", "quality"]), &[], OutputFilter::AudioOnly, call_id).await
             }
             COVER => {
                 let output = MusicOutput::parse(args)?;
@@ -1227,7 +1281,8 @@ impl ChatMedia {
                     }));
                 }
                 let engine = if self.router()?.engine_answers(YUE2_TURBO) { YUE2_TURBO } else { MUSIC_GEN };
-                self.job_filtered(JobKind::Cover, Some(target()?), Some(engine), some(&["tags", "lyrics"]), &[Kind::Audio, Kind::Video], output.filter(), call_id).await
+                check_quality(self.reach.music_engine(engine), args)?;
+                self.job_filtered(JobKind::Cover, Some(target()?), Some(engine), some(&["tags", "lyrics", "quality"]), &[Kind::Audio, Kind::Video], output.filter(), call_id).await
             }
             TRANSCRIBE => {
                 // Always `music-gen`'s: YuE2-Turbo, which a cover would go to, makes no score alone.
@@ -1835,6 +1890,7 @@ mod tests {
             plans: Vec::new(),
             instrumental: true,
             audio_input: false,
+            qualities: Vec::new(),
         };
         MusicEngine { service: ACE_STEP.to_string(), family: Family::MusicGen, capabilities, limit_seconds }
     }
@@ -1860,6 +1916,35 @@ mod tests {
         let tool = table().into_iter().find(|tool| tool.spec.name == MUSIC_ACE).expect("the tool is in the table");
         assert!(matches!(tool.needs, Needs::Router { service: ServiceKind::Music, engine: Some("ace-step"), jobs: true, .. }), "offered only where AI-Router has an ace-step row");
         assert!(tool.makes_files);
+    }
+
+    /// `quality` is offered where the engine AI-Router said the steps it takes (`qualities`,
+    /// music-chat-quality-2026-12-14.md), as those steps; a step it did not say is the model's to
+    /// mend; where it said none, or a cover goes to YuE2-Turbo, it is not offered.
+    #[test]
+    fn a_song_tool_offers_the_qualities_its_engine_says() {
+        let settings = TurnSettings::default();
+        let schema = |reach: &dyn ai_harness::Reachability, definition: fn(&Offer) -> ToolDef| definition(&Offer::new(&settings, reach, &[])).parameters;
+        let mut yue2 = engine(Family::MusicGen, MusicLength::Capped, 300, 300);
+        assert!(schema(&Says(yue2.clone()), def_music)["properties"].get("quality").is_none(), "said none, offered none");
+        assert!(check_quality(Some(&yue2), &json!({"quality": "high"})).err().is_some_and(|failure| failure.retryable));
+        yue2.capabilities.qualities = vec![ai_contract::music::MusicQuality::Draft, ai_contract::music::MusicQuality::High];
+        let parameters = schema(&Says(yue2.clone()), def_music);
+        assert_eq!(parameters["properties"]["quality"]["enum"], json!(["draft", "high"]));
+        assert_eq!(parameters["required"], json!(["tags"]), "never required");
+        assert!(check_quality(Some(&yue2), &json!({"quality": "high"})).is_ok());
+        assert!(check_quality(Some(&yue2), &json!({})).is_ok() && check_quality(Some(&yue2), &json!({"quality": null})).is_ok());
+        assert!(check_quality(Some(&yue2), &json!({"quality": "standard"})).err().is_some_and(|failure| failure.message.contains("draft・high")));
+        assert_eq!(schema(&Says(yue2.clone()), def_cover)["properties"]["quality"]["enum"], json!(["draft", "high"]), "a cover of music-gen's");
+        let mut turbo = engine(Family::Yue2Turbo, MusicLength::Lyrics, 360, 360);
+        assert!(schema(&Says(turbo.clone()), def_music_turbo)["properties"].get("quality").is_none());
+        assert!(schema(&Says(turbo.clone()), def_cover)["properties"].get("quality").is_none(), "a cover of YuE2-Turbo's");
+        turbo.capabilities.qualities = Vec::new();
+        assert!(check_quality(Some(&turbo), &json!({"quality": "draft"})).err().is_some_and(|failure| failure.message.contains("省いて")));
+        let mut ace = ace_step(120);
+        ace.capabilities.qualities = vec![ai_contract::music::MusicQuality::Standard];
+        assert_eq!(schema(&Says(ace), def_music_ace)["properties"]["quality"]["enum"], json!(["standard"]));
+        assert!(schema(&ai_harness::testing::AllUp::default(), def_music)["properties"].get("quality").is_none(), "not said is not offered");
     }
 
     /// `duration` is what the engine AI-Router said takes (music-duration-cap-2026-11-22.md):
@@ -1942,6 +2027,14 @@ mod tests {
             assert_eq!(params(json!({"target": "chat:1", "plan": bad})), Err(true), "{bad}");
         }
         assert_eq!(transcription_params(None, &json!({"plan": "full"})).ok(), Some(json!({"only_score": true, "plan": "full"})), "nothing said: melody and full");
+        // None given: full where the engine takes it (a recording's own default is melody since
+        // AI-Router v0.14.0, which would drop the chords), else the engine's own.
+        let yue2 = engine(Family::MusicGen, MusicLength::Capped, 300, 300);
+        assert_eq!(transcription_params(Some(&yue2), &json!({"target": "chat:1"})).ok(), Some(json!({"only_score": true, "plan": "full"})));
+        assert_eq!(transcription_params(None, &json!({"plan": null})).ok(), Some(json!({"only_score": true, "plan": "full"})));
+        let settings = TurnSettings::default();
+        let described = def_transcribe(&Offer::new(&settings, &Says(yue2), &[])).parameters;
+        assert!(described["properties"]["plan"]["description"].as_str().is_some_and(|words| words.contains("省くと full")), "{described}");
         let settings = TurnSettings::default();
         let parameters = def_transcribe(&Offer::new(&settings, &Says(melody_only.clone()), &[])).parameters;
         assert_eq!(parameters["properties"]["plan"]["enum"], json!(["melody"]));

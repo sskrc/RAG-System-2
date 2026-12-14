@@ -203,11 +203,18 @@ instrumental: boolean,
  * It takes a recording to make a song of (a cover): the recording is
  * transcribed and the piece follows its score.
  */
-audio_input: boolean, };
+audio_input: boolean, 
+/**
+ * The qualities it may be asked for; none (an engine that does not say):
+ * it is asked none, and the field is not sent to it.
+ */
+qualities: Array<MusicQuality>, };
 
 export type MusicLength = "duration" | "lyrics" | "capped";
 
 export type MusicPlan = "full" | "melody" | "off";
+
+export type MusicQuality = "draft" | "standard" | "high";
 
 export type ScoreDialect = "abc-yue2";
 

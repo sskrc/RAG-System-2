@@ -27,7 +27,7 @@ mod tests {
     use crate::api::shares::{ShareListing, ShareListingTarget};
     use crate::services::speech::SpeechEngine;
     use crate::services::storyboards::StoryboardLayout;
-    use ai_contract::music::{MusicCapabilities, MusicLength, MusicPlan, ScoreDialect};
+    use ai_contract::music::{MusicCapabilities, MusicLength, MusicPlan, MusicQuality, ScoreDialect};
     use ai_contract::engine::{EngineAbout, Voice};
     use ai_contract::engine::Credit;
     use crate::api::system::{
@@ -99,6 +99,7 @@ mod tests {
             MusicCapabilities::decl(&cfg),
             MusicLength::decl(&cfg),
             MusicPlan::decl(&cfg),
+            MusicQuality::decl(&cfg),
             ScoreDialect::decl(&cfg),
             ServiceHealth::decl(&cfg),
             BuildVersion::decl(&cfg),
