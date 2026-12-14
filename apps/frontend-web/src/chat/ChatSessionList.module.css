@@ -15,7 +15,7 @@
   gap: var(--chat-x-space-5);
 }
 
-/* The column put away while a work area is open (the header's toggle brings it back). Below COMPACT the list is a
+/* The column put away while a work area is open (the header's toggle; out by default). Below COMPACT the list is a
    drawer whatever this says: the 768px block below puts it back in the page. */
 .sessions.sessionsCollapsed {
   display: none;

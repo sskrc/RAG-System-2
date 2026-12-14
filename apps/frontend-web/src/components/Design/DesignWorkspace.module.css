@@ -206,28 +206,25 @@
   color: var(--chat-x-warning);
 }
 
-/* A running design's script errors (design-scripts-run-2026-12-09.md D5): a count, the list on demand, and
-   sending them to the AI. */
-.scriptErrors {
-  display: flex;
-  flex-direction: column;
-  gap: var(--chat-x-space-2);
-  padding: var(--chat-x-space-2) var(--chat-x-space-3);
-  border: 1px solid color-mix(in srgb, var(--chat-x-danger) 45%, transparent);
-  border-radius: var(--chat-x-radius-3);
-  color: var(--chat-x-text-primary);
+/* A running design's script errors (design-scripts-run-2026-12-09.md D5): in the tool row, a count in the danger tone
+   that opens the list under the row (design-script-errors-in-toolbar-2026-12-15.md). */
+.scriptErrorsButton {
+  gap: var(--chat-x-space-1);
+  color: var(--chat-x-danger);
 }
 
-.scriptErrorsHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--chat-x-space-2);
-  color: var(--chat-x-danger);
+.scriptErrorsCount {
+  font-size: var(--chat-x-text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .scriptErrorList {
   margin: 0;
+  border: 1px solid color-mix(in srgb, var(--chat-x-danger) 45%, transparent);
+  border-radius: var(--chat-x-radius-3);
+  padding-top: var(--chat-x-space-2);
+  padding-bottom: var(--chat-x-space-2);
+  padding-right: var(--chat-x-space-3);
   padding-left: var(--chat-x-space-5);
   max-height: 160px;
   overflow: auto;

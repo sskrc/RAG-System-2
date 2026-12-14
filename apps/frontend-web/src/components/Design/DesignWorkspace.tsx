@@ -399,6 +399,37 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                         </button>
                     )}
                 </span>
+                {shown === 'run' && errors.length > 0 && (
+                    // A running design's script errors (design-scripts-run-2026-12-09.md D5), in the tool row rather
+                    // than a box of their own above the page (design-script-errors-in-toolbar-2026-12-15.md): the count
+                    // opens the list under the row, and the AI is asked to fix them from here.
+                    <span className={styles.group} role="group" aria-label={t('design.scriptErrors.count', { count: errors.length })}>
+                        <button
+                            type="button"
+                            className={`${controls.iconButton} ${styles.scriptErrorsButton}${errorsOpen ? ` ${controls.iconButtonOn}` : ''}`}
+                            aria-label={`${t('design.scriptErrors.count', { count: errors.length })}: ${errorsOpen ? t('design.scriptErrors.hide') : t('design.scriptErrors.show')}`}
+                            title={t('design.scriptErrors.count', { count: errors.length })}
+                            aria-expanded={errorsOpen}
+                            onClick={() => setErrorsOpen((open) => !open)}
+                        >
+                            <AlertTriangle size={15} aria-hidden="true" />
+                            <span className={styles.scriptErrorsCount}>{errors.length}</span>
+                        </button>
+                        <button
+                            type="button"
+                            className={controls.iconButton}
+                            aria-label={t('design.scriptErrors.send')}
+                            title={t('design.scriptErrors.send')}
+                            disabled={loading}
+                            onClick={() => {
+                                send(scriptErrorMessage(version.id, errors));
+                                setScriptErrors({ key: runKey, list: [] });
+                            }}
+                        >
+                            <Send size={15} />
+                        </button>
+                    </span>
+                )}
                 <span className={styles.group}>
                     <button
                         type="button"
@@ -484,36 +515,13 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                 </div>
             )}
 
-            {shown === 'run' && errors.length > 0 && (
-                <div className={styles.scriptErrors} role="status">
-                    <div className={styles.scriptErrorsHead}>
-                        <AlertTriangle size={14} aria-hidden="true" />
-                        <span className={styles.pendingText}>{t('design.scriptErrors.count', { count: errors.length })}</span>
-                        <button type="button" className={controls.secondaryAction} aria-expanded={errorsOpen} onClick={() => setErrorsOpen((open) => !open)}>
-                            {errorsOpen ? t('design.scriptErrors.hide') : t('design.scriptErrors.show')}
-                        </button>
-                        <button
-                            type="button"
-                            className={controls.primaryAction}
-                            disabled={loading}
-                            onClick={() => {
-                                send(scriptErrorMessage(version.id, errors));
-                                setScriptErrors({ key: runKey, list: [] });
-                            }}
-                        >
-                            <Send size={14} />
-                            {t('design.scriptErrors.send')}
-                        </button>
-                    </div>
-                    {errorsOpen && (
-                        <ol className={styles.scriptErrorList}>
-                            {errors.map((error, index) => (
-                                // The list only grows, in the order the page said them: the place is the key.
-                                <li key={index}><code className={styles.scriptErrorCode}>{error.message}</code></li>
-                            ))}
-                        </ol>
-                    )}
-                </div>
+            {shown === 'run' && errors.length > 0 && errorsOpen && (
+                <ol className={styles.scriptErrorList} aria-label={t('design.scriptErrors.count', { count: errors.length })}>
+                    {errors.map((error, index) => (
+                        // The list only grows, in the order the page said them: the place is the key.
+                        <li key={index}><code className={styles.scriptErrorCode}>{error.message}</code></li>
+                    ))}
+                </ol>
             )}
 
             <div className={styles.body}>

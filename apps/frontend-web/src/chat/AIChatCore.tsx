@@ -159,9 +159,10 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     // The work area (the design area): it opens when the conversation has a page, as the browser's panel does.
     const [workspaceOpen, setWorkspaceOpen] = useState(false);
     const [workspaceDismissed, setWorkspaceDismissed] = useState(false);
-    // The conversation list's column beside an open work area: put away for the room until the header's toggle asks it
-    // back, and kept so for the next time the area opens (chat-sidebar-with-workspace-2026-12-11.md).
-    const [listBesideWorkspace, setListBesideWorkspace] = useState(false);
+    // The conversation list's column beside an open work area: out by default, as without one (the user's ask of
+    // 2026-12-15, chat-list-beside-workspace-default-2026-12-15.md); the header's toggle puts it away for the room,
+    // and that is kept for the next time the area opens (chat-sidebar-with-workspace-2026-12-11.md).
+    const [listBesideWorkspace, setListBesideWorkspace] = useState(true);
     const pageCount = useMemo(() => (Workspace ? simulationPagesOf(thread.messages).length : 0), [Workspace, thread.messages]);
     // Adjusted while rendering: more pages open it (a conversation read with some, a page the turn makes);
     // one the user closed stays closed for what was there, and opens for a page a turn makes.
