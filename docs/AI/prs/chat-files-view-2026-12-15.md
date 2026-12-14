@@ -38,6 +38,13 @@
   サムネイル・退けた枝)、`the_callers_files_come_page_by_page_with_their_conversation` (頁送り・`before` の誤り)。
 - 画面: `chatFilesApi.test.ts` (4: 行の形・画像のサムネイル・頁送り・画面のアドレス)・`chatFilesView.test.tsx` (5: 新しい順・
   出どころと会話で絞る・古い順・ファイルはその会話の道で開く・変化で読み直す)・`chatFilesEntry.test.tsx` (2: ボタンは口があるときだけ)。
+- エクスプローラーの部品をそのまま描く試験 `chatFilesSmoke.test.tsx` (2: 一覧・格子): 行の `id` は一覧の中の順で、
+  `file_uuid` は画像の添付の id でしかないので、持ち主の道 (`routes.file*`) を作り上げた id で呼ぶと断られ、断りは
+  サインインの頁へ送る。本物の `FileList`・`FileGrid` で描いて、頼むのが一覧と会話の添付の道 (画像は `?preview=1`、
+  `.webm` の先頭読みも添付の道) だけであることを見る。あわせて、列・格子の右クリック・ドラッグ・名前の変更・消すことは
+  画面が口を渡していないので動かない (ドラッグの印 `beginRowDrag` を受けるのはエクスプローラーの列・格子・パンくずだけで、
+  この画面ではどれも受け口を持たない)、全画面プレビューの `detachedFile` の道は `file_uuid` を使わないことをコードで見た。
+- 会話の一覧 (`list_sessions`) も持ち主だけで絞り、隠す・消しかけの会話は無いので、ここに出るファイルの会話は必ず開ける。
 
 ## 確かめたこと
 
@@ -49,8 +56,8 @@
 
 ## dev に入れたこと
 
-- 2026-12-15 03:12〜03:18 に `./async-setup.sh --dev rag-dev.toml` (exit 0)。入れたのはこの記録と同じコミットの中身
-  (コミットの前の作業ツリー。入れたあとに変えたのは文書だけ)。
+- 2026-12-15 03:12〜03:18 に `./async-setup.sh --dev rag-dev.toml` (exit 0)。入れたのはコミット `67bea1fa` の中身
+  (コミットの前の作業ツリー。入れたあとに変えたのは文書と試験 `chatFilesSmoke.test.tsx` だけ)。
 - `rag-backend`・`rag-index-worker`・`rag-frontend-dev`・`rag-sandbox-broker` が active、失敗したユニットは無い。
   `journalctl -u rag-backend` に 03:17 から warning 以上・panic は無い。`/api/fs/ai/chat/files` はログイン無しで 401。
 - dev の画面 (vite) が `ChatFiles/ChatFilesView.tsx` と `chatFilesApi.ts` (`aiChatFiles`) を出していることを見た。
