@@ -213,11 +213,21 @@ struct Table {
     entries: Mutex<HashMap<String, Entry>>,
     /// Every change of a job, with its owner: an event stream reads its own.
     news: tokio::sync::broadcast::Sender<(u32, UserJob)>,
+    /// The owner's other screens, which show a job they did not start without a stream of their
+    /// own (a browser holds few connections to one server): told when a job begins, when its state
+    /// or stage changes, and at each tenth of its progress (live-sync-tail-2026-12-15.md T3).
+    user_news: crate::common::user_news::UserNews,
+}
+
+/// Whether the change from `before` to `after` is one the owner's other screens are told of.
+fn worth_telling(before: &UserJob, after: &UserJob) -> bool {
+    let tenth = |job: &UserJob| (job.progress / 10.0).floor() as i64;
+    before.state != after.state || before.stage != after.stage || tenth(before) != tenth(after)
 }
 
 impl Table {
     fn new() -> Self {
-        Self { entries: Mutex::new(HashMap::new()), news: tokio::sync::broadcast::channel(256).0 }
+        Self { entries: Mutex::new(HashMap::new()), news: tokio::sync::broadcast::channel(256).0, user_news: Default::default() }
     }
 
     fn update(&self, id: &str, change: impl FnOnce(&mut UserJob)) {
@@ -226,10 +236,13 @@ impl Table {
             let Some(entry) = entries.get_mut(id) else { return };
             let before = entry.job.clone();
             change(&mut entry.job);
-            (entry.job != before).then(|| (entry.owner_uid, entry.job.clone()))
+            (entry.job != before).then(|| (entry.owner_uid, entry.job.clone(), worth_telling(&before, &entry.job)))
         };
-        if let Some(changed) = changed {
-            let _ = self.news.send(changed);
+        if let Some((owner_uid, job, tell)) = changed {
+            if tell {
+                self.user_news.jobs(owner_uid);
+            }
+            let _ = self.news.send((owner_uid, job));
         }
     }
 
@@ -390,8 +403,10 @@ impl UserJobManager {
         }
     }
 
-    /// Tell the owner's screens on `news` when a job of theirs begins (live-sync-tail-2026-12-15.md T2).
+    /// Tell the owner's screens on `news` when a job of theirs begins and as it goes
+    /// (live-sync-tail-2026-12-15.md T2). Before any job: the table is not shared yet.
     pub fn with_news(mut self, news: crate::common::user_news::UserNews) -> Self {
+        Arc::get_mut(&mut self.table).expect("no job yet").user_news = news.clone();
         self.news = news;
         self
     }
@@ -1085,7 +1100,34 @@ mod tests {
         let refused = state.user_jobs.start(1000, Some("clip.mp4".to_string()), a_conversion(PathBuf::from("/x")), Output { names: Vec::new(), parent_ino: 1, save: false });
         assert!(refused.is_err());
         assert!(screens.try_recv().is_err());
-        state.user_jobs.cancel(&job.id);
+        // As it goes (here, it fails: there is no such file), the screens that show it without a
+        // stream of their own are told again.
+        until("the job never failed", || state.user_jobs.get(&job.id, 1000, false).unwrap().state == JobState::Failed).await;
+        let told: Vec<_> = std::iter::from_fn(|| screens.try_recv().ok()).collect();
+        assert!(!told.is_empty() && told.iter().all(|item| *item == (1000, UserNewsItem::Jobs)), "{told:?}");
+    }
+
+    /// A screen is told of a job's state, its stage and each tenth of its progress, not of every step.
+    #[test]
+    fn a_jobs_news_is_its_state_its_stage_and_each_tenth_of_its_progress() {
+        let job = |state: JobState, stage: Option<&str>, progress: f32| UserJob {
+            id: "j".into(),
+            kind: JobKind::Conversion,
+            state,
+            error: None,
+            progress,
+            stage: stage.map(str::to_string),
+            created_at: 0,
+            source_name: None,
+            outputs: Vec::new(),
+            save_to_storage: false,
+            warnings: Vec::new(),
+        };
+        let running = job(JobState::Running, Some("encode"), 41.0);
+        assert!(!worth_telling(&running, &job(JobState::Running, Some("encode"), 49.5)));
+        assert!(worth_telling(&running, &job(JobState::Running, Some("encode"), 50.0)));
+        assert!(worth_telling(&running, &job(JobState::Running, Some("upload"), 41.0)));
+        assert!(worth_telling(&running, &job(JobState::Completed, Some("encode"), 41.0)));
     }
 
     /// SE-78: the administrator's switch of a kind is looked at where a job

@@ -84,10 +84,10 @@ pub async fn start_photo_event_worker(
     let event_tx = app.event_tx.clone();
     tracing::info!("photo event worker started, listening for FsEvents");
     {
-        let (metadata, photo_store) = (metadata.clone(), photo_store.clone());
+        let photo_store = photo_store.clone();
         tokio::spawn(relay_access_changes(
             app.event_tx.subscribe(),
-            Arc::new(move |inos| access_concerns_photos(&metadata, &photo_store, inos)),
+            Arc::new(move |inos| access_concerns_photos(&photo_store, &inos)),
             event_tx.clone(),
             (ACCESS_QUIET, ACCESS_MAX_WAIT),
         ));
@@ -151,15 +151,13 @@ pub async fn start_photo_event_worker(
 /// (live-sync-tail-2026-12-15.md T4).
 const ACCESS_QUIET: Duration = Duration::from_millis(800);
 const ACCESS_MAX_WAIT: Duration = Duration::from_secs(5);
-/// More inodes than this in one go are not looked at one by one: they are taken to concern photos.
-const ACCESS_CHECK_MAX: usize = 2_000;
 
-/// Whether one of `inos` is a photo, or a folder with photos below it.
+/// Whether one of `inos` is a photo.
 type ConcernsPhotos = Arc<dyn Fn(Vec<u64>) -> bool + Send + Sync>;
 
 /// Turns the changes of who reads what (`AclUpdated`: an owner, a mode or an ACL changed, and the
 /// tree's own news of its readers' sets, which comes as folders are made and moved) into one
-/// `PhotoEvent::AccessChanged`, once they are quiet, when one of them concerns photos. Every photo
+/// `PhotoEvent::AccessChanged`, once they are quiet, when one of them is a photo's. Every photo
 /// stream then reads again (live-sync-tail-2026-12-15.md T4). Changes lost to the bus count as one.
 async fn relay_access_changes(
     mut events: broadcast::Receiver<FsEvent>,
@@ -206,25 +204,13 @@ async fn relay_access_changes(
     }
 }
 
-/// [`ConcernsPhotos`] on the tree and the photo catalog. The root, or too many to look at, is taken
-/// to concern them.
-fn access_concerns_photos(metadata: &TreeStore, photo_store: &PhotoStore, inos: Vec<u64>) -> bool {
-    if inos.len() > ACCESS_CHECK_MAX {
-        return true;
-    }
-    inos.into_iter().any(|ino| {
-        if matches!(photo_store.get_asset(ino as i64), Ok(Some(_))) {
-            return true;
-        }
-        match metadata.get_inode(ino) {
-            Ok(Some(inode)) if inode.kind == FileKind::Directory => match metadata.full_path(ino) {
-                Ok(path) if path.trim_end_matches('/').is_empty() => true,
-                Ok(path) => photo_store.count_assets_under_path(&path).map_or(true, |count| count > 0),
-                Err(_) => false,
-            },
-            _ => false,
-        }
-    })
+/// [`ConcernsPhotos`] on the photo catalog. Only a photo's own change counts: who sees a photo is
+/// read from its own inode (`acl::reads`, as the listings' `append_asset_visibility_filter`), never
+/// its folders', and a change made below a folder announces each inode it changed. A folder's news
+/// alone (the tree's bookkeeping as folders are made and moved) is no photo's, and tells no gallery
+/// to read again. A failed look is taken to concern them.
+fn access_concerns_photos(photo_store: &PhotoStore, inos: &[u64]) -> bool {
+    photo_store.any_photo_among(inos).unwrap_or(true)
 }
 
 /// Inodes whose debounce ran out, waiting for the task that processes them,
@@ -1155,29 +1141,52 @@ mod tests {
         assert!(told(&mut heard) >= 1);
     }
 
-    /// A photo, a folder with photos below it and the root concern photos; an empty folder and a
-    /// file that is no photo do not.
+    /// What the tree really says: making folders, moving a photo and putting a file that is none beside
+    /// it concern no photo, and no gallery reads again; a photo's own mode, or a change made below the
+    /// folder it is in, does (live-sync-tail-2026-12-15.md T4).
     #[test]
-    fn a_change_of_readers_concerns_photos_when_photos_are_at_or_below_it() {
-        use crate::api::test_support::{make_inode, seed_photo_asset, test_state};
-        let state = test_state();
-        seed_photo_asset(&state, 10, "a.jpg", "image", None);
-        for (ino, name) in [(20, "empty"), (30, "pics")] {
-            state.metadata.save_inode(Arc::new(make_inode(ino, 1, name, FileKind::Directory, 1000))).unwrap();
-            state.metadata.link_child(1, name, ino).unwrap();
-        }
-        state.metadata.save_inode(Arc::new(make_inode(40, 1, "notes.txt", FileKind::File, 1000))).unwrap();
-        state.metadata.link_child(1, "notes.txt", 40).unwrap();
-        let concerns = |inos: Vec<u64>| access_concerns_photos(&state.metadata, &state.photo_store, inos);
-        assert!(concerns(vec![10]), "a photo");
-        assert!(!concerns(vec![20, 30, 40]), "folders with no photo, a file that is none");
-        assert!(concerns(vec![1]), "the root");
-        state.metadata.rename_entry(1, "a.jpg", 30, "a.jpg").unwrap();
-        let mut moved = (*state.metadata.get_inode(10).unwrap().unwrap()).clone();
-        moved.parent_id = 30;
-        state.metadata.save_inode(Arc::new(moved)).unwrap();
-        assert!(concerns(vec![20, 30]), "a folder with a photo in it");
-        assert!(concerns((100..100 + ACCESS_CHECK_MAX as u64 + 1).collect()), "too many to look at");
+    fn only_a_change_of_a_photos_own_readers_concerns_photos() {
+        use crate::common::inode::Acl;
+        use crate::common::metadata::ROOT_INODE;
+        use crate::fsops::attributes::{AccessChange, AttrChange};
+        use crate::fsops::{OpCtx, Source};
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        // The admin, who may write the root the test's tree starts at.
+        let owner = OpCtx::user(0, Source::Web);
+        let source = pool.join("bytes");
+        std::fs::write(&source, b"12345").unwrap();
+        let import = |parent: u64, name: &str| {
+            state.files.sources().native().import_file(parent, name, &source, 1000, 1000, 0o644, Acl::default()).unwrap()
+        };
+        let photo = import(ROOT_INODE, "a.jpg");
+        crate::api::test_support::seed_photo_row(&state, photo.id, "a.jpg", "image", None);
+        let mut events = state.event_tx.subscribe();
+        let changed = |events: &mut broadcast::Receiver<FsEvent>| -> Vec<u64> {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .filter_map(|event| match event {
+                    FsEvent::AclUpdated { ino, .. } => Some(ino),
+                    _ => None,
+                })
+                .collect()
+        };
+        let concerns = |inos: Vec<u64>| access_concerns_photos(&state.photo_store, &inos);
+
+        let folders = state.files.mkdir_p(&owner, ROOT_INODE, &["pics", "2026"]).unwrap();
+        import(ROOT_INODE, "notes.txt");
+        let pics = folders.created[0].id;
+        state.files.rename(&owner, &state.metadata.get_inode(photo.id).unwrap().unwrap(), pics, "a.jpg").unwrap();
+        let told = changed(&mut events);
+        assert!(!told.is_empty(), "the tree tells of its folders' readers as they are made and moved");
+        assert!(!concerns(told.clone()), "folders made, a photo moved, a file that is none: {told:?}");
+
+        let chmod = AttrChange { mode: Some(0o600), ..Default::default() };
+        state.files.set_attributes(&owner, photo.id, &chmod, true).unwrap();
+        assert!(concerns(changed(&mut events)), "the photo's own mode");
+
+        let below = AccessChange { acl: Acl::default(), owner_uid: None, owner_gid: None, recursive: true, owner_below: false };
+        state.files.change_access(&owner, pics, &below).unwrap();
+        assert!(concerns(changed(&mut events)), "a change below the photo's folder");
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }
 

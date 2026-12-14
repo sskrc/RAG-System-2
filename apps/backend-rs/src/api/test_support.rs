@@ -209,6 +209,17 @@ pub(crate) fn seed_photo_asset(
     inode.size = 100;
     state.metadata.save_inode(Arc::new(inode)).unwrap();
     state.metadata.link_child(1, name, ino).unwrap();
+    seed_photo_row(state, ino, name, media_type, place);
+}
+
+/// The media metadata and the photo row of a file `ino` that is already in the tree.
+pub(crate) fn seed_photo_row(
+    state: &crate::services::context::AppContext,
+    ino: u64,
+    name: &str,
+    media_type: &str,
+    place: Option<&str>,
+) {
     let metadata = crate::stores::media_metadata::MediaMetadata {
         file_uuid: format!("uuid-{ino}"),
         ino,

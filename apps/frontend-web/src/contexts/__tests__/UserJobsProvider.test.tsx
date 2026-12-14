@@ -164,7 +164,7 @@ describe('UserJobsProvider', () => {
         unmount();
     });
     describe('a job begun on another screen (live-sync-tail-2026-12-15.md T3)', () => {
-        it('is followed when the news says one began, shown but never downloaded here', async () => {
+        it('is followed from the news, with no stream of its own, shown but never downloaded here', async () => {
             const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
             const { seen, unmount } = mount();
             await settle();
@@ -173,11 +173,29 @@ describe('UserJobsProvider', () => {
             act(() => tellJobBegan());
             await settle();
             expect(seen.current!.jobs).toEqual([expect.objectContaining({ id: 'elsewhere', adopted: true, downloaded: true })]);
-            expect(stream().url).toContain('jobs/events');
-            act(() => stream().send({ job: job('elsewhere', { state: 'completed', progress: 100 }) }));
+            // A browser holds few connections to one server: another screen's job opens none here.
+            expect(FakeEventSource.opened).toHaveLength(0);
+            listJobs.mockResolvedValue([job('elsewhere', { state: 'running', progress: 50 })]);
+            act(() => tellJobBegan());
+            await settle();
+            expect(seen.current!.jobs[0].progress).toBe(50);
+            listJobs.mockResolvedValue([job('elsewhere', { state: 'completed', progress: 100 })]);
+            act(() => tellJobBegan());
+            await settle();
             expect(seen.current!.jobs[0].state).toBe('completed');
             expect(click).not.toHaveBeenCalled();
             click.mockRestore();
+            unmount();
+        });
+
+        it('is gone when the list no longer names it', async () => {
+            listJobs.mockResolvedValue([job('elsewhere', { state: 'running' })]);
+            const { seen, unmount } = mount();
+            await settle();
+            listJobs.mockResolvedValue([]);
+            act(() => tellJobBegan());
+            await settle();
+            expect(seen.current!.jobs[0]).toMatchObject({ state: 'failed', error: 'jobs.jobGone' });
             unmount();
         });
 

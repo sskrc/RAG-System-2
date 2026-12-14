@@ -31,3 +31,28 @@ A9〜A11 は直した ([live-sync-tail-2026-12-15.md](../../prs/live-sync-tail-2
 引くので読み直さない) / 表示の絞りで移動が漏れる。共有リンク・公開ページ・公開共有の訪問者。管理の設定。詳細の面の要約・
 メタデータ。チャットの記憶・予定・共有・好み。localStorage の好み。SMB の状態。ストーリーボード。アップロードの進み。
 共有アルバムの訪問者。
+
+## 「まだ確かめていないもの」を分けた (2026-12-15、コードを読んで。動かしてはいない)
+
+`FE` は `apps/frontend-web/src`、`BE` は `apps/backend-rs/src`。
+
+| # | もの | 分け | 根拠 |
+| --- | --- | --- | --- |
+| B1 | エクスプローラー: 開いているフォルダー自体の名前の変更・削除・見えなくなる | 伝わらない | `affectsFolder` (FE `hooks/useFsWatcher.ts`) はフォルダー自体の知らせを `file_modified`・`acl_updated`・`attributes_changed` でしか拾わない。名前の変更・削除は親の ino で来るので捨てる。見えなくなっても行を消すだけで、フォルダーから出ない。パンくず (`useFolderNavigation.ts` の `pathStack`) は古い名前のまま |
+| B2 | ビューアーで開いているファイルの上書き | 伝わらない (編集できる文字は伝わる) | `FullPreviewOverlay` の `contentKey` は uuid と共有の印だけで、上書きは uuid を保ったまま `content_version` を上げる。画像・PDF・動画・読むだけの文字・専用のビューアーは古いバイトのまま。編集できる文字は共同編集 (`api/editor_collab/events.rs` の `sync_from_disk`) で取り込む |
+| B3 | 絞り・並べ替えた一覧へのファイルの出入り | 伝わる | `renamed` の `old_parent_ino`・`new_parent_ino` で拾い、絞り・並べは画面で計算し直す (`useExplorerView.ts`)。見えないフォルダーへ移ったものは元の一覧に残る (BE `api/system.rs` が見えない移動先を渡さない) |
+| B4 | 共有リンクの訪問者 (フォルダー・ファイル) | 伝わらない | FE `pages/SharedView.tsx` は共有の情報と中身を一度だけ読み、流れを持たない。写真の表示だけは共有の写真の流れ (`shared_gallery_events`) で伝わる |
+| B5 | 公開ページ | 当てはまらない | 頼むたびに作るので、次に開けば新しい |
+| B6 | 管理の設定 (ほかの管理者のタブ) | 伝わらない | `Settings.tsx`・`ConfigProvider.tsx` は開いたときに一度読む。古いタブで保存すると設定を丸ごと送る (`configService.ts` の PATCH) ので、ほかの管理者の変更を黙って戻す |
+| B7 | 詳細の面の要約・メタデータ | ほぼ伝わらない | 要約の流れは状態が `queued`・`indexing` のときだけ開く (`useSidebarFileDetails.ts`)。読み終えた後の作り直しは読み直さない。詳しいメタデータは uuid ごとに一度 (`richMetadata.ts`)。大きさ・時刻・名前は木の流れで伝わる |
+| B8 | チャットの記憶・予定・共有・カスタム指示 | 伝わらない | どれも窓を開いたときに読む (`ChatMemoryDialog.tsx`・`ChatScheduleDialog.tsx`・`ChatInstructionsDialog.tsx`・`ChatShareDialog.tsx`)。利用者ごとの流れにその種類が無い。共有した会話の訪問者は新しいターンを受けない (`sharedChatTransport.ts` に `watchChanges` が無い) |
+| B9 | localStorage の好み (テーマ・言語・隠しファイル・チャットのモデルなど・場所のまとめ・エディターの文字の大きさ) | 機械ごと (そう作ってある) | 同じブラウザーのほかのタブも `storage` の知らせを聞かないので、読み込み直すまで前の値。エクスプローラーの並べ・表示はタブごとの状態 |
+| B10 | SMB の状態 | 伝わらない | 有効・用意済みの印を設定の画面が開いたときに一度読む (`Settings.tsx`)。管理のマウントの一覧も一度 (`DetachedMounts.tsx`) |
+| B11 | ストーリーボード | 当てはまらない (後から作るもの) | 作れた知らせは無く、画面がホバーで頼み、無ければ 30 秒ごとに頼み直す (`useStoryboard.ts`)。一度取ると uuid で覚え、上書きの後も読み直さない |
+| B12 | アップロードの進み | 進みは伝わらない (できたファイルは伝わる) | 進みはタブの状態 (`FileUploadProvider.tsx`)。できたファイルは `FileCreated` で伝わる |
+| B13 | 共有アルバムの訪問者 (写真の追加・外し・名前) | 伝わらない | アルバムの変更は持ち主の利用者ごとの流れにしか言わない (`tell_albums`)。訪問者の流れはアルバムに前からある写真の知らせしか渡さない (`api/shares/photo.rs`)。権限の変更 (`AccessChanged`) のときだけ読み直す |
+
+まだ直していない。直すなら、すでに道のあるもの (B1・B2・B7・B13 は木・写真の流れ、B8・B10 は利用者ごとの流れ、B6 は管理者へ届ける
+新しい知らせ) から。B9・B11 は機械ごと・後から作るものとして直さない見込み。B12 の進みは、アップロードがジョブでないので
+今の道では運べない。
+

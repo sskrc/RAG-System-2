@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     cancelJob as cancelJobRequest,
@@ -29,10 +29,13 @@ import { watchUserNews } from '../lib/userNews';
  * longer has (PA-245).
  *
  * A job the user started on another screen is followed here too, shown but
- * never downloaded (that screen does): the user's news says when one begins,
- * and the list is read then, when the page opens and when the news came back
- * after a drop (live-sync-tail-2026-12-15.md T3). Only running ones: a
- * finished one would bring back what was cleared.
+ * never downloaded (that screen does): the user's news says when one begins
+ * and as it goes (its state, its stage, each tenth of its progress), and the
+ * list is read then, when the page opens and when the news came back after a
+ * drop (live-sync-tail-2026-12-15.md T3). Such a job opens no stream of its
+ * own: a browser holds only a few connections to one server over HTTP/1.1,
+ * and every tab would open one whenever any tab ran a job. Only running ones
+ * are taken in: a finished one would bring back what was cleared.
  */
 export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const { t } = useTranslation();
@@ -45,7 +48,8 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
     const notifiedRef = useRef(new Set<string>());
     const downloadedRef = useRef(new Set<string>());
 
-    const hasActive = jobs.some((job) => isActiveState(job.state));
+    // This page's own: another screen's are read from the list as the news comes.
+    const hasActive = jobs.some((job) => isActiveState(job.state) && !job.adopted);
 
     const follow = useCallback((job: TrackedJob) => {
         const latest = latestRef.current.get(job.id);
@@ -62,23 +66,44 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
         });
     }, []);
 
-    /** The running jobs of `found` this page does not follow yet: another screen's. */
-    const adopt = useCallback((found: UserJob[]) => {
-        const running = found.filter((job) => isActiveState(job.state));
-        if (running.length === 0) return;
-        running.forEach((job) => latestRef.current.set(job.id, job));
+    /**
+     * The server's list of the user's jobs: another screen's jobs this page
+     * shows take its word, one the list no longer names is gone, and a
+     * running one this page does not follow yet is taken in.
+     */
+    const takeList = useEffectEvent((found: UserJob[]) => {
+        found.forEach((job) => latestRef.current.set(job.id, job));
+        const byId = new Map(found.map((job) => [job.id, job]));
         setJobs((prev) => {
+            let changed = false;
+            const next = prev.map((job): TrackedJob => {
+                if (!job.adopted) return job;
+                const fresh = byId.get(job.id);
+                if (fresh) {
+                    changed = true;
+                    return { ...job, ...fresh };
+                }
+                if (isActiveState(job.state)) {
+                    changed = true;
+                    return { ...job, state: 'failed', error: t('jobs.jobGone'), stage: null };
+                }
+                return job;
+            });
             const known = new Set(prev.map((job) => job.id));
-            const fresh = running.filter((job) => !known.has(job.id));
-            return fresh.length === 0 ? prev : [...prev, ...fresh.map((job): TrackedJob => ({ ...job, adopted: true, downloaded: true }))];
+            const taken = found.filter((job) => isActiveState(job.state) && !known.has(job.id));
+            if (taken.length > 0) {
+                changed = true;
+                next.push(...taken.map((job): TrackedJob => ({ ...job, adopted: true, downloaded: true })));
+            }
+            return changed ? next : prev;
         });
-    }, []);
+    });
 
     useEffect(() => {
         let alive = true;
         const read = () => {
             listJobs().then((found) => {
-                if (alive) adopt(found);
+                if (alive) takeList(found);
             }, (err: unknown) => console.warn('Failed to read the jobs', err));
         };
         read();
@@ -92,7 +117,7 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
             alive = false;
             stop();
         };
-    }, [adopt]);
+    }, []);
 
     useReconnectingEventSource({
         url: jobEventsUrl,

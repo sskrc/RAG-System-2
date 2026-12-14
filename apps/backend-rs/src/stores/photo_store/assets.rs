@@ -129,6 +129,19 @@ impl PhotoStore {
         Ok(asset)
     }
 
+    /// Whether one of `inos` is a photo (live-sync-tail-2026-12-15.md T4).
+    pub fn any_photo_among(&self, inos: &[u64]) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        for chunk in inos.chunks(500) {
+            let marks = vec!["?"; chunk.len()].join(",");
+            let mut stmt = conn.prepare_cached(&format!("SELECT 1 FROM photo_assets WHERE ino IN ({marks}) LIMIT 1"))?;
+            if stmt.exists(rusqlite::params_from_iter(chunk.iter().map(|ino| *ino as i64)))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Number of assets whose path is below `dir`. Paths are derived from the
     /// inode tree, so a directory rename needs no rewrite here; this only lets
     /// the event worker report how many assets moved.
