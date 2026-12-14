@@ -49,8 +49,9 @@ export const usePhotoEventStream = (shareToken: string | undefined, scopeQuery: 
       add(event);
     },
     // Opened again: what was said while it was down, or about the tab the view was not on, is
-    // read again by every part (live-sync-photos-2026-12-15.md P2). The server says the same when
-    // the stream fell behind.
+    // read again by every part (live-sync-photos-2026-12-15.md P2). Every part, the gallery too: on
+    // the people and similar tabs, and with a person open, the server leaves out the other photos'
+    // changes (`photo_asset_event_matches`). The server says the same when the stream fell behind.
     onOpen: () => {
       if (openedRef.current) add({ type: 'resync' });
       openedRef.current = true;

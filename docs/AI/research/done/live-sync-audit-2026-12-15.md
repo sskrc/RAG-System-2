@@ -29,10 +29,11 @@
   見えるかは届ける時に調べるので、`delete_person` (`person_deleted`) は人が消えた後で調べられ、した本人にも届かない。人の
   いないフォルダーの作成・削除 (`person_ids` が空) も同じ。
 - **A4 開いている写真 (ライトボックス) の顔**: `usePhotoLightbox` は `asset_changed` と `asset_deleted` だけを見る。
-  `PeopleChanged { asset_id: Some(..) }` (顔の移動・名前) は `PhotoEventBatch.changedAssetIds` に入らないので、開いている
-  写真の顔の名前は替わらない。
+  顔の移動・名前 (`people_changed`) では、開いている写真の顔の名前は替わらない。`people_changed` は画面へ出る前に写真の id を
+  消される (`redact_photo_event_for_client`、SR-62) ので、どの写真の話かは画面には分からない。
 - **A5 タブで絞った知らせ**: サーバーは `SimilarityChanged` を `tab` が `similar` の流れにだけ、人の絞りのある流れには
-  その人のものだけを流す。一方、似た写真の組 (`useSimilarGroups`)・人 (`usePhotoPeople`) は面 (`PhotoExplorer`) と同じ間ずっと
+  その人のものだけを流す。写真の変化 (`asset_changed`) も、`tab` が `people`・`similar` の流れには流さず、人の絞りのある流れには
+  その人の写真のものだけを流す (`photo_asset_event_matches`)。一方、似た写真の組 (`useSimilarGroups`)・人 (`usePhotoPeople`) は面 (`PhotoExplorer`) と同じ間ずっと
   在り、タブを替えても読み直さない。ほかのタブにいる間の変化は、戻っても出ない。
 - **A6 取りこぼし**: ファイルの木の流れ (`api/system.rs` の `stream_events`) と写真の流れ (`photo_event_stream`) は、母線から
   遅れた (`Lagged`) 分を黙って捨てる (`res.ok()?`・`let Ok(..) = res else { return None }`)。写真の画面は、切れてつなぎ直した
@@ -40,15 +41,7 @@
 - **A7 写真の索引の設定**: `patch_index_settings` (`api/photos/settings.rs`) は何も知らせない。ほかの画面は、どのフォルダーを
   写真に含めるかが変わったことを知らない。
 - **A8 場所**: `PlacesView` は写真の知らせを聞かない。
-- **A9 権限の変更**: `photo_event_worker` は `FsEvent::AclUpdated` を写真の知らせにしない。共有の権限が変わって見えるように
-  なった・見えなくなった写真は、読み直すまで出入りしない。
-- **A10 ジョブ**: `UserJobsProvider` は、その画面が始めたジョブ (`follow`) だけを流れで更新する (知らない id は捨てる)。ほかの
-  タブで始めたジョブは出ない。保存しないジョブは終わると自動で落とす (`downloadedRef`) ので、ほかのタブのものを出すなら
-  落とさないようにしないといけない。
 
-## まだ確かめていないもの (洗い出しで挙がった見込み)
+A9・A10 と「まだ確かめていないもの」は [live-sync-audit-remaining-2026-12-15.md](../open/live-sync-audit-remaining-2026-12-15.md) に分けた。
+A1〜A8 は [live-sync-photos-2026-12-15.md](../../prs/live-sync-photos-2026-12-15.md) で直した。
 
-エクスプローラー: 開いているフォルダー自体が名前の変更・削除・見えなくなったとき / 上書きされたファイルのビューアー (uuid で
-引くので読み直さない) / 表示の絞りで移動が漏れる。共有リンク・公開ページ・公開共有の訪問者。管理の設定。詳細の面の要約・
-メタデータ。チャットの記憶・予定・共有・好み。localStorage の好み。SMB の状態。ストーリーボード。アップロードの進み。
-共有アルバムの訪問者。

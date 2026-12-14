@@ -1133,20 +1133,22 @@ mod auth_middleware_tests {
             tokio::time::timeout(wait, async { while frames.next().await.is_some() {} }).await.is_ok()
         };
 
-        // Logged out: the stream ends at once.
-        let cookie = session_cookie_for(&state, 20_000, false);
-        let events = open("/api/fs/fs/events", cookie.clone()).await;
-        assert_eq!(events.status(), StatusCode::OK);
-        let (_, body) = events.into_parts();
-        let reader = tokio::spawn(ends_within(body, std::time::Duration::from_secs(5)));
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        assert!(!reader.is_finished(), "a live session keeps its stream");
-        let logout = Request::post("/api/auth/logout")
-            .header(header::COOKIE, &cookie)
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(build_router(state.clone()).oneshot(logout).await.unwrap().status(), StatusCode::SEE_OTHER);
-        assert!(reader.await.unwrap(), "the stream ended with the session");
+        // Logged out: the stream ends at once. The user's own news too (chat-live-sync-2026-12-15.md).
+        for (uid, uri) in [(20_000, "/api/fs/fs/events"), (20_003, "/api/fs/user/events")] {
+            let cookie = session_cookie_for(&state, uid, false);
+            let events = open(uri, cookie.clone()).await;
+            assert_eq!(events.status(), StatusCode::OK, "{uri}");
+            let (_, body) = events.into_parts();
+            let reader = tokio::spawn(ends_within(body, std::time::Duration::from_secs(5)));
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            assert!(!reader.is_finished(), "a live session keeps its stream: {uri}");
+            let logout = Request::post("/api/auth/logout")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(build_router(state.clone()).oneshot(logout).await.unwrap().status(), StatusCode::SEE_OTHER);
+            assert!(reader.await.unwrap(), "the stream ended with the session: {uri}");
+        }
 
         // No longer an admin: the admin's stream ends at the next look.
         let admin = session_cookie_for(&state, 20_001, true);

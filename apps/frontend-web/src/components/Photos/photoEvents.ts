@@ -106,8 +106,6 @@ export interface PhotoEventBatch {
   anyDeleted: boolean;
   /** Anything may have changed (see the `resync` event): every part reads what it shows again. */
   resync: boolean;
-  /** The photos whose faces or people changed (`people_changed` of one photo). */
-  peopleChangedAssetIds: ReadonlySet<number>;
   /**
    * The changed assets, read once for the whole batch however many parts
    * ask: the gallery, a person's photos and the open preview all want the
@@ -126,12 +124,10 @@ export const createPhotoEventBatch = (
 ): PhotoEventBatch => {
   const types = new Set(events.map((event) => event.type));
   const changedAssetIds = new Set<number>();
-  const peopleChangedAssetIds = new Set<number>();
   const deletedAssetIds = new Set<number>();
   const deletedInos = new Set<number>();
   for (const event of events) {
     if (event.type === 'asset_changed') changedAssetIds.add(event.asset_id);
-    if (event.type === 'people_changed' && typeof event.asset_id === 'number') peopleChangedAssetIds.add(event.asset_id);
     if (event.type === 'asset_deleted') {
       deletedAssetIds.add(event.asset_id);
       deletedInos.add(event.ino);
@@ -145,7 +141,6 @@ export const createPhotoEventBatch = (
     isDeleted: (asset) => deletedAssetIds.has(asset.id) || deletedInos.has(asset.ino),
     anyDeleted: deletedAssetIds.size > 0,
     resync: types.has('resync'),
-    peopleChangedAssetIds,
     details: () => {
       details ??= Promise.all(
         Array.from(changedAssetIds, async (assetId) => [assetId, await fetchDetail(assetId)] as const),

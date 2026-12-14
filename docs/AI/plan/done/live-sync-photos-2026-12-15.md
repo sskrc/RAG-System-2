@@ -1,6 +1,6 @@
 # 写真の同期を全クライアントへ (2026-12-15)
 
-調査は [live-sync-audit-2026-12-15.md](../../research/open/live-sync-audit-2026-12-15.md) (A1〜A10)。チャットは
+調査は [live-sync-audit-2026-12-15.md](../../research/done/live-sync-audit-2026-12-15.md) (A1〜A10)。チャットは
 chat-live-sync-2026-12-15.md で直した。
 
 ## 方式

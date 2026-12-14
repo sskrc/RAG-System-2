@@ -72,14 +72,12 @@ afterEach(() => {
 const batchOf = (events: PhotoEvent[]) => createPhotoEventBatch(events, async () => null);
 
 describe('a batch of photo events', () => {
-    it('says when everything may have changed, and whose faces changed', () => {
+    it('says when everything may have changed', () => {
         const batch = batchOf([
             { type: 'resync' },
-            { type: 'people_changed', asset_id: 7, person_ids: [], cluster_ids: [], reason: 'face_moved' },
             { type: 'people_changed', asset_id: null, person_ids: [1], cluster_ids: [], reason: 'person_deleted' },
         ]);
         expect(batch.resync).toBe(true);
-        expect([...batch.peopleChangedAssetIds]).toEqual([7]);
         expect(batchOf([{ type: 'scan_completed', scanned: 0, indexed: 0, queued: 0, skipped: 0 }]).resync).toBe(false);
     });
 });
@@ -197,12 +195,13 @@ describe('the open photo', () => {
         expect(opened().detail?.faces).toEqual([{ id: 1, person_name: null }]);
         const reads = get.mock.calls.length;
 
+        // As the server sends it: which photo is never said (SR-62).
         faces = [{ id: 1, person_name: '太郎' }];
-        await act(async () => hub.publish(batchOf([{ type: 'people_changed', asset_id: 7, person_ids: [3], cluster_ids: [], reason: 'face_moved' }])));
+        await act(async () => hub.publish(batchOf([{ type: 'people_changed', asset_id: null, person_ids: [3], cluster_ids: [], reason: 'face_moved' }])));
         expect(get.mock.calls.length).toBe(reads + 1);
         expect(opened().detail?.faces).toEqual([{ id: 1, person_name: '太郎' }]);
-        // Another photo's faces are not this one's.
-        await act(async () => hub.publish(batchOf([{ type: 'people_changed', asset_id: 8, person_ids: [], cluster_ids: [], reason: 'face_moved' }])));
+        // A change that is not about people leaves it.
+        await act(async () => hub.publish(batchOf([{ type: 'similarity_changed', reason: 'x' }])));
         expect(get.mock.calls.length).toBe(reads + 1);
     });
 });
