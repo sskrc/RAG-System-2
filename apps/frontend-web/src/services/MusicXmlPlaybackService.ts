@@ -37,6 +37,20 @@ interface TempoEvent {
     bpm: number;
 }
 
+/** A chord symbol (`<harmony>`) where it starts: the keys it sounds, or null for N.C. */
+interface ChordMark {
+    tick: number;
+    keys: number[] | null;
+}
+
+/** What a part holds: its notes, its chord symbols, where its bars start, and where it ends. */
+interface PartPlayback {
+    notes: NoteEvent[];
+    chords: ChordMark[];
+    measureStarts: number[];
+    end: number;
+}
+
 interface TimeSignatureEvent {
     tick: number;
     numerator: number;
@@ -72,6 +86,121 @@ const ACCIDENTAL_TO_ALTER: Record<string, number> = {
     'flat-flat': -2,
     'double-flat': -2,
 };
+
+/**
+ * The chord symbols, played (score-daw-chord-symbols-2026-12-14.md): a lead sheet's chords are
+ * only `<harmony>`, never notes (the server's ABC scores of YuE2), so without them the player
+ * played the melody alone. They go to a track of their own the player can mute.
+ */
+const CHORDS_TRACK_NAME = 'Chords';
+const CHORDS_PROGRAM = 0;
+const CHORDS_VOLUME = 0.7;
+const CHORDS_VELOCITY = 0.6;
+/** The root is put in C3..B3, the bass an octave under it (C2..B2): below a sung melody. */
+const CHORD_ROOT_BASE = 48;
+const CHORD_BASS_BASE = 36;
+
+/** The semitones above the root of each MusicXML `<kind>` (an unknown one is major). */
+const KIND_INTERVALS: Record<string, number[]> = {
+    major: [0, 4, 7],
+    minor: [0, 3, 7],
+    augmented: [0, 4, 8],
+    diminished: [0, 3, 6],
+    dominant: [0, 4, 7, 10],
+    'major-seventh': [0, 4, 7, 11],
+    'minor-seventh': [0, 3, 7, 10],
+    'diminished-seventh': [0, 3, 6, 9],
+    'augmented-seventh': [0, 4, 8, 10],
+    'half-diminished': [0, 3, 6, 10],
+    'major-minor': [0, 3, 7, 11],
+    'major-sixth': [0, 4, 7, 9],
+    'minor-sixth': [0, 3, 7, 9],
+    'dominant-ninth': [0, 4, 7, 10, 14],
+    'major-ninth': [0, 4, 7, 11, 14],
+    'minor-ninth': [0, 3, 7, 10, 14],
+    'dominant-11th': [0, 4, 7, 10, 14, 17],
+    'major-11th': [0, 4, 7, 11, 14, 17],
+    'minor-11th': [0, 3, 7, 10, 14, 17],
+    'dominant-13th': [0, 4, 7, 10, 14, 21],
+    'major-13th': [0, 4, 7, 11, 14, 21],
+    'minor-13th': [0, 3, 7, 10, 14, 21],
+    'suspended-second': [0, 2, 7],
+    'suspended-fourth': [0, 5, 7],
+    power: [0, 7],
+};
+
+/** A `<degree-value>`'s semitones above the root, unaltered (7 is the dominant's seventh). */
+const DEGREE_SEMITONES: Record<number, number> = { 1: 0, 2: 2, 3: 4, 4: 5, 5: 7, 6: 9, 7: 10, 9: 14, 11: 17, 13: 21 };
+
+/** The degree an interval of a chord stands for, for `<degree>`'s alter and subtract. */
+const degreeOf = (semitones: number): number =>
+    [1, 2, 2, 3, 3, 4, 5, 5, 5, 6, 7, 7][semitones % 12] + (semitones >= 12 ? 7 : 0);
+
+const pitchClassOf = (element: Element | null, prefix: 'root' | 'bass'): number | null => {
+    if (!element) return null;
+    const step = childText(element, `${prefix}-step`).toUpperCase();
+    if (!(step in STEP_TO_SEMITONE)) return null;
+    const alter = Math.round(parseNumber(childText(element, `${prefix}-alter`), 0));
+    return (((STEP_TO_SEMITONE[step] + alter) % 12) + 12) % 12;
+};
+
+/**
+ * The keys a `<harmony>` sounds: its root's chord of `<kind>` with `<degree>`'s changes, over its
+ * bass. Null is N.C. (`kind` none); undefined is one that names no root (a function, a numeral),
+ * which is left out.
+ */
+function harmonyKeys(harmonyEl: Element): number[] | null | undefined {
+    const kind = lower(childText(harmonyEl, 'kind'));
+    if (kind === 'none') return null;
+    const root = pitchClassOf(child(harmonyEl, 'root'), 'root');
+    if (root === null) return undefined;
+    let intervals = [...(KIND_INTERVALS[kind] ?? KIND_INTERVALS.major)];
+    childElements(harmonyEl, 'degree').forEach(degreeEl => {
+        const value = parseIntText(child(degreeEl, 'degree-value'), 0);
+        const base = DEGREE_SEMITONES[value];
+        if (base === undefined) return;
+        const alter = Math.round(parseNumber(childText(degreeEl, 'degree-alter'), 0));
+        const type = lower(childText(degreeEl, 'degree-type'));
+        if (type === 'alter' || type === 'subtract') intervals = intervals.filter(interval => degreeOf(interval) !== value);
+        if (type === 'add' || type === 'alter') intervals.push(base + alter);
+    });
+    const keys = [...new Set(intervals)].sort((a, b) => a - b).map(interval => CHORD_ROOT_BASE + root + interval);
+    const bass = pitchClassOf(child(harmonyEl, 'bass'), 'bass') ?? root;
+    return [CHORD_BASS_BASE + bass, ...keys];
+}
+
+/** The channel the chords play on: one no part takes, never the drums'. */
+function freeChannel(parts: PartInfo[]): number {
+    const taken = new Set(parts.flatMap(part => [part.channel, ...Object.values(part.instruments).map(instrument => instrument.channel)]));
+    return [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15].find(channel => !taken.has(channel)) ?? 15;
+}
+
+/**
+ * The chord symbols of all the parts as notes of the chords' track: each held from where it is
+ * to the next (or the end of the score), struck again at each bar so a piano does not fade out.
+ * A symbol two parts carry at one time is played once.
+ */
+function chordNotes(playbacks: PartPlayback[], partIndex: number, channel: number): NoteEvent[] {
+    const byTick = new Map<number, ChordMark>();
+    playbacks.flatMap(playback => playback.chords).sort((a, b) => a.tick - b.tick).forEach(mark => {
+        if (!byTick.has(mark.tick)) byTick.set(mark.tick, mark);
+    });
+    const marks = [...byTick.values()];
+    const end = Math.max(0, ...playbacks.map(playback => playback.end));
+    const bars = [...new Set(playbacks.flatMap(playback => playback.measureStarts))].sort((a, b) => a - b);
+    const notes: NoteEvent[] = [];
+    marks.forEach((mark, index) => {
+        const until = index + 1 < marks.length ? marks[index + 1].tick : end;
+        if (!mark.keys || until <= mark.tick) return;
+        const cuts = [mark.tick, ...bars.filter(bar => bar > mark.tick && bar < until), until];
+        for (let at = 0; at + 1 < cuts.length; at++) {
+            for (const midi of mark.keys) {
+                notes.push({ tick: cuts[at], duration: cuts[at + 1] - cuts[at], midi, velocity: CHORDS_VELOCITY, partIndex, channel, program: CHORDS_PROGRAM });
+            }
+        }
+    });
+    return notes;
+}
 
 const SCORE_PART_TAG = 'score-part';
 const MIDI_INSTRUMENT_TAG = 'midi-instrument';
@@ -430,8 +559,10 @@ function parsePart(
     partIndex: number,
     tempos: TempoEvent[],
     timeSignatures: TimeSignatureEvent[],
-): NoteEvent[] {
+): PartPlayback {
     const notes: NoteEvent[] = [];
+    const chords: ChordMark[] = [];
+    const measureStarts: number[] = [];
     const openTies = new Map<string, NoteEvent>();
     let divisions = 1;
     let currentTick = 0;
@@ -439,6 +570,7 @@ function parsePart(
     let transposeSemitones = 0;
 
     childElements(partEl, 'measure').forEach(measureEl => {
+        measureStarts.push(currentTick);
         childElements(measureEl).forEach(item => {
             if (item.tagName === 'attributes') {
                 const divisionsEl = child(item, 'divisions');
@@ -463,6 +595,16 @@ function parsePart(
             if (item.tagName === 'direction') {
                 const bpm = parseTempo(item);
                 if (bpm) addTempo(tempos, currentTick, bpm);
+                return;
+            }
+
+            if (item.tagName === 'harmony') {
+                // A drum part's symbols are not its chords.
+                if (part.isPercussion) return;
+                const keys = harmonyKeys(item);
+                if (keys === undefined) return;
+                const offset = child(item, 'offset') ? durationToTicks(child(item, 'offset'), divisions) : 0;
+                chords.push({ tick: Math.max(0, currentTick + offset), keys });
                 return;
             }
 
@@ -517,7 +659,7 @@ function parsePart(
         });
     });
 
-    return notes;
+    return { notes, chords, measureStarts, end: currentTick };
 }
 
 export class MusicXmlPlaybackService {
@@ -537,14 +679,25 @@ export class MusicXmlPlaybackService {
         const timeSignatures: TimeSignatureEvent[] = [];
         const notes: NoteEvent[] = [];
 
+        const playbacks: PartPlayback[] = [];
         parts.forEach((partInfo, partIndex) => {
             const partEl = descendants(doc, 'part')
                 .find(candidate => candidate.getAttribute('id') === partInfo.id);
             if (!partEl) return;
+            const playback = parsePart(partEl, partInfo, partIndex, tempos, timeSignatures);
+            playbacks.push(playback);
             // A loop, not push(...): a part with more notes than fit as
             // arguments threw RangeError.
-            for (const note of parsePart(partEl, partInfo, partIndex, tempos, timeSignatures)) notes.push(note);
+            for (const note of playback.notes) notes.push(note);
         });
+
+        const chordsIndex = parts.length;
+        const channel = freeChannel(parts);
+        const chords = chordNotes(playbacks, chordsIndex, channel);
+        if (chords.length > 0) {
+            parts.push({ id: '', name: CHORDS_TRACK_NAME, program: CHORDS_PROGRAM, channel, volume: CHORDS_VOLUME, isPercussion: false, instruments: {} });
+            for (const note of chords) notes.push(note);
+        }
 
         if (notes.length === 0) {
             throw new Error('No playable MusicXML notes were found.');
