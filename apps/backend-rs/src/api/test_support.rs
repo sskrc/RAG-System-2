@@ -89,6 +89,7 @@ fn state_over_with_storage(
     );
     let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone(), settings.clone()));
     let clients = crate::common::http::Clients::new(None).unwrap();
+    let user_news = crate::common::user_news::UserNews::default();
     let app = Arc::new(crate::services::context::AppContext {
         metadata,
         system,
@@ -100,7 +101,7 @@ fn state_over_with_storage(
         ),
         photo_store: Arc::new(crate::stores::photo_store::PhotoStore::new(db.clone()).unwrap()),
         ai_chat_store: Arc::new(
-            crate::stores::ai_chat_store::AiChatStore::new(db.clone()).unwrap(),
+            crate::stores::ai_chat_store::AiChatStore::new(db.clone()).unwrap().with_news(user_news.clone()),
         ),
         session_store: Arc::new(crate::stores::session_store::SessionStore::new(db.clone())),
         directory: crate::common::directory_accounts::ScriptedDirectory::everyone().directory(),
@@ -111,6 +112,7 @@ fn state_over_with_storage(
         mount_point: "/nonexistent/rag-test-mount".to_string(),
         clients: clients.clone(),
         event_tx,
+        user_news,
         audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
         photo_search_index_tx,
         task_queue,

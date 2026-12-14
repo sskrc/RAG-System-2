@@ -12,6 +12,7 @@ import type {
 } from '../../chat/chatSessionsApi';
 import { ChatTransportError, type ChatTransport } from '../../chat/chatTransport';
 import { readVoiceEvents } from '../../chat/voiceStream';
+import { watchUserChanges } from './userChanges';
 
 /**
  * RAG-System as the chat's server: the routes of `lib/api/routes.ts`, read
@@ -122,6 +123,9 @@ export const ragChatTransport: ChatTransport = {
         // 204: the conversation has no turn running.
         return response.status === 204 ? 'idle' : response.body;
     }),
+
+    // The user's changes, one stream for the page (`userChanges.ts`, chat-live-sync-2026-12-15.md).
+    watchChanges: watchUserChanges,
 
     stopTurn: (sessionId) => told(async () => {
         await apiFetch(apiUrl(routes.aiChatStop), {

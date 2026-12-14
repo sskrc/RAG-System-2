@@ -63,10 +63,14 @@ impl AiChatStore {
     /// (`unread`), or as seen (chat-design-memory-schedule-2026-11-23.md S1).
     pub fn set_session_unread(&self, id: &str, owner_uid: u32, unread: bool) -> StoreResult<bool> {
         let conn = self.writer();
-        Ok(conn.execute(
+        let changed = conn.execute(
             "UPDATE ai_chat_sessions SET unread = ?3 WHERE id = ?1 AND owner_uid = ?2 AND unread <> ?3",
             params![id, owner_uid as i64, unread as i64],
-        )? > 0)
+        )? > 0;
+        if changed {
+            self.news.chat(owner_uid, id, ChatChange::Updated);
+        }
+        Ok(changed)
     }
 
     /// Whether a session id is still a row, regardless of owner. Used by
@@ -99,8 +103,9 @@ impl AiChatStore {
                 params![id, owner_uid as i64, title, model_id, now],
             )?;
         }
-        self.get_session(&id, owner_uid)?
-            .ok_or_else(|| "created chat session not found".into())
+        let created = self.get_session(&id, owner_uid)?.ok_or("created chat session not found")?;
+        self.news.chat(owner_uid, &id, ChatChange::Created);
+        Ok(created)
     }
 
     pub fn update_session(
@@ -149,13 +154,16 @@ impl AiChatStore {
                 )?;
             }
         }
-        self.get_session(id, owner_uid)
+        let updated = self.get_session(id, owner_uid)?;
+        if updated.is_some() {
+            self.news.chat(owner_uid, id, ChatChange::Updated);
+        }
+        Ok(updated)
     }
 
     /// Give a session its automatic title, unless the user has renamed it.
     pub fn set_auto_title(&self, id: &str, owner_uid: u32, title: &str) -> StoreResult<()> {
-        let conn = self.writer();
-        conn.execute(
+        let changed = self.writer().execute(
             "UPDATE ai_chat_sessions SET title = ?3 \
              WHERE id = ?1 AND owner_uid = ?2 AND title_overridden = 0",
             params![
@@ -164,6 +172,9 @@ impl AiChatStore {
                 clamp_chars(title.trim(), MAX_TITLE_CHARS)
             ],
         )?;
+        if changed > 0 {
+            self.news.chat(owner_uid, id, ChatChange::Updated);
+        }
         Ok(())
     }
 
@@ -188,6 +199,9 @@ impl AiChatStore {
                 clamp_chars(title.trim(), MAX_TITLE_CHARS)
             ],
         )?;
+        if changed > 0 {
+            self.news.chat(owner_uid, id, ChatChange::Updated);
+        }
         Ok(changed > 0)
     }
 
@@ -221,6 +235,9 @@ impl AiChatStore {
             params![id, owner_uid as i64],
         )?;
         tx.commit()?;
+        if deleted > 0 {
+            self.news.chat(owner_uid, id, ChatChange::Deleted);
+        }
         Ok(deleted > 0)
     }
 
@@ -249,6 +266,9 @@ impl AiChatStore {
             tx.execute("DELETE FROM ai_chat_sessions WHERE id = ?1", params![id])?;
         }
         tx.commit()?;
+        for id in &ids {
+            self.news.chat(owner_uid, id, ChatChange::Deleted);
+        }
         Ok(ids)
     }
 
@@ -269,6 +289,9 @@ impl AiChatStore {
             tx.execute("DELETE FROM ai_chat_sessions WHERE id = ?1", params![id])?;
         }
         tx.commit()?;
+        for id in &ids {
+            self.news.chat(owner_uid, id, ChatChange::Deleted);
+        }
         Ok(ids)
     }
 }

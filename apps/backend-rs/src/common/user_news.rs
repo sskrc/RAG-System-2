@@ -1,0 +1,95 @@
+//! What changed for a user, for the screens they have open elsewhere (chat-live-sync-2026-12-15.md).
+//!
+//! The explorer hears of the tree's changes on `event_tx` (`FsEvent`, `GET /fs/events`). What is a
+//! user's own and no file of the tree (their conversations with the chat) had no such news: another
+//! tab or another machine saw it only when it read again. This is that news, by owner: each item
+//! names whose it is, and `GET /api/fs/user/events` passes on only the caller's. An item says
+//! what changed (a kind and an id), never what it now holds: the screen reads that with the API
+//! it reads it with anyway, under the same checks.
+
+use serde::Serialize;
+use tokio::sync::broadcast;
+
+/// How many items a slow reader may fall behind by before it is told to read everything again.
+const USER_NEWS_CAPACITY: usize = 1024;
+
+/// What happened to one of the user's conversations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatChange {
+    /// Made (by a screen, or by a schedule).
+    Created,
+    /// What the list shows of it changed: its title, pin, model, places or unread mark.
+    Updated,
+    /// Gone (by a screen, a schedule, or the sweep of empty and old ones).
+    Deleted,
+    /// Its messages changed outside a turn's stream: written, cut, another version put back, words taken out.
+    Messages,
+    /// An answer began: its rows are open, and `GET /ai/chat/sessions/:id/stream` joins it.
+    TurnStarted,
+    /// The answer ended: its rows are final.
+    TurnEnded,
+}
+
+/// One item of a user's news, as the screen reads it (`{"type":"chat","session_id":…,"change":…}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum UserNewsItem {
+    Chat { session_id: String, change: ChatChange },
+}
+
+/// The bus. Cloned into whatever tells news (the chat's store, the turn) and read by the stream.
+#[derive(Clone)]
+pub struct UserNews(broadcast::Sender<(u32, UserNewsItem)>);
+
+impl Default for UserNews {
+    fn default() -> Self {
+        Self(broadcast::channel(USER_NEWS_CAPACITY).0)
+    }
+}
+
+impl std::fmt::Debug for UserNews {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserNews").field("readers", &self.0.receiver_count()).finish()
+    }
+}
+
+impl UserNews {
+    /// Tell `uid`'s screens. Nobody listening is no failure.
+    pub fn tell(&self, uid: u32, item: UserNewsItem) {
+        let _ = self.0.send((uid, item));
+    }
+
+    /// A change to `uid`'s conversation `session_id`.
+    pub fn chat(&self, uid: u32, session_id: &str, change: ChatChange) {
+        self.tell(uid, UserNewsItem::Chat { session_id: session_id.to_string(), change });
+    }
+
+    /// Everything told from now on, everyone's: the reader keeps its own user's.
+    pub fn subscribe(&self) -> broadcast::Receiver<(u32, UserNewsItem)> {
+        self.0.subscribe()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_item_reads_as_the_screen_reads_it() {
+        let item = UserNewsItem::Chat { session_id: "s1".into(), change: ChatChange::TurnStarted };
+        assert_eq!(serde_json::to_value(&item).unwrap(), serde_json::json!({"type": "chat", "session_id": "s1", "change": "turn_started"}));
+    }
+
+    #[test]
+    fn every_reader_hears_every_item_with_its_owner() {
+        let news = UserNews::default();
+        let (mut a, mut b) = (news.subscribe(), news.subscribe());
+        news.chat(1000, "s1", ChatChange::Created);
+        news.chat(1001, "s2", ChatChange::Deleted);
+        for reader in [&mut a, &mut b] {
+            assert_eq!(reader.try_recv().unwrap().0, 1000);
+            assert_eq!(reader.try_recv().unwrap().0, 1001);
+        }
+    }
+}

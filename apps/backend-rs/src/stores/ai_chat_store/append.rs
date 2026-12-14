@@ -19,7 +19,9 @@ impl AiChatStore {
         status: MessageStatus,
         hidden: bool,
     ) -> StoreResult<(String, i64)> {
-        self.append_in(session_id, owner_uid, role, content, model_content, status, hidden, None)
+        let appended = self.append_in(session_id, owner_uid, role, content, model_content, status, hidden, None)?;
+        self.news.chat(owner_uid, session_id, ChatChange::Messages);
+        Ok(appended)
     }
 
     /// The user's message sent again as a new version of `edited`, a message
@@ -36,7 +38,9 @@ impl AiChatStore {
         content: &str,
         model_content: Option<&str>,
     ) -> StoreResult<(String, i64)> {
-        self.append_in(session_id, owner_uid, MessageRole::User, content, model_content, MessageStatus::Complete, false, Some(edited))
+        let appended = self.append_in(session_id, owner_uid, MessageRole::User, content, model_content, MessageStatus::Complete, false, Some(edited))?;
+        self.news.chat(owner_uid, session_id, ChatChange::Messages);
+        Ok(appended)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -402,6 +406,7 @@ impl AiChatStore {
             params![session_id, crate::common::util::unix_now_secs_i64()],
         )?;
         tx.commit()?;
+        self.news.chat(owner_uid, session_id, ChatChange::Messages);
         Ok(attachment_ids)
     }
 }

@@ -132,6 +132,38 @@ async fn a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept() {
     assert_eq!(line.started()[1].1["messages"], kept, "the calls and the thinking's signatures are sent back as they were");
 }
 
+/// The owner's other screens hear of a turn (chat-live-sync-2026-12-15.md): its rows written, then that it
+/// began, once they are there to be read and joined, and that it ended, once its answer is stored.
+#[tokio::test]
+async fn the_owners_other_screens_hear_a_turn_begin_after_its_rows_and_end_after_its_answer() {
+    use crate::common::user_news::{ChatChange, UserNewsItem};
+    let (line, state, session) = fresh().await;
+    line.plan(vec![started(), said("は"), ended("done", "はい", json!([]))]);
+    let mut screen = state.app.ai_chat_store.news().subscribe();
+    let store = state.app.ai_chat_store.clone();
+    let (watch_session, watch_store) = (session.clone(), store.clone());
+    // What the rows were when the turn was said to begin, read as it is said.
+    let watcher = tokio::spawn(async move {
+        let mut heard = Vec::new();
+        while let Ok((owner, UserNewsItem::Chat { session_id, change })) = screen.recv().await {
+            assert_eq!((owner, session_id.as_str()), (BOB, watch_session.as_str()));
+            let rows = watch_store.list_messages(&watch_session).unwrap();
+            heard.push((change, rows.len(), rows.last().map(|row| row.status)));
+            if change == ChatChange::TurnEnded {
+                break;
+            }
+        }
+        heard
+    });
+    run_turn(&state, request(&session, "こんにちは")).await;
+    let heard = tokio::time::timeout(std::time::Duration::from_secs(5), watcher).await.unwrap().unwrap();
+    let began = heard.iter().position(|(change, _, _)| *change == ChatChange::TurnStarted).expect("it began");
+    assert!(heard[..began].iter().any(|(change, _, _)| *change == ChatChange::Messages), "the rows were written first: {heard:?}");
+    assert_eq!(heard[began].1, 2, "the question and the answer's row are there to join: {heard:?}");
+    let (last, rows, status) = heard.last().unwrap();
+    assert_eq!((*last, *rows, *status), (ChatChange::TurnEnded, 2, Some(MessageStatus::Complete)), "{heard:?}");
+}
+
 /// What the answer rests on reaches the screen and the row: the engine's
 /// `turn_end.sources` is the `metadata` event's, and the message's `sources`,
 /// and the files' tools say which of theirs are (chat-answer-sources-2026-11-24.md).

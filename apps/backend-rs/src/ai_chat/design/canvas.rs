@@ -164,6 +164,8 @@ async fn file_canvas_line(
         simulation["pictures"] = json!(pictures.iter().filter_map(|picture| ids.get(&picture.slide)).collect::<Vec<_>>());
     }
     store.set_canvas_trace(&message, &line(simulation.clone())).map_err(|_| CanvasRefusal::Failed)?;
+    // The line holds its page now: the owner's other screens read the conversation again (chat-live-sync-2026-12-15.md).
+    store.news().chat(uid, session, crate::common::user_news::ChatChange::Messages);
     Ok(simulation)
 }
 

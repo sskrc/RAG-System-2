@@ -220,7 +220,7 @@ export async function mockApi(cdp, { inodesByParent = {}, shell = {}, user = {},
     const json = (o) => fulfil(200, JSON.stringify(o), 'application/json');
     if (p === '/api/fs/user/info') return json({ uid: 1000, username: 'tester', is_admin: false, ...user });
     if (p === '/api/v1/public/config/shell') return json({ ...defaultShell, ...shell });
-    if (p === '/api/fs/fs/events') return; // held open
+    if (p === '/api/fs/fs/events' || p === '/api/fs/user/events') return; // held open
     let mm;
     if ((mm = p.match(/^\/api\/fs\/metadata\/(\d+)\/children\/events$/))) {
       const list = (inodesByParent[mm[1]] || []).map(strip);

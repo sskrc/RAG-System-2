@@ -124,6 +124,13 @@ export interface ChatTransport {
     /** Stop the caller's running turn in a conversation. Rejects when none was running or the request failed. */
     stopTurn(sessionId: string): Promise<void>;
     /**
+     * Hear what changes in the caller's conversations elsewhere (another tab, another device, a schedule)
+     * (chat-live-sync-2026-12-15.md): `onChange` with each change, `onResync` when some
+     * may have been missed (the connection came back, or fell behind). The answer stops listening. An app that cannot
+     * tell leaves it out: the chat then reads its list and conversation only when it opens them.
+     */
+    watchChanges?(listener: ChatChangeListener): () => void;
+    /**
      * A message for the caller's turn that is answering in a conversation: its loop
      * reads it before it next asks the model, and the turn's `steer` event says when
      * it has. False when the turn did not take it (it is ending, or none runs): the
@@ -224,6 +231,19 @@ export interface ChatTransport {
 
     /** Reading aloud: the engine and the one player that plays what it makes. */
     speech: SpeechSource;
+}
+
+/** What happened to one of the caller's conversations (`watchChanges`). */
+export type ChatChangeKind = 'created' | 'updated' | 'deleted' | 'messages' | 'turn_started' | 'turn_ended';
+
+export interface ChatChange {
+    sessionId: string;
+    change: ChatChangeKind;
+}
+
+export interface ChatChangeListener {
+    onChange: (change: ChatChange) => void;
+    onResync: () => void;
 }
 
 export const ChatTransportContext = createContext<ChatTransport | undefined>(undefined);

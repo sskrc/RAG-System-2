@@ -1,0 +1,101 @@
+//! `GET /api/fs/user/events`: what changed of the caller's own, for their other screens
+//! (chat-live-sync-2026-12-15.md).
+//!
+//! The explorer's `GET /fs/events` (`system::stream_events`) carries the tree's changes to whoever may
+//! see them. This carries what is a user's own and no file (their conversations with the chat): only
+//! the caller's items, each a kind and an id. A reader that fell behind and lost items is told
+//! `{"type":"resync"}`, and reads everything again; so is a screen whose connection came back.
+
+use crate::api::util::AuthUid;
+use crate::api::ApiState;
+use crate::common::user_news::UserNewsItem;
+use axum::extract::State;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::IntoResponse;
+use std::convert::Infallible;
+use std::sync::Arc;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::StreamExt;
+
+/// What the stream sends for an item of `reader`'s, or for items lost; nothing for another user's.
+fn event_for(reader: u32, received: Result<(u32, UserNewsItem), BroadcastStreamRecvError>) -> Option<Event> {
+    match received {
+        Ok((owner, item)) if owner == reader => Event::default().json_data(item).ok(),
+        Ok(_) => None,
+        Err(BroadcastStreamRecvError::Lagged(_)) => Some(Event::default().data(r#"{"type":"resync"}"#)),
+    }
+}
+
+pub async fn stream_user_events(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) -> axum::response::Response {
+    let slot = match crate::api::open_counts::take_user_stream(&state.user_streams, uid, "user-events") {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
+    let stream = BroadcastStream::new(state.user_news.subscribe()).filter_map(move |received| {
+        // Held for as long as the stream is.
+        let _held = &slot;
+        event_for(uid, received).map(Ok::<Event, Infallible>)
+    });
+    // As the explorer's listing: a proxy in front is told not to hold the events back.
+    ([("X-Accel-Buffering", "no")], Sse::new(stream).keep_alive(KeepAlive::default())).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::user_news::{ChatChange, UserNews};
+
+    /// The stream's choice, read as the text it sends.
+    fn sent(reader: u32, received: Result<(u32, UserNewsItem), BroadcastStreamRecvError>) -> Option<String> {
+        event_for(reader, received).map(|event| format!("{event:?}"))
+    }
+
+    #[test]
+    fn a_reader_hears_its_own_items_only_and_is_told_to_read_again_when_it_lost_some() {
+        let mine = UserNewsItem::Chat { session_id: "s1".into(), change: ChatChange::Created };
+        assert!(sent(1000, Ok((1000, mine.clone()))).is_some_and(|text| text.contains("s1") && text.contains("created")));
+        assert_eq!(sent(1001, Ok((1000, mine))), None, "another user's conversation is not told");
+        assert!(sent(1000, Err(BroadcastStreamRecvError::Lagged(3))).is_some_and(|text| text.contains("resync")));
+    }
+
+    /// Two screens of one user hear every write of a conversation of theirs; the other user's screen
+    /// hears none of it (the store tells on the bus it was given).
+    #[test]
+    fn the_stores_writes_reach_the_owners_screens_and_no_one_elses() {
+        let news = UserNews::default();
+        let store = crate::stores::ai_chat_store::AiChatStore::new(Arc::new(crate::stores::db::Database::open_temp().unwrap()))
+            .unwrap()
+            .with_news(news.clone());
+        let (mut tab, mut laptop, mut stranger) = (news.subscribe(), news.subscribe(), news.subscribe());
+        let session = store.create_session(1000, None, None).unwrap().id;
+        let patch: crate::stores::ai_chat_store::SessionPatch = serde_json::from_value(serde_json::json!({"title": "旅行"})).unwrap();
+        store.update_session(&session, 1000, &patch).unwrap();
+        let (asked, seq) = store
+            .append_message(&session, 1000, crate::stores::ai_chat_store::MessageRole::User, "行き先は?", None, crate::stores::ai_chat_store::MessageStatus::Complete, false)
+            .unwrap();
+        let _ = asked;
+        store.truncate_from(&session, 1000, seq).unwrap();
+        assert!(store.set_session_unread(&session, 1000, true).unwrap());
+        assert!(store.delete_session(&session, 1000).unwrap());
+        // Another user's own conversation is theirs alone.
+        let theirs = store.create_session(1001, None, None).unwrap().id;
+
+        let expected = [ChatChange::Created, ChatChange::Updated, ChatChange::Messages, ChatChange::Messages, ChatChange::Updated, ChatChange::Deleted];
+        for screen in [&mut tab, &mut laptop] {
+            let heard: Vec<ChatChange> = std::iter::from_fn(|| screen.try_recv().ok())
+                .filter_map(|(owner, item)| (owner == 1000).then_some(item))
+                .map(|UserNewsItem::Chat { session_id, change }| {
+                    assert_eq!(session_id, session);
+                    change
+                })
+                .collect();
+            assert_eq!(heard, expected);
+        }
+        let to_stranger: Vec<String> = std::iter::from_fn(|| stranger.try_recv().ok())
+            .filter_map(|received| sent(1001, Ok(received)))
+            .collect();
+        assert_eq!(to_stranger.len(), 1, "only the stranger's own conversation: {to_stranger:?}");
+        assert!(to_stranger[0].contains(&theirs));
+    }
+}

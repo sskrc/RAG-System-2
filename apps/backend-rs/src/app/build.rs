@@ -89,8 +89,12 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         crate::stores::media_metadata::MediaMetadataStore::new(db.clone())
             .map_err(|e| store_error("media metadata store", &e))?,
     );
+    // What changed of a user's own, for their other screens (chat-live-sync-2026-12-15.md).
+    let user_news = crate::common::user_news::UserNews::default();
     let ai_chat_store = Arc::new(
-        crate::stores::ai_chat_store::AiChatStore::new(db.clone()).map_err(|e| store_error("chat store", &e))?,
+        crate::stores::ai_chat_store::AiChatStore::new(db.clone())
+            .map_err(|e| store_error("chat store", &e))?
+            .with_news(user_news.clone()),
     );
     let session_store = Arc::new(crate::stores::session_store::SessionStore::new(db.clone()));
     let share_uploads = Arc::new(crate::stores::share_uploads::ShareUploadStore::new(db.clone()));
@@ -164,6 +168,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         mount_point: mountpoint.to_string(),
         clients,
         event_tx,
+        user_news,
         audit_level,
         photo_search_index_tx,
         task_queue,

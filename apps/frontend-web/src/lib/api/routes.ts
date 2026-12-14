@@ -48,6 +48,8 @@ export const routes = {
     children: fs('metadata/:ino/children', 'GET'),
     childrenEvents: fs('metadata/:ino/children/events', 'GET'),
     fsEvents: fs('fs/events', 'GET'),
+    /** What changed of the caller's own (their conversations), for their other screens (chat-live-sync-2026-12-15.md). */
+    userEvents: fs('user/events', 'GET'),
     directories: fs('fs/directories', 'POST'),
     /** A file or folder by inode: DELETE moves it to the bin. */
     inode: fs('fs/files/:ino', 'DELETE'),

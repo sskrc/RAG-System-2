@@ -71,6 +71,10 @@ export interface ChatTurnController {
      * longer than `timeoutMs`.
      */
     settled(sessionId: string, timeoutMs: number): Promise<boolean>;
+    /** Whether server-side work on `sessionId` is still settling (see `settle`). */
+    isSettling(sessionId: string): boolean;
+    /** When the last turn this mount read stopped being read (ended, stopped, left); 0 before any. */
+    lastEndedAt(): number;
 }
 
 interface TurnEntry extends ChatTurn {
@@ -80,6 +84,7 @@ interface TurnEntry extends ChatTurn {
 export const createTurnController = (): ChatTurnController => {
     let view: ViewStamp = { sessionId: null, generation: 0 };
     let turn: TurnEntry | null = null;
+    let endedAt = 0;
     const settling = new Map<string, Promise<void>>();
 
     const isShowing = (stamp: ViewStamp) =>
@@ -89,6 +94,7 @@ export const createTurnController = (): ChatTurnController => {
         const left = turn;
         if (!left) return null;
         turn = null;
+        endedAt = Date.now();
         left.controller.abort();
         left.resolveEnded();
         return left;
@@ -126,10 +132,13 @@ export const createTurnController = (): ChatTurnController => {
         finish(candidate) {
             if (candidate !== turn) return false;
             turn = null;
+            endedAt = Date.now();
             (candidate as TurnEntry).resolveEnded();
             return true;
         },
         leave,
+        isSettling: (sessionId) => settling.has(sessionId),
+        lastEndedAt: () => endedAt,
         settle(sessionId, work) {
             const done = Promise.all([settling.get(sessionId), work.catch(() => undefined)]).then(() => undefined);
             settling.set(sessionId, done);

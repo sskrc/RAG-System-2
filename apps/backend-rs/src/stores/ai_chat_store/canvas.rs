@@ -51,6 +51,7 @@ impl AiChatStore {
         )?;
         tx.execute("UPDATE ai_chat_sessions SET updated_at = ?2 WHERE id = ?1", params![session_id, now])?;
         tx.commit()?;
+        // Not told yet: the line holds its page only once `set_canvas_trace` has run (the canvas tells it then).
         Ok(Ok(id))
     }
 

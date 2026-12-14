@@ -965,6 +965,10 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     }
     let turn = opening.opened.lock().ok().and_then(|slot| slot.clone());
     finish(&state, &line, uid, &tx, &control, turn.as_ref(), read, &request, &history).await;
+    // The answer's rows are final: the owner's other screens read them (chat-live-sync-2026-12-15.md).
+    if let Some(turn) = turn.as_ref() {
+        state.app.ai_chat_store.news().chat(uid, &turn.record.session_id, crate::common::user_news::ChatChange::TurnEnded);
+    }
 }
 
 /// Whether a turn runs its cards without the user's click, and for which.
@@ -1046,6 +1050,11 @@ impl Opening {
             if let Err(error) = self.state.app.ai_chat_store.attach_running_turn(turn_id, &turn.record.assistant_message_id) {
                 tracing::warn!(%error, "AI chat: the message a running turn writes could not be put on the record");
             }
+        }
+        // The rows are open: the owner's other screens join the turn (chat-live-sync-2026-12-15.md). The relay
+        // was put in place before the turn ran, so `GET /ai/chat/sessions/:id/stream` finds it.
+        if let Some(turn) = turn.as_ref() {
+            self.state.app.ai_chat_store.news().chat(self.uid, &turn.record.session_id, crate::common::user_news::ChatChange::TurnStarted);
         }
         if let Ok(mut record) = self.record.lock() {
             *record = turn.as_ref().map(|turn| turn.record.clone());

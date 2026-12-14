@@ -51,6 +51,9 @@ export interface ChatSessionsOptions {
     onNotFound?: () => void;
 }
 
+/** How long the list waits after a change heard from elsewhere before it is read again: a turn tells several at once. */
+const LIST_SETTLE_MS = 300;
+
 export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }: ChatSessionsOptions = {}): UseChatSessions => {
     const transport = useChatTransport();
     // What the first load opens: the conversation asked for when the chat was mounted.
@@ -70,13 +73,32 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
     // one, a message sent before one was open), counted: a conversation made
     // earlier opens only if no choice came while it was made.
     const choiceRef = useRef(0);
+    // The open conversation, for what is read outside a render (the changes heard from elsewhere).
+    const activeRef = useRef<string | null>(null);
+    // Conversations said to be gone elsewhere (chat-live-sync-2026-12-15.md): one open here moves to another.
+    const goneRef = useRef(new Set<string>());
+    // Every conversation went elsewhere: this screen does not make a new one of its own (each open screen would
+    // leave one); the one made there comes in the list, and a message sent here makes one.
+    const emptiedElsewhereRef = useRef(false);
+    // Conversations this screen is deleting: the news of it coming back is not news from elsewhere.
+    const removingRef = useRef(new Set<string>());
 
     const refresh = useCallback(async () => {
         const seq = ++loadSeqRef.current;
         try {
             const listed = await transport.listSessions();
             if (loadSeqRef.current !== seq) return;
-            setSessions(listed);
+            // The open conversation stays in the list when it is older than the list's page (`find` put it there).
+            setSessions((previous) => {
+                const open = previous.find((session) => session.id === activeRef.current);
+                const kept = open && !goneRef.current.has(open.id) && !listed.some((session) => session.id === open.id);
+                return kept ? [...listed, open] : listed;
+            });
+            // The open one gone elsewhere: the newest takes its place (none: a new one is made, below).
+            if (activeRef.current && goneRef.current.has(activeRef.current)) {
+                emptiedElsewhereRef.current = listed.length === 0;
+                setActiveId(listed[0]?.id ?? null);
+            }
             setError(null);
         } catch (cause) {
             if (loadSeqRef.current !== seq) return;
@@ -108,6 +130,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
 
     const startNew = useCallback(async (modelId?: string | null) => {
         const choice = ++choiceRef.current;
+        emptiedElsewhereRef.current = false;
         const id = await create(modelId);
         // Opened unless the user chose another meanwhile.
         if (id && choiceRef.current === choice) setActiveId(id);
@@ -117,6 +140,43 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
     useEffect(() => {
         sessionsRef.current = sessions;
     }, [sessions]);
+
+    useEffect(() => {
+        activeRef.current = activeId;
+    }, [activeId]);
+
+    // What changes elsewhere (another tab, another device, a schedule's run) comes into the list
+    // (chat-live-sync-2026-12-15.md): the list is read again, a moment after the last change heard, and a
+    // conversation gone elsewhere leaves it at once. Which one is open here stays this screen's choice, unless it is
+    // the one that went.
+    useEffect(() => {
+        if (!enabled || !transport.watchChanges) return undefined;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const readSoon = () => {
+            if (timer !== null) clearTimeout(timer);
+            timer = setTimeout(() => {
+                timer = null;
+                void refresh();
+            }, LIST_SETTLE_MS);
+        };
+        const stop = transport.watchChanges({
+            onChange: ({ sessionId, change }) => {
+                if (change === 'deleted' && !removingRef.current.has(sessionId)) {
+                    goneRef.current.add(sessionId);
+                    const remaining = sessionsRef.current.filter((session) => session.id !== sessionId);
+                    setSessions(remaining);
+                    // Another one to show now; with none left, the list read again says (one made elsewhere since, or a new one here).
+                    if (activeRef.current === sessionId && remaining.length > 0) setActiveId(remaining[0].id);
+                }
+                readSoon();
+            },
+            onResync: readSoon,
+        });
+        return () => {
+            stop();
+            if (timer !== null) clearTimeout(timer);
+        };
+    }, [enabled, refresh, transport]);
 
     /**
      * The conversation `id` as the server gives it to the caller, put in the
@@ -203,6 +263,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
 
     const select = useCallback((id: string) => {
         choiceRef.current += 1;
+        emptiedElsewhereRef.current = false;
         setActiveId(id);
         // Opening it reads what a schedule's run left (the server clears its mark as it answers).
         setSessions((previous) => previous.map((session) => (session.id === id && session.unread ? { ...session, unread: false } : session)));
@@ -255,6 +316,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
     );
 
     const remove = useCallback(async (id: string) => {
+        removingRef.current.add(id);
         let nextId: string | null = null;
         setSessions((previous) => {
             const remaining = previous.filter((session) => session.id !== id);
@@ -267,6 +329,8 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
             setError(cause instanceof Error ? cause.message : String(cause));
             await refresh();
             return;
+        } finally {
+            removingRef.current.delete(id);
         }
         setActiveId((current) => {
             if (current !== id) return current;
@@ -282,9 +346,9 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
         );
     }, []);
 
-    // Deleting the last conversation leaves nothing to type into.
+    // Deleting the last conversation leaves nothing to type into (here: deleted elsewhere, see emptiedElsewhereRef).
     useEffect(() => {
-        if (!enabled || !ready || activeId || sessions.length > 0) return;
+        if (!enabled || !ready || activeId || sessions.length > 0 || emptiedElsewhereRef.current) return;
         void startNew();
     }, [enabled, ready, activeId, sessions.length, startNew]);
 

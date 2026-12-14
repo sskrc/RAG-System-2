@@ -201,6 +201,7 @@ impl AiChatStore {
             params![session_id, crate::common::util::unix_now_secs_i64()],
         )?;
         tx.commit()?;
+        self.news.chat(owner_uid, session_id, ChatChange::Messages);
         Ok(true)
     }
 

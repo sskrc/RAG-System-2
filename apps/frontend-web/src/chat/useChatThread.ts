@@ -37,7 +37,7 @@ import {
 } from './chatStreamEvents';
 import { readChatEvents } from './chatStream';
 import { chatErrorMessage, isChatAbort, useChatTransport } from './chatTransport';
-import type { ChatEventBody, ChatTurnRequest } from './chatTransport';
+import type { ChatChangeKind, ChatEventBody, ChatTurnRequest } from './chatTransport';
 import { isLostOnTheWay, isStartSentAgain, RECONNECTS, reconnectWaitMs, waitUnlessAborted } from './turnReconnect';
 import {
     fetchUserMessageSeq,
@@ -77,6 +77,12 @@ const browserTimeZone = (): string | undefined => {
 const SEND_SETTLE_WAIT_MS = 15_000;
 /** How long the screen follows a stopped turn to see it end. */
 const STOPPED_TURN_WAIT_MS = 120_000;
+/** How long the thread waits after a change heard from elsewhere before it reads the conversation again. */
+const THREAD_SETTLE_MS = 150;
+/** After this screen read a turn, the changes heard are that turn's own: its stream drew them. */
+const OWN_TURN_QUIET_MS = 1_500;
+/** The changes that alter what is in a conversation (chat-live-sync-2026-12-15.md). */
+const THREAD_CHANGES: ReadonlySet<ChatChangeKind> = new Set<ChatChangeKind>(['messages', 'turn_started', 'turn_ended']);
 
 /** Where an approval was clicked: the view, and the model that conversation answers with. */
 export type OperationOrigin = ViewStamp & { modelId: string | null };
@@ -537,6 +543,55 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
     useEffect(() => {
         showConversation(activeSessionId);
     }, [activeSessionId, showConversation]);
+
+    /**
+     * The conversation on screen read again: what another tab or device wrote into it (a message, an edit, a turn
+     * that began or ended there) shows here too
+     * (chat-live-sync-2026-12-15.md). A turn begun elsewhere is joined as on opening the conversation. Not while this
+     * screen reads a turn: its own stream draws it.
+     */
+    const syncFromServer = useEventCallback(async () => {
+        const stamp = turns.view();
+        const sessionId = stamp.sessionId;
+        if (!sessionId || turns.current() || turns.isSettling(sessionId)) return;
+        try {
+            const detail = await transport.fetchSession(sessionId);
+            // A turn begun meanwhile draws itself; one stopped here is winding down, and is not joined again.
+            if (!turns.isShowing(stamp) || turns.current() || turns.isSettling(sessionId)) return;
+            restoreConversation(detail);
+            if (hasRunningTurn(detail)) void followRunningTurn(stamp);
+        } catch {
+            // The next change, or the next open of the conversation, reads it again.
+        }
+    });
+    // Only while a conversation is open: a chat that is not shown holds no stream.
+    const watching = activeSessionId !== null;
+    useEffect(() => {
+        if (!watching || !transport.watchChanges) return undefined;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const syncSoon = () => {
+            if (timer !== null) clearTimeout(timer);
+            timer = setTimeout(() => {
+                timer = null;
+                // A turn this screen reads, or read a moment ago: what it changed arrives around its end, and its
+                // stream drew it.
+                if (turns.current() || Date.now() - turns.lastEndedAt() < OWN_TURN_QUIET_MS) return;
+                void syncFromServer();
+            }, THREAD_SETTLE_MS);
+        };
+        const stop = transport.watchChanges({
+            onChange: ({ sessionId, change }) => {
+                // The list's changes (made, renamed, gone) are the list's; the thread follows what is in it.
+                if (sessionId !== turns.view().sessionId || !THREAD_CHANGES.has(change)) return;
+                syncSoon();
+            },
+            onResync: syncSoon,
+        });
+        return () => {
+            stop();
+            if (timer !== null) clearTimeout(timer);
+        };
+    }, [watching, transport, turns, syncFromServer]);
 
     /** What a turn is asked with. */
     const turnRequest = (fields: {

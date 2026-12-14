@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use std::sync::Arc;
 
 use crate::common::text_tokens;
+use crate::common::user_news::{ChatChange, UserNews};
 pub use ai_host_contract::GenerationSpeed;
 use crate::stores::db::{begin_write, Database};
 
@@ -212,6 +213,8 @@ pub struct AiChatStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
     db: Arc<Database>,
+    /// Each write of a conversation is told to its owner's other screens (chat-live-sync-2026-12-15.md).
+    news: UserNews,
 }
 
 /// How many matching messages the search reads before folding them into one
@@ -542,7 +545,17 @@ impl AiChatStore {
     }
 
     pub fn new(db: Arc<Database>) -> StoreResult<Self> {
-        Ok(Self { db })
+        Ok(Self { db, news: UserNews::default() })
+    }
+
+    /// The store, telling its writes on the app's bus rather than one of its own.
+    pub fn with_news(self, news: UserNews) -> Self {
+        Self { news, ..self }
+    }
+
+    /// Where the writes of conversations are told (`GET /api/fs/user/events` reads it).
+    pub fn news(&self) -> &UserNews {
+        &self.news
     }
 }
 

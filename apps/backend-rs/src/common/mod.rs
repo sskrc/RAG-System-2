@@ -48,6 +48,7 @@ pub mod parse_helper;
 pub mod parse_run;
 pub mod pe_icon;
 pub mod text;
+pub mod user_news;
 pub mod thumbnail;
 pub mod thumbnail_maker;
 pub mod video_extract;

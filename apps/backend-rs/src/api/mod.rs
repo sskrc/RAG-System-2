@@ -66,6 +66,7 @@ pub(crate) mod test_support;
 mod response_types;
 pub mod tasks;
 pub mod upload;
+pub mod user_events;
 pub mod util;
 pub mod webdav;
 pub mod webdav_login;
@@ -564,6 +565,8 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             get(system::get_speed_test),
         )
         .route("/api/fs/fs/events", get(system::stream_events))
+        // What changed of the caller's own (their conversations), for their other screens (chat-live-sync-2026-12-15.md).
+        .route("/api/fs/user/events", get(user_events::stream_user_events))
         .route(
             "/api/fs/files/:uuid/summary/events",
             get(system::stream_summary_events),

@@ -48,6 +48,9 @@ pub struct AppContext {
     /// none carries a credential but the backend client, SD-45).
     pub clients: crate::common::http::Clients,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+    /// What changed of a user's own (their conversations), for their other screens: `GET /api/fs/user/events`
+    /// (chat-live-sync-2026-12-15.md). The chat's store tells on it.
+    pub user_news: crate::common::user_news::UserNews,
     /// Live FUSE audit level, shared with `VirtualFS`; `PATCH /config` updates it.
     pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
     /// Rebuilds of the photo vector points and the lexical index. Bounded and

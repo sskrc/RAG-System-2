@@ -218,6 +218,7 @@ impl AiChatStore {
         }
         tx.execute("UPDATE ai_chat_attachments SET preview = NULL WHERE id = ?1", params![attachment_id])?;
         tx.commit()?;
+        self.news.chat(owner_uid, &session_id, ChatChange::Messages);
         Ok(CameraWordsRemoval::Removed)
     }
 
