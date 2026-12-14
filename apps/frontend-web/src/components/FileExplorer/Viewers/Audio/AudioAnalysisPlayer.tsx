@@ -18,6 +18,7 @@ import { buildThumbnailUrl, withStartFragment } from '../Common/fileUrls';
 import { NARROW_BREAKPOINT } from '../Common/useElementWidth';
 import styles from './AudioAnalysisPlayer.module.css';
 import { useContentUrl } from '../Common/ShareContext';
+import type { PlaybackHandoff } from '../../Preview/previewTypes';
 
 interface AudioAnalysisPlayerProps {
     fileUuid: string;
@@ -26,6 +27,8 @@ interface AudioAnalysisPlayerProps {
     shareToken?: string;
     /** The second to start at (an answer's source): the viewer is made again for each file, so the first one given is the one. */
     startSeconds?: number;
+    /** A smaller player's sound taken over (chat-mini-player-seamless-2026-12-15.md): played on if it was, and the place given back on close. */
+    handoff?: PlaybackHandoff;
 }
 
 const EQ_BANDS = [
@@ -76,7 +79,7 @@ const getFreqMagnitude = (
     return data[i0] * (1 - t) + data[i1] * t;
 };
 
-const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, shareToken, startSeconds }) => {
+const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, shareToken, startSeconds, handoff }) => {
     const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     // --- State ---
@@ -119,6 +122,10 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     const rootRef = useRef<HTMLDivElement | null>(null);
     const audioElRef = useRef<HTMLAudioElement | null>(null);
     const startSecondsRef = useRef(startSeconds);
+    const handoffRef = useRef(handoff);
+    // The place given back is sent after the cleanup, and taken back by a set-up that follows at once (the
+    // development double run of effects): only a viewer that really closes gives it back.
+    const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const meterCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const animationFrameRef = useRef<number>(0);
@@ -269,9 +276,27 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         audio.addEventListener('pause', onPause);
         audio.addEventListener('error', onError);
 
-        // No auto play: the autoplay policy waits for a gesture.
+        // No auto play: the autoplay policy waits for a gesture. A sound handed over playing goes on: the click
+        // that opened the viewer was the gesture.
+        if (leaveTimerRef.current !== null) {
+            clearTimeout(leaveTimerRef.current);
+            leaveTimerRef.current = null;
+        }
+        if (handoffRef.current?.playing) {
+            void ctx.resume().catch(() => undefined);
+            void audio.play().catch(() => undefined);
+        }
 
         return () => {
+            const onLeave = handoffRef.current?.onLeave;
+            if (onLeave) {
+                const at = { seconds: audio.currentTime, playing: !audio.paused && !audio.ended };
+                leaveTimerRef.current = setTimeout(() => {
+                    leaveTimerRef.current = null;
+                    handoffRef.current = undefined;
+                    onLeave(at);
+                }, 0);
+            }
             audio.pause();
             audio.src = '';
             audio.removeEventListener('timeupdate', onTimeUpdate);

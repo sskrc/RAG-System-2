@@ -47,6 +47,7 @@ import { PartScope } from './partScope';
 import { controls } from './chatControls';
 import styles from './ToolTraceView.module.css';
 import { chatHover } from './chatHover';
+import type { ChatPlayback } from './chatHost';
 
 /** An approval card's operation, as the server sent it. */
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
@@ -147,7 +148,7 @@ interface ToolTraceViewProps {
     /** "Always allow": the operation kind runs without a click for the rest of the page session. */
     onAllowKindAlways: (kind: string) => void;
     /** A file a call made opened: in the app's viewer, or a score in the chat's (paging through `siblings`). */
-    onOpenAttachment?: (attachment: ChatAttachment, siblings: ChatAttachment[]) => void;
+    onOpenAttachment?: (attachment: ChatAttachment, siblings: ChatAttachment[], playback?: ChatPlayback) => void;
     /** A stored message's cut items, put back whole (absent while a turn streams). */
     onLoadWhole?: () => Promise<void>;
     /** The turn is still streaming: the run of lines at the end stays open. */

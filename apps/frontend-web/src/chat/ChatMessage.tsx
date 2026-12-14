@@ -25,6 +25,7 @@ import MessageEditor from './MessageEditor';
 import { controls } from './chatControls';
 import styles from './ChatMessage.module.css';
 import { chatHover } from './chatHover';
+import type { ChatPlayback } from './chatHost';
 
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
 
@@ -46,7 +47,7 @@ interface ChatMessageProps {
     /** A file of the app's the answer pointed at, opened in the app's viewer (paging through `siblings`). */
     onOpenPreview: (file: AppFile, siblings: AppFile[]) => void;
     /** A file of the message (attached, or made by a call) opened: in the app's viewer, or a score in the chat's (paging through `siblings`). */
-    onOpenAttachment: (attachment: ChatAttachment, siblings: ChatAttachment[]) => void;
+    onOpenAttachment: (attachment: ChatAttachment, siblings: ChatAttachment[], playback?: ChatPlayback) => void;
     onCopy: (message: Message) => void;
     /**
      * A message of the user's sent again with `text`, after it was edited in

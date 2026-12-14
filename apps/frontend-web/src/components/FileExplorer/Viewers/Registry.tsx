@@ -1599,7 +1599,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name, meta) => utils.isBrowserPlayableAudio(name) || utils.isWebmAudioOnly(name, meta),
         component: AudioAnalysisPlayer,
         takes: ['seconds'],
-        props: (c) => ({ startSeconds: c.openAt?.seconds }),
+        props: (c) => ({ startSeconds: c.openAt?.seconds, handoff: c.openAt?.handoff }),
     }),
     defineViewer({
         id: 'sqlite',

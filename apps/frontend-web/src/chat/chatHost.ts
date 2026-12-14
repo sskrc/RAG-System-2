@@ -86,6 +86,19 @@ export interface ChatAttachmentPreviewProps {
     onNext?: () => void;
     hasPrev: boolean;
     hasNext: boolean;
+    /**
+     * The sound's place in the chat's player that opened the viewer (chat-mini-player-seamless-2026-12-15.md): the
+     * app's player goes on from there, playing if it was, and gives its place back to `onLeave` when it closes.
+     * An app whose viewer does not take it over leaves it (the sound then starts again there).
+     */
+    playback?: ChatPlayback;
+}
+
+/** Where the chat's player was in a sound, handed to the app's viewer and back. */
+export interface ChatPlayback {
+    seconds: number;
+    playing: boolean;
+    onLeave: (at: { seconds: number; playing: boolean }) => void;
 }
 
 /** A picture of a file of the app's (a thumbnail), in a square of `size` pixels: the app's own, or an icon of its own when it has none. */

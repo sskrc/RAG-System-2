@@ -10,7 +10,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Maximize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useOwnedAudioContext } from './ui/useOwnedAudioContext';
 import { formatDuration } from './chatAttachments';
 import { controls } from './chatControls';
@@ -71,9 +71,15 @@ interface MiniAudioPlayerProps {
     preload?: 'none' | 'metadata';
     /** A control after the mute button (the chat's download). */
     extra?: React.ReactNode;
+    /**
+     * Open the sound in the app's larger player, which goes on from where this one is
+     * (chat-mini-player-seamless-2026-12-15.md): this one stops, hands over its place, and takes
+     * the larger player's back through `resume` when that closes. `label` is the button's.
+     */
+    expand?: { label: string; onExpand: (at: { seconds: number; playing: boolean }, resume: (at: { seconds: number; playing: boolean }) => void) => void };
 }
 
-const MiniAudioPlayer: React.FC<MiniAudioPlayerProps> = ({ src, name, meta, preload = 'metadata', extra }) => {
+const MiniAudioPlayer: React.FC<MiniAudioPlayerProps> = ({ src, name, meta, preload = 'metadata', extra, expand }) => {
     const { t } = useTranslation();
     const audioRef = useRef<HTMLAudioElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -169,6 +175,28 @@ const MiniAudioPlayer: React.FC<MiniAudioPlayerProps> = ({ src, name, meta, prel
         void audio.play().catch(() => setPlaying(false));
     };
 
+    /** The larger player's place, back here: the seek bar where it was, and playing on if it was. */
+    const resume = (at: { seconds: number; playing: boolean }) => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        if (Number.isFinite(at.seconds)) {
+            audio.currentTime = at.seconds;
+            setTime(at.seconds);
+        }
+        if (!at.playing) return;
+        listen();
+        void owned.current()?.resume();
+        void audio.play().catch(() => setPlaying(false));
+    };
+
+    const handOver = () => {
+        const audio = audioRef.current;
+        if (!audio || !expand) return;
+        const at = { seconds: audio.currentTime, playing: !audio.paused && !audio.ended };
+        audio.pause();
+        expand.onExpand(at, resume);
+    };
+
     const toggleMute = () => {
         const audio = audioRef.current;
         if (!audio) return;
@@ -224,6 +252,11 @@ const MiniAudioPlayer: React.FC<MiniAudioPlayerProps> = ({ src, name, meta, prel
                     >
                         {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
                     </button>
+                    {expand && (
+                        <button type="button" onClick={handOver} aria-label={expand.label} title={expand.label} className={controls.iconButton}>
+                            <Maximize2 size={14} />
+                        </button>
+                    )}
                     {extra}
                 </div>
             </div>

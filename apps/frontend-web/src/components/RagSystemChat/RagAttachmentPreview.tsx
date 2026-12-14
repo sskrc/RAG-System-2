@@ -19,14 +19,17 @@ import { officeUrlOf } from './attachmentOffice';
  * refused. An Office file of the conversation opens in Collabora, read
  * only, through the conversation's own WOPI (`officeUrlOf`).
  */
-const RagAttachmentPreview: ComponentType<ChatAttachmentPreviewProps> = ({ attachment, url, ...rest }) => {
+const RagAttachmentPreview: ComponentType<ChatAttachmentPreviewProps> = ({ attachment, url, playback, ...rest }) => {
     const { shareToken } = useContext(ShareContext);
+    // The chat's player's place in the sound: the explorer's player goes on from it (chat-mini-player-seamless-2026-12-15.md).
+    const openAt = playback ? { seconds: playback.seconds, handoff: { playing: playback.playing, onLeave: playback.onLeave } } : undefined;
     if (attachment.appFileId) {
-        return <FullPreviewOverlay {...rest} fileUuid={attachment.appFileId} filename={attachment.name} shareToken={shareToken} />;
+        return <FullPreviewOverlay {...rest} openAt={openAt} fileUuid={attachment.appFileId} filename={attachment.name} shareToken={shareToken} />;
     }
     return (
         <FullPreviewOverlay
             {...rest}
+            openAt={openAt}
             filename={attachment.name}
             shareToken={shareToken}
             detachedFile={{ id: attachment.id, url, size: attachment.size, mime: attachment.mime || undefined, office: officeUrlOf(url) }}

@@ -33,6 +33,17 @@ export interface PreviewOpenAt {
    * leaves it.
    */
   view?: string;
+  /**
+   * A sound handed over by a smaller player that was playing it (the chat's, chat-mini-player-seamless-2026-12-15.md):
+   * the viewer goes on from `seconds`, playing if it was, and gives the place back when it closes.
+   */
+  handoff?: PlaybackHandoff;
+}
+
+/** Where a smaller player was in a sound, and what it is told back when the viewer closes. */
+export interface PlaybackHandoff {
+  playing: boolean;
+  onLeave?: (at: { seconds: number; playing: boolean }) => void;
 }
 
 export interface PreviewViewerContext {

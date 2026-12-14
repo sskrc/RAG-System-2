@@ -35,6 +35,7 @@ import { useAttachmentUrls } from './attachmentUrls';
 import { controls } from './chatControls';
 import { ImportDesignContext } from './chatWorkspace';
 import styles from './MessageAttachments.module.css';
+import type { ChatPlayback } from './chatHost';
 
 interface MessageAttachmentsProps {
     items: ChatAttachment[];
@@ -45,7 +46,7 @@ interface MessageAttachmentsProps {
      * score in the chat's; `siblings` are the files of the list that open.
      * Without it nothing opens (a picture still enlarges).
      */
-    onOpenAttachment?: (attachment: ChatAttachment, siblings: ChatAttachment[]) => void;
+    onOpenAttachment?: (attachment: ChatAttachment, siblings: ChatAttachment[], playback?: ChatPlayback) => void;
     /** Deletes the words a camera frame left; without it they cannot be deleted from here. */
     onDeleteCameraWords?: (attachmentId: string) => Promise<void>;
 }
@@ -155,7 +156,11 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                                 name={attachment.name}
                                 meta={sizeOf(attachment)}
                                 preload={preload}
-                                extra={<>{openButton(attachment)}<AttachmentActions attachment={attachment} href={source} /></>}
+                                expand={viewer && opens(attachment) ? {
+                                    label: openLabel(attachment),
+                                    onExpand: (at, resume) => onOpenAttachment?.(attachment, openable, { ...at, onLeave: resume }),
+                                } : undefined}
+                                extra={<AttachmentActions attachment={attachment} href={source} />}
                             />
                         );
                     }

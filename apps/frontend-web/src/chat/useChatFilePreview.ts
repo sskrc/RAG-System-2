@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import useEventCallback from './ui/useEventCallback';
 import type { AppFile, ChatAttachment } from './chatTypes';
 import { previewableAppFiles } from './chatMessages';
 import { attachmentViewUrl, isScoreAttachment } from './chatAttachments';
-import { useChatHost } from './chatHost';
+import { useChatHost, type ChatPlayback } from './chatHost';
 
 interface ChatPreviewTarget {
     file: AppFile;
@@ -19,6 +19,8 @@ interface ChatAttachmentTarget {
     /** The files of the same list that open, paged through like the cards. */
     siblings: ChatAttachment[];
     index: number;
+    /** The chat's player's place in the sound it opened from (chat-mini-player-seamless-2026-12-15.md). */
+    playback?: ChatPlayback;
 }
 
 /**
@@ -50,17 +52,27 @@ export const useChatFilePreview = () => {
         setTarget({ file, siblings, index });
     });
 
+    // A sound handed over is handed back when the viewer closes; paged to another file, the chat's player
+    // takes the place back but does not play on behind the viewer.
+    const pagedRef = useRef(false);
+    const handedBack = (playback: ChatPlayback): ChatPlayback => {
+        pagedRef.current = false;
+        return { ...playback, onLeave: (at) => playback.onLeave(pagedRef.current ? { ...at, playing: false } : at) };
+    };
+
     // A file of the conversation opens in the app's viewer; without one, only
     // a score opens, read from where it is and drawn by the chat.
-    const openAttachment = useEventCallback((attachment: ChatAttachment, items: ChatAttachment[] = [attachment]) => {
+    const openAttachment = useEventCallback((attachment: ChatAttachment, items: ChatAttachment[] = [attachment], playback?: ChatPlayback) => {
         const url = attachmentViewUrl(attachment);
         if (AttachmentPreview && url) {
             const siblings = items.filter((item) => attachmentViewUrl(item) !== null);
             setTarget(null);
             setScore(null);
-            setAttachmentTarget({ attachment, url, siblings, index: Math.max(0, siblings.indexOf(attachment)) });
+            setAttachmentTarget({ attachment, url, siblings, index: Math.max(0, siblings.indexOf(attachment)), playback: playback && handedBack(playback) });
             return;
         }
+        // Not opened: the chat's player plays on where it was.
+        playback?.onLeave({ seconds: playback.seconds, playing: playback.playing });
         if (isScoreAttachment(attachment) && attachment.previewUrl) {
             setTarget(null);
             setAttachmentTarget(null);
@@ -69,6 +81,7 @@ export const useChatFilePreview = () => {
     });
 
     const move = useEventCallback((delta: number) => {
+        pagedRef.current = true;
         if (target) {
             const next = target.siblings[target.index + delta];
             if (next) open(next, target.siblings);

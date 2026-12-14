@@ -20,3 +20,10 @@
   (`{}`・`null`) に YuE2 の形で `score_format: "midi"` が付くこと、MIDI を言わないエンジン (JSON だけ・何も言わない) では
   付かないこと、説明の「省くと midi」「既定は MIDI」を足した。
 - dev に入れたこと・実機の確認は下に書く。
+
+## dev に入れたこと
+
+- 2026-12-15 00:42〜00:48 に `./async-setup.sh --dev rag-dev.toml` (コミット `27cd31bb` を含む作業ツリー) が 6 分 17 秒で
+  exit 0。`rag-backend`・`rag-frontend-dev` は active。
+- チャットで実際に採譜させ、`score-1.mid` だけが返ることを見るのは user-actions の U69 (AI-Router を通した `score_format: midi`
+  そのものは、向こうの `music-gen-transcribe-formats-2026-12-14.md` で dev の YuE2-V100 で通してある)。

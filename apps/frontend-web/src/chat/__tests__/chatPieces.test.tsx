@@ -101,6 +101,45 @@ describe('the header\'s toggle for the list beside a work area', () => {
     });
 });
 
+describe('the audio player handing its sound to the app\'s larger player', () => {
+    // chat-mini-player-seamless-2026-12-15.md: the larger player goes on from where this one was, and gives the place back.
+    class QuietContext {
+        destination = {};
+        createMediaElementSource() { return { connect() {} }; }
+        createAnalyser() { return { fftSize: 0, smoothingTimeConstant: 0, frequencyBinCount: 8, connect() {} }; }
+        resume() { return Promise.resolve(); }
+        close() { return Promise.resolve(); }
+    }
+    const expandButton = () => mount.querySelector<HTMLButtonElement>('button[aria-label="Open big"]');
+
+    it('has no button without a larger player', async () => {
+        await draw(<MiniAudioPlayer src="/a.wav" name="a.wav" />);
+        expect(expandButton()).toBeNull();
+    });
+
+    it('stops and hands over where it was and whether it played, then takes the place back', async () => {
+        const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+        const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+        Object.assign(window, { AudioContext: QuietContext });
+        const onExpand = vi.fn();
+        await draw(<MiniAudioPlayer src="/a.wav" name="a.wav" expand={{ label: 'Open big', onExpand }} />);
+        const element = mount.querySelector('audio')!;
+        Object.defineProperty(element, 'paused', { configurable: true, value: false });
+        element.currentTime = 42.5;
+        await act(async () => { expandButton()!.click(); });
+        expect(pause).toHaveBeenCalledTimes(1);
+        expect(onExpand).toHaveBeenCalledTimes(1);
+        expect(onExpand.mock.calls[0][0]).toEqual({ seconds: 42.5, playing: true });
+        const resume = onExpand.mock.calls[0][1] as (at: { seconds: number; playing: boolean }) => void;
+        await act(async () => { resume({ seconds: 61, playing: true }); });
+        expect(element.currentTime).toBe(61);
+        expect(play).toHaveBeenCalledTimes(1);
+        await act(async () => { resume({ seconds: 70, playing: false }); });
+        expect(element.currentTime).toBe(70);
+        expect(play).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('the audio player\'s play button', () => {
     const player = () => draw(<MiniAudioPlayer src="/a.wav" name="a.wav" />);
     const toggle = () => mount.querySelector<HTMLButtonElement>('button[aria-label="chat.ui.media.play"], button[aria-label="chat.ui.media.pause"]')!;

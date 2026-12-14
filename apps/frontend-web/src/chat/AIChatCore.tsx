@@ -724,6 +724,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                                     onNext={filePreview.hasNext ? () => filePreview.move(1) : undefined}
                                                     hasPrev={filePreview.hasPrev}
                                                     hasNext={filePreview.hasNext}
+                                                    playback={filePreview.attachment.playback}
                                                 />
                                             )}
                                             {filePreview.score && <ChatScoreDialog attachment={filePreview.score} onClose={close} />}
