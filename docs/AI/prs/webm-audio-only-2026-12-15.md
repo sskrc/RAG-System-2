@@ -78,7 +78,7 @@
 
 ## dev に入れたこと
 
-- 2026-12-15 02:46〜02:52 に `./async-setup.sh --dev rag-dev.toml` (exit 0)。この前の 02:33 の入れ直しは、写真の拾い直し
+- コミット `001f35fb`。2026-12-15 02:46〜02:52 に `./async-setup.sh --dev rag-dev.toml` (exit 0)。この前の 02:33 の入れ直しは、写真の拾い直し
   (`photo_needs`) を足す前のもので、数えない。
 - `rag-backend`・`rag-index-worker`・`rag-frontend-dev`・`rag-sandbox-broker` が active、失敗したユニットは無い。
   `journalctl -u rag-backend` に 02:51 から warning 以上・panic は無い。`/api/fs/user/events` はログイン無しで 401。
