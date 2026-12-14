@@ -11,10 +11,29 @@ import type { UserJob } from '../../services/UserJobService';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 
 const startJob = vi.fn<(request: unknown) => Promise<UserJob>>();
+const listJobs = vi.fn<() => Promise<UserJob[]>>();
 vi.mock('../../services/UserJobService', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../services/UserJobService')>()),
     startJob: (request: unknown) => startJob(request),
+    listJobs: () => listJobs(),
 }));
+
+/** The user's news, as the test tells it (live-sync-tail-2026-12-15.md T3). */
+const news = vi.hoisted(() => ({ listeners: [] as Array<{ onItem: (item: { type: string }) => void; onResync: () => void }> }));
+vi.mock('../../lib/userNews', () => ({
+    watchUserNews: (listener: { onItem: (item: { type: string }) => void; onResync: () => void }) => {
+        news.listeners.push(listener);
+        return () => {
+            news.listeners = news.listeners.filter((one) => one !== listener);
+        };
+    },
+}));
+const tellJobBegan = () => news.listeners.forEach((listener) => listener.onItem({ type: 'jobs' }));
+const settle = async () => {
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+};
 
 /** The streams the provider opened; the test speaks for the server. */
 class FakeEventSource {
@@ -69,6 +88,9 @@ beforeEach(() => {
     FakeEventSource.opened = [];
     vi.stubGlobal('EventSource', FakeEventSource);
     startJob.mockReset();
+    listJobs.mockReset();
+    listJobs.mockResolvedValue([]);
+    news.listeners = [];
 });
 
 afterEach(() => {
@@ -140,5 +162,71 @@ describe('UserJobsProvider', () => {
         expect(click).toHaveBeenCalledTimes(3);
         click.mockRestore();
         unmount();
+    });
+    describe('a job begun on another screen (live-sync-tail-2026-12-15.md T3)', () => {
+        it('is followed when the news says one began, shown but never downloaded here', async () => {
+            const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+            const { seen, unmount } = mount();
+            await settle();
+            expect(seen.current!.jobs).toHaveLength(0);
+            listJobs.mockResolvedValue([job('elsewhere', { state: 'running', progress: 5 })]);
+            act(() => tellJobBegan());
+            await settle();
+            expect(seen.current!.jobs).toEqual([expect.objectContaining({ id: 'elsewhere', adopted: true, downloaded: true })]);
+            expect(stream().url).toContain('jobs/events');
+            act(() => stream().send({ job: job('elsewhere', { state: 'completed', progress: 100 }) }));
+            expect(seen.current!.jobs[0].state).toBe('completed');
+            expect(click).not.toHaveBeenCalled();
+            click.mockRestore();
+            unmount();
+        });
+
+        it('takes in the running ones when the page opens and when the news comes back, never the finished', async () => {
+            listJobs.mockResolvedValue([job('running', { state: 'running' }), job('done', { state: 'completed' })]);
+            const { seen, unmount } = mount();
+            await settle();
+            expect(seen.current!.jobs.map((item) => item.id)).toEqual(['running']);
+            listJobs.mockResolvedValue([job('running', { state: 'running' }), job('later', { state: 'pending' })]);
+            act(() => news.listeners.forEach((listener) => listener.onResync()));
+            await settle();
+            expect(seen.current!.jobs.map((item) => item.id)).toEqual(['running', 'later']);
+            unmount();
+        });
+
+        it('belongs to this page when it started it, whichever word came first', async () => {
+            const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+            const { seen, unmount } = mount();
+            await settle();
+            // The news first: the job is taken in as another screen's, then the start's answer makes it this page's.
+            let answer!: (value: UserJob) => void;
+            startJob.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+            let started!: Promise<UserJob>;
+            act(() => { started = seen.current!.start({ kind: 'conversion', source_uuid: 'u', target_format: 'mp4', save_to_storage: false }); });
+            listJobs.mockResolvedValue([job('first-news', { state: 'running' })]);
+            act(() => tellJobBegan());
+            await settle();
+            expect(seen.current!.jobs[0]).toMatchObject({ id: 'first-news', adopted: true });
+            await act(async () => {
+                answer(job('first-news'));
+                await started;
+            });
+            expect(seen.current!.jobs).toHaveLength(1);
+            expect(seen.current!.jobs[0]).toMatchObject({ id: 'first-news', adopted: false, state: 'running' });
+            expect(seen.current!.jobs[0].downloaded).toBeUndefined();
+            // The answer first: the news finds it followed already.
+            startJob.mockResolvedValue(job('first-answer'));
+            await act(async () => {
+                await seen.current!.start({ kind: 'conversion', source_uuid: 'u', target_format: 'mp4', save_to_storage: false });
+            });
+            listJobs.mockResolvedValue([job('first-news', { state: 'running' }), job('first-answer', { state: 'running' })]);
+            act(() => tellJobBegan());
+            await settle();
+            expect(seen.current!.jobs.map((item) => [item.id, Boolean(item.adopted)])).toEqual([['first-news', false], ['first-answer', false]]);
+            // Both download here, once each.
+            act(() => stream().send({ snapshot: [job('first-news', { state: 'completed' }), job('first-answer', { state: 'completed' })] }));
+            expect(click).toHaveBeenCalledTimes(2);
+            click.mockRestore();
+            unmount();
+        });
     });
 });

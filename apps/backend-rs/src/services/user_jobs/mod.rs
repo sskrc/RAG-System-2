@@ -373,6 +373,9 @@ pub struct UserJobManager {
     /// Where the limit of what one user holds for download is read, as it
     /// stands when a job starts.
     settings: Arc<crate::stores::settings_store::SettingsStore>,
+    /// Where the owner's other screens hear that a job began (`with_news`); nobody listens to the
+    /// default one.
+    news: crate::common::user_news::UserNews,
 }
 
 impl UserJobManager {
@@ -383,7 +386,14 @@ impl UserJobManager {
             user_turns: Mutex::new(HashMap::new()),
             files,
             combinations: Default::default(),
+            news: Default::default(),
         }
+    }
+
+    /// Tell the owner's screens on `news` when a job of theirs begins (live-sync-tail-2026-12-15.md T2).
+    pub fn with_news(mut self, news: crate::common::user_news::UserNews) -> Self {
+        self.news = news;
+        self
     }
 
     /// Start `work` for `owner_uid`, on `source_name` (none for a work that
@@ -452,6 +462,8 @@ impl UserJobManager {
             entries.insert(id.clone(), Entry { job: job.clone(), owner_uid, cancel: cancel.clone(), dir: dir.clone(), forgone: Vec::new(), expected });
         }
         let _ = self.table.news.send((owner_uid, job.clone()));
+        // The owner's other screens, which did not start it, follow it too.
+        self.news.jobs(owner_uid);
         // The owner reads this row: the name of what is made, not the server
         // path it is made from (SC-37).
         let _ = self.files.system().log_audit(
@@ -1055,6 +1067,25 @@ mod tests {
     fn manager() -> (Arc<UserJobManager>, Arc<crate::api::ApiState>) {
         let state = crate::api::test_support::test_state();
         (Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone())), state)
+    }
+
+    /// A job that begins is news to its owner's other screens, which follow it from then on; to no
+    /// one else's (live-sync-tail-2026-12-15.md T2). A job refused is no news.
+    #[tokio::test]
+    async fn a_job_that_begins_is_told_to_its_owners_screens() {
+        use crate::common::user_news::UserNewsItem;
+        let state = crate::api::test_support::test_state();
+        let mut screens = state.user_news.subscribe();
+        let job = state
+            .user_jobs
+            .start(1000, Some("clip.mp4".to_string()), a_conversion(PathBuf::from("/nonexistent/clip.mp4")), output(false))
+            .unwrap();
+        assert_eq!(screens.try_recv().unwrap(), (1000, UserNewsItem::Jobs));
+        assert!(screens.try_recv().is_err(), "once, and for no one else");
+        let refused = state.user_jobs.start(1000, Some("clip.mp4".to_string()), a_conversion(PathBuf::from("/x")), Output { names: Vec::new(), parent_ino: 1, save: false });
+        assert!(refused.is_err());
+        assert!(screens.try_recv().is_err());
+        state.user_jobs.cancel(&job.id);
     }
 
     /// SE-78: the administrator's switch of a kind is looked at where a job

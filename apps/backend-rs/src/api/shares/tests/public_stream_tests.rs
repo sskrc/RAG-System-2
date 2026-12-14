@@ -188,6 +188,8 @@ fn an_album_stream_follows_the_album_as_it_is_now() {
     assert!(relevant(&deleted(10)));
     assert!(!relevant(&deleted(99)));
     assert!(!relevant(&PhotoEvent::ScanCompleted { scanned: 1, changed: 1, removed: 0 }));
+    // Who the owner reads changed: the album's visitor reads it again (live-sync-tail-2026-12-15.md T4).
+    assert!(relevant(&PhotoEvent::AccessChanged));
 }
 
 #[test]

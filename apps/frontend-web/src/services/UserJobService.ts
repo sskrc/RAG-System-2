@@ -58,6 +58,10 @@ export interface JobCapabilities {
 export const startJob = async (request: StartJobRequest): Promise<UserJob> =>
     (await apiClient.post<UserJob>(apiUrl(routes.jobs), request)).data;
 
+/** Every job of the caller's the server has (running, or finished and not yet expired). */
+export const listJobs = async (): Promise<UserJob[]> =>
+    (await apiClient.get<UserJob[]>(apiUrl(routes.jobs))).data;
+
 export const getJob = async (id: string): Promise<UserJob> =>
     (await apiClient.get<UserJob>(apiUrl(routes.job, { job_id: id }))).data;
 

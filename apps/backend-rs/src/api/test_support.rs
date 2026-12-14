@@ -87,9 +87,9 @@ fn state_over_with_storage(
     let settings = Arc::new(
         crate::stores::settings_store::SettingsStore::new(config_dir.join("config.db"), Default::default()).unwrap(),
     );
-    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone(), settings.clone()));
     let clients = crate::common::http::Clients::new(None).unwrap();
     let user_news = crate::common::user_news::UserNews::default();
+    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone(), settings.clone()).with_news(user_news.clone()));
     let app = Arc::new(crate::services::context::AppContext {
         metadata,
         system,

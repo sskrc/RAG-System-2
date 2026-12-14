@@ -4,6 +4,7 @@ import {
     cancelJob as cancelJobRequest,
     jobDownloadUrl,
     jobEventsUrl,
+    listJobs,
     startJob,
     type StartJobRequest,
     type UserJob,
@@ -12,6 +13,7 @@ import { isActiveState } from '../chat/jobState';
 import { UserJobsContext, type JobSeed, type TrackedJob } from './UserJobsContext';
 import { userJobOutcome, withoutSucceeded } from './jobOutcome';
 import { useReconnectingEventSource } from '../hooks/useReconnectingEventSource';
+import { watchUserNews } from '../lib/userNews';
 
 /**
  * The jobs this page follows (conversions, upscales), for the transfer widget
@@ -25,6 +27,12 @@ import { useReconnectingEventSource } from '../hooks/useReconnectingEventSource'
  * snapshot when it opens (and again after it fell behind), then each change.
  * A job the page follows that a snapshot does not name is one the server no
  * longer has (PA-245).
+ *
+ * A job the user started on another screen is followed here too, shown but
+ * never downloaded (that screen does): the user's news says when one begins,
+ * and the list is read then, when the page opens and when the news came back
+ * after a drop (live-sync-tail-2026-12-15.md T3). Only running ones: a
+ * finished one would bring back what was cleared.
  */
 export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const { t } = useTranslation();
@@ -42,8 +50,49 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
     const follow = useCallback((job: TrackedJob) => {
         const latest = latestRef.current.get(job.id);
         const next = latest ? { ...job, ...latest } : job;
-        setJobs((prev) => (prev.some((existing) => existing.id === job.id) ? prev : [...prev, next]));
+        setJobs((prev) => {
+            const at = prev.findIndex((existing) => existing.id === job.id);
+            if (at < 0) return [...prev, next];
+            // The news of it came before this page's own word on it: it is this page's after all,
+            // and downloads here as this page asked.
+            if (!prev[at].adopted) return prev;
+            const taken = prev.slice();
+            taken[at] = { ...prev[at], ...next, adopted: false, downloaded: job.downloaded };
+            return taken;
+        });
     }, []);
+
+    /** The running jobs of `found` this page does not follow yet: another screen's. */
+    const adopt = useCallback((found: UserJob[]) => {
+        const running = found.filter((job) => isActiveState(job.state));
+        if (running.length === 0) return;
+        running.forEach((job) => latestRef.current.set(job.id, job));
+        setJobs((prev) => {
+            const known = new Set(prev.map((job) => job.id));
+            const fresh = running.filter((job) => !known.has(job.id));
+            return fresh.length === 0 ? prev : [...prev, ...fresh.map((job): TrackedJob => ({ ...job, adopted: true, downloaded: true }))];
+        });
+    }, []);
+
+    useEffect(() => {
+        let alive = true;
+        const read = () => {
+            listJobs().then((found) => {
+                if (alive) adopt(found);
+            }, (err: unknown) => console.warn('Failed to read the jobs', err));
+        };
+        read();
+        const stop = watchUserNews({
+            onItem: (item) => {
+                if (item.type === 'jobs') read();
+            },
+            onResync: read,
+        });
+        return () => {
+            alive = false;
+            stop();
+        };
+    }, [adopt]);
 
     useReconnectingEventSource({
         url: jobEventsUrl,

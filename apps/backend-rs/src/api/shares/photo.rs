@@ -389,6 +389,9 @@ pub(super) fn album_event_relevant(
         PhotoEvent::ScanCompleted { .. }
         | PhotoEvent::AssetsMoved { .. }
         | PhotoEvent::DerivativesInvalidated { .. } => false,
+        // The album shows what its owner reads, which may have changed: the visitor reads it again,
+        // told nothing else (live-sync-tail-2026-12-15.md T4).
+        PhotoEvent::AccessChanged => true,
     }
 }
 
@@ -439,10 +442,7 @@ pub(crate) async fn shared_gallery_events(
         if !album_event_relevant(&event_state, album_id, owner_uid, &asset_ids, &event) {
             return None;
         }
-        Event::default()
-            .json_data(crate::api::photos::redact_photo_event_for_client(event))
-            .ok()
-            .map(Ok::<Event, Infallible>)
+        crate::api::photos::photo_event_for_client(event).map(Ok::<Event, Infallible>)
     });
     let response = Sse::new(stream)
         .keep_alive(axum::response::sse::KeepAlive::default())

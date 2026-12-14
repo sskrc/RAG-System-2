@@ -256,6 +256,7 @@ async fn emit_photo_people_changed_for_asset(
             cluster_ids,
             reason: reason.to_string(),
             actor: None,
+            also_told: Default::default(),
         },
     );
 }

@@ -15,7 +15,9 @@ import { reconnectDelayMs } from '../hooks/useReconnectingEventSource';
 /** One item of the user's news; the server names whose it is and passes on only the caller's. */
 export type UserNewsItem =
     | { type: 'chat'; session_id: string; change: string }
-    | { type: 'photos'; change: 'albums' | 'settings' };
+    | { type: 'photos'; change: 'albums' | 'settings' }
+    /** A job of the user's began (live-sync-tail-2026-12-15.md T2). */
+    | { type: 'jobs' };
 
 export interface UserNewsListener {
     onItem: (item: UserNewsItem) => void;
@@ -39,6 +41,7 @@ export const readUserNews = (data: string): UserNewsItem | 'resync' | null => {
     if (type === 'resync') return 'resync';
     if (type === 'chat' && typeof sessionId === 'string' && typeof change === 'string') return { type, session_id: sessionId, change };
     if (type === 'photos' && (change === 'albums' || change === 'settings')) return { type, change };
+    if (type === 'jobs') return { type };
     return null;
 };
 

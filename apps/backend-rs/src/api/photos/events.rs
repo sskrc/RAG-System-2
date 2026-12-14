@@ -75,11 +75,18 @@ pub(crate) fn photo_event_stream(
             return None;
         }
         let event = photo_event_as_seen_by(&state, uid, &query, event)?;
-        Event::default()
-            .json_data(redact_photo_event_for_client(event))
-            .ok()
-            .map(Ok::<Event, Infallible>)
+        photo_event_for_client(event).map(Ok::<Event, Infallible>)
     })
+}
+
+/// What goes out for an event a listener is to hear: the event without what the client is not to
+/// read ([`redact_photo_event_for_client`]), or, for a change of who reads what, the word to read
+/// everything again (live-sync-tail-2026-12-15.md T4).
+pub(crate) fn photo_event_for_client(event: PhotoEvent) -> Option<Event> {
+    if matches!(event, PhotoEvent::AccessChanged) {
+        return Some(crate::api::util::resync_event());
+    }
+    Event::default().json_data(redact_photo_event_for_client(event)).ok()
 }
 
 /// What leaves the server on a photo SSE stream. The gallery acts on ids and
@@ -136,6 +143,7 @@ pub(crate) fn redact_photo_event_for_client(event: PhotoEvent) -> PhotoEvent {
             cluster_ids,
             reason,
             actor: None,
+            also_told: Default::default(),
         },
         PhotoEvent::SimilarityChanged {
             group_id,
@@ -177,6 +185,7 @@ pub(crate) fn emit_photo_people_changed_for_asset(
             cluster_ids,
             reason: reason.to_string(),
             actor,
+            also_told: Default::default(),
         },
     );
 }
@@ -188,6 +197,9 @@ pub(crate) fn photo_event_relevant(
     event: &PhotoEvent,
 ) -> bool {
     match event {
+        // Who reads what changed: every listener reads again, a share's too (a share shows what its
+        // maker reads). It says nothing but that (live-sync-tail-2026-12-15.md T4).
+        PhotoEvent::AccessChanged => true,
         // News of the whole library: not to a public share's listener, which
         // sees its own part only (security-review-2026-10-07.md SC-39). Who
         // signed in hears it without the numbers ([`photo_event_as_seen_by`]).
@@ -224,8 +236,14 @@ pub(crate) fn photo_event_relevant(
         }
         // Whoever made a people change hears it on their own screens, even when they see none of
         // the people it names any more: a person they deleted, a folder with no one in it
-        // (live-sync-photos-2026-12-15.md P3). Not on a share's stream.
-        PhotoEvent::PeopleChanged { actor: Some(actor), .. } if *actor == uid && query.scope_root.is_none() => true,
+        // (live-sync-photos-2026-12-15.md P3). So does whoever else it is for (`AlsoTold`: who saw a
+        // person it removed, everyone for a group with no one in it; live-sync-tail-2026-12-15.md T1).
+        // Not on a share's stream.
+        PhotoEvent::PeopleChanged { actor, also_told, .. }
+            if (*actor == Some(uid) || also_told.tells(uid)) && query.scope_root.is_none() =>
+        {
+            true
+        }
         // A share's listener hears of its own photos only: the share's maker
         // seeing the photo was the whole test (SC-39). A similarity change
         // no photo is behind says nothing of the share.
@@ -384,6 +402,7 @@ pub(crate) fn people_event_as_seen_by(
             cluster_ids,
             reason,
             actor,
+            also_told,
         } if !state.is_admin_uid(uid) => {
             let (person_ids, cluster_ids) =
                 seen_people_and_clusters(state, uid, &person_ids, &cluster_ids);
@@ -393,6 +412,7 @@ pub(crate) fn people_event_as_seen_by(
                 cluster_ids,
                 reason,
                 actor,
+                also_told,
             }
         }
         other => other,
@@ -584,6 +604,7 @@ mod scope_tests {
             cluster_ids: Vec::new(),
             reason: "asset_deleted".into(),
             actor: None,
+            also_told: Default::default(),
         };
         assert!(!heard(20_002, &people(Some(5))));
         // A change to no photo that names no one: admins only (SR-94).

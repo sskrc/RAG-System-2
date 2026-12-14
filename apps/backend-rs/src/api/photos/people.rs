@@ -4,6 +4,7 @@
 
 use crate::api::error::AppError;
 use super::*;
+use crate::common::event::AlsoTold;
 
 /// The people in the gallery, for its owner side or a share's visitor
 /// (`PhotoAccess`). Through a share they are counted over the share's
@@ -71,6 +72,43 @@ pub async fn list_person_groups(
     }
 }
 
+/// Who a change to person groups is news to: who sees one of the members of a group it touches,
+/// before the change or after, and everyone when one of those groups has no one in it at either
+/// time, which every user's list shows (`group_listed_for`). It used to name only the people the
+/// request named: a rename named no one, and reached only its maker and the admins
+/// (live-sync-tail-2026-12-15.md T1).
+#[derive(Default)]
+struct GroupNews {
+    members: Vec<i64>,
+    empty: bool,
+}
+
+impl GroupNews {
+    /// The groups as they stand now; call it before the change and after.
+    fn read(&mut self, state: &crate::api::ApiState, group_ids: impl IntoIterator<Item = i64>) {
+        for group_id in group_ids {
+            if let Ok(Some(group)) = state.photo_store.get_person_group(group_id) {
+                self.empty |= group.members.is_empty();
+                self.members.extend(group.members);
+            }
+        }
+    }
+
+    fn event(mut self, people: Vec<i64>, reason: &str, actor: u32) -> PhotoEvent {
+        self.members.extend(people);
+        self.members.sort_unstable();
+        self.members.dedup();
+        PhotoEvent::PeopleChanged {
+            asset_id: None,
+            person_ids: self.members,
+            cluster_ids: Vec::new(),
+            reason: reason.to_string(),
+            actor: Some(actor),
+            also_told: if self.empty { AlsoTold::Everyone } else { AlsoTold::Nobody },
+        }
+    }
+}
+
 pub async fn create_person_group(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -94,6 +132,9 @@ pub async fn create_person_group(
     } else {
         None
     };
+    let mut news = GroupNews::default();
+    let left = leaving.iter().flatten().copied().collect::<Vec<_>>();
+    news.read(&state, left.iter().copied());
     // Recorded as the caller's: it may change the group whoever joins it.
     let result = state.photo_store.create_person_group_by(
         uid,
@@ -105,16 +146,8 @@ pub async fn create_person_group(
     );
     match result {
         Ok(group) => {
-            emit_photo_event(
-                &state,
-                PhotoEvent::PeopleChanged {
-                    asset_id: None,
-                    person_ids: member_person_ids,
-                    cluster_ids: Vec::new(),
-                    reason: "person_group_created".to_string(),
-                    actor: Some(uid),
-                },
-            );
+            news.read(&state, left.into_iter().chain([group.id]));
+            emit_photo_event(&state, news.event(member_person_ids, "person_group_created", uid));
             (StatusCode::CREATED, Json(group)).into_response()
         }
         Err(e) => AppError::bad_request(e.to_string()).into_response(),
@@ -140,22 +173,17 @@ pub async fn move_people_to_person_group(
         Ok(leaving) => leaving,
         Err(response) => return response,
     };
+    let touched = leaving.iter().copied().chain([group_id]).collect::<Vec<_>>();
+    let mut news = GroupNews::default();
+    news.read(&state, touched.iter().copied());
     match state.photo_store.move_people_to_person_group(
         group_id,
         payload.person_ids.clone(),
         GroupsToLeave::Only(&leaving),
     ) {
         Ok(Some(group)) => {
-            emit_photo_event(
-                &state,
-                PhotoEvent::PeopleChanged {
-                    asset_id: None,
-                    person_ids: payload.person_ids,
-                    cluster_ids: Vec::new(),
-                    reason: "person_group_members_moved".to_string(),
-                    actor: Some(uid),
-                },
-            );
+            news.read(&state, touched);
+            emit_photo_event(&state, news.event(payload.person_ids, "person_group_members_moved", uid));
             (StatusCode::OK, Json(group)).into_response()
         }
         Ok(None) => AppError::not_found("Person group not found").into_response(),
@@ -178,21 +206,15 @@ pub async fn unassign_people_from_person_groups(
         Ok(leaving) => leaving,
         Err(response) => return response,
     };
+    let mut news = GroupNews::default();
+    news.read(&state, leaving.iter().copied());
     match state
         .photo_store
         .unassign_people_from_person_groups(payload.person_ids.clone(), GroupsToLeave::Only(&leaving))
     {
         Ok(()) => {
-            emit_photo_event(
-                &state,
-                PhotoEvent::PeopleChanged {
-                    asset_id: None,
-                    person_ids: payload.person_ids,
-                    cluster_ids: Vec::new(),
-                    reason: "person_group_members_unassigned".to_string(),
-                    actor: Some(uid),
-                },
-            );
+            news.read(&state, leaving.iter().copied());
+            emit_photo_event(&state, news.event(payload.person_ids, "person_group_members_unassigned", uid));
             StatusCode::NO_CONTENT.into_response()
         }
         Err(e) => AppError::bad_request(e.to_string()).into_response(),
@@ -224,11 +246,18 @@ pub async fn patch_person_group(
         }
     }
     let member_person_ids = payload.members.as_ref().cloned().unwrap_or_default();
-    let result = if payload.exclusive_members {
-        let leaving = match person_groups_to_leave(&state, &member_person_ids, uid) {
-            Ok(leaving) => leaving,
+    let leaving = if payload.exclusive_members {
+        match person_groups_to_leave(&state, &member_person_ids, uid) {
+            Ok(leaving) => Some(leaving),
             Err(response) => return response,
-        };
+        }
+    } else {
+        None
+    };
+    let touched = leaving.iter().flatten().copied().chain([group_id]).collect::<Vec<_>>();
+    let mut news = GroupNews::default();
+    news.read(&state, touched.iter().copied());
+    let result = if let Some(leaving) = leaving.as_ref() {
         state
             .photo_store
             .update_person_group_with_exclusive_members(
@@ -237,7 +266,7 @@ pub async fn patch_person_group(
                 payload.description,
                 payload.parent_group_ids,
                 payload.members,
-                GroupsToLeave::Only(&leaving),
+                GroupsToLeave::Only(leaving),
             )
     } else {
         state.photo_store.update_person_group(
@@ -250,16 +279,8 @@ pub async fn patch_person_group(
     };
     match result {
         Ok(Some(group)) => {
-            emit_photo_event(
-                &state,
-                PhotoEvent::PeopleChanged {
-                    asset_id: None,
-                    person_ids: member_person_ids,
-                    cluster_ids: Vec::new(),
-                    reason: "person_group_updated".to_string(),
-                    actor: Some(uid),
-                },
-            );
+            news.read(&state, touched);
+            emit_photo_event(&state, news.event(member_person_ids, "person_group_updated", uid));
             (StatusCode::OK, Json(group)).into_response()
         }
         Ok(None) => AppError::not_found("Person group not found").into_response(),
@@ -281,21 +302,12 @@ pub async fn delete_person_group(
         Ok(group) => group,
         Err(response) => return response,
     };
+    // Who sees one of its members hears of it, as of the group's other changes; everyone, when it
+    // had no one in it (`GroupNews`).
+    let news = GroupNews { empty: group.members.is_empty(), members: group.members };
     match state.photo_store.delete_person_group(group_id) {
         Ok(true) => {
-            emit_photo_event(
-                &state,
-                PhotoEvent::PeopleChanged {
-                    asset_id: None,
-                    // Who sees one of its members hears of it, as of the
-                    // group's other changes; an event naming no one goes to
-                    // admins only (security-review-2026-10-06.md SR-94).
-                    person_ids: group.members,
-                    cluster_ids: Vec::new(),
-                    reason: "person_group_deleted".to_string(),
-                    actor: Some(uid),
-                },
-            );
+            emit_photo_event(&state, news.event(Vec::new(), "person_group_deleted", uid));
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => AppError::not_found("Person group not found").into_response(),
@@ -381,6 +393,7 @@ pub async fn create_person(
                     cluster_ids: person.cluster_ids.clone(),
                     reason: "person_created".to_string(),
                     actor: Some(uid),
+                    also_told: Default::default(),
                 },
             );
             (StatusCode::CREATED, Json(person_as_seen_by(&state, person, uid))).into_response()
@@ -454,6 +467,7 @@ pub async fn patch_person(
                     cluster_ids: person.cluster_ids.clone(),
                     reason: "person_updated".to_string(),
                     actor: Some(uid),
+                    also_told: Default::default(),
                 },
             );
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
@@ -469,6 +483,18 @@ pub async fn patch_person(
 /// else gets the 404 of a person that is not there. A person with faces is
 /// refused (409): it goes by being merged into another, not by a delete that
 /// would drop its name from the photos (46d).
+/// Who, besides the admins, sees `person` only because they made it: its creator, while it has no
+/// face (SE-1). The news of its going is theirs too (live-sync-tail-2026-12-15.md T1).
+fn who_sees_only_by_creation(state: &crate::api::ApiState, person: &PhotoPerson) -> AlsoTold {
+    if !person.cluster_ids.is_empty() {
+        return AlsoTold::Nobody;
+    }
+    match state.photo_store.person_creator(person.id).ok().flatten() {
+        Some(creator) => AlsoTold::Users(vec![creator]),
+        None => AlsoTold::Nobody,
+    }
+}
+
 pub async fn delete_person(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(person_id): Path<i64>,
@@ -477,9 +503,12 @@ pub async fn delete_person(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    if let Err(response) = require_person_writable(&state, person_id, uid) {
-        return response;
-    }
+    let person = match require_person_writable(&state, person_id, uid) {
+        Ok(person) => person,
+        Err(response) => return response,
+    };
+    // Read before it goes: then nothing is left to say who saw it.
+    let also_told = who_sees_only_by_creation(&state, &person);
     match state.photo_store.delete_empty_person(person_id) {
         Ok(Some(true)) => {
             emit_photo_event(
@@ -490,6 +519,7 @@ pub async fn delete_person(
                     cluster_ids: Vec::new(),
                     reason: "person_deleted".to_string(),
                     actor: Some(uid),
+                    also_told,
                 },
             );
             StatusCode::NO_CONTENT.into_response()
@@ -529,6 +559,8 @@ pub async fn merge_person(
         .filter(|id| visible.contains(id))
         .collect::<Vec<_>>();
     let moving = (moving.len() < source.cluster_ids.len()).then_some(moving);
+    // A source with no face goes whole; who saw it, its creator, may see nothing of the target.
+    let also_told = who_sees_only_by_creation(&state, source);
 
     match state
         .photo_store
@@ -543,6 +575,7 @@ pub async fn merge_person(
                     cluster_ids: person.cluster_ids.clone(),
                     reason: "people_merged".to_string(),
                     actor: Some(uid),
+                    also_told,
                 },
             );
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()

@@ -91,6 +91,7 @@ pub async fn assign_cluster_to_person(
                     cluster_ids: vec![cluster_id],
                     reason: "cluster_assigned".to_string(),
                     actor: Some(uid),
+                    also_told: Default::default(),
                 },
             );
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()

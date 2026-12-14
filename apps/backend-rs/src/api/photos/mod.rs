@@ -712,6 +712,7 @@ mod tests {
             cluster_ids,
             reason: "person_updated".to_string(),
             actor: None,
+            also_told: Default::default(),
         };
         let heard = |uid: u32, event: &PhotoEvent| photo_event_relevant(&state, uid, &everywhere, event);
 
@@ -724,7 +725,7 @@ mod tests {
         // not on a share's stream; making it gives no one else's screens anything.
         let by = |actor: u32| match changed(vec![fx.hanako], vec![fx.theirs]) {
             PhotoEvent::PeopleChanged { asset_id, person_ids, cluster_ids, reason, .. } => {
-                PhotoEvent::PeopleChanged { asset_id, person_ids, cluster_ids, reason, actor: Some(actor) }
+                PhotoEvent::PeopleChanged { asset_id, person_ids, cluster_ids, reason, actor: Some(actor), also_told: Default::default() }
             }
             _ => unreachable!(),
         };
@@ -776,6 +777,172 @@ mod tests {
         match people_event_as_seen_by(&state, 0, merged) {
             PhotoEvent::PeopleChanged { person_ids, .. } => assert_eq!(person_ids.len(), 2),
             other => panic!("{other:?}"),
+        }
+    }
+
+    /// A person with no face is its creator's and the admins' alone (SE-1). When an admin deletes it,
+    /// or merges it into someone the creator does not see, the creator's screens hear of it too: the
+    /// person is gone by the time the news is judged, so who saw it is read before
+    /// (live-sync-tail-2026-12-15.md T1). Nobody else does.
+    #[tokio::test]
+    async fn an_empty_person_an_admin_removes_is_heard_by_its_creator() {
+        use super::events::photo_event_relevant;
+        use super::PhotoEventsQuery;
+        use crate::common::event::{FsEvent, PhotoEvent};
+        use axum::extract::{Path, State};
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let everywhere: PhotoEventsQuery = serde_json::from_value(serde_json::json!({})).unwrap();
+        let mut in_a_share = everywhere.clone();
+        in_a_share.scope_root = Some("/".to_string());
+        let admin = 0;
+        let make = || state.photo_store.create_person_as(Some(2000), "名前だけ".into(), Vec::new(), Vec::new()).unwrap().id;
+        let told = |events: &mut tokio::sync::broadcast::Receiver<FsEvent>| {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .find_map(|event| match event {
+                    FsEvent::PhotoUpdate { event: event @ PhotoEvent::PeopleChanged { .. } } => Some(event),
+                    _ => None,
+                })
+                .expect("a people change")
+        };
+
+        let deleted = make();
+        let mut events = state.event_tx.subscribe();
+        assert_eq!(status_of(super::delete_person(as_uid(admin), Path(deleted), State(state.clone())).await).await, StatusCode::NO_CONTENT);
+        let news = told(&mut events);
+        assert!(photo_event_relevant(&state, 2000, &everywhere, &news), "the creator: {news:?}");
+        assert!(!photo_event_relevant(&state, 1000, &everywhere, &news), "anyone else");
+        assert!(!photo_event_relevant(&state, 2000, &in_a_share, &news), "not on a share's stream");
+        assert!(super::events::photo_event_as_seen_by(&state, 2000, &everywhere, news.clone()).is_some());
+
+        // 田中太郎, on a photo of 1000's kept from 2000, takes the empty person in: 2000 sees
+        // neither afterwards.
+        let mut mine = (*state.metadata.get_inode(10).unwrap().unwrap()).clone();
+        mine.mode = 0o600;
+        state.metadata.save_inode(std::sync::Arc::new(mine)).unwrap();
+        assert!(!photo_event_relevant(&state, 2000, &everywhere, &PhotoEvent::PeopleChanged {
+            asset_id: None,
+            person_ids: vec![fx.taro],
+            cluster_ids: Vec::new(),
+            reason: "person_updated".to_string(),
+            actor: None,
+            also_told: Default::default(),
+        }));
+        let merged = make();
+        let mut events = state.event_tx.subscribe();
+        let answer = super::merge_person(
+            as_uid(admin),
+            Path(merged),
+            State(state.clone()),
+            json_body(serde_json::json!({"target_person_id": fx.taro})),
+        )
+        .await;
+        assert_eq!(status_of(answer).await, StatusCode::OK);
+        let news = told(&mut events);
+        assert!(photo_event_relevant(&state, 2000, &everywhere, &news), "the creator: {news:?}");
+    }
+
+    /// A person group's news reaches who sees one of its members, before the change or after, and
+    /// everyone while it has no one in it (every user's list shows it). A rename used to name no
+    /// one, and reached only its maker and the admins (live-sync-tail-2026-12-15.md T1).
+    #[tokio::test]
+    async fn a_person_groups_news_reaches_whoever_lists_the_group() {
+        use super::events::photo_event_relevant;
+        use super::PhotoEventsQuery;
+        use crate::common::event::{FsEvent, PhotoEvent};
+        use axum::extract::{Path, State};
+        use axum::response::IntoResponse;
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let everywhere: PhotoEventsQuery = serde_json::from_value(serde_json::json!({})).unwrap();
+        let mut in_a_share = everywhere.clone();
+        in_a_share.scope_root = Some("/".to_string());
+        let admin = 0;
+        let told = |events: &mut tokio::sync::broadcast::Receiver<FsEvent>| {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .find_map(|event| match event {
+                    FsEvent::PhotoUpdate { event: event @ PhotoEvent::PeopleChanged { .. } } => Some(event),
+                    _ => None,
+                })
+                .expect("a people change")
+        };
+        let heard = |uid: u32, event: &PhotoEvent| photo_event_relevant(&state, uid, &everywhere, event);
+
+        // 2000's family (田中花子, whom only 2000 sees) renamed by an admin: 2000 hears it, 1000 does not.
+        let mut events = state.event_tx.subscribe();
+        let renamed = super::patch_person_group(
+            as_uid(admin),
+            Path(fx.their_group),
+            State(state.clone()),
+            json_body(serde_json::json!({"name": "田中家"})),
+        )
+        .await;
+        assert_eq!(status_of(renamed).await, StatusCode::OK);
+        let news = told(&mut events);
+        assert!(heard(2000, &news), "{news:?}");
+        assert!(!heard(1000, &news));
+
+        // An empty group, which everyone lists: made, renamed and deleted by 1000, heard by 2000 each
+        // time, but not on a share's stream.
+        let mut events = state.event_tx.subscribe();
+        let created = super::create_person_group(
+            as_uid(1000),
+            State(state.clone()),
+            json_body(serde_json::json!({"name": "空の組"})),
+        )
+        .await
+        .into_response();
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let body = axum::body::to_bytes(created.into_body(), usize::MAX).await.unwrap();
+        let empty = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["id"].as_i64().unwrap();
+        let news = told(&mut events);
+        assert!(heard(2000, &news), "{news:?}");
+        assert!(!photo_event_relevant(&state, 2000, &in_a_share, &news));
+        let renamed = super::patch_person_group(
+            as_uid(1000),
+            Path(empty),
+            State(state.clone()),
+            json_body(serde_json::json!({"name": "まだ空"})),
+        )
+        .await;
+        assert_eq!(status_of(renamed).await, StatusCode::OK);
+        assert!(heard(2000, &told(&mut events)));
+        // 1000 puts 田中太郎 in: the group leaves 2000's list (2000 does not see him), which 2000 hears.
+        let mut mine = (*state.metadata.get_inode(10).unwrap().unwrap()).clone();
+        mine.mode = 0o600;
+        state.metadata.save_inode(std::sync::Arc::new(mine)).unwrap();
+        let moved = super::move_people_to_person_group(
+            as_uid(1000),
+            Path(empty),
+            State(state.clone()),
+            json_body(serde_json::json!({"person_ids": [fx.taro]})),
+        )
+        .await;
+        assert_eq!(status_of(moved).await, StatusCode::OK);
+        assert!(heard(2000, &told(&mut events)));
+        // Now a group of 1000's alone: its deletion is not 2000's news.
+        assert_eq!(status_of(super::delete_person_group(as_uid(1000), Path(empty), State(state.clone())).await).await, StatusCode::NO_CONTENT);
+        assert!(!heard(2000, &told(&mut events)));
+    }
+
+    /// A change of who reads what reaches every photo listener, a share's too (it shows what its
+    /// maker reads), and goes out as the word to read again, with nothing else in it
+    /// (live-sync-tail-2026-12-15.md T4).
+    #[test]
+    fn a_change_of_who_reads_what_tells_every_listener_to_read_again() {
+        use super::events::{photo_event_as_seen_by, photo_event_for_client, photo_event_relevant};
+        use super::PhotoEventsQuery;
+        use crate::common::event::PhotoEvent;
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let everywhere: PhotoEventsQuery = serde_json::from_value(serde_json::json!({"tab": "people"})).unwrap();
+        let mut in_a_share = everywhere.clone();
+        in_a_share.scope_root = Some("/".to_string());
+        for (uid, query) in [(1000, &everywhere), (2000, &everywhere), (1000, &in_a_share)] {
+            assert!(photo_event_relevant(&state, uid, query, &PhotoEvent::AccessChanged));
+            let seen = photo_event_as_seen_by(&state, uid, query, PhotoEvent::AccessChanged).expect("heard");
+            let sent = format!("{:?}", photo_event_for_client(seen).unwrap());
+            assert!(sent.contains(r#"{\"type\":\"resync\"}"#), "{sent}");
         }
     }
 
@@ -853,6 +1020,7 @@ mod tests {
                 cluster_ids: Vec::new(),
                 reason: "person_updated".to_string(),
                 actor: None,
+                also_told: Default::default(),
             };
             photo_event_relevant(&state, uid, &everywhere, &event)
         };
@@ -935,6 +1103,7 @@ mod tests {
             cluster_ids: vec![fx.mine],
             reason: "face_moved".into(),
             actor: None,
+            also_told: Default::default(),
         };
         assert!(heard(1000, &everywhere, people.clone()).is_some());
         assert!(heard(1000, &in_a_share, people).is_none());

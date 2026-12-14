@@ -239,7 +239,7 @@ export const routes = {
     aiSummary: fs('ai/summary/:uuid', 'GET'),
 
     // ── Jobs the user waits for ─────────────────────────────────────────────
-    jobs: fs('jobs', 'POST'),
+    jobs: fs('jobs', 'GET', 'POST'),
     job: fs('jobs/:job_id', 'GET', 'DELETE'),
     jobDownload: fs('jobs/:job_id/download', 'GET'),
     jobCapabilities: fs('jobs/capabilities', 'GET'),

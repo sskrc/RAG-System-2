@@ -5,6 +5,12 @@ import type { JobKind, StartJobRequest, UserJob } from '../services/UserJobServi
 export interface TrackedJob extends UserJob {
     /** Its automatic download has run, or must not (a job of a conversation opened again). */
     downloaded?: boolean;
+    /**
+     * Started on another screen, which downloads it: this one only shows it
+     * (live-sync-tail-2026-12-15.md T3). The page that started it takes it
+     * over when its own word comes after the news.
+     */
+    adopted?: boolean;
 }
 
 /** What a job started elsewhere (the chat) is known by before the server says more. */

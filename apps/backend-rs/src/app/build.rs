@@ -139,7 +139,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     if waiting > 0 {
         tracing::info!(waiting, "entries of the mounts wait again to be found under another name");
     }
-    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone(), settings_store.clone()));
+    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone(), settings_store.clone()).with_news(user_news.clone()));
 
     // No client carries a credential but the backend's own (SD-45); AI-Router
     // is asked with its token (`ai_router_client`).

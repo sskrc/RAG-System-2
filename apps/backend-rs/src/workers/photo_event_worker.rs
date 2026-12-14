@@ -83,6 +83,15 @@ pub async fn start_photo_event_worker(
     let task_queue = app.task_queue.clone();
     let event_tx = app.event_tx.clone();
     tracing::info!("photo event worker started, listening for FsEvents");
+    {
+        let (metadata, photo_store) = (metadata.clone(), photo_store.clone());
+        tokio::spawn(relay_access_changes(
+            app.event_tx.subscribe(),
+            Arc::new(move |inos| access_concerns_photos(&metadata, &photo_store, inos)),
+            event_tx.clone(),
+            (ACCESS_QUIET, ACCESS_MAX_WAIT),
+        ));
+    }
     let (queue_tx, queue_rx) = crate::workers::fs_subscriber::queue::<PhotoWorkItem>();
     let deleted_files = Arc::new(DeletedFiles::default());
     let relay_deleted = deleted_files.clone();
@@ -135,6 +144,87 @@ pub async fn start_photo_event_worker(
         deleted_files,
     )
     .await;
+}
+
+/// How long changes of who reads what must be quiet before their news goes out, and the longest
+/// it waits while they keep coming: a recursive change announces every inode below
+/// (live-sync-tail-2026-12-15.md T4).
+const ACCESS_QUIET: Duration = Duration::from_millis(800);
+const ACCESS_MAX_WAIT: Duration = Duration::from_secs(5);
+/// More inodes than this in one go are not looked at one by one: they are taken to concern photos.
+const ACCESS_CHECK_MAX: usize = 2_000;
+
+/// Whether one of `inos` is a photo, or a folder with photos below it.
+type ConcernsPhotos = Arc<dyn Fn(Vec<u64>) -> bool + Send + Sync>;
+
+/// Turns the changes of who reads what (`AclUpdated`: an owner, a mode or an ACL changed, and the
+/// tree's own news of its readers' sets, which comes as folders are made and moved) into one
+/// `PhotoEvent::AccessChanged`, once they are quiet, when one of them concerns photos. Every photo
+/// stream then reads again (live-sync-tail-2026-12-15.md T4). Changes lost to the bus count as one.
+async fn relay_access_changes(
+    mut events: broadcast::Receiver<FsEvent>,
+    concerns_photos: ConcernsPhotos,
+    event_tx: broadcast::Sender<FsEvent>,
+    (quiet, max_wait): (Duration, Duration),
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let mut changed = Vec::new();
+        let mut missed = false;
+        match events.recv().await {
+            Ok(FsEvent::AclUpdated { ino, .. }) => changed.push(ino),
+            Ok(_) => continue,
+            Err(RecvError::Lagged(_)) => missed = true,
+            Err(RecvError::Closed) => return,
+        }
+        let deadline = Instant::now() + max_wait;
+        let mut last = Instant::now();
+        loop {
+            tokio::select! {
+                received = events.recv() => match received {
+                    Ok(FsEvent::AclUpdated { ino, .. }) => {
+                        changed.push(ino);
+                        last = Instant::now();
+                    }
+                    Ok(_) => {}
+                    Err(RecvError::Lagged(_)) => {
+                        missed = true;
+                        last = Instant::now();
+                    }
+                    Err(RecvError::Closed) => return,
+                },
+                _ = sleep_until((last + quiet).min(deadline)) => break,
+            }
+        }
+        changed.sort_unstable();
+        changed.dedup();
+        let concerns_photos = concerns_photos.clone();
+        let tell = missed || tokio::task::spawn_blocking(move || concerns_photos(changed)).await.unwrap_or(true);
+        if tell {
+            let _ = event_tx.send(FsEvent::PhotoUpdate { event: PhotoEvent::AccessChanged });
+        }
+    }
+}
+
+/// [`ConcernsPhotos`] on the tree and the photo catalog. The root, or too many to look at, is taken
+/// to concern them.
+fn access_concerns_photos(metadata: &TreeStore, photo_store: &PhotoStore, inos: Vec<u64>) -> bool {
+    if inos.len() > ACCESS_CHECK_MAX {
+        return true;
+    }
+    inos.into_iter().any(|ino| {
+        if matches!(photo_store.get_asset(ino as i64), Ok(Some(_))) {
+            return true;
+        }
+        match metadata.get_inode(ino) {
+            Ok(Some(inode)) if inode.kind == FileKind::Directory => match metadata.full_path(ino) {
+                Ok(path) if path.trim_end_matches('/').is_empty() => true,
+                Ok(path) => photo_store.count_assets_under_path(&path).map_or(true, |count| count > 0),
+                Err(_) => false,
+            },
+            _ => false,
+        }
+    })
 }
 
 /// Inodes whose debounce ran out, waiting for the task that processes them,
@@ -720,6 +810,7 @@ impl GonePhoto {
                     cluster_ids: Vec::new(),
                     reason: "asset_deleted".to_string(),
                     actor: None,
+                    also_told: Default::default(),
                 },
             );
         }
@@ -1021,6 +1112,72 @@ mod tests {
 
         run(&state, &metadata, 10, PhotoWorkKind::Upsert).await;
         assert!(state.photo_store.get_asset(10).unwrap().is_none(), "the song's asset went");
+    }
+    /// The changes of who reads what are told once they are quiet, as one, and only when one of them
+    /// concerns photos; while they keep coming, at the longest wait (live-sync-tail-2026-12-15.md T4).
+    #[tokio::test]
+    async fn changes_of_who_reads_what_are_told_once_when_they_concern_photos() {
+        let (bus, _) = broadcast::channel::<FsEvent>(64);
+        let looked_at = Arc::new(Mutex::new(Vec::<Vec<u64>>::new()));
+        let seen = looked_at.clone();
+        let concerns: ConcernsPhotos = Arc::new(move |inos: Vec<u64>| {
+            let photo = inos.contains(&7);
+            seen.lock().unwrap().push(inos);
+            photo
+        });
+        let mut heard = bus.subscribe();
+        tokio::spawn(relay_access_changes(bus.subscribe(), concerns, bus.clone(), (Duration::from_millis(60), Duration::from_millis(400))));
+        let acl = |ino: u64| FsEvent::AclUpdated { ino, parent_ino: 1 };
+        let told = |heard: &mut broadcast::Receiver<FsEvent>| {
+            std::iter::from_fn(|| heard.try_recv().ok())
+                .filter(|event| matches!(event, FsEvent::PhotoUpdate { event: PhotoEvent::AccessChanged }))
+                .count()
+        };
+        let wait = |ms: u64| tokio::time::sleep(Duration::from_millis(ms));
+
+        for ino in [3, 7, 3, 1] {
+            bus.send(acl(ino)).unwrap();
+        }
+        wait(200).await;
+        assert_eq!(told(&mut heard), 1);
+        assert_eq!(looked_at.lock().unwrap().as_slice(), &[vec![1, 3, 7]]);
+
+        // A folder with no photo: nothing.
+        bus.send(acl(4)).unwrap();
+        wait(200).await;
+        assert_eq!(told(&mut heard), 0);
+
+        // Changes that never stop are told at the longest wait, not never.
+        for _ in 0..12 {
+            bus.send(acl(7)).unwrap();
+            wait(40).await;
+        }
+        assert!(told(&mut heard) >= 1);
+    }
+
+    /// A photo, a folder with photos below it and the root concern photos; an empty folder and a
+    /// file that is no photo do not.
+    #[test]
+    fn a_change_of_readers_concerns_photos_when_photos_are_at_or_below_it() {
+        use crate::api::test_support::{make_inode, seed_photo_asset, test_state};
+        let state = test_state();
+        seed_photo_asset(&state, 10, "a.jpg", "image", None);
+        for (ino, name) in [(20, "empty"), (30, "pics")] {
+            state.metadata.save_inode(Arc::new(make_inode(ino, 1, name, FileKind::Directory, 1000))).unwrap();
+            state.metadata.link_child(1, name, ino).unwrap();
+        }
+        state.metadata.save_inode(Arc::new(make_inode(40, 1, "notes.txt", FileKind::File, 1000))).unwrap();
+        state.metadata.link_child(1, "notes.txt", 40).unwrap();
+        let concerns = |inos: Vec<u64>| access_concerns_photos(&state.metadata, &state.photo_store, inos);
+        assert!(concerns(vec![10]), "a photo");
+        assert!(!concerns(vec![20, 30, 40]), "folders with no photo, a file that is none");
+        assert!(concerns(vec![1]), "the root");
+        state.metadata.rename_entry(1, "a.jpg", 30, "a.jpg").unwrap();
+        let mut moved = (*state.metadata.get_inode(10).unwrap().unwrap()).clone();
+        moved.parent_id = 30;
+        state.metadata.save_inode(Arc::new(moved)).unwrap();
+        assert!(concerns(vec![20, 30]), "a folder with a photo in it");
+        assert!(concerns((100..100 + ACCESS_CHECK_MAX as u64 + 1).collect()), "too many to look at");
     }
 }
 

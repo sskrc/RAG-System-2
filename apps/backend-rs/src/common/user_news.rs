@@ -39,6 +39,9 @@ pub enum UserNewsItem {
     /// Something of the user's own in the photos changed (`{"type":"photos","change":…}`;
     /// live-sync-photos-2026-12-15.md P6).
     Photos { change: PhotosChange },
+    /// One of the user's jobs (a conversion, an upscale, a separation...) began (`{"type":"jobs"}`):
+    /// the screens that did not start it read the list and follow it (live-sync-tail-2026-12-15.md T2).
+    Jobs,
 }
 
 /// What of a user's own in the photos changed.
@@ -83,6 +86,11 @@ impl UserNews {
         self.tell(uid, UserNewsItem::Photos { change });
     }
 
+    /// One of `uid`'s jobs began.
+    pub fn jobs(&self, uid: u32) {
+        self.tell(uid, UserNewsItem::Jobs);
+    }
+
     /// Everything told from now on, everyone's: the reader keeps its own user's.
     pub fn subscribe(&self) -> broadcast::Receiver<(u32, UserNewsItem)> {
         self.0.subscribe()
@@ -97,6 +105,7 @@ mod tests {
     fn an_item_reads_as_the_screen_reads_it() {
         let item = UserNewsItem::Chat { session_id: "s1".into(), change: ChatChange::TurnStarted };
         assert_eq!(serde_json::to_value(&item).unwrap(), serde_json::json!({"type": "chat", "session_id": "s1", "change": "turn_started"}));
+        assert_eq!(serde_json::to_value(UserNewsItem::Jobs).unwrap(), serde_json::json!({"type": "jobs"}));
     }
 
     #[test]

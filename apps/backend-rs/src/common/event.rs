@@ -70,6 +70,30 @@ pub enum FsEvent {
     },
 }
 
+/// Who hears a people change besides who sees the people it names (`PhotoEvent::PeopleChanged`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum AlsoTold {
+    #[default]
+    Nobody,
+    /// Who saw a person the change removed: a person with no face is its creator's alone (SE-1),
+    /// and once an admin deleted it, or merged it into someone the creator does not see, nothing
+    /// is left to judge by.
+    Users(Vec<u32>),
+    /// Every signed-in listener: the change is to a person group with no one in it, before or
+    /// after, which every user's list shows (`group_listed_for`).
+    Everyone,
+}
+
+impl AlsoTold {
+    pub fn tells(&self, uid: u32) -> bool {
+        match self {
+            Self::Nobody => false,
+            Self::Users(uids) => uids.contains(&uid),
+            Self::Everyone => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SummaryEvent {
@@ -86,6 +110,10 @@ pub enum SummaryEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PhotoEvent {
+    /// Who may read a photo, or a folder with photos below it, changed (its owner, mode or ACL):
+    /// which photos each listener sees may have changed. Every listener reads again; it goes out
+    /// as `{"type":"resync"}` (live-sync-tail-2026-12-15.md T4).
+    AccessChanged,
     AssetChanged {
         asset_id: i64,
         ino: u64,
@@ -117,6 +145,11 @@ pub enum PhotoEvent {
         /// (live-sync-photos-2026-12-15.md P3). Never sent to a client.
         #[serde(default, skip_serializing)]
         actor: Option<u32>,
+        /// Who else hears it, besides who sees one of the people it names: what was seen before the
+        /// change and cannot be judged after it (live-sync-tail-2026-12-15.md T1). Never sent to a
+        /// client.
+        #[serde(skip)]
+        also_told: AlsoTold,
     },
     SimilarityChanged {
         asset_id: Option<i64>,
