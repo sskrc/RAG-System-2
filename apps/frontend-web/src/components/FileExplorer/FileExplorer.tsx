@@ -91,8 +91,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const { files, loading } = listing;
     // The text editor's code, once the first folder is on screen: opening a
     // text file no longer waits for it (editor-open-speed-2026-12-15.md S2).
-    const listed = !loading;
-    useEffect(() => (listed ? preloadTextEditorWhenIdle() : undefined), [listed]);
+    // Not on a phone, which would download it for every visit; the preview
+    // still starts it as the file opens.
+    const preloadsEditor = !loading && !isMobile;
+    useEffect(() => (preloadsEditor ? preloadTextEditorWhenIdle() : undefined), [preloadsEditor]);
     const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles } = useExplorerView(files, showHidden);
     const scrollContainerRef = React.useRef<HTMLDivElement>(null);
     const fileNavigatorRef = React.useRef<HTMLDivElement>(null);

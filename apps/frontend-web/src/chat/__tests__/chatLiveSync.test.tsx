@@ -271,6 +271,35 @@ describe('the conversation on screen', () => {
         expect(fetchSession).toHaveBeenCalledTimes(2);
     });
 
+    it('does not read the conversation again when the tab comes back while this screen reads its turn', async () => {
+        // A tab hidden for a while closes the user's stream and, shown again, says resync (editor-open-speed-2026-12-15.md S1).
+        const changes = heard();
+        const fetchSession = vi.fn(async (id: string) => detail(id, []));
+        let release: () => void = () => undefined;
+        const startTurn = vi.fn(async () => new ReadableStream<Uint8Array>({
+            start: (controller) => {
+                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'token', content: 'こたえ' })}\n\n`));
+                release = () => {
+                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'token', content: 'の続き' })}\n\n`));
+                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done' })}\n\n`));
+                    controller.close();
+                };
+            },
+        }));
+        const followTurn = vi.fn();
+        await mount(fakeChatTransport({ fetchSession, startTurn, followTurn, watchChanges: changes.watchChanges }));
+        await act(async () => { void thread.send({ text: 'しつもん' }); });
+        await settle();
+        act(() => changes.resync());
+        await settle(300);
+        expect(fetchSession).toHaveBeenCalledTimes(1);
+        expect(followTurn).not.toHaveBeenCalled();
+        act(() => release());
+        await settle();
+        expect(thread.messages.at(-1)?.content).toBe('こたえの続き');
+        expect(startTurn).toHaveBeenCalledTimes(1);
+    });
+
     it('does not join again the turn this screen stopped while it winds down', async () => {
         const changes = heard();
         let rows: StoredMessage[] = [];

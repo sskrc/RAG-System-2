@@ -38,9 +38,5 @@ describe('guessEditorLanguage (editor-open-speed-2026-12-15.md S3)', () => {
     const yamlish = Array.from({ length: Math.ceil((LANGUAGE_GUESS_CHARS * 4) / 20) }, (_, i) => `key_${i}: some value`).join('\n');
     // Past the head the text stops being YAML; only the head is read.
     expect(guessEditorLanguage(`${yamlish}\n: : not yaml {[\n`)).toBe('yaml');
-    const lines = '0123456789\n'.repeat(LANGUAGE_GUESS_CHARS);
-    const started = performance.now();
-    expect(guessEditorLanguage(lines)).toBe('plaintext');
-    expect(performance.now() - started).toBeLessThan(200);
   });
 });

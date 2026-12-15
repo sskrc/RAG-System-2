@@ -7,7 +7,8 @@
 - **S1 隠れているタブは同期の流れを手放す**
   - `lib/releaseWhileHidden.ts` (新しいファイル): ページが 10 秒 (`HIDDEN_RELEASE_MS`) 隠れたままなら手放し、見えたら戻す。
   - `useReconnectingEventSource` に `releaseWhenHidden` を足した。手放すときは「切れた」と同じに `onDisconnect`、戻って開いたら `onOpen` を呼ぶ。隠れているあいだは打ち直さない。
-  - `useFsWatcher` (`fs/events`) と `usePhotoEventStream` (`photos/events`) でこれを有効にした。見えたときは、今までの切れた後の読み直し (フォルダーの読み直し・写真の `resync`) が走る。
+  - `usePhotoEventStream` (`photos/events`) でこれを有効にした。見えたときは、今までの切れた後の読み直し (写真の `resync`) が走る。
+  - エクスプローラーの `fs/events` は、もともと隠れると閉じ、見えたら一覧を静かに読み直す。そのため変えていない。
   - `lib/userNews.ts` (`user/events`) は、ページで 1 本の接続を同じ決まりで手放す。戻って開いたら、聞いている全部に `onResync` を知らせる。
   - 次の流れは手放さない (終わりを逃すと困るか、管理の画面のもの)。
     - 自分のジョブの `/jobs/events` (終わるとダウンロードする)
@@ -19,7 +20,7 @@
   - `Preview/textEditorModule.ts` (新しいファイル): `loadTextEditor` を `PreviewTextEditor` の `React.lazy` と分け合う。
     - `preloadTextEditor` は 1 ページに 1 回読む。失敗したら次にまた読む。
     - `preloadTextEditorWhenIdle` は手の空いたときに読む。
-  - `FileExplorer` は最初の一覧が出たら、手の空いたときに読む。
+  - `FileExplorer` は最初の一覧が出たら、手の空いたときに読む。スマートフォンの幅 (`BREAKPOINT.WIDE` 未満) では読まない。
   - `FullPreviewOverlay` は、テキストになりうる (`needs-head`・`text`) ファイルを開いたとき、頭を読むのと並べて読み始める。
 - **S3 言語の推測は 1 ファイルに 1 回、頭だけで**
   - `utils/editorLanguages.ts` に `guessEditorLanguage` を足した。頭の 64 KiB を、行の終わりで切って読む。
@@ -29,7 +30,9 @@
 
 ## 気づいたこと
 
-`c45b18e7` (live-sync-tail) から、`UserJobsProvider` が全ページで `user/events` を聞くようになった。そのため、エクスプローラーのタブは常に 2 本の流れを持っていた。素の HTTP の dev では、全部のタブで合わせて 6 本までしかつながない。タブ 3 つで残りが 0 本になり、ファイルの読み込みとエディターのコードが待たされていた。
+`c45b18e7` (live-sync-tail) から、`UserJobsProvider` が全ページで `user/events` を聞くようになった。そのため、隠れているタブもどれも 1 本を持つようになった (それまで、隠れたエクスプローラーのタブは 0 本だった)。素の HTTP の dev では、全部のタブで合わせて 6 本までしかつながない。見えているエクスプローラー (2 本) と隠れたタブ 4 つで、残りが 0 本になる。そうなると、ファイルの読み込みとエディターのコードが待たされる。これはコードから数えたもので、画面で起きたところは見ていない。
+
+チャットは、戻ってきて読み直しが来ても、この画面が流している答えの最中・止めた答えの終わりぎわには読み直さない (`useChatThread` の守り)。会話ファイルの画面・アルバムは静かに読み直す。タブの題・通知・音はこれらの流れから出ていない。
 
 ## 試験
 
@@ -39,7 +42,8 @@
   - `watchUserNews` は 1 本を閉じる。隠れているあいだにほかの部分が聞き始めても開かない。見えて開いたら `onResync` を知らせる。最後の聞き手が去ったら何もしない。
 - `Preview/__tests__/textEditorModule.test.ts` (新規、2 件): 手の空いたときに 1 回だけ読み、`React.lazy` と同じものを使う。取り消せば読まない。
 - `utils/__tests__/editorLanguages.test.ts` (2 件を足した): JSON・XML・YAML・平文の推測と、頭だけを読むこと。
-- `vitest run src`: 4049 件が通った。落ちたのは前からある見た目のチェック 3 件 (`breakpoints`、`cssModules` ×2) だけ。
+- `chat/__tests__/chatLiveSync.test.tsx` (1 件を足した): 自分の答えを流している最中に読み直しが来ても、会話を読み直さず、ほかのタブの答えにも加わらず、答えが最後まで出る。
+- `vitest run src`: 4050 件が通った。落ちたのは前からある見た目のチェック 3 件 (`breakpoints`、`cssModules` ×2) だけ。
 - tsc・eslint はどちらも何も言わない。
 
 ## 測ったこと
@@ -62,5 +66,5 @@
 
 画面だけの変更なので、作り直しは要らない。dev の vite は作業ツリーをそのまま出している。
 
-- 12-15 08:55 に、vite が `textEditorModule.ts` と `userNews.ts` の新しい中身を出すことを見た。
+- 12-15 08:55 (`56da1636`) と、直したあと (下のコミット) に、vite が `textEditorModule.ts` と `userNews.ts` の新しい中身を出すことを見た。
 - ヘッドレス Chrome で `TextEditor.tsx` が読めることも見た。
