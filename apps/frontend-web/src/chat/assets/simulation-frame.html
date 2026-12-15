@@ -63,6 +63,25 @@
       // it is words to show, never acted on.
       var MAX_ERRORS = 50;
       var MAX_ERROR_CHARS = 1000;
+      // <where-errors-come-from> (simulationFrame.test.ts runs this part)
+      // The browser's extensions run their scripts in this frame too (a wallet's, MetaMask's
+      // and Phantom's, goes into every frame), and their errors are theirs, not the page's:
+      // told up, they were sent to the model as the page's to fix
+      // (design-extension-errors-2026-12-15.md). An error is the extension's when the
+      // frame it began in, the first of its stack that says where it is, is an extension's.
+      // The page's own frames are <anonymous> (written by document.write) or https: (a CDN's).
+      var EXTENSION_ADDRESS = /(?:chrome|moz|safari-web|ms-browser)-extension:\/\/|webkit-masked-url:\/\//;
+      function framesOf(stack) {
+        // V8 "    at f (where:1:2)" or "    at where:1:2", Firefox and Safari "f@where:1:2".
+        return String(stack || '').split('\n').filter(function (line) { return /:\d+:\d+\)?\s*$/.test(line); });
+      }
+      function isExtensions(where) {
+        return typeof where === 'string' && EXTENSION_ADDRESS.test(where);
+      }
+      function beganInExtension(stack, skip) {
+        return isExtensions(framesOf(stack)[skip || 0]);
+      }
+      // </where-errors-come-from>
       function reportErrors() {
         var told = 0;
         function tell(kind, message) {
@@ -75,15 +94,20 @@
           try { return typeof value === 'string' ? value : JSON.stringify(value); } catch (e) { return String(value); }
         }
         window.addEventListener('error', function (event) {
+          if (isExtensions(event.filename) || (event.error && beganInExtension(event.error.stack))) return;
           var where = event.lineno ? ' (' + event.lineno + ':' + event.colno + ')' : '';
           tell('error', (event.error && event.error.stack) ? event.error.stack : event.message + where);
         });
         window.addEventListener('unhandledrejection', function (event) {
+          if (event.reason && beganInExtension(event.reason.stack)) return;
           tell('rejection', text(event.reason));
         });
         var consoleError = console.error;
         console.error = function () {
-          tell('console', Array.prototype.map.call(arguments, text).join(' '));
+          // Who called: the frame after this one (the first is this function).
+          if (!beganInExtension(new Error().stack, 1)) {
+            tell('console', Array.prototype.map.call(arguments, text).join(' '));
+          }
           return consoleError.apply(console, arguments);
         };
       }

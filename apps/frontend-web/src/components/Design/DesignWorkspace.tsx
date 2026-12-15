@@ -9,7 +9,6 @@ import { ChatSessionIdContext } from '../../chat/attachmentUrls';
 import SandboxFrame from '../../chat/ui/SandboxFrame';
 import { documentKey, type PageError } from '../../chat/ui/sandboxMessage';
 import SelectMenu from '../../chat/ui/SelectMenu';
-import { CodeBlock } from '../../chat/CodeBlock';
 import { HostPart } from '../../chat/partScope';
 import { markRun } from '../../chat/simulationReviewed';
 import { controls } from '../../chat/chatControls';
@@ -25,6 +24,11 @@ import { useDesignPictures } from './useDesignPictures';
 import { pageSizeOf, sheetWidthOf } from './designPaper';
 import DesignRun from './DesignRun';
 import styles from './DesignWorkspace.module.css';
+import { loadTextEditor } from '../FileExplorer/Preview/textEditorModule';
+
+// The explorer's text editor, loaded when the code is first shown (Monaco is large).
+const TextEditor = React.lazy(loadTextEditor);
+const ignoreEdits = () => undefined;
 
 type View = 'canvas' | 'run' | 'code';
 
@@ -576,7 +580,18 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                 ))}
                 {page.status === 'ready' && shown === 'code' && (
                     <div className={styles.code}>
-                        <CodeBlock kind="source">{page.html}</CodeBlock>
+                        {/* The page as kept (not with the pictures put in), read-only: a change is made by the model or on
+                            the canvas (design-code-view-editor-2026-12-15.md). The canvas and the run are its preview. */}
+                        <React.Suspense fallback={<p className={styles.hint}>{t('design.loading')}</p>}>
+                            <TextEditor
+                                key={version.id}
+                                value={page.html}
+                                onChange={ignoreEdits}
+                                filename="design.html"
+                                readOnly
+                                offerPreview={false}
+                            />
+                        </React.Suspense>
                     </div>
                 )}
             </div>

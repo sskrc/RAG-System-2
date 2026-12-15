@@ -45,9 +45,14 @@ interface TextEditorProps {
     onPeerCountChange?: (count: number) => void;
     /** A line to show and select once the text has it (1-based): where an answer's source is. */
     revealLine?: number;
+    /**
+     * Whether the preview beside the text is offered (the default). Off where the text's own view is already beside it:
+     * the design area runs its page itself (design-code-view-editor-2026-12-15.md).
+     */
+    offerPreview?: boolean;
 }
 
-const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, fileUuid, assetBaseFileUuid, fileSizeBytes, readOnly, shareToken, onPeerCountChange, revealLine }) => {
+const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, fileUuid, assetBaseFileUuid, fileSizeBytes, readOnly, shareToken, onPeerCountChange, revealLine, offerPreview = true }) => {
     const { t } = useTranslation();
     // Monaco resolves its palette in JS and cannot see a custom property, so it
     // is told which side of the theme it is on rather than reading a token.
@@ -115,8 +120,8 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     // The preview beside the editor, from the table (editorPreviews.tsx):
     // the text as it stands, edits included.
     const preview = useMemo(
-        () => pickEditorPreview({ filename, extension, value, language, fileUuid }),
-        [filename, extension, value, language, fileUuid]
+        () => (offerPreview ? pickEditorPreview({ filename, extension, value, language, fileUuid }) : null),
+        [offerPreview, filename, extension, value, language, fileUuid]
     );
     const hasPreview = preview !== null;
     const useCollaborativeEditor = Boolean(fileUuid && !readOnly);

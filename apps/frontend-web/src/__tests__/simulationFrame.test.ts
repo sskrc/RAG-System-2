@@ -85,6 +85,36 @@ describe('the simulation frame', () => {
         expect(page).toContain("type: 'simulation:error'");
     });
 
+    it('tells up the page\'s errors and not those of the browser\'s extensions (design-extension-errors-2026-12-15.md)', () => {
+        const part = page.match(/\/\/ <where-errors-come-from>[\s\S]*?\/\/ <\/where-errors-come-from>/)?.[0];
+        expect(part).toBeDefined();
+        const { beganInExtension } = new Function(`${part}\nreturn { beganInExtension };`)() as {
+            beganInExtension: (stack: unknown, skip?: number) => boolean;
+        };
+        // What MetaMask's script left in a design run in Chrome (the dev conversation of 2026-12-10).
+        const metamask = 'i: Failed to connect to MetaMask\n    at Object.connect (chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/scripts/inpage.js:9:5361)';
+        expect(beganInExtension(metamask)).toBe(true);
+        expect(beganInExtension('connect@moz-extension://0a1b2c3d/inpage.js:9:5361\n')).toBe(true);
+        expect(beganInExtension('connect@webkit-masked-url://hidden/:9:5361')).toBe(true);
+        expect(beganInExtension('    at chrome-extension://bfnaelmomeimhlpmgjnjophhpkkoljpa/content.js:1:20')).toBe(true);
+        // The page's own: written by document.write (<anonymous>), or a CDN's library.
+        expect(beganInExtension('RangeError: Maximum call stack size exceeded\n    at minimax (<anonymous>:47:17)\n    at minimax (<anonymous>:53:12)')).toBe(false);
+        expect(beganInExtension('TypeError: x\n    at f (https://cdn.jsdelivr.net/npm/three/build/three.module.js:1:2)')).toBe(false);
+        // Begun in the page, through an extension that wraps what the page called: still the page's.
+        expect(beganInExtension('Error: y\n    at g (<anonymous>:3:4)\n    at chrome-extension://abc/inpage.js:1:2')).toBe(false);
+        // No stack says nothing of where it began: the page's.
+        expect(beganInExtension(undefined)).toBe(false);
+        expect(beganInExtension('plain words')).toBe(false);
+        // console.error: the first frame is the frame's own wrapper, and the caller is the next.
+        const viaConsole = 'Error\n    at console.error (http://localhost/simulation-frame.html:107:30)\n    at chrome-extension://abc/inpage.js:1:2';
+        expect(beganInExtension(viaConsole, 1)).toBe(true);
+        expect(beganInExtension('Error\n    at console.error (http://localhost/simulation-frame.html:107:30)\n    at draw (<anonymous>:12:5)', 1)).toBe(false);
+        // Each of the three ways an error is told up asks.
+        expect(page).toContain('if (isExtensions(event.filename) || (event.error && beganInExtension(event.error.stack))) return;');
+        expect(page).toContain('if (event.reason && beganInExtension(event.reason.stack)) return;');
+        expect(page).toContain('if (!beganInExtension(new Error().stack, 1)) {');
+    });
+
     it('is framed by the host page, in a sandbox that leaves out allow-same-origin', () => {
         expect(hostScript).toContain("frame.setAttribute('sandbox', 'allow-scripts')");
         // Beside this page, whatever directory it is served in.

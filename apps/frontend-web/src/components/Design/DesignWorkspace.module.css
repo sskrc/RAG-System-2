@@ -75,10 +75,13 @@
   height: 100%;
 }
 
+/* The explorer's text editor (Monaco), which fills a box of a definite size and scrolls itself. */
 .code {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 
