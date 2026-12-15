@@ -26,10 +26,13 @@
 
 - 財布の拡張機能 (MetaMask・Phantom ほか) は、ページの世界 (main world) にスクリプトを差し込む。差し込む先は
   すべてのフレームで、デザインを動かす `simulation-frame.html` (サンドボックス・opaque origin) も入る。
-  接続先の拡張の部分と話せないので、MetaMask の `inpage.js` は「Failed to connect」の Promise を拒んだまま放っておく。
+  (推定・見たのはスタックだけ) 接続先の拡張の部分と話せないので、MetaMask の `inpage.js` は「Failed to connect」の
+  Promise を拒んだまま放っておく。
 - 枠のスクリプト (`simulation-frame.html` の `reportErrors`) は、`error`・`unhandledrejection`・`console.error`
   の 3 つを全部「ページのエラー」として親へ送っていた。どこから出たかを見ていなかった。
-- 枠の CSP は拡張機能のスクリプトを止めない (拡張機能の差し込みはページの CSP の外)。止める手段はページの側に無い。
+- (推定・確かめていない) 枠の CSP は拡張機能のスクリプトを止めない (拡張機能の差し込みはページの CSP の外)。
+  止める手段はページの側に無い。実際、`script-src` に `chrome-extension:` の無い枠の中で `inpage.js` が動いていた。
+- Phantom のエラーの実物は dev に残っていない。見分け方は MetaMask の 1 例で確かめた。
 
 ## 出どころの見分け方
 
