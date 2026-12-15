@@ -15,10 +15,10 @@ impl VirtualFS {
         name: &std::ffi::OsStr,
         reply: ReplyEntry,
     ) {
-        let name_str = match name.to_str() {
-            Some(s) => s,
-            None => {
-                reply.error(libc::EILSEQ);
+        let name_str = match crate::vfs::def::name_of(name) {
+            Ok(name) => name,
+            Err(errno) => {
+                reply.error(errno);
                 return;
             }
         };
@@ -30,21 +30,15 @@ impl VirtualFS {
                 return;
             }
 
-            // Parent directory Execute (Search) permission check
-            if !self.check_acl(
-                &parent_inode,
-                req.uid(),
-                crate::common::inode::Permission::Execute,
-            ) {
-                // Ghost Traversal: If parent is visible (due to children), allow lookup to proceed
-                if !self.is_visible(&parent_inode, req.uid(), req.gid()) {
-                    reply.error(ENOENT);
-                    return;
-                }
+            // Search on the parent: granted, or a folder seen through what
+            // is below it (ghost traversal); its owner by the x bit.
+            if let Err(errno) = self.searches(req, &parent_inode) {
+                reply.error(errno);
+                return;
             }
 
             if name_str == "." {
-                let attr = Self::file_attr(parent, &parent_inode);
+                let attr = self.file_attr(req, parent, &parent_inode);
                 reply.entry(&ttl_for(&parent_inode), &attr, 0);
                 return;
             }
@@ -53,7 +47,7 @@ impl VirtualFS {
                 if let Ok(Some(parent_of_parent_inode)) =
                     self.metadata.get_inode(parent_inode.parent_id)
                 {
-                    let attr = Self::file_attr(parent_inode.parent_id, &parent_of_parent_inode);
+                    let attr = self.file_attr(req, parent_inode.parent_id, &parent_of_parent_inode);
                     reply.entry(&ttl_for(&parent_of_parent_inode), &attr, 0);
                     return;
                 } else {
@@ -75,7 +69,7 @@ impl VirtualFS {
                 if let Ok(Some(child_inode)) = self.metadata.get_inode(child_ino) {
                     // Visibility Check
                     if self.is_visible(&child_inode, req.uid(), req.gid()) {
-                        let attr = Self::file_attr_with_pending(child_ino, &child_inode, pending);
+                        let attr = self.file_attr_with_pending(req, child_ino, &child_inode, pending);
                         reply.entry(&ttl_for(&child_inode), &attr, 0);
                         return;
                     }
@@ -91,7 +85,7 @@ impl VirtualFS {
         let pending = self.pending_size(ino);
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             if req.may_stat_mount_root(ino) || self.is_visible(&inode, req.uid(), req.gid()) {
-                let attr = Self::file_attr_with_pending(ino, &inode, pending);
+                let attr = self.file_attr_with_pending(req, ino, &inode, pending);
                 reply.attr(&ttl_for(&inode), &attr);
             } else {
                 reply.error(ENOENT);
@@ -104,48 +98,17 @@ impl VirtualFS {
     pub fn access(&self, req: &Caller, ino: u64, mask: i32, reply: fuser::ReplyEmpty) {
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             // The mount's root folder is open to look at and search for a
-            // root request from another process (smbd's connect); never to
-            // write (`Caller::may_stat_mount_root`).
-            if req.may_stat_mount_root(ino) {
-                if (mask as u32) & 2 == 0 {
-                    reply.ok();
-                } else {
-                    reply.error(EACCES);
-                }
-                return;
-            }
-            // First check visibility
-            if !self.is_visible(&inode, req.uid(), req.gid()) {
+            // root request from another process (smbd's connect)
+            // (`Caller::may_stat_mount_root`); anything else it does not see.
+            if !req.may_stat_mount_root(ino) && !self.is_visible(&inode, req.uid(), req.gid()) {
                 reply.error(ENOENT);
                 return;
             }
-
-            // mask: R_OK=4, W_OK=2, X_OK=1
-            // mask: R_OK=4, W_OK=2, X_OK=1
-            // Convert mask to Permission
-            let mu = mask as u32;
-            let read_req = (mu & 4) != 0;
-            let write_req = (mu & 2) != 0;
-            let exec_req = (mu & 1) != 0;
-
-            let mut allowed = true;
-            if read_req
-                && !self.check_acl(&inode, req.uid(), crate::common::inode::Permission::Read)
-            {
-                allowed = false;
-            }
-            if write_req
-                && !self.check_acl(&inode, req.uid(), crate::common::inode::Permission::Write)
-            {
-                allowed = false;
-            }
-            if exec_req
-                && !self.check_acl(&inode, req.uid(), crate::common::inode::Permission::Execute)
-            {
-                allowed = false;
-            }
-
-            if allowed {
+            // R_OK 4, W_OK 2, X_OK 1, as `rights` has them: the same answer
+            // as the mode `ls -l` shows the caller, and as `cd` (X on a
+            // folder) and `lookup` take (F4).
+            let wanted = (mask as u32) & 0o7;
+            if self.rights(req, &inode) & wanted == wanted {
                 reply.ok();
             } else {
                 reply.error(EACCES);
@@ -185,6 +148,7 @@ impl VirtualFS {
             TimeOrNow::SpecificTime(time) => time,
             TimeOrNow::Now => now,
         };
+        let times_now = matches!((&atime, &mtime), (Some(TimeOrNow::Now), Some(TimeOrNow::Now)));
         let change = AttrChange {
             mode,
             owner_uid: uid,
@@ -195,10 +159,11 @@ impl VirtualFS {
             ctime,
             crtime,
             flags: flags.is_some(),
+            times_now,
         };
         let writing = size.is_some() && self.mark_writing_handles(ino);
         match self.files.set_attributes(&Self::ctx(req), ino, &change, !writing) {
-            Ok(inode) => reply.attr(&ttl_for(&inode), &Self::file_attr(ino, &inode)),
+            Ok(inode) => reply.attr(&ttl_for(&inode), &self.file_attr(req, ino, &inode)),
             Err(error) => reply.error(error.errno()),
         }
     }

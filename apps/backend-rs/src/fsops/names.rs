@@ -268,6 +268,7 @@ impl FileOps {
             }
         };
         self.after_authorized("target");
+        let replaced_file = replaced.clone();
         let old_path = join(self.path_of(parent)?.as_deref(), name);
         self.sources().rename(&old_parent, name, &destination, new_name, &source, replaced.is_some())?;
         let outcome = self
@@ -293,7 +294,38 @@ impl FileOps {
         }
         self.renamed(ino, (parent, name), (new_parent, new_name));
         self.audit(ctx, Op::Rename, ino, &new_path, Some(format!("from {old_path}")));
+        if let Some(target) = replaced_file {
+            self.keep_sharing(ctx, &source, &target, &new_path);
+        }
         Ok(())
+    }
+
+    /// A file of the actor's own took the name of a file with an ACL: what
+    /// that ACL granted goes on to the new file. `sed -i`, rsync and most
+    /// editors save by writing a new file and renaming it over the old one,
+    /// and a file shared on its own stopped being shared, and the folders to
+    /// it stopped being seen, at every save (fuse-terminal-audit-2026-12-15.md
+    /// F5). The actor owns the new file and could share it so itself.
+    /// Added to what the new file has, never taken from it.
+    fn keep_sharing(&self, ctx: &OpCtx, source: &Inode, target: &Inode, path: &str) {
+        let authority = ctx.actor.authority();
+        if source.owner_uid != authority || source.kind != FileKind::File || target.kind != FileKind::File {
+            return;
+        }
+        let Some(acl) = merged_acl(&source.acl, &target.acl) else {
+            return;
+        };
+        let entries = acl.entries.len();
+        let update = crate::common::metadata::InodeUpdate { acl: Some(acl), ctime: Some(SystemTime::now()), ..Default::default() };
+        match self.metadata().update_inode(source.id, &update) {
+            Ok(true) => {
+                let parent = self.metadata().get_inode(source.id).ok().flatten().map_or(source.parent_id, |now| now.parent_id);
+                self.announce(crate::common::event::FsEvent::AclUpdated { ino: source.id, parent_ino: parent });
+                self.audit(ctx, Op::Acl, source.id, path, Some(format!("entries={entries} kept from the replaced file")));
+            }
+            Ok(false) => {}
+            Err(error) => tracing::warn!(ino = source.id, %error, "the replaced file's sharing could not be kept"),
+        }
     }
 
     /// Tests only: run between an operation's authorization of a name and
@@ -308,6 +340,28 @@ impl FileOps {
             }
         }
     }
+}
+
+/// `ours` with what `replaced` grants added, or `None` when it adds nothing.
+fn merged_acl(ours: &crate::common::inode::Acl, replaced: &crate::common::inode::Acl) -> Option<crate::common::inode::Acl> {
+    let mut merged = ours.clone();
+    let mut added = false;
+    for (principal, granted) in &replaced.entries {
+        if granted.is_empty() {
+            continue;
+        }
+        let held = merged.entries.entry(principal.clone()).or_default();
+        for permission in granted {
+            if !held.contains(permission) {
+                held.push(permission.clone());
+                added = true;
+            }
+        }
+    }
+    added |= (replaced.inherit && !ours.inherit) || (replaced.inherit_owner && !ours.inherit_owner);
+    merged.inherit |= replaced.inherit;
+    merged.inherit_owner |= replaced.inherit_owner;
+    added.then_some(merged)
 }
 
 #[cfg(test)]

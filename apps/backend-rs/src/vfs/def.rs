@@ -67,8 +67,15 @@ impl Caller {
     /// and the host's own root can open the mount. They are judged as an
     /// ordinary account ([`FOREIGN_ROOT_UID`]) and take the same refusals
     /// (security-leftovers-remaining-2026-10-31.md 45a).
-    pub fn of_request(uid: u32, gid: u32, pid: u32, own_pid: u32) -> Self {
-        if uid == 0 && pid != own_pid {
+    ///
+    /// The kernel sends the id of the calling thread, not of its process: a
+    /// request from any thread but the main one did not match
+    /// `std::process::id()`, and the backend's own reads of the mount (the
+    /// FUSE benchmark) were judged as another process's root
+    /// (fuse-terminal-audit-2026-12-15.md F7). `is_own_thread` says whether
+    /// `pid` is one of this process's threads; it is asked only for uid 0.
+    pub fn of_request(uid: u32, gid: u32, pid: u32, is_own_thread: impl FnOnce(u32) -> bool) -> Self {
+        if uid == 0 && !is_own_thread(pid) {
             return Self::new(FOREIGN_ROOT_UID, gid);
         }
         Self::new(uid, gid)
@@ -97,9 +104,32 @@ impl Caller {
 
 impl From<&fuser::Request<'_>> for Caller {
     fn from(req: &fuser::Request<'_>) -> Self {
-        Self::of_request(req.uid(), req.gid(), req.pid(), std::process::id())
+        Self::of_request(req.uid(), req.gid(), req.pid(), is_own_thread)
     }
 }
+
+/// Whether `tid` (a thread id, as the kernel sends it in a request) is one of
+/// this process's threads: its own entry under `/proc/self/task`. 0 (a
+/// request the kernel sends on no process's behalf) is none.
+pub fn is_own_thread(tid: u32) -> bool {
+    tid != 0 && (tid == std::process::id() || std::path::Path::new(&format!("/proc/self/task/{tid}")).exists())
+}
+
+/// A name from a request, as the store keeps names: UTF-8 (`EILSEQ`
+/// otherwise), and no longer than a name may be (`ENAMETOOLONG`, which tools
+/// tell from other refusals; the store's own check answers EINVAL, F10).
+pub fn name_of(name: &std::ffi::OsStr) -> Result<&str, libc::c_int> {
+    if name.len() > crate::common::names::MAX_COMPONENT_BYTES {
+        return Err(libc::ENAMETOOLONG);
+    }
+    name.to_str().ok_or(libc::EILSEQ)
+}
+
+/// The block size the mount reports (`st_blksize`): what stdio, Python and
+/// `cp` size their reads and writes by. A write request carries up to 1 MiB
+/// (FUSE 7.28's max pages); 512 made stdio write 512 bytes a request, each
+/// one a trip through the request threads (fuse-terminal-audit-2026-12-15.md F1).
+pub const REPORTED_BLOCK_SIZE: u32 = 128 * 1024;
 
 /// An open file's backend handle. Reads and writes lock it, not the
 /// `open_files` table: requests run on several threads, and a read or write
@@ -116,6 +146,8 @@ pub struct OpenedFile {
     /// truncation of the open, a size change while it was open): its close
     /// announces the change.
     pub wrote: bool,
+    /// Its writes marked the file as being written (`note_first_write`).
+    pub marked: bool,
     /// Size reached by writes that have not been persisted to the inode row
     /// yet (see `WRITE_METADATA_FLUSH_INTERVAL`).
     pub pending_size: Option<u64>,
@@ -133,13 +165,16 @@ impl OpenedFile {
             wrote: false,
             pending_size: None,
             last_meta_flush: Instant::now(),
+            marked: false,
             audited: false,
         }
     }
 }
 
 pub struct OpenedDir {
-    pub entries: Vec<DirEntrySnapshot>,
+    /// The folder's parent, for `..`.
+    pub parent: u64,
+    pub entries: Arc<Vec<DirEntrySnapshot>>,
 }
 
 pub struct VirtualFS {
@@ -155,6 +190,10 @@ pub struct VirtualFS {
     /// (here, at release, and by the idle-size thread), so an older size is
     /// never written after a newer one (PA-129).
     pub(super) size_writes: Arc<Mutex<()>>,
+    /// Held around a change of a file's being-written mark and the look at
+    /// the handles that decides it (`note_first_write`, `release`), so a
+    /// handle's mark is never taken away after it was made.
+    pub(super) writing_marks: Mutex<()>,
     pub open_dirs: Mutex<HashMap<u64, OpenedDir>>,   // Key: fh
     next_fh: AtomicU64,
     // Shared with the API server, which populates it from OIDC session claims.
@@ -173,6 +212,7 @@ impl VirtualFS {
         let sources = files.sources().clone();
         let metadata = sources.tree().clone();
 
+        Self::settle_interrupted_writes(&files);
         let open_files = Arc::new(Mutex::new(HashMap::new()));
         let size_writes = Arc::new(Mutex::new(()));
         {
@@ -199,6 +239,7 @@ impl VirtualFS {
             files,
             open_files,
             size_writes,
+            writing_marks: Mutex::new(()),
             open_dirs: Mutex::new(HashMap::new()),
             next_fh: AtomicU64::new(1),
             admins,
@@ -297,6 +338,68 @@ impl VirtualFS {
             }
         }
         Ok(Some(size))
+    }
+
+    /// A handle's first write to `ino`: the file is marked as being written
+    /// until its last writing handle closes ([`TreeStore::mark_writing`]).
+    pub(super) fn note_first_write(&self, ino: u64) {
+        let _marks = self.writing_marks.lock();
+        if let Err(error) = self.metadata.mark_writing(ino) {
+            tracing::warn!(ino, %error, "could not mark the file as being written");
+        }
+    }
+
+    /// A handle on `ino` that wrote closed, its size on the row: the mark goes
+    /// once no other handle has written the file.
+    pub(super) fn note_writes_done(&self, ino: u64) {
+        let _marks = self.writing_marks.lock();
+        if self.open_files.lock().values().any(|opened| opened.ino == ino && opened.marked) {
+            return;
+        }
+        if let Err(error) = self.metadata.unmark_writing(ino) {
+            tracing::warn!(ino, %error, "could not take the file's being-written mark away");
+        }
+    }
+
+    /// At the start, before the mount: the files the last run was writing
+    /// when it stopped ([`TreeStore::mark_writing`]) get the size their
+    /// content has. The row had the size of up to a second before, and the
+    /// kernel believes the row, so the end of the file could not be read
+    /// (fuse-terminal-audit-2026-12-15.md F12). Only the native store's: a
+    /// mount's source is compared when its folder is listed.
+    fn settle_interrupted_writes(files: &crate::fsops::FileOps) {
+        let metadata = files.sources().tree();
+        let marked = match metadata.marked_writing() {
+            Ok(marked) => marked,
+            Err(error) => {
+                tracing::warn!(%error, "the files being written when the backend stopped could not be read");
+                return;
+            }
+        };
+        for ino in marked {
+            if let Ok(Some(inode)) = metadata.get_inode(ino) {
+                let on_disk = (inode.kind == FileKind::File && inode.mount_id == crate::common::inode::NATIVE_MOUNT)
+                    .then(|| files.read(&inode).ok())
+                    .flatten()
+                    .and_then(|content| std::fs::metadata(content.path()).ok())
+                    .map(|meta| meta.len());
+                if let Some(size) = on_disk.filter(|size| *size != inode.size) {
+                    tracing::warn!(ino, row = inode.size, content = size, "a write was cut off when the backend stopped; the size is the content's");
+                    let writer = metadata.get_content_writer(ino).ok().flatten().unwrap_or(inode.owner_uid);
+                    let ctx = crate::fsops::OpCtx::new(
+                        crate::fsops::Actor::Local { uid: writer, gid: writer },
+                        crate::fsops::Source::Mount,
+                    );
+                    match files.content_size(ino, Some(size)) {
+                        Ok(()) => files.finished_writing(&ctx, ino),
+                        Err(error) => tracing::warn!(ino, %error, "the size of a cut-off write could not be set"),
+                    }
+                }
+            }
+            if let Err(error) = metadata.unmark_writing(ino) {
+                tracing::warn!(ino, %error, "could not take the file's being-written mark away");
+            }
+        }
     }
 
     /// Persist pending write sizes of every handle open on `ino`, so that a
@@ -401,8 +504,8 @@ impl VirtualFS {
     }
 
     /// `file_attr` with `pending` (from `pending_size`, read before `inode`).
-    pub fn file_attr_with_pending(ino: u64, inode: &Inode, pending: Option<u64>) -> FileAttr {
-        let mut attr = Self::file_attr(ino, inode);
+    pub fn file_attr_with_pending(&self, req: &Caller, ino: u64, inode: &Inode, pending: Option<u64>) -> FileAttr {
+        let mut attr = self.file_attr(req, ino, inode);
         if let Some(size) = pending.filter(|size| *size > attr.size) {
             attr.size = size;
             attr.blocks = size.div_ceil(512);
@@ -410,27 +513,47 @@ impl VirtualFS {
         attr
     }
 
-    pub fn file_attr(ino: u64, inode: &Inode) -> FileAttr {
+    /// `inode`'s attributes as `req` is told them. The mode is the one stored
+    /// for the owner; anyone else sees the owner's bits and, as group and
+    /// other, what it may do itself ([`Self::rights`]): `ls -l`, `test -w`
+    /// and smbd (which judges a share's users by the mode it reads as them)
+    /// say what the checks here do. Nothing caches it across users: the
+    /// attribute TTL is 0 unless one user has the mount (`kernel::ttl_for`).
+    ///
+    /// The kernel of a mount without `default_permissions` reads the mode for
+    /// one thing: it runs a file only if some x bit is set. Who may run it is
+    /// decided by `open` (the exec open asks for Execute). It used to be 0777
+    /// for everyone, which hid `chmod` and let anyone who read a script run it
+    /// (fuse-terminal-audit-2026-12-15.md F3).
+    pub fn file_attr(&self, req: &Caller, ino: u64, inode: &Inode) -> FileAttr {
+        let perm = if req.uid() == inode.owner_uid {
+            inode.mode & 0o7777
+        } else {
+            let mine = self.rights(req, inode);
+            (inode.mode & 0o7700) | (mine << 3) | mine
+        };
+        // A symbolic link's size is the length of the path it holds (`ls -l`,
+        // and `readlink` sizes its buffer by it); the store keeps 0 (F10).
+        let size = match &inode.symlink_target {
+            Some(target) if inode.kind == FileKind::Symlink => target.len() as u64,
+            _ => inode.size,
+        };
         FileAttr {
             ino,
-            size: inode.size,
-            blocks: inode.size.div_ceil(512),
+            size,
+            blocks: size.div_ceil(512),
             atime: inode.atime,
             mtime: inode.mtime,
             ctime: inode.ctime,
             crtime: inode.crtime,
             kind: crate::vfs::kernel::file_kind_to_file_type(inode.kind.clone()),
-            // VFS Cheeky Hack:
-            // Report full logical permissions (0o777) to the kernel so VFS doesn't block requests.
-            // We enforce actual permissions in the FUSE callbacks (open, write, etc.) via check_acl.
-            // Preserve special bits (Sticky, SUID, SGID) which are in the upper bits (0o7000).
-            perm: (inode.mode & 0o7000) as u16 | 0o777,
+            perm: perm as u16,
             nlink: inode.nlink,
             uid: inode.owner_uid,
             gid: inode.owner_gid,
             rdev: 0,
             flags: 0,
-            blksize: 512,
+            blksize: REPORTED_BLOCK_SIZE,
         }
     }
 
@@ -498,8 +621,8 @@ impl VirtualFS {
 
     /// Whether `uid` sees `inode`: directly, or, for a folder, because it
     /// sees something below it ([`crate::fsops::Policy::may_see`]). The mount
-    /// is `allow_other` with every mode reported as 0777, so the kernel lets
-    /// any local account in and these checks are all there is; an ACL's `*`
+    /// is `allow_other` without `default_permissions`, so the kernel lets any
+    /// local account in and these checks are all there is; an ACL's `*`
     /// speaks for the app's users only (`common::acl`, SR-61).
     pub fn is_visible(&self, inode: &Inode, uid: u32, _gid: u32) -> bool {
         self.files.policy().may_see(inode, uid)
@@ -546,6 +669,52 @@ impl VirtualFS {
             return Err(libc::EPERM);
         }
         Ok(())
+    }
+
+    /// What `req` may do with `inode`, which it sees, as the bits of
+    /// `access(2)`: 4 read (list a folder), 2 write, 1 run a file / search a
+    /// folder. The one reading of the rules that `access`, `lookup`,
+    /// `opendir`, `open` and the reported mode ([`Self::file_attr`]) share.
+    ///
+    /// A file grants what its owner's mode bits or the ACL grant
+    /// ([`crate::fsops::Policy::grants`]). A folder is listed and searched by
+    /// whoever sees it, also through what is below it (ghost traversal), and
+    /// by its owner as the owner's mode bits say: the owner always sees it,
+    /// and `chmod u-x` kept `cd` out but let `ls` and paths through
+    /// (fuse-terminal-audit-2026-12-15.md F4). The mount's root is looked at
+    /// and searched by a root request from another process
+    /// ([`Caller::may_stat_mount_root`]).
+    pub fn rights(&self, req: &Caller, inode: &Inode) -> u32 {
+        use crate::common::inode::Permission;
+        if req.may_stat_mount_root(inode.id) {
+            return 0o5;
+        }
+        let uid = req.uid();
+        let bit = |permission: Permission, value: u32| if self.check_acl(inode, uid, permission) { value } else { 0 };
+        let write = bit(Permission::Write, 0o2);
+        if inode.kind == FileKind::Directory && uid != inode.owner_uid {
+            return 0o5 | write;
+        }
+        bit(Permission::Read, 0o4) | write | bit(Permission::Execute, 0o1)
+    }
+
+    /// Whether `req` may look names up in `dir` (`lookup`), [`Self::rights`]'
+    /// search: `Err(ENOENT)` for a folder it does not see, `Err(EACCES)` for
+    /// its owner without the x bit. Search granted without Read (an ACL's
+    /// Execute alone) lets names through too, as POSIX's `--x` does.
+    pub fn searches(&self, req: &Caller, dir: &Inode) -> Result<(), libc::c_int> {
+        use crate::common::inode::Permission;
+        if req.may_stat_mount_root(dir.id) || self.check_acl(dir, req.uid(), Permission::Execute) {
+            return Ok(());
+        }
+        if req.uid() == dir.owner_uid {
+            return Err(libc::EACCES);
+        }
+        if self.is_visible(dir, req.uid(), req.gid()) {
+            Ok(())
+        } else {
+            Err(libc::ENOENT)
+        }
     }
 
     /// [`crate::fsops::Policy::grants`].
@@ -1628,12 +1797,18 @@ mod tests {
         put(&vfs.metadata, 21, "private", 20, FileKind::File, OWNER, 0o600);
         let file = vfs.metadata.get_inode(21).unwrap().unwrap();
 
-        let own = Caller::of_request(0, 0, OWN_PID, OWN_PID);
+        let own_thread = |pid| pid == OWN_PID || pid == OWN_PID + 7;
+        let own = Caller::of_request(0, 0, OWN_PID, own_thread);
         assert_eq!(own.uid(), 0, "the backend's own request stays root");
         assert!(vfs.check_acl(&file, own.uid(), Permission::Write));
         assert!(vfs.is_visible(&file, own.uid(), own.gid()));
 
-        let other = Caller::of_request(0, 0, OWN_PID + 1, OWN_PID);
+        // A thread of the backend's other than the main one: the kernel sends
+        // the thread's id (F7).
+        let thread = Caller::of_request(0, 0, OWN_PID + 7, own_thread);
+        assert_eq!(thread.uid(), 0, "another thread of the backend's is the backend");
+
+        let other = Caller::of_request(0, 0, OWN_PID + 1, own_thread);
         assert_eq!(other.uid(), FOREIGN_ROOT_UID);
         assert!(!vfs.is_admin_uid(other.uid()));
         assert!(!vfs.check_acl(&file, other.uid(), Permission::Write));
@@ -1642,7 +1817,7 @@ mod tests {
         assert!(!vfs.can_change_acl(&file, other.uid()));
         assert_eq!(vfs.authorize_link(other.uid(), other.gid(), &file), Err(libc::ENOENT));
 
-        let user = Caller::of_request(OWNER, OWNER, OWN_PID + 1, OWN_PID);
+        let user = Caller::of_request(OWNER, OWNER, OWN_PID + 1, |_| unreachable!("asked only for uid 0"));
         assert_eq!(user.uid(), OWNER, "only uid 0 is changed");
 
         // smbd, as root, looks at the share's root folder before it becomes
@@ -1650,5 +1825,195 @@ mod tests {
         assert!(other.may_stat_mount_root(ROOT_INODE));
         assert!(!other.may_stat_mount_root(21));
         assert!(!own.may_stat_mount_root(ROOT_INODE) && !user.may_stat_mount_root(ROOT_INODE));
+    }
+
+    /// What `ls -l` shows: the stored mode to the owner, and to anyone else
+    /// the owner's bits with what it may do itself as group and other, the
+    /// same answer `access` gives (fuse-terminal-audit-2026-12-15.md F3).
+    #[test]
+    fn the_mode_shown_is_the_stored_one_to_the_owner_and_the_callers_own_to_others() {
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        put(&vfs.metadata, 22, "private.txt", 20, FileKind::File, OWNER, 0o600);
+        let page = vfs.metadata.get_inode(21).unwrap().unwrap();
+        let folder = vfs.metadata.get_inode(20).unwrap().unwrap();
+        let owner = Caller::new(OWNER, OWNER);
+        let stranger = Caller::new(STRANGER, STRANGER);
+
+        assert_eq!(vfs.file_attr(&owner, 21, &page).perm, 0o644);
+        assert_eq!(vfs.file_attr(&stranger, 21, &page).perm, 0o666, "rw- from its ACL, as group and other");
+        assert_eq!(vfs.rights(&stranger, &page), 0o6);
+        assert_eq!(vfs.file_attr(&owner, 20, &folder).perm, 0o755, "the folder's owner is 1001");
+        assert_eq!(vfs.file_attr(&stranger, 20, &folder).perm, 0o755, "a folder it sees is listed and searched");
+        let private = vfs.metadata.get_inode(22).unwrap().unwrap();
+        assert_eq!(vfs.file_attr(&owner, 22, &private).perm, 0o600, "chmod 600 is seen");
+        assert_eq!(vfs.file_attr(&owner, 22, &private).blksize, REPORTED_BLOCK_SIZE);
+    }
+
+    /// A folder's owner follows its own x and r bits on every way in: `cd`
+    /// (access X), a path through it (lookup) and `ls` agree (F4).
+    #[test]
+    fn a_folders_owner_without_the_x_bit_is_kept_out_of_every_way_in() {
+        let (vfs, _root) = create_test_vfs();
+        put(&vfs.metadata, 20, "closed", ROOT_INODE, FileKind::Directory, OWNER, 0o600);
+        let closed = vfs.metadata.get_inode(20).unwrap().unwrap();
+        let owner = Caller::new(OWNER, OWNER);
+        assert_eq!(vfs.searches(&owner, &closed), Err(libc::EACCES));
+        assert_eq!(vfs.rights(&owner, &closed), 0o6);
+        assert_eq!(vfs.searches(&Caller::new(STRANGER, STRANGER), &closed), Err(libc::ENOENT), "nothing in it is the stranger's");
+    }
+
+    /// Someone who sees a folder only through a file below it may `cd` into
+    /// it as well as list it and go through it (F4).
+    #[test]
+    fn a_folder_seen_through_what_is_below_it_is_searched() {
+        let (vfs, _root) = create_test_vfs();
+        put(&vfs.metadata, 20, "outer", ROOT_INODE, FileKind::Directory, OWNER, 0o700);
+        put(&vfs.metadata, 21, "shared.txt", 20, FileKind::File, OWNER, 0o600);
+        let mut shared = (*vfs.metadata.get_inode(21).unwrap().unwrap()).clone();
+        shared.acl.entries.insert(STRANGER.to_string(), vec![Permission::Read]);
+        vfs.metadata.save_inode(Arc::new(shared)).unwrap();
+        let outer = vfs.metadata.get_inode(20).unwrap().unwrap();
+        let stranger = Caller::new(STRANGER, STRANGER);
+        assert!(vfs.is_visible(&outer, STRANGER, STRANGER));
+        assert_eq!(vfs.searches(&stranger, &outer), Ok(()));
+        assert_eq!(vfs.rights(&stranger, &outer) & 0o5, 0o5);
+    }
+
+    /// The kernel runs a file once any x bit is set; the open it runs the
+    /// file through asks for Execute (F3).
+    #[test]
+    fn running_a_file_needs_execute_not_just_read() {
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        const EXEC: i32 = 0o40;
+        let stranger = Caller::new(STRANGER, STRANGER);
+        let owner = Caller::new(OWNER, OWNER);
+        assert_eq!(vfs.open_inner(&stranger, 21, libc::O_RDONLY | EXEC), Err(libc::EACCES), "Read and Write, no Execute");
+        assert!(vfs.open_inner(&stranger, 21, libc::O_RDONLY).is_ok(), "reading it is still allowed");
+        assert_eq!(vfs.open_inner(&owner, 21, libc::O_RDONLY | EXEC), Err(libc::EACCES), "644: the owner has no x bit");
+
+        put(&vfs.metadata, 22, "run.sh", 20, FileKind::File, OWNER, 0o755);
+        assert!(vfs.open_inner(&owner, 22, libc::O_RDONLY | EXEC).is_ok());
+    }
+
+    /// `touch` by someone who may write the file sets both times to now;
+    /// any other time stays the owner's (F6).
+    #[test]
+    fn whoever_may_write_a_file_touches_it_to_now() {
+        use crate::fsops::attributes::AttrChange;
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        put(&vfs.metadata, 22, "read-only.txt", 20, FileKind::File, OWNER, 0o644);
+        let mut read_only = (*vfs.metadata.get_inode(22).unwrap().unwrap()).clone();
+        read_only.acl.entries.insert(STRANGER.to_string(), vec![Permission::Read]);
+        vfs.metadata.save_inode(Arc::new(read_only)).unwrap();
+        let stranger = VirtualFS::ctx(&Caller::new(STRANGER, STRANGER));
+        let now = SystemTime::now();
+        let touch = AttrChange { atime: Some(now), mtime: Some(now), times_now: true, ..Default::default() };
+        assert!(vfs.files.set_attributes(&stranger, 21, &touch, true).is_ok());
+        assert!(matches!(
+            vfs.files.set_attributes(&stranger, 22, &touch, true),
+            Err(crate::common::fs_error::FsError::Denied(_))
+        ));
+        let dated = AttrChange { mtime: Some(SystemTime::UNIX_EPOCH), ..Default::default() };
+        assert!(matches!(
+            vfs.files.set_attributes(&stranger, 21, &dated, true),
+            Err(crate::common::fs_error::FsError::NotPermitted(_))
+        ));
+        let one_now = AttrChange { mtime: Some(now), times_now: false, ..Default::default() };
+        assert!(vfs.files.set_attributes(&stranger, 21, &one_now, true).is_err(), "now for one of them is the owner's");
+    }
+
+    /// Saving by writing a new file and renaming it over the old one keeps
+    /// what the old one was shared with (F5).
+    #[test]
+    fn a_save_that_replaces_a_shared_file_keeps_it_shared() {
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        put(&vfs.metadata, 22, "page.html.tmp", 20, FileKind::File, OWNER, 0o644);
+        let owner = Caller::new(OWNER, OWNER);
+        vfs.rename_inner(&owner, 20, std::ffi::OsStr::new("page.html.tmp"), 20, std::ffi::OsStr::new("page.html"), 0)
+            .unwrap();
+        vfs.flush_removals();
+        assert_eq!(vfs.metadata.lookup(20, "page.html").unwrap(), Some(22));
+        let saved = vfs.metadata.get_inode(22).unwrap().unwrap();
+        assert_eq!(saved.acl.entries[&STRANGER.to_string()], vec![Permission::Read, Permission::Write]);
+        assert!(vfs.is_visible(&saved, STRANGER, STRANGER));
+    }
+
+    /// Someone else's file put over a shared one is not shared by it.
+    #[test]
+    fn a_file_of_someone_elses_moved_over_a_shared_one_is_not_shared_by_the_move() {
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        put(&vfs.metadata, 22, "theirs.html", 20, FileKind::File, STRANGER, 0o644);
+        let mut theirs = (*vfs.metadata.get_inode(22).unwrap().unwrap()).clone();
+        theirs.acl.entries.insert(OWNER.to_string(), vec![Permission::Read]);
+        vfs.metadata.save_inode(Arc::new(theirs)).unwrap();
+        let owner = Caller::new(OWNER, OWNER);
+        vfs.rename_inner(&owner, 20, std::ffi::OsStr::new("theirs.html"), 20, std::ffi::OsStr::new("page.html"), 0)
+            .unwrap();
+        let moved = vfs.metadata.get_inode(22).unwrap().unwrap();
+        assert!(!moved.acl.entries.contains_key(&STRANGER.to_string()), "the page's ACL did not come along");
+    }
+
+    #[test]
+    fn a_name_too_long_is_enametoolong() {
+        let long = "x".repeat(crate::common::names::MAX_COMPONENT_BYTES + 1);
+        assert_eq!(name_of(std::ffi::OsStr::new(&long)), Err(libc::ENAMETOOLONG));
+        let fits = "あ".repeat(85);
+        assert_eq!(name_of(std::ffi::OsStr::new(&fits)), Ok(fits.as_str()));
+        use std::os::unix::ffi::OsStrExt;
+        assert_eq!(name_of(std::ffi::OsStr::from_bytes(b"\xff")), Err(libc::EILSEQ));
+    }
+
+    /// The kernel names a request's thread, not its process (F7).
+    #[test]
+    fn every_thread_of_this_process_is_its_own() {
+        let main = unsafe { libc::gettid() } as u32;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let living = std::thread::spawn(move || {
+            tx.send(unsafe { libc::gettid() } as u32).unwrap();
+            done_rx.recv().ok();
+        });
+        let tid = rx.recv().unwrap();
+        assert!(is_own_thread(main));
+        assert!(is_own_thread(tid));
+        assert!(is_own_thread(std::process::id()));
+        assert!(!is_own_thread(0));
+        assert!(!is_own_thread(1), "init is another process");
+        done_tx.send(()).unwrap();
+        living.join().unwrap();
+    }
+
+    /// A write the backend stopped in the middle of: the row has the size of
+    /// up to a second before, and the next start sets the content's (F12).
+    /// One closed in order leaves no mark behind.
+    #[test]
+    fn a_write_cut_off_by_a_stop_gets_its_size_at_the_next_start() {
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        let owner = Caller::new(OWNER, OWNER);
+        let fh = vfs.open_inner(&owner, 21, libc::O_WRONLY).unwrap();
+        // `dd` and the shell's `>` truncate first: the kernel's setattr.
+        assert!(vfs.mark_writing_handles(21));
+        vfs.write_inner(&owner, 21, fh, 0, b"0123456789").unwrap();
+        assert_eq!(vfs.metadata.marked_writing().unwrap(), vec![21]);
+        // Within the second the row is behind; as if the stop came then:
+        vfs.metadata.update_inode(21, &crate::common::metadata::InodeUpdate { size: Some(0), ..Default::default() }).unwrap();
+
+        // The backend stops here; the next one starts on the same store.
+        let next = VirtualFS::new(vfs.files.clone(), vfs.admins.clone(), Arc::new(AuditLevelHandle::new(AuditLevel::Off)));
+        assert_eq!(next.metadata.get_inode(21).unwrap().unwrap().size, 10);
+        assert!(next.metadata.marked_writing().unwrap().is_empty());
+
+        let fh = next.open_inner(&owner, 21, libc::O_WRONLY).unwrap();
+        next.write_inner(&owner, 21, fh, 10, b"ab").unwrap();
+        assert_eq!(next.metadata.marked_writing().unwrap(), vec![21]);
+        next.release_inner(&owner, fh);
+        assert!(next.metadata.marked_writing().unwrap().is_empty());
+        assert_eq!(next.metadata.get_inode(21).unwrap().unwrap().size, 12);
     }
 }

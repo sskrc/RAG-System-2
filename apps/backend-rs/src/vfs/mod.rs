@@ -5,7 +5,6 @@ mod file;
 mod fuse;
 mod kernel;
 mod link;
-mod lock;
 mod statfs;
 mod xattr;
 

@@ -58,7 +58,10 @@ ai-harness = { path = "chat/harness" }
 llm-wire = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/llm-wire" }
 # What AI-Router answers and how it is asked (ai-router-2026-11-01.md C1).
 ai-router-client = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/router/client" }
-fuser = { version = "0.14", default-features = false }
+# FUSE 7.31, the highest fuser 0.14 speaks: big writes (1 MiB requests, not
+# 4 KiB), the attribute's block size, fallocate, rename's flags and
+# utimensat's "now" (fuse-terminal-audit-2026-12-15.md F1).
+fuser = { version = "0.14", default-features = false, features = ["abi-7-31"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

@@ -152,7 +152,9 @@ write_samba_conf() {
     # asking when it goes back to root. Both of these make it do that: after
     # a refusal it becomes root and retries the utimensat (dos filetimes) and
     # the write of user.DOSATTRIB (store dos attributes), judging by an NT ACL
-    # built from the 0777 the FUSE reports for every inode. The retry reaches
+    # built from the mode the FUSE reports (0777 then; since
+    # fuse-terminal-audit-2026-12-15.md, what the asking user may do, as group
+    # and other). The retry reaches
     # the FUSE as uid 0, which it lets through. With store dos attributes off,
     # map archive would move the owner's x bit instead (security-review-fixes-2026-10-12.md SE-29).
     dos filetimes = no

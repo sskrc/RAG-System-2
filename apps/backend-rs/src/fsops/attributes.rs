@@ -34,6 +34,10 @@ pub struct AttrChange {
     /// The file flags (chflags): there is no column for them, so setting
     /// them only moves ctime.
     pub flags: bool,
+    /// `atime` and `mtime` are both "now" (`utimensat` with no times, or
+    /// `UTIME_NOW` for both): what `touch` asks. POSIX lets whoever may write
+    /// the file do that, not only its owner (fuse-terminal-audit-2026-12-15.md F6).
+    pub times_now: bool,
 }
 
 /// What an ACL change sets: the ACL, and the owner when it changes.
@@ -103,7 +107,8 @@ impl FileOps {
     }
 
     /// Change `ino`'s attributes (the mount's `setattr`): its mode and times
-    /// by its owner or an admin ([`FsError::NotPermitted`] otherwise), its
+    /// by its owner or an admin ([`FsError::NotPermitted`] otherwise; both
+    /// times set to now also by whoever may write it), its
     /// owner and group as `Inode::can_change_owner` allows (PA-68), its size
     /// with Write on it. A size change is the content's: `announce_content`
     /// says whether to announce it now (a truncation by path) or leave it to
@@ -116,13 +121,16 @@ impl FileOps {
             return Err(FsError::NotFound);
         }
         let owns = self.policy().is_admin(authority) || inode.owner_uid == authority;
+        let sets_times = change.atime.is_some() || change.mtime.is_some();
         let touches_own = change.mode.is_some()
-            || change.atime.is_some()
-            || change.mtime.is_some()
+            || (sets_times && !change.times_now)
             || change.crtime.is_some()
             || change.flags;
         if touches_own && !owns {
             return Err(FsError::NotPermitted("Only the owner changes the mode and the times".to_string()));
+        }
+        if sets_times && change.times_now && !owns && !self.policy().grants(&inode, authority, Permission::Write) {
+            return Err(FsError::Denied("Write access denied".to_string()));
         }
         let is_admin = self.policy().is_admin(authority);
         if (change.owner_uid.is_some() || change.owner_gid.is_some())

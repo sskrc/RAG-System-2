@@ -3,7 +3,47 @@
 
 use super::*;
 
+/// The key prefix of [`TreeStore::mark_writing`]'s rows.
+const WRITING_MARK: &str = "fuse-writing:";
+
 impl TreeStore {
+    // --- Files the mount is writing ----------------------------------------
+
+    /// Note that the mount writes `ino` through a handle, and the size its
+    /// writes reached is on the row only once a second (PA-129). A mark left
+    /// at the next start is a write the backend stopped in the middle of
+    /// (fuse-terminal-audit-2026-12-15.md F12). Kept in `system_kv`, one row
+    /// a file.
+    pub fn mark_writing(&self, ino: u64) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "INSERT OR IGNORE INTO system_kv (key, value) VALUES (?1, '')",
+            params![format!("{WRITING_MARK}{ino}")],
+        )?;
+        Ok(())
+    }
+
+    /// The mount's writes to `ino` are all on the row ([`Self::mark_writing`]).
+    pub fn unmark_writing(&self, ino: u64) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute("DELETE FROM system_kv WHERE key = ?1", params![format!("{WRITING_MARK}{ino}")])?;
+        Ok(())
+    }
+
+    /// The files marked as being written ([`Self::mark_writing`]).
+    pub fn marked_writing(&self) -> Result<Vec<u64>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare("SELECT key FROM system_kv WHERE key LIKE ?1")?;
+        let keys = stmt.query_map(params![format!("{WRITING_MARK}%")], |row| row.get::<_, String>(0))?;
+        let mut inos = Vec::new();
+        for key in keys {
+            if let Some(ino) = key?.strip_prefix(WRITING_MARK).and_then(|ino| ino.parse().ok()) {
+                inos.push(ino);
+            }
+        }
+        Ok(inos)
+    }
+
     // --- Rich metadata ----------------------------------------------------
 
     pub fn get_content_writer(&self, ino: u64) -> Result<Option<u32>, BoxError> {

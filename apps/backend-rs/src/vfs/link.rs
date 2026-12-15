@@ -10,12 +10,19 @@ use std::ffi::OsStr;
 impl VirtualFS {
     /// A symbolic link made by FileOps (`symlink`).
     pub fn symlink(&self, req: &Caller, parent: u64, name: &OsStr, link: &std::path::Path, reply: ReplyEntry) {
-        let (Some(name), Some(target)) = (name.to_str(), link.to_str()) else {
+        let name = match crate::vfs::def::name_of(name) {
+            Ok(name) => name,
+            Err(errno) => {
+                reply.error(errno);
+                return;
+            }
+        };
+        let Some(target) = link.to_str() else {
             reply.error(libc::EILSEQ);
             return;
         };
         match self.files.make_node(&Self::ctx(req), parent, name, Node::Symlink(target.to_string()), None) {
-            Ok(inode) => reply.entry(&ttl_for(&inode), &Self::file_attr(inode.id, &inode), 0),
+            Ok(inode) => reply.entry(&ttl_for(&inode), &self.file_attr(req, inode.id, &inode), 0),
             Err(error) => reply.error(error.errno()),
         }
     }
@@ -40,12 +47,15 @@ impl VirtualFS {
 
     /// Another name for a file, given by FileOps (`link`).
     pub fn link(&self, req: &Caller, ino: u64, newparent: u64, newname: &OsStr, reply: ReplyEntry) {
-        let Some(newname) = newname.to_str() else {
-            reply.error(libc::EILSEQ);
-            return;
+        let newname = match crate::vfs::def::name_of(newname) {
+            Ok(name) => name,
+            Err(errno) => {
+                reply.error(errno);
+                return;
+            }
         };
         match self.files.link(&Self::ctx(req), ino, newparent, newname) {
-            Ok(inode) => reply.entry(&ttl_for(&inode), &Self::file_attr(ino, &inode), 0),
+            Ok(inode) => reply.entry(&ttl_for(&inode), &self.file_attr(req, ino, &inode), 0),
             Err(error) => reply.error(error.errno()),
         }
     }

@@ -35,6 +35,15 @@ impl TreeStore {
         Ok(next)
     }
 
+    /// The highest inode number in use: how many inodes there are, near
+    /// enough, for `statfs` (numbers are given out in order). One descent of
+    /// the primary key, where a count would read every row.
+    pub fn highest_inode(&self) -> Result<u64, BoxError> {
+        let conn = self.reader();
+        let max: Option<i64> = conn.query_row("SELECT MAX(ino) FROM inodes", [], |row| row.get(0))?;
+        Ok(max.unwrap_or(0) as u64)
+    }
+
     pub fn list_blob_ids(
         &self,
         start_after: Option<String>,

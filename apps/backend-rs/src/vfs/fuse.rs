@@ -30,6 +30,12 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 /// long as before. Requests that must not overlap already arrive one at a
 /// time: the kernel sends the name changes of one folder, and the writes and
 /// truncations of one file, under that folder's or file's lock.
+///
+/// No `getlk` / `setlk`: fuser does not ask the kernel for
+/// `FUSE_POSIX_LOCKS` or `FUSE_FLOCK_LOCKS`, so the kernel keeps `fcntl` and
+/// `flock` locks itself. They hold between the processes on this machine
+/// (a terminal's, smbd's), not against the Web or WebDAV
+/// (fuse-terminal-audit-2026-12-15.md F2).
 pub struct FuseDispatcher {
     vfs: Arc<VirtualFS>,
     reads: Lane,
@@ -457,49 +463,5 @@ impl Filesystem for FuseDispatcher {
         let caller = Caller::from(req);
         let name = name.to_owned();
         self.queue_write(move |vfs| vfs.removexattr(&caller, ino, &name, reply));
-    }
-
-    fn getlk(
-        &mut self,
-        req: &Request,
-        ino: u64,
-        fh: u64,
-        lock_owner: u64,
-        start: u64,
-        end: u64,
-        typ: i32,
-        pid: u32,
-        reply: ReplyLock,
-    ) {
-        let caller = Caller::from(req);
-        self.queue_read(move |vfs| {
-            vfs.getlk(&caller, ino, fh, lock_owner, start, end, typ, pid, reply)
-        });
-    }
-
-    fn setlk(
-        &mut self,
-        req: &Request,
-        ino: u64,
-        fh: u64,
-        lock_owner: u64,
-        start: u64,
-        end: u64,
-        typ: i32,
-        pid: u32,
-        sleep: bool,
-        reply: ReplyEmpty,
-    ) {
-        let caller = Caller::from(req);
-        let job = self.job(move |vfs| {
-            vfs.setlk(&caller, ino, fh, lock_owner, start, end, typ, pid, sleep, reply)
-        });
-        if sleep {
-            // A lock that waits for another holder may wait indefinitely:
-            // it gets a thread of its own rather than one of the lanes'.
-            std::thread::spawn(move || run_job(job));
-        } else {
-            self.writes.submit(job);
-        }
     }
 }
