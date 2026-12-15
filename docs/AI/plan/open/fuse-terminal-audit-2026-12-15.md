@@ -1,18 +1,25 @@
 # FUSE のマウントの直し方 (2026-12-15)
 
-[fuse-terminal-audit-2026-12-15.md (research)](../../research/open/fuse-terminal-audit-2026-12-15.md) の所見 F1〜F11 の
+[fuse-terminal-audit-2026-12-15.md (research)](../../research/open/fuse-terminal-audit-2026-12-15.md) の所見 F1〜F12 の
 直し方。**まだ何も実装していない。** 利用者が決める点を先に挙げ、段はその答えで変わる。
 
 ## 利用者が決めること
 
-1. **F3 の mode の見せ方** (下の段 3)。
+1. **F3 の mode の見せ方** (下の段 3)。どれを選んでも、SMB が同じマウントを mode から判定している (research の F3)
+   ことを先に確かめる。
    - (a) 保存した mode をそのまま見せる (`mode & 0o7777`)。持ち主の `chmod` が目に見えて、実行ビットが効く。
-     group と other のビットは見えるが、実際には何も許さない (ACL が決める)。
+     group と other のビットは見えるが、実際には何も許さない (ACL が決める)。smbd は other のビットで判定するので、
+     **ACL で Write をもらった人が SMB で書けなくなる見込み**。
    - (b) 呼び手ごとに見せる。u は保存した mode、g と o は「この呼び手に ACL が許すもの」(Read→r、Write→w、
      Execute か フォルダーの Read→x)。`ls -l` がその人にできることを言う。いまは属性をカーネルにキャッシュさせない
      (TTL 0) ので呼び手ごとに答えられる。`FS_ATTR_CACHE_PRIVATE` のときは、1 人で使う前提なのでそのまま。
-   - (c) いまの 0777 のまま、マウントに `noexec` を足して「読める人は実行できる」だけ閉じる。
-   - 推奨は (b)。端末で見えるものと実際の判定が一致する。(a) は単純だが、他人から見た g/o のビットが嘘になる。
+     smbd は利用者になって stat するので、other のビットがその人の権限になり、SMB の判定も ACL と揃う見込み
+     (smbd が root に戻って stat する場面があると崩れる。試験が要る)。
+   - (c) いまの 0777 のまま。表示は直らない。
+   - 実行ビットはどれとも別に、`open` で直せる: 実行の `open` (`__FMODE_EXEC` = `0o40` が届く、research の F3) に
+     Execute を求める。カーネルは「どれかの x ビット」しか見ないので、(b) だけでは、持ち主の x が立ったファイルを
+     読める他人が実行できてしまう。
+   - 推奨は (b) と実行の `open` の判定。端末で見えるものと実際の判定が一致し、SMB とも揃う見込み。
 2. **F5 の「書き出して置き換える」保存で共有が外れる** (段 5)。
    - (a) `rename` が既存のファイルを置き換えるとき、置き換える側が持ち主で、置き換えられる側に ACL があれば、その ACL
      (と継承の印) を新しい inode に移す。Samba の「上書きで ACL を保つ」に近い。
@@ -24,7 +31,8 @@
 3. **F2 のロック** (段 2)。
    - (a) `lock.rs` と `getlk`・`setlk` を消し、「ロックはカーネルの中、端末のプロセスどうしだけ」を仕様として
      settled-limits に書き直す。
-   - (b) `FUSE_POSIX_LOCKS` を求めて FS で持ち、SMB・WebDAV のロックと突き合わせる。`lock.rs` は作り直し
+   - (b) `FUSE_POSIX_LOCKS` を求めて FS で持ち、WebDAV の LOCK と突き合わせる (SMB は同じマウントなので、いまも
+     カーネルの表で端末と共有されているはず)。`lock.rs` は作り直し
      (F2 の 3 つの誤り)。大きい。
    - 推奨は (a)。いまの動きを変えず、動かないコードと古い記述を消すだけ。
 4. **段 1 で dev のバイナリを作り直して測ってよいか。** 測る間、dev のバックエンドが入れ替わる。
@@ -43,6 +51,7 @@
 | 8 | `opendir` を `visible_among` に、`readdir` の Mutex を短く | F8 | ⬜ |
 | 9 | 小さいもの | F10 | ⬜ |
 | 10 | 短い読み込みを埋める | F11 | ⬜ |
+| 11 | 落ちた後の大きさを blob と突き合わせる | F12 | ⬜ |
 
 ### 段 1. fuser の ABI を上げる (F1・F9)
 
@@ -66,10 +75,11 @@
 
 ### 段 3. mode の見せ方 (F3)
 
-決め 1 の答えで `file_attr` を書き直す。(b) なら `file_attr` に呼び手を渡す (lookup・getattr・create・mkdir・
+決め 1 の答えで `file_attr` を書き直し、`open_inner` で実行の `open` (`flags & 0o40`) に Execute を求める。(b) なら `file_attr` に呼び手を渡す (lookup・getattr・create・mkdir・
 mknod・symlink・link・setattr の答え)。`def.rs` の「VFS Cheeky Hack」のコメントは、カーネルの規則 (実行だけ mode を見る)
 に合わせて書き直す。試験: 持ち主の `chmod 600` が見える、`chmod -x` で実行できない、10005 の `ls -l` が ACL どおり、
-`test -w` / `test -x` が `ls -l` と食い違わない。
+`test -w` / `test -x` が `ls -l` と食い違わない、
+Read だけの人が実行できない。SMB で、ACL で Write をもらった人が書ける・Read だけの人が書けない。
 
 ### 段 4. `access(X)` (F4)
 
@@ -109,3 +119,9 @@ mknod・symlink・link・setattr の答え)。`def.rs` の「VFS Cheeky Hack」�
 ### 段 10. 短い読み込み (F11)
 
 `read_handle` を、`size` が埋まるか EOF まで読むようにする。外のマウントの源が短く返す場合の保険。
+
+### 段 11. 落ちた後の大きさ (F12)
+
+まず dev で起こせるか確かめる (書き込みの途中でバックエンドを止める)。起きるなら、起動のときに「前回きれいに止まらなかった」
+を印で知り、そのとき書き込み中だった inode (書き込みを始めたときに行へ印を付ける) の行の大きさを blob の大きさに合わせる。
+全部の blob を見回すのは重いので、印の付いた inode だけにする。

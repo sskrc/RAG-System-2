@@ -95,7 +95,10 @@ fuser は `FUSE_POSIX_LOCKS` / `FUSE_FLOCK_LOCKS` を求めず、`FuseDispatcher
 `lockf` をかけても、どちらの設定でも `setlk` は来なかった。カーネルは自分の中でロックを持つ。
 
 - 端末のプロセスどうしでは正しく効く (dev で 2 つ目の `lockf` が EAGAIN)。
-- SMB・WebDAV・Web の書き込みとは共有されない。
+- SMB は同じマウントを配っている (`setup/container/50-identity.sh` の `path = ${FS_MOUNT_POINT}`)。smbd の
+  `posix locking` は既定で有効で、smb.conf は変えていないので、SMB のバイト範囲ロックは端末と同じカーネルの表に載るはず
+  (試していない)。
+- WebDAV と Web の書き込みとは共有されない。
 - `vfs/lock.rs` と `fuse.rs` の `getlk`・`setlk` は通らないコード。仮に届くようにしても、そのままでは動かない。
   `F_OFD_*` は `l_pid` が 0 でないと EINVAL (fcntl(2))、カーネルは「末尾まで」を `end = OFFSET_MAX` で送るのに
   `end == 0` を見ている、`lock_owner` でなく FUSE のハンドルごとに OFD を持つので同じプロセスの 2 つの fd が衝突する。
@@ -115,6 +118,13 @@ fuser は `FUSE_POSIX_LOCKS` / `FUSE_FLOCK_LOCKS` を求めず、`FuseDispatcher
 - 端末の道具が困る (コードからの推定。dev では試していない): `ssh` は 0777 の鍵を拒む、git はすべてのファイルを
   実行可能と見て mode の差分を出す、`cp -p`・`rsync -a`・`tar` が 0777 を外へ持ち出す。
 - `getfacl` は mode から作った `rwx` を見せる。
+
+**SMB はこの 0777 に頼っている。** smbd は同じマウントを配り、ファイルの mode から NT ACL を作って自分で判定する
+(`50-identity.sh` のコメント、SE-29)。0777 だから smbd は通し、実際の判定を FUSE に任せている。mode の見せ方を
+変えると SMB の書き込みの可否が変わる。
+
+実行のための `open` には印が付いて届く。最小の FUSE で、実行は flags `0o100040` (`__FMODE_EXEC` = `0o40`)、`cat` は
+`0o100000` だった。いまの `open_inner` はこの印を見ていない。
 
 mode の意味そのものも POSIX と違う (`common/acl.rs`): group と other のビットはどこでも使われず、gid は何も
 許さない。持ち主は mode にかかわらず「見える」(`reads`) が、開くには mode の u ビットが要る (`grants`)。
@@ -146,6 +156,7 @@ rsync、多くのエディタとオフィスの保存)。
 
 `fsops/attributes.rs` の `set_attributes` は、時刻の変更をすべて「持ち主 (か管理者) だけ」とする。POSIX は、
 書ける人が両方を「今の時刻」にすることを許す (`utimensat(…, NULL)`)。`make` やエディタの一部はこれを使う。
+dev の `touch` (uutils coreutils 0.10.0) も `utimensat(fd, NULL, [UTIME_NOW, UTIME_NOW])` で呼んでいた (strace)。
 F1 のとおり、7.8 では「今」と任意の時刻をカーネルが区別して送らないので、プロトコルを上げないと正しく分けられない。
 
 ### F7. バックエンド自身のスレッドからの要求が「他のプロセスの root」になる
@@ -155,7 +166,9 @@ F1 のとおり、7.8 では「今」と任意の時刻をカーネルが区別�
 `req.pid` は 1910869 (そのスレッドの id) だった。バックエンドで自分のマウントを読むのは、管理画面の FUSE の
 ベンチマーク (`api/system.rs`、`spawn_blocking` の中の `measure_mount`) で、主スレッドではないので、uid 0 でも
 `FOREIGN_ROOT_UID` として判定され、ベンチマーク用のフォルダーが見えないはず。dev で実際に失敗するかは試していない
-(管理者の POST が要る)。dev の DB に `fuse_benchmark` の記録はなかった。
+(管理者の POST が要る)。dev の `metadata.db` の `system_kv` にある最後の記録は 2026-10-27 10:17 で、
+他プロセスの root を誰でもない扱いにした 10-31 (fuse-root-from-other-processes-2026-10-31.md) より前だった。
+その書き込みは 104 MB/s で、F1 の 106 MB/s と合う。
 
 ### F8. フォルダーを開くたびに子の数だけ見える判定をする
 
@@ -188,6 +201,14 @@ F1 の 4 KiB と重なり、256 MiB で 65536 回。プロトコルを上げれ�
 そこを EOF とみなし、残りを 0 で埋める。いまの `BackendFile` (`StdFile`・`MirroredWrite`) はローカルのファイルなので、
 EOF 以外で短くなることはまずない。外のマウントの源がネットワークのファイルシステムのときに起きうるかは確かめていない。
 
+### F12. 書き込み中にバックエンドが落ちると、行の大きさが中身より小さいまま残る (コードからの推定)
+
+書き込んだ大きさは最大 1 秒 (書き込みが止まれば 0.5 秒の見回り) inode の行に書かれない (settled-limits の PA-129)。
+その間にバックエンドが落ちると、blob には書いた中身があるのに、行の大きさは古いまま残る。起動のときに blob の大きさと
+行を突き合わせる道は見つからなかった (`storage/`・`fsops/` を探した)。カーネルは行の大きさ (getattr) を信じるので、
+ファイルは短く見え、続きは読めない。dev の入れ直しはコンテナを `lxc stop --force` で止めるので、起きうる。
+実際に落として試してはいない。
+
 ## 正しく動いたもの
 
 持ち主でない人の `chmod`・`chown`・`chgrp`・時刻の指定は拒まれる。持ち主は自分のグループへ `chgrp` できるが、
@@ -200,7 +221,10 @@ EOF 以外で短くなることはまずない。外のマウントの源がネ�
 
 - F3 の ssh・git・`cp -p` への影響 (コードとカーネルの規則からの推定)。
 - F5 のフォルダー継承の ACL の下での保存、`file_uuid` が替わったときの索引・コメント。
+- F2 の SMB のロックが端末のロックと衝突するか。
+- F3 の mode を変えたときの SMB の動き。
 - F7 のベンチマークが dev で実際に失敗するか。
 - F8 の遅さの量。
 - F11 の外のマウントでの短い読み込み。
+- F12 を実際に落として起こすこと。
 - ABI を上げたときの dev の実物の書き込みの速さ (dev のバイナリを作り直す必要がある)。
