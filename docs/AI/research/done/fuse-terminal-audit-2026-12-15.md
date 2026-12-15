@@ -150,8 +150,14 @@ rsync、多くのエディタとオフィスの保存)。
 - `sed` などは POSIX ACL (`system.posix_acl_access`) を写そうとするが、このマウントは EOPNOTSUPP なので写らない。
 - フォルダーに付けた継承する ACL の下なら、新しいファイルも継承するはず (`new_inode` の `inherit`。コードからの推定。
   dev では試していない)。
-- inode が替わるので、そのファイルに付いていた id (`file_uuid`) で結ばれたもの (索引・コメントなど) がどうなるかは
-  調べていない。
+- inode が替わるので、そのファイルに結ばれたものは古い inode と一緒に消える (2026-12-15 にスキーマとイベントの
+  受け手を読んだ)。`metadata.sql` で `inodes(ino)` に `ON DELETE CASCADE` で結ばれている表: `shares` (共有リンク)・
+  `published_pages` (公開ページ)・`media_metadata`・`media_transcriptions`・`media_frame_captions`・
+  `media_image_captions`・`photo_assets`・`rag_index_state`・`rag_unit_texts` ほか。`FileDeleted { file_uuid }` の
+  受け手: RAG の索引・サムネイル・ストーリーボード・写真の行・共同編集のセッション (`editor_collab/events.rs`)。
+  新しい inode は作られた・書かれたものとして索引とサムネイルが作り直されるが、共有リンク・公開ページ・写真の
+  人物やアルバムの行は戻らない。置き換えをするのはマウントの `rename` だけ (`fsops/rename.rs` の移動は
+  `no_replace`)。
 
 ### F6. ACL で書ける人が `touch` できない
 
@@ -221,9 +227,9 @@ EOF 以外で短くなることはまずない。外のマウントの源がネ�
 ## 未検証
 
 - F3 の ssh・git・`cp -p` への影響 (コードとカーネルの規則からの推定)。
-- F5 のフォルダー継承の ACL の下での保存、`file_uuid` が替わったときの索引・コメント。
+- F5 のフォルダー継承の ACL の下での保存。
 - F2 の SMB のロックが端末のロックと衝突するか。
-- F3 の mode を変えたときの SMB の動き。
+- ~~F3 の mode を変えたときの SMB の動き。~~ 2026-12-15 に変えた後で確かめた (prs)。
 - F7 のベンチマークが dev で実際に失敗するか。
 - F8 の遅さの量。
 - F11 の外のマウントでの短い読み込み。

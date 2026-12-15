@@ -366,7 +366,11 @@ impl VirtualFS {
     /// content has. The row had the size of up to a second before, and the
     /// kernel believes the row, so the end of the file could not be read
     /// (fuse-terminal-audit-2026-12-15.md F12). Only the native store's: a
-    /// mount's source is compared when its folder is listed.
+    /// mount's source is compared when its folder is listed. The news of the
+    /// change goes out before the workers listen (they start after the
+    /// mount); what was made of the file is made again by the passes that
+    /// find what the events missed (the RAG index's size and mtime, the
+    /// photo catch-up at the start).
     fn settle_interrupted_writes(files: &crate::fsops::FileOps) {
         let metadata = files.sources().tree();
         let marked = match metadata.marked_writing() {
