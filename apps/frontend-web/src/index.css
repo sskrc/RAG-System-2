@@ -548,11 +548,25 @@
 
 .app-main {
   width: 100%;
-  /* Was the `.p-6` utility on the element. The narrow-screen block below
-     tightens it, which a class of equal specificity can only do from behind. */
-  padding: var(--space-8);
+  /* Was the `.p-6` utility on the element. The narrow-screen blocks below
+     tighten it through the variable, so a page that fills <main> (below)
+     carries the same gutter at every width. */
+  --app-main-padding: var(--space-8);
+  padding: var(--app-main-padding);
   min-width: 0;
   overflow-x: hidden;
+}
+
+/* A page that takes file drops (the explorer) fills <main> edge to edge and
+   carries the gutter inside itself: dropped on the gutter, files went
+   nowhere, since the gutter was <main>'s and the drop zone the page's
+   (explorer-upload-drop-target-2026-12-16.md). */
+.app-main:has(> [data-fills-main]) {
+  padding: 0;
+}
+
+[data-fills-main] {
+  padding: var(--app-main-padding);
 }
 
 .app-auth-title {
@@ -951,7 +965,7 @@
      gallery scroll container, and a forced top padding there pushes sticky
      date headers below the scrollport edge. */
   .app-main {
-    padding: var(--space-6);
+    --app-main-padding: var(--space-6);
   }
 
   /* Sidebar Drawer Logic */
@@ -1138,7 +1152,7 @@
      Tabs whose content is a card on a background have no edge padding of
      their own and ask for it back with `.app-gutter`. */
   .app-main {
-    padding: var(--space-4) 0;
+    --app-main-padding: var(--space-4) 0;
   }
 
   .app-gutter {

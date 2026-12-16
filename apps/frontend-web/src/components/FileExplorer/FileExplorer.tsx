@@ -515,8 +515,11 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const singleSelected = selectedFiles.length === 1 ? selectedFiles[0] : null;
 
     return (
+        // Fills the shell's <main>, gutter and all, so files dropped anywhere
+        // in it reach the drop zone (index.css `[data-fills-main]`).
         <div
             className={`animate-fade flex flex-col h-full ${styles.explorer}`}
+            data-fills-main=""
             {...uploads.dropHandlers}
         >
             <UploadDropOverlay visible={uploads.isDragging} folderName={(uploads.uploadTarget ?? pathStack[pathStack.length - 1]).name} />
