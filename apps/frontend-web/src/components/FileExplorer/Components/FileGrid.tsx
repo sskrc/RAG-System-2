@@ -32,7 +32,7 @@ interface FileGridCardProps {
     onContextMenu: (e: React.MouseEvent, file: Inode) => void;
     onDragStart: (e: React.DragEvent, file: Inode) => void;
     onDragOver: (e: React.DragEvent, file: Inode) => void;
-    onDragLeave: () => void;
+    onDragLeave: (e: React.DragEvent) => void;
     onDrop: (e: React.DragEvent, file: Inode) => void;
 }
 

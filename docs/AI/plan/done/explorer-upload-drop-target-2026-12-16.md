@@ -27,8 +27,9 @@
 
 | # | 段 | 状態 |
 | --- | --- | --- |
-| 1 | `useFolderDropTargets`: OS のファイルは受け口の印の中だけ受ける・スプリングロードは行の移動だけ・行き先を `onUploadTargetChange` で知らせる・口が無ければ受けない | ✅ |
+| 1 | `useFolderDropTargets`: OS のファイルは受け口の印の中だけ受ける・スプリングロードは行の移動だけ・行き先を `onUploadTargetChange` で知らせる・口が無ければ受けない・行の子の間の `dragleave` は無視 | ✅ |
 | 2 | `FileList`: アイコンと名前を `.uploadDropZone` (`flex: 0 1 auto`) で包んで印を付ける。`FileGrid`: タイルに印 | ✅ |
 | 3 | `useExplorerUpload`・`FileExplorer`: 行き先を持ち、`UploadDropOverlay` がその名前を出す。重ねのぼかしを外す | ✅ |
-| 4 | 試験 `osFileDropTarget.test.tsx` (7 件。直す前の hook では 5 件が落ちる) | ✅ |
+| 4 | 試験 `osFileDropTarget.test.tsx` (8 件。直す前の hook では 5 件が落ちる) | ✅ |
 | 5 | 実物のブラウザで、デスクトップからファイルを落としたときの手触り (名前の上・行の空き・案内の名前) | user-actions の U79 へ移した |
+| 6 | パンくずの OS のファイル (枠と移動はするが、落とすと開いているフォルダへ) をどうするか | 利用者の判断。user-actions の U80 へ移した |

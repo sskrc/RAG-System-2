@@ -142,6 +142,24 @@ describe('OS files over a folder row of the list', () => {
         expect(rowOf('docs').classList.contains('drop-target')).toBe(false);
     });
 
+    it('keep the folder as the target while the pointer moves from its icon to its name', () => {
+        const onUploadTargetChange = vi.fn();
+        mount(renderList({ onUploadToFolder: vi.fn(), onUploadTargetChange }));
+        const zone = rowOf('docs').querySelector('[data-upload-drop-zone]')!;
+        const icon = zone.firstElementChild!;
+        fire(icon, 'dragover', osTransfer());
+        const leave = new Event('dragleave', { bubbles: true, cancelable: true });
+        Object.defineProperties(leave, { dataTransfer: { value: osTransfer() }, relatedTarget: { value: nameOf('docs') } });
+        act(() => { icon.dispatchEvent(leave); });
+        expect(onUploadTargetChange).toHaveBeenLastCalledWith(expect.objectContaining({ id: 20 }));
+        expect(rowOf('docs').classList.contains('drop-target')).toBe(true);
+
+        const out = new Event('dragleave', { bubbles: true, cancelable: true });
+        Object.defineProperties(out, { dataTransfer: { value: osTransfer() }, relatedTarget: { value: document.body } });
+        act(() => { nameOf('docs').dispatchEvent(out); });
+        expect(onUploadTargetChange).toHaveBeenLastCalledWith(null);
+    });
+
     it('do not open the folder however long they hover its name', () => {
         vi.useFakeTimers();
         const onFileDoubleClick = vi.fn();

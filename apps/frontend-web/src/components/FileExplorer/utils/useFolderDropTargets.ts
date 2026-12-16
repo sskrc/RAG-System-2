@@ -108,7 +108,12 @@ export function useFolderDropTargets(options: FolderDropTargetOptions) {
         }, SPRING_LOAD_MS);
     });
 
-    const handleDragLeave = useEventCallback(() => {
+    const handleDragLeave = useEventCallback((e: React.DragEvent) => {
+        // Moving between the row's own children (icon to name) sends the row
+        // a dragleave too; only leaving the row ends the target, or the
+        // overlay's name blinks back to the open folder on the way. Leaving
+        // the upload zone for the rest of the row is dragover's to notice.
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
         clearTarget();
     });
 
