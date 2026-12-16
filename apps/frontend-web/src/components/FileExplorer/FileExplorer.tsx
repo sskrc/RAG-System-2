@@ -498,6 +498,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         onDropToFolder: stableDropToFolder,
         onDropToCurrent: stableDropToCurrent,
         onUploadToFolder: uploads.uploadToFolder,
+        onUploadTargetChange: uploads.setUploadTarget,
         isCreatingFolder,
         createItemKind,
         newFolderName,
@@ -518,7 +519,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             className={`animate-fade flex flex-col h-full ${styles.explorer}`}
             {...uploads.dropHandlers}
         >
-            <UploadDropOverlay visible={uploads.isDragging} folderName={pathStack[pathStack.length - 1].name} />
+            <UploadDropOverlay visible={uploads.isDragging} folderName={(uploads.uploadTarget ?? pathStack[pathStack.length - 1]).name} />
 
             <ExplorerToolbar
                 onMenuClick={onMenuClick}

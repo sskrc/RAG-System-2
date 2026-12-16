@@ -19,6 +19,16 @@
   flex: 1;
 }
 
+/* The icon and the name, as wide as they are and no wider: a folder takes
+   files from the OS here, and the rest of the row is the open folder's. */
+.uploadDropZone {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
 .checkboxSlot {
   flex-shrink: 0;
   /* Full row height as the tap/sweep hit area. */

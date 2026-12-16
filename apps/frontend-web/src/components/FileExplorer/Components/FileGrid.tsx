@@ -8,7 +8,7 @@ import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { useTranslation } from 'react-i18next';
 import { useEventCallback } from '../../../hooks/useEventCallback';
-import { useFolderDropTargets } from '../utils/useFolderDropTargets';
+import { UPLOAD_DROP_ZONE_ATTR, useFolderDropTargets } from '../utils/useFolderDropTargets';
 import { beginRowDrag } from '../utils/internalRowDrag';
 import { useRowMetrics } from '../utils/useRowWindow';
 import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
@@ -71,6 +71,9 @@ const FileGridCard = React.memo<FileGridCardProps>(({
             role="option"
             aria-selected={isSelected}
             data-file-id={file.id}
+            // A tile is no wider than its icon and name, so all of it takes
+            // files from the OS (a list row takes them on the name only).
+            {...{ [UPLOAD_DROP_ZONE_ATTR]: '' }}
             initial={animated ? { opacity: 0, scale: 0.9 } : false}
             animate={{ opacity: 1, scale: 1 }}
             whileHover={{ y: -4, background: 'var(--surface-hover)' }}
@@ -145,6 +148,8 @@ interface FileGridProps {
     onDropToCurrent?: (inos: number[]) => void;
     /** Files from the OS dropped onto a folder tile: upload them into it. */
     onUploadToFolder?: (entries: FileSystemEntry[], targetFolder: Inode) => void;
+    /** The folder OS files would now go into, or null for the open folder. */
+    onUploadTargetChange?: (folder: Inode | null) => void;
     isMobile?: boolean;
     /** Touch selection mode: show the per-tile checkboxes selection gestures are scoped to. */
     selectionActive?: boolean;
@@ -181,6 +186,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
     onDropToFolder,
     onDropToCurrent,
     onUploadToFolder,
+    onUploadTargetChange,
     isMobile,
     selectionActive,
     touchDropTargetIno,
@@ -270,7 +276,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
         handleDrop,
         handleContainerDragOver,
         handleContainerDrop,
-    } = useFolderDropTargets({ onOpenFolder: onFileDoubleClick, onDropToFolder, onDropToCurrent, onUploadToFolder });
+    } = useFolderDropTargets({ onOpenFolder: onFileDoubleClick, onDropToFolder, onDropToCurrent, onUploadToFolder, onUploadTargetChange });
 
     return (
         <div

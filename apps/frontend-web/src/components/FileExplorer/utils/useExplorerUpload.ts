@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../../../contexts/FileUploadContext';
@@ -98,6 +98,11 @@ export const useExplorerUpload = ({ currentIno, putUploaded, reveal }: ExplorerU
         upload: (files, emptyDirs) => { void upload(files, emptyDirs); },
     });
 
+    // The folder row or tile under OS files that would take them, for the
+    // overlay to name (explorer-upload-drop-target-2026-12-16.md); null is the
+    // open folder.
+    const [uploadTarget, setUploadTarget] = useState<Inode | null>(null);
+
     // OS files dropped on a folder row or tile go into that folder (PA-105).
     // The row stops the event, so the overlay the page's drop zone raised is
     // taken down here.
@@ -112,6 +117,8 @@ export const useExplorerUpload = ({ currentIno, putUploaded, reveal }: ExplorerU
         uploadFolder,
         uploadFromInput,
         uploadToFolder,
+        uploadTarget,
+        setUploadTarget,
         dropHandlers,
         isDragging,
         fileInputRef,

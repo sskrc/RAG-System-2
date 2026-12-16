@@ -9,7 +9,7 @@ import { FileIcon } from './FileIcon';
 import { SWIPE_ACTION_WIDTH, type RowSwipeState } from '../utils/useRowSwipeActions';
 import { useTranslation } from 'react-i18next';
 import { useEventCallback } from '../../../hooks/useEventCallback';
-import { useFolderDropTargets } from '../utils/useFolderDropTargets';
+import { UPLOAD_DROP_ZONE_ATTR, useFolderDropTargets } from '../utils/useFolderDropTargets';
 import { beginRowDrag } from '../utils/internalRowDrag';
 import { useRowMetrics } from '../utils/useRowWindow';
 import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
@@ -184,6 +184,10 @@ const FileListRow = React.memo<FileListRowProps>(({
                         </motion.div>
                     )}
                 </AnimatePresence>
+                {/* Files from the OS go into a folder only when dropped on
+                    its icon or name; the rest of the row belongs to the open
+                    folder (explorer-upload-drop-target-2026-12-16.md). */}
+                <span className={styles.uploadDropZone} {...{ [UPLOAD_DROP_ZONE_ATTR]: '' }}>
                 {/* Both branches occupy the same fixed slot. A bare 18px glyph
                     next to a 24px thumbnail box used to leave the filename -
                     and the row height - sitting at two different places
@@ -203,6 +207,7 @@ const FileListRow = React.memo<FileListRowProps>(({
                     </div>
                 )}
                 <span className={`ui-text-ellipsis ${styles.fileName}`}>{file.name}</span>
+                </span>
             </div>
             <div className={`file-list-cell-kind ${styles.kindCell}`}>{file.kind}</div>
             <div className="file-list-cell-size">
@@ -241,6 +246,8 @@ interface FileListProps {
     onDropToCurrent?: (inos: number[]) => void;
     /** Files from the OS dropped onto a folder row: upload them into it. */
     onUploadToFolder?: (entries: FileSystemEntry[], targetFolder: Inode) => void;
+    /** The folder OS files would now go into, or null for the open folder. */
+    onUploadTargetChange?: (folder: Inode | null) => void;
     loading?: boolean;
     /** Folder sizes may still come (`useDirectoryListing`): a folder reading 0 shows "…". */
     sizesPending?: boolean;
@@ -268,6 +275,7 @@ const FileListInner: React.FC<FileListProps> = ({
     onDropToFolder,
     onDropToCurrent,
     onUploadToFolder,
+    onUploadTargetChange,
     loading,
     sizesPending = false,
     isMobile,
@@ -365,7 +373,7 @@ const FileListInner: React.FC<FileListProps> = ({
         handleDrop,
         handleContainerDragOver,
         handleContainerDrop,
-    } = useFolderDropTargets({ onOpenFolder: onFileDoubleClick, onDropToFolder, onDropToCurrent, onUploadToFolder });
+    } = useFolderDropTargets({ onOpenFolder: onFileDoubleClick, onDropToFolder, onDropToCurrent, onUploadToFolder, onUploadTargetChange });
 
     const rows = visibleFiles.map((file) => (
         <FileListRow

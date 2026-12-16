@@ -9,7 +9,8 @@
   justify-content: center;
   z-index: 100;
   pointer-events: none;
-  backdrop-filter: blur(4px);
+  /* No blur: the folder row the files would go into shows its drop outline
+     through the tint (explorer-upload-drop-target-2026-12-16.md). */
 }
 
 .dropCard {
