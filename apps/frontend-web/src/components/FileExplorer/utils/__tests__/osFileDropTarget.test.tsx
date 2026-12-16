@@ -13,7 +13,8 @@ import { resetRowDragForTest } from '../internalRowDrag';
 // grid). The rest of a folder row is the open folder's: the drop is left to
 // bubble on to the page's upload zone. Hovering does not open a folder for
 // them, and the folder they would go into is reported for the overlay. A crumb
-// of the path takes them into its folder, like a folder's name.
+// of the path takes them into its folder, like a folder's name, and unlike a
+// folder row it opens when they are held on it.
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -228,13 +229,15 @@ describe('OS files over a crumb of the path', () => {
         expect(onUploadTargetChange).toHaveBeenLastCalledWith(null);
     });
 
-    it('do not open the crumb\'s folder however long they hover it', () => {
+    it('open the crumb\'s folder when held on it, unlike a folder row', () => {
         vi.useFakeTimers();
         const onNavigate = vi.fn();
         mount(<Breadcrumbs pathStack={PATH} onNavigate={onNavigate} onUploadToFolder={vi.fn()} />);
         fire(crumbOf('docs'), 'dragover', osTransfer());
-        act(() => { vi.advanceTimersByTime(2000); });
+        act(() => { vi.advanceTimersByTime(300); });
         expect(onNavigate).not.toHaveBeenCalled();
+        act(() => { vi.advanceTimersByTime(700); });
+        expect(onNavigate).toHaveBeenCalledWith(5, 'docs');
     });
 
     it('are left to the page where nothing can upload into a crumb (a share\'s path)', () => {

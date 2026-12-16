@@ -24,11 +24,12 @@ interface BreadcrumbsProps {
 /**
  * The path, each folder of it a drop target.
  *
- * A row moved onto a crumb goes into that folder, and holding it there opens
- * the folder. OS files dropped on a crumb upload into that folder; holding
- * them there opens nothing. A crumb used to light up for them and open on a
- * hover, yet a drop went into the open folder: the outline and the
- * destination disagreed (explorer-upload-drop-target-2026-12-16.md).
+ * A row moved onto a crumb goes into that folder, and so do OS files dropped
+ * on it; holding either there opens the folder. A crumb used to light up for
+ * OS files, yet a drop went into the open folder: the outline and the
+ * destination disagreed (explorer-upload-drop-target-2026-12-16.md). Unlike a
+ * folder row, a crumb opens for OS files too: it is small and far from the
+ * list, so nobody rests on it by accident.
  */
 const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDropToFolder, touchDropTargetIno, onUploadToFolder, onUploadTargetChange }) => {
     const { t } = useTranslation();
@@ -68,8 +69,8 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
         setDragOverIno(p.id);
         cancelSpringLoad();
         onUploadTargetChange?.(upload ? p : null);
-        if (!move) return;
-        // Spring-loading: navigate after a short hover
+        // Spring-loading: navigate after a short hover, OS files included
+        // (the user wants to go up the path with them, 2026-12-16).
         springLoadTimerRef.current = setTimeout(() => {
             onNavigate(p.id, p.name);
             setDragOverIno(null);
