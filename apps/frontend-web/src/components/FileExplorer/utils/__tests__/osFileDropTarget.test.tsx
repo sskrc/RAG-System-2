@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { Inode } from '../../../../types';
+import Breadcrumbs from '../../Components/Breadcrumbs';
 import FileGrid from '../../Components/FileGrid';
 import FileList from '../../Components/FileList';
 import { resetRowDragForTest } from '../internalRowDrag';
@@ -11,7 +12,8 @@ import { resetRowDragForTest } from '../internalRowDrag';
 // into a folder only from its icon and name in the list (all of a tile in the
 // grid). The rest of a folder row is the open folder's: the drop is left to
 // bubble on to the page's upload zone. Hovering does not open a folder for
-// them, and the folder they would go into is reported for the overlay.
+// them, and the folder they would go into is reported for the overlay. A crumb
+// of the path takes them into its folder, like a folder's name.
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -205,5 +207,63 @@ describe('OS files over a folder tile of the grid', () => {
         fire(size, 'drop', osTransfer());
         expect(onUploadToFolder).toHaveBeenCalledTimes(1);
         expect(bodyDrops).not.toHaveBeenCalled();
+    });
+});
+
+describe('OS files over a crumb of the path', () => {
+    const PATH = [{ id: 1, name: 'Root' }, { id: 5, name: 'docs' }, { id: 9, name: 'mine' }];
+    const crumbOf = (name: string) =>
+        Array.from(host!.querySelectorAll('[data-touch-drop-ino]')).find((el) => el.textContent === name)!;
+
+    it('upload into the crumb\'s folder, which is named as the target', () => {
+        const onUploadToFolder = vi.fn();
+        const onUploadTargetChange = vi.fn();
+        mount(<Breadcrumbs pathStack={PATH} onNavigate={() => {}} onUploadToFolder={onUploadToFolder} onUploadTargetChange={onUploadTargetChange} />);
+        expect(fire(crumbOf('docs'), 'dragover', osTransfer()).defaultPrevented).toBe(true);
+        expect(onUploadTargetChange).toHaveBeenLastCalledWith({ id: 5, name: 'docs' });
+        fire(crumbOf('docs'), 'drop', osTransfer());
+        expect(onUploadToFolder).toHaveBeenCalledTimes(1);
+        expect(onUploadToFolder.mock.calls[0][1]).toEqual({ id: 5, name: 'docs' });
+        expect(bodyDrops).not.toHaveBeenCalled();
+        expect(onUploadTargetChange).toHaveBeenLastCalledWith(null);
+    });
+
+    it('do not open the crumb\'s folder however long they hover it', () => {
+        vi.useFakeTimers();
+        const onNavigate = vi.fn();
+        mount(<Breadcrumbs pathStack={PATH} onNavigate={onNavigate} onUploadToFolder={vi.fn()} />);
+        fire(crumbOf('docs'), 'dragover', osTransfer());
+        act(() => { vi.advanceTimersByTime(2000); });
+        expect(onNavigate).not.toHaveBeenCalled();
+    });
+
+    it('are left to the page where nothing can upload into a crumb (a share\'s path)', () => {
+        const onNavigate = vi.fn();
+        vi.useFakeTimers();
+        mount(<Breadcrumbs pathStack={PATH} onNavigate={onNavigate} />);
+        expect(fire(crumbOf('docs'), 'dragover', osTransfer()).defaultPrevented).toBe(false);
+        act(() => { vi.advanceTimersByTime(2000); });
+        expect(onNavigate).not.toHaveBeenCalled();
+        fire(crumbOf('docs'), 'drop', osTransfer());
+        expect(bodyDrops).toHaveBeenCalledTimes(1);
+    });
+
+    it('leave a row moved onto a crumb as it was: it goes there, and hovering opens the folder', () => {
+        vi.useFakeTimers();
+        const onNavigate = vi.fn();
+        const onDropToFolder = vi.fn();
+        mount(
+            <>
+                {renderList({ onDropToFolder, onDropToCurrent: vi.fn() })}
+                <Breadcrumbs pathStack={PATH} onNavigate={onNavigate} onDropToFolder={onDropToFolder} onUploadToFolder={vi.fn()} />
+            </>,
+        );
+        const dt = rowTransfer();
+        fire(rowOf('notes.txt'), 'dragstart', dt);
+        expect(fire(crumbOf('docs'), 'dragover', dt).defaultPrevented).toBe(true);
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(onNavigate).toHaveBeenCalledWith(5, 'docs');
+        fire(crumbOf('mine'), 'drop', dt);
+        expect(onDropToFolder).toHaveBeenCalledWith([11], 9);
     });
 });

@@ -7,6 +7,9 @@ import { collectDroppedFiles } from './droppedFiles';
 import { useOsFileDrop } from './useOsFileDrop';
 import { scanDirectoryHandle, type FileSystemHandleLike } from './directoryHandles';
 
+/** A folder OS files can be dropped into: a row, a tile or a crumb of the path. */
+type UploadFolder = { id: number; name: string };
+
 interface ExplorerUploadOptions {
     /** The folder shown now (read after the awaits: the user may have moved on). */
     currentIno: () => number;
@@ -101,12 +104,13 @@ export const useExplorerUpload = ({ currentIno, putUploaded, reveal }: ExplorerU
     // The folder row or tile under OS files that would take them, for the
     // overlay to name (explorer-upload-drop-target-2026-12-16.md); null is the
     // open folder.
-    const [uploadTarget, setUploadTarget] = useState<Inode | null>(null);
+    const [uploadTarget, setUploadTarget] = useState<UploadFolder | null>(null);
 
-    // OS files dropped on a folder row or tile go into that folder (PA-105).
+    // OS files dropped on a folder row or tile go into that folder (PA-105),
+    // and so do those dropped on a crumb of the path.
     // The row stops the event, so the overlay the page's drop zone raised is
     // taken down here.
-    const uploadToFolder = useEventCallback(async (entries: FileSystemEntry[], target: Inode) => {
+    const uploadToFolder = useEventCallback(async (entries: FileSystemEntry[], target: UploadFolder) => {
         setIsDragging(false);
         const { files, emptyDirs } = await collectDroppedFiles(entries);
         if (files.length > 0 || emptyDirs.length > 0) void upload(files, emptyDirs, target.id);

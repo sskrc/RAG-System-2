@@ -529,6 +529,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 onNavigate={goToFolder}
                 onDropToFolder={(inos, targetIno) => handleBatchMove(inos, targetIno)}
                 touchDropTargetIno={touchDrag.dropTargetIno}
+                onUploadToFolder={uploads.uploadToFolder}
+                onUploadTargetChange={uploads.setUploadTarget}
                 onCreateFile={handleCreateFile}
                 onCreateFolder={handleCreateFolder}
                 search={search}

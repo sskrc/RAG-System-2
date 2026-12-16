@@ -13,6 +13,9 @@ interface ExplorerToolbarProps {
     onNavigate: (id: any, name: string) => void;
     onDropToFolder?: (inos: any[], targetIno: any) => void;
     touchDropTargetIno?: number | null;
+    /** OS files dropped on a crumb: upload into that folder (Breadcrumbs). */
+    onUploadToFolder?: (entries: FileSystemEntry[], folder: { id: number; name: string }) => void;
+    onUploadTargetChange?: (folder: { id: number; name: string } | null) => void;
     onCreateFile?: () => void;
     onCreateFolder?: () => void;
     search: string;
@@ -40,7 +43,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
     const { t } = useTranslation();
     const {
         onMenuClick, onBack, canBack, pathStack, onNavigate,
-        onDropToFolder, touchDropTargetIno,
+        onDropToFolder, touchDropTargetIno, onUploadToFolder, onUploadTargetChange,
         onCreateFile, onCreateFolder,
         search, onSearchChange, searchInputRef,
         viewMode, onViewModeChange, fileInputRef, folderInputRef, onUpload, onUploadFolder,
@@ -112,7 +115,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                 <div className="explorer-heading">
                     {/* `flex: 1` is `1 1 0%`; the two branches this used to switch between were the same value. */}
                     <div className={styles.headingText}>
-                        <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} />
+                        <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} onUploadToFolder={onUploadToFolder} onUploadTargetChange={onUploadTargetChange} />
                         <h2 className="explorer-title ui-text-ellipsis">{title ?? t('explorer.title')}</h2>
                     </div>
                     {isMobile && (

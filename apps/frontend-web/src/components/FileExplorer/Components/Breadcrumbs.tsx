@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { isInternalDrag, isOsFileDrag, readDroppedEntries } from '../utils/droppedFiles';
 import { draggedRowInos } from '../utils/internalRowDrag';
 import styles from './Breadcrumbs.module.css';
 
@@ -10,9 +11,26 @@ interface BreadcrumbsProps {
     onDropToFolder?: (inos: any[], targetIno: any) => void;
     /** Crumb currently hovered by a touch drag-move (highlight only). */
     touchDropTargetIno?: number | null;
+    /**
+     * Files from the OS dropped on a crumb: upload them into that folder, as
+     * on a folder's name in the list. Without this, a crumb leaves them to
+     * the page's drop zone and does not light up for them.
+     */
+    onUploadToFolder?: (entries: FileSystemEntry[], folder: { id: number; name: string }) => void;
+    /** The crumb OS files would now go into, or null: the page's overlay names it. */
+    onUploadTargetChange?: (folder: { id: number; name: string } | null) => void;
 }
 
-const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDropToFolder, touchDropTargetIno }) => {
+/**
+ * The path, each folder of it a drop target.
+ *
+ * A row moved onto a crumb goes into that folder, and holding it there opens
+ * the folder. OS files dropped on a crumb upload into that folder; holding
+ * them there opens nothing. A crumb used to light up for them and open on a
+ * hover, yet a drop went into the open folder: the outline and the
+ * destination disagreed (explorer-upload-drop-target-2026-12-16.md).
+ */
+const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDropToFolder, touchDropTargetIno, onUploadToFolder, onUploadTargetChange }) => {
     const { t } = useTranslation();
     const [dragOverIno, setDragOverIno] = React.useState<any | null>(null);
     const springLoadTimerRef = React.useRef<NodeJS.Timeout | null>(null);
@@ -25,38 +43,55 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
         container.scrollLeft = container.scrollWidth;
     }, [pathStack]);
 
-    const handleDragOver = (e: React.DragEvent, p: { id: any, name: string }) => {
-        e.preventDefault();
-        if (dragOverIno !== p.id) {
-            setDragOverIno(p.id);
-
-            // Clear existing timer
-            if (springLoadTimerRef.current) clearTimeout(springLoadTimerRef.current);
-
-            // Spring-loading: navigate after a short hover
-            springLoadTimerRef.current = setTimeout(() => {
-                onNavigate(p.id, p.name);
-                setDragOverIno(null);
-            }, 600);
-        }
-    };
-
-    const handleDragLeave = () => {
-        setDragOverIno(null);
+    const cancelSpringLoad = () => {
         if (springLoadTimerRef.current) {
             clearTimeout(springLoadTimerRef.current);
             springLoadTimerRef.current = null;
         }
+    };
+
+    const clearTarget = () => {
+        setDragOverIno(null);
+        cancelSpringLoad();
+        onUploadTargetChange?.(null);
+    };
+
+    const handleDragOver = (e: React.DragEvent, p: { id: any, name: string }) => {
+        const move = isInternalDrag(e.dataTransfer);
+        const upload = !move && Boolean(onUploadToFolder) && isOsFileDrag(e.dataTransfer);
+        if (!move && !upload) {
+            if (dragOverIno === p.id) clearTarget();
+            return;
+        }
+        e.preventDefault();
+        if (dragOverIno === p.id) return;
+        setDragOverIno(p.id);
+        cancelSpringLoad();
+        onUploadTargetChange?.(upload ? p : null);
+        if (!move) return;
+        // Spring-loading: navigate after a short hover
+        springLoadTimerRef.current = setTimeout(() => {
+            onNavigate(p.id, p.name);
+            setDragOverIno(null);
+        }, 600);
+    };
+
+    const handleDragLeave = (e: React.DragEvent) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        clearTarget();
     };
 
     const handleDrop = (e: React.DragEvent, p: { id: any, name: string }) => {
         e.preventDefault();
-        setDragOverIno(null);
-        if (springLoadTimerRef.current) {
-            clearTimeout(springLoadTimerRef.current);
-            springLoadTimerRef.current = null;
-        }
+        clearTarget();
 
+        if (isOsFileDrag(e.dataTransfer) && !isInternalDrag(e.dataTransfer)) {
+            if (!onUploadToFolder) return;
+            e.stopPropagation();
+            // The items are gone once this handler returns; read them now.
+            onUploadToFolder(readDroppedEntries(e.dataTransfer), p);
+            return;
+        }
         // Only a row drag that started in this document moves anything (SE-49).
         const inos = draggedRowInos(e.dataTransfer).filter((id) => id !== p.id);
         if (onDropToFolder && inos.length > 0) onDropToFolder(inos, p.id);

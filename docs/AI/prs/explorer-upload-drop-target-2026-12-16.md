@@ -44,5 +44,22 @@
 
 - 実物のブラウザでの手触りと、受け口が文字の幅に収まっているか (jsdom は配置を持たないので、試験では確かめていない):
   user-actions の U79。dev の画面はまだこの版ではない。
-- パンくずは OS のファイルでも枠を出して止まると開き、落とすと開いているフォルダに入る。そのままにするかは利用者が
-  決める: user-actions の U80。
+- パンくずの扱いは利用者が決めた (U80)。下の「パンくず」で直した。
+
+## パンくず (同じ日の 2 つ目の修正)
+
+パンくずの項目は OS のファイルでも枠を出し、止まるとそのフォルダへ移動したが、止まらずに落とすと開いているフォルダに
+入っていた。利用者の判断 (2026-12-16「おすすめの方法で修正して」、user-actions の U80) で、一覧のフォルダの名前と
+同じ扱いにした。
+
+- `Components/Breadcrumbs.tsx`: OS のファイルを項目に落とすと、そのフォルダへアップロードする (`onUploadToFolder`、
+  伝播を止める)。案内の名前もその項目になる (`onUploadTargetChange`)。OS のファイルでは止まっても移動しない。
+  口が無い画面 (共有のページ・会話のファイル) では、OS のファイルに枠を出さず、`preventDefault` もせず、ページの
+  受け口へ任せる。行の移動は今までどおり (項目のフォルダへ移す・止まると開く)。子の間の `dragleave` は無視する。
+- `Components/ExplorerToolbar.tsx`: 2 つの口をパンくずへ渡す。`FileExplorer.tsx` が `uploads.uploadToFolder` と
+  `uploads.setUploadTarget` を渡す。
+- `utils/useExplorerUpload.ts`: 行き先の型を `Inode` から `{ id, name }` にした (パンくずの項目は inode でない)。
+
+試験: `osFileDropTarget.test.tsx` に 4 件 (項目に落とすとそのフォルダへ・止まっても開かない・口が無ければ受けない・
+行の移動は今までどおり)。直す前の `Breadcrumbs` では OS のファイルの 3 件が落ちる。`components/FileExplorer/` の試験は
+全 214 ファイル 2235 件が通った。`tsc` の誤りは前と同じ 2 件 (触っていないファイル)、eslint は誤り 0。
