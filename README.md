@@ -118,3 +118,7 @@ GPU (NVIDIA / AMD / Intel) は自動検出してパススルーされます。
 | バックエンド | Rust (Axum, fuser, yrs, rusqlite), SQLite |
 | AI | 持たない。AI-Router (モデル・GPU) を URL とトークンで呼ぶ (別のリポジトリ・別のコンテナ)。チャットのターンの実行は中にある |
 | インフラ | LXD, Docker (Qdrant, Collabora, Authentik), Caddy, systemd |
+
+## ライセンス
+
+このリポジトリで書いたコードは [MIT](LICENSE) です。第三者のコードとデータは、それぞれのライセンスに従います。一覧は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)・[apps/fm-audio/THIRD_PARTY_NOTICES.txt](apps/fm-audio/THIRD_PARTY_NOTICES.txt) にあり、`apps/frontend-web/public/libs/` には、それぞれのライセンス文を置いています。`apps/fm-audio/patches/` の上流へのパッチは、当てる先の上流のライセンスに従います。
