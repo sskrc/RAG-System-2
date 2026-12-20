@@ -29,7 +29,7 @@ import { buildGalleryColumns } from './photoGallery';
 import { subjectTarget, type PhotoSubject, type PhotoTab } from './photoRoute';
 import { clusterAsPhotoPerson, personFaceIdLookup, type PhotoPerson } from './photoTypes';
 import { PhotoGridContext, type PhotoGridContextValue } from './photoGridContext';
-import { PhotoEventsContext, photoEventScope } from './photoEvents';
+import { PhotoEventsContext, photoEventScope, usePhotoEvents } from './photoEvents';
 import { useGalleryZoom } from './utils/useGalleryZoom';
 import { LIVE_RELOAD } from './utils/usePagedPhotoQuery';
 import { usePhotoEventStream } from './utils/usePhotoEventStream';
@@ -47,9 +47,14 @@ interface PhotoExplorerProps {
   onMenuClick?: () => void;
   /** A share's gallery, read through its token; the owner's library without one. */
   shareToken?: string;
+  /**
+   * The stream said to read everything again (`resync`): for a share's page, whose album may have
+   * been renamed (code-leftovers-2026-12-20.md L13), or what it missed while the stream was down.
+   */
+  onReadAgain?: () => void;
 }
 
-const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }) => {
+const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken, onReadAgain }) => {
   const { t } = useTranslation();
   // Gallery column counts and avatar sizes: these pick what to draw, and a
   // landscape phone (844x390) wants the compact answer even though every
@@ -83,6 +88,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
   const photoEventQuery = photoEventScope(tab, subject, selectedPersonIds, selectedClusterId);
 
   const photoEvents = usePhotoEventStream(shareToken, photoEventQuery);
+  usePhotoEvents((batch) => {
+    if (batch.resync) onReadAgain?.();
+  }, photoEvents);
   const { people, clusters, loaded: peopleLoaded, reload: loadPeopleAndClusters } = usePhotoPeople(
     shareToken,
     photoEvents,

@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { App, AppOptions, Index, ViewConfig } from 'dwv';
+import { App, AppOptions, ViewConfig } from 'dwv';
 import type { App as DwvApp } from 'dwv';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import './DicomPreview.skin.css';
 import styles from './DicomPreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
+import { showSlice } from './dicomSlice';
 
 interface DicomPreviewProps {
     fileUuid: string;
@@ -18,17 +19,6 @@ interface DicomPreviewProps {
      */
     slice?: number;
 }
-
-/** Shows slice `slice` (from 1, held to the study's) of what `app` loaded. */
-const showSlice = (app: DwvApp, slice: number) => {
-    const controller = app.getActiveLayerGroup()?.getActiveViewLayer()?.getViewController();
-    if (!controller?.canScroll()) return;
-    const dimension = controller.getScrollDimIndex();
-    const count = controller.getImageSize().get(dimension) ?? 1;
-    const values = controller.getCurrentIndex().getValues();
-    values[dimension] = Math.min(Math.max(Math.round(slice), 1), count) - 1;
-    controller.setCurrentIndex(new Index(values));
-};
 
 const getDwvErrorMessage = (event: unknown) => {
     if (event && typeof event === 'object') {

@@ -168,6 +168,9 @@
 - 訪問者の流れ (`shared_gallery_events` のアルバムの枝) は、木の流れと持ち主の知らせを合わせて聞く。そのアルバムの
   知らせ (`album_news_reads_again`) を聞いたら、`resync` を送って読み直させ、何が変わったかは言わない。そのとき
   アルバムの写真を読み直し、足された写真の削除も渡すようにする。どちらかの流れで遅れて知らせを落としたときも読み直させる。
+- 訪問者の頁 (`SharedView`) は、アルバムの名前を共有の情報 (`shareInfo`) から 1 回だけ読んでいた。写真の流れが
+  `resync` を言ったら (`PhotoExplorer` の `onReadAgain`)、共有の情報を、読み込み中の表示を出さずに読み直す
+  (`readInfoAgain`)。読めなかったときは今の表示を残す (共有が訪問者を入れなくなれば、流れのほうが閉じる)。
 - 試験: `an_album_stream_says_to_read_again_when_its_album_changes` (ほかのアルバムの名前では何も言わず、このアルバムの
   名前で `resync`)・`only_the_albums_own_news_or_lost_news_reads_it_again`、`user_events` の試験に `album_id` を足した。
   `cargo test -p fs --lib -- user_news user_events api::shares photo_store`: 158 passed。
@@ -176,12 +179,19 @@
 
 - チャットの `view_file` は、DICOM の何枚目かを選べなかった (ビューアの行が `openAt` を何も受けなかった)。
 - DICOM の行に `takes: ['page']` を宣言し、`props` が `openAt.page` を `slice` として渡す。枚は文書の頁と同じく 1 から数える。
-  `DicomPreview` は読み込みが終わったら、その枚へ動かす (DWV の `ViewController` のスクロールの次元で、`setCurrentIndex`)。
+  `DicomPreview` は読み込みが終わったら、その枚へ動かす (`dicomSlice.ts` の `showSlice`、DWV の `setCurrentIndex`)。
   枚の数より大きければ最後の枚、動かせない像なら最初の枚のまま。
+  - 1 つのファイルで枚があるのは多フレームの DICOM だけで、DWV はフレームを 4 番目の次元に置く (`[x, y, 1, フレーム]`)。
+    DWV がスクロールする次元 (3 番目) は 1 なので、枚は「平面の次 (2 以上) で 1 より多い最初の次元」に沿って動かす
+    (`sliceDimension`。DWV の道具もフレームは 4 番目の次元で動かす)。最初はスクロールの次元だけで動かしていて、
+    多フレームのファイルでは何も動かなかった (見直しで見つけた)。
 - `view_file` の `page` の説明に「DICOM は枚」を足した。
 - 試験: `registry.test.ts` に `is the slice of a DICOM, asked as a page` を足した (宣言と `props` の突き合わせは前からの試験が全部の行で見る)。
-  tsc・eslint・vitest (`registry.test.ts`): 30 passed。何枚もある実物を描くのは、閉じ込めた dev のブラウザでの確かめ
-  (chat-view-file-as-image-remaining-2026-12-01.md の R2・R4) で見る。
+  `dicomSlice.test.ts` (多フレーム・スクロールの次元・1 枚だけ)。tsc・eslint・vitest (`registry.test.ts`・`dicomSlice.test.ts`): 33 passed。
+- 本物の DWV で: 見本の `test.dcm` から 3 フレームの DICOM を作り (1 枚目は元の絵・2 枚目は全部 0・3 枚目は縞)、
+  `showSlice` を DWV と一緒に束ねてヘッドレスの Chrome で描いた。大きさは `[128,128,1,3]`、1・2・3 を頼むと
+  位置が `[64,64,0,0]`・`[…,1]`・`[…,2]` になり、描いた絵 (赤の和) は 8367596・0・1764352 と替わった。9 を頼むと 3 枚目。
+  アプリの中で描くのは、閉じ込めた dev のブラウザでの確かめ (chat-view-file-as-image-remaining-2026-12-01.md の R2・R4) で見る。
 
 ## L15 読み取り専用の表計算への `sheet_edit` (ClaudeSheet 段 0)
 
@@ -196,3 +206,10 @@
 
 2 つの画面・dev・本物のモデルでしか見られないものは、`user-actions-2026-11-24.md` の U81〜U87 に写した
 (どの段のものかは plan の「終わったあと」)。
+
+## 最後に流した試験
+
+- `cargo test -p fs --lib` (絞りなし): 1786 passed。1 回目は `a_share_that_expired_during_the_body_takes_nothing`
+  (共有へのアップロード、ここでは触っていない) が 1 度落ち、単独で 3 回・全体でもう 1 回流すと通った (負荷の下での時間の揺れ)。
+- vitest (`src/components/Photos`・`src/pages`・`src/components/FileExplorer/Viewers`): 196 ファイル 2139 passed。
+- clippy と、画面の試験の全部は流していない。dev には入れていない (U81〜U87 は dev を入れ直してから)。

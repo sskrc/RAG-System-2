@@ -286,6 +286,18 @@ const SharedView: React.FC = () => {
         }
     };
 
+    /**
+     * The share's info read again, the page left as it is: the photos' stream said to read
+     * everything again, and an album's link shows the album's name (code-leftovers-2026-12-20.md L13).
+     * A read that fails keeps what is shown: the stream ends when the share stops letting the visitor in.
+     */
+    const readInfoAgain = useEventCallback(() => {
+        apiClient.get(apiUrl(routes.shareInfo, { token })).then(
+            (res) => setInfo(res.data as SharedItemInfo),
+            () => undefined,
+        );
+    });
+
     const initializeOnMount = useEffectEvent(() => {
         void fetchInfo(token);
     });
@@ -945,7 +957,7 @@ const SharedView: React.FC = () => {
                         >
                             <div className={`vw-stage ${styles.photosStage}`}>
                                 <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
-                                    <PhotoExplorer shareToken={token} />
+                                    <PhotoExplorer shareToken={token} onReadAgain={readInfoAgain} />
                                 </React.Suspense>
                             </div>
                         </section>

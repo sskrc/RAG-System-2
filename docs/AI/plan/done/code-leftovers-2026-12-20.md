@@ -29,7 +29,7 @@
 | L12 | SMB の状態 | live-sync B10 | ✅ |
 | L13 | 共有アルバムの訪問者 (写真の追加・外し・名前) | live-sync B13 | ✅ |
 | L14 | DICOM のビューアに `takes` (枚を選ぶ欄) を宣言する | view_file R1 | ✅ |
-| L15 | 読み取り専用のファイルで `sheet_edit` がカードの前に断る | ClaudeSheet 段 0 | ✅ 単体の試験。dev は U81 へ移した |
+| L15 | 読み取り専用のファイルで `sheet_edit` がカードの前に断る | ClaudeSheet 段 0 | 単体の試験は足した。dev での確かめは user-actions の U81 へ移した |
 
 ## 終わったあと (2026-12-21)
 
