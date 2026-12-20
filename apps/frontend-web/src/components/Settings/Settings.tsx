@@ -36,7 +36,8 @@ const THEME_FALLBACK_LABELS: Partial<Record<ThemePreference, string>> = {
 
 const themeLabel = (option: ThemePreference): string =>
   THEME_FALLBACK_LABELS[option] ?? option.charAt(0).toUpperCase() + option.slice(1);
-import { describeSettingErrors, getRuntimeConfig, saveRuntimeConfig, settingErrorsOf } from '../../services/configService';
+import { describeSettingErrors, getRuntimeConfig, saveRuntimeConfig, settingErrorsOf, takeServerSettings } from '../../services/configService';
+import { watchUserNews } from '../../lib/userNews';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import styles from './Settings.module.css';
 import DrawerMenuButton from '../common/DrawerMenuButton';
@@ -112,8 +113,9 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   // player's ←/→ seek 5 seconds after they became file navigation (PA-289).
   const shortcutHelp = useShortcutHelp();
   const [config, setConfig] = useState<UnifiedConfig | null>(null);
-  // The config as last loaded or saved: the save button shows only once `config` differs from it.
-  const [savedConfig, setSavedConfig] = useState<string | null>(null);
+  // The config as last loaded or saved: the save button shows only once `config` differs from it, and
+  // a save sends only what differs (code-leftovers-2026-12-20.md L1).
+  const [loadedConfig, setLoadedConfig] = useState<UnifiedConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // A success names the settings it saved (`at`): edited since, it no longer says so.
@@ -152,7 +154,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
         const runtimeConfig = await getRuntimeConfig();
         if (cancelled) return;
         setConfig(runtimeConfig);
-        setSavedConfig(JSON.stringify(runtimeConfig));
+        setLoadedConfig(runtimeConfig);
       } catch (error) {
         console.error('Failed to fetch runtime config:', error);
         if (!cancelled) {
@@ -196,6 +198,35 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   useEffect(() => {
     void refreshSmbStatus();
   }, [refreshSmbStatus]);
+
+  // Another admin saved the settings (or this screen missed news): read them again. A setting edited here
+  // and not yet saved stays; one both changed is named (code-leftovers-2026-12-20.md L2). The save in
+  // flight reads them itself when it is done.
+  const applyServerSettings = useEffectEvent((server: UnifiedConfig) => {
+    if (saving || !config || !loadedConfig) return;
+    const { config: merged, clashes } = takeServerSettings(config, loadedConfig, server);
+    setConfig(merged);
+    setLoadedConfig(server);
+    if (clashes.length > 0) {
+      setStatus({ type: 'error', message: t('settings.changed_elsewhere', { keys: clashes.join(', ') }) });
+    }
+  });
+  const readSettingsAgain = useEffectEvent(() => {
+    if (!isAdmin || saving) return;
+    getRuntimeConfig().then(applyServerSettings, (error: unknown) => console.error('Failed to read the settings again:', error));
+  });
+  // The user's SMB access set up on another screen (code-leftovers-2026-12-20.md L12).
+  const readSmbAgain = useEffectEvent(() => void refreshSmbStatus());
+  useEffect(() => watchUserNews({
+    onItem: (item) => {
+      if (item.type === 'settings') readSettingsAgain();
+      else if (item.type === 'smb') readSmbAgain();
+    },
+    onResync: () => {
+      readSettingsAgain();
+      readSmbAgain();
+    },
+  }), []);
 
   const handleLanguageChange = (lng: UiLanguage) => {
     setPersonalLang(lng);
@@ -330,7 +361,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
     try {
       let saved = config;
       if (user?.is_admin) {
-        await saveRuntimeConfig(config);
+        await saveRuntimeConfig(config, loadedConfig ?? config);
         try {
           saved = await getRuntimeConfig();
           setConfig(saved);
@@ -338,7 +369,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
           console.error('Failed to refresh runtime config after save:', refreshError);
         }
       }
-      setSavedConfig(JSON.stringify(saved));
+      setLoadedConfig(saved);
       if (onConfigChange) await onConfigChange();
       setStatus({ type: 'success', message: t('settings.save_success'), at: saved });
     } catch (error) {
@@ -590,7 +621,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
               config={config}
               setConfig={setConfig as React.Dispatch<React.SetStateAction<UnifiedConfig>>}
               saving={saving}
-              dirty={savedConfig !== JSON.stringify(config)}
+              dirty={JSON.stringify(loadedConfig) !== JSON.stringify(config)}
               error={status?.type === 'error' ? status.message : null}
               notice={status?.type === 'success' && status.at === config ? status.message : null}
               onSubmit={handleSubmit}

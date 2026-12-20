@@ -42,6 +42,13 @@ pub enum UserNewsItem {
     /// One of the user's jobs (a conversion, an upscale, a separation...) began (`{"type":"jobs"}`):
     /// the screens that did not start it read the list and follow it (live-sync-tail-2026-12-15.md T2).
     Jobs,
+    /// The deployment's settings, or its external mounts, changed (`{"type":"settings"}`): an admin's
+    /// open settings screen reads them again, so a tab opened before does not show (and save back)
+    /// what another admin changed. Told to the admins only (`UserNews::admins`; code-leftovers-2026-12-20.md L2).
+    Settings,
+    /// The user's own SMB access changed (`{"type":"smb"}`): it was set up from another screen
+    /// (code-leftovers-2026-12-20.md L12).
+    Smb,
 }
 
 /// What of a user's own in the photos changed.
@@ -53,6 +60,11 @@ pub enum PhotosChange {
     /// Which folders and kinds of file the user's photos are drawn from (the index settings).
     Settings,
 }
+
+/// The owner an item for every admin is told with: no account has it (it is `(uid_t)-1`). Whether a
+/// reader is an admin is asked as the item is passed on, not when the stream opened, as SR-94 asks
+/// whether a reader may see a person (`user_events::event_for`).
+pub const ADMINS: u32 = u32::MAX;
 
 /// The bus. Cloned into whatever tells news (the chat's store, the turn) and read by the stream.
 #[derive(Clone)]
@@ -91,6 +103,11 @@ impl UserNews {
         self.tell(uid, UserNewsItem::Jobs);
     }
 
+    /// Tell every admin's screens.
+    pub fn admins(&self, item: UserNewsItem) {
+        self.tell(ADMINS, item);
+    }
+
     /// Everything told from now on, everyone's: the reader keeps its own user's.
     pub fn subscribe(&self) -> broadcast::Receiver<(u32, UserNewsItem)> {
         self.0.subscribe()
@@ -106,6 +123,8 @@ mod tests {
         let item = UserNewsItem::Chat { session_id: "s1".into(), change: ChatChange::TurnStarted };
         assert_eq!(serde_json::to_value(&item).unwrap(), serde_json::json!({"type": "chat", "session_id": "s1", "change": "turn_started"}));
         assert_eq!(serde_json::to_value(UserNewsItem::Jobs).unwrap(), serde_json::json!({"type": "jobs"}));
+        assert_eq!(serde_json::to_value(UserNewsItem::Settings).unwrap(), serde_json::json!({"type": "settings"}));
+        assert_eq!(serde_json::to_value(UserNewsItem::Smb).unwrap(), serde_json::json!({"type": "smb"}));
     }
 
     #[test]

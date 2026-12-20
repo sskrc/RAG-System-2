@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Cloud, Folder, Trash2, Unplug } from 'lucide-react';
 import { apiClient, errorMessage, apiUrl, routes } from '../../lib/api';
+import { watchUserNews } from '../../lib/userNews';
 import ConfirmDialog from '../common/ConfirmDialog';
 import styles from './DetachedMounts.module.css';
 
@@ -23,7 +24,9 @@ interface MountListing {
  * (architecture-review-2026-10-16.md 段 S13f).
  *
  * `reloadKey` changes when the settings are saved: a mount dropped by the
- * save shows up here then.
+ * save shows up here then. Another admin's save or removal is heard as the
+ * settings' news (code-leftovers-2026-12-20.md L12). Shown only in the
+ * runtime settings, where there is a session to hear it with.
  */
 const DetachedMounts: React.FC<{ reloadKey: number }> = ({ reloadKey }) => {
   const { t } = useTranslation();
@@ -31,6 +34,14 @@ const DetachedMounts: React.FC<{ reloadKey: number }> = ({ reloadKey }) => {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<MountListing | null>(null);
   const [removedCount, setRemovedCount] = useState(0);
+  const [heard, setHeard] = useState(0);
+
+  useEffect(() => watchUserNews({
+    onItem: (item) => {
+      if (item.type === 'settings') setHeard((count) => count + 1);
+    },
+    onResync: () => setHeard((count) => count + 1),
+  }), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,7 +58,7 @@ const DetachedMounts: React.FC<{ reloadKey: number }> = ({ reloadKey }) => {
     return () => {
       cancelled = true;
     };
-  }, [reloadKey, removedCount, t]);
+  }, [reloadKey, removedCount, heard, t]);
 
   const remove = async (mount: MountListing) => {
     try {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ApiError, apiClient } from '../../lib/api';
-import { checkSetupStatus, describeSettingErrors, getSetupDefaults, setSetupToken, settingErrorsOf, startGoogleDriveOAuth, submitSetup, uploadFavicon } from '../configService';
+import { changedSettings, checkSetupStatus, describeSettingErrors, getSetupDefaults, setSetupToken, settingErrorsOf, startGoogleDriveOAuth, submitSetup, takeServerSettings, uploadFavicon } from '../configService';
+import type { UnifiedConfig } from '../../types/config';
 import { EXAMPLE_SETTINGS } from '../../types/settings.generated';
 
 /** axios's adapter function type, without importing axios outside lib/api. */
@@ -150,5 +151,33 @@ describe('the settings the server refused (AR-36)', () => {
         expect(describeSettingErrors(settingErrorsOf(refusal), t)).toBe(
             'ai_index_batch_size: settings.invalid.at_least1 / backends.0.acl: settings.invalid.not_a_uid',
         );
+    });
+});
+
+describe('what a save sends (code-leftovers-2026-12-20.md L1・L2)', () => {
+    const loaded = { ...EXAMPLE_SETTINGS, configured_secrets: [] } as unknown as UnifiedConfig;
+
+    it('sends only the settings changed since the screen read them', () => {
+        expect(changedSettings(loaded, loaded)).toEqual({});
+        const key = Object.keys(EXAMPLE_SETTINGS).find((name) => typeof (EXAMPLE_SETTINGS as Record<string, unknown>)[name] === 'boolean')!;
+        const edited = { ...loaded, [key]: !(loaded as unknown as Record<string, unknown>)[key] } as UnifiedConfig;
+        expect(changedSettings(edited, loaded)).toEqual({ [key]: !(loaded as unknown as Record<string, unknown>)[key] });
+    });
+
+    it('takes another admin’s values where this screen changed nothing, and names the settings both changed', () => {
+        const flags = Object.keys(EXAMPLE_SETTINGS).filter((name) => typeof (EXAMPLE_SETTINGS as Record<string, unknown>)[name] === 'boolean');
+        const [mine, theirs, both] = flags;
+        const flip = (config: UnifiedConfig, ...keys: string[]) =>
+            ({ ...config, ...Object.fromEntries(keys.map((key) => [key, !(loaded as unknown as Record<string, unknown>)[key]])) }) as UnifiedConfig;
+        const here = flip(loaded, mine, both);
+        const server = { ...flip(loaded, theirs), [both]: 'other' } as unknown as UnifiedConfig;
+        const { config, clashes } = takeServerSettings(here, loaded, server);
+        const read = config as unknown as Record<string, unknown>;
+        expect(read[theirs]).toBe(!(loaded as unknown as Record<string, unknown>)[theirs]);
+        expect(read[mine]).toBe(!(loaded as unknown as Record<string, unknown>)[mine]);
+        expect(read[both]).toBe(!(loaded as unknown as Record<string, unknown>)[both]);
+        expect(clashes).toEqual([both]);
+        // Read again, a save sends this screen's edits and nothing of the other admin's.
+        expect(Object.keys(changedSettings(config, server)).sort()).toEqual([both, mine].sort());
     });
 });

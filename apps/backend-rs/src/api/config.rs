@@ -105,6 +105,8 @@ pub async fn update_config(
             .into_response();
     }
     apply_changes(&state, uid, &before, &after).await;
+    // The other admins' open settings screens read them again (code-leftovers-2026-12-20.md L2).
+    state.user_news.admins(crate::common::user_news::UserNewsItem::Settings);
     (axum::http::StatusCode::OK, "Config updated").into_response()
 }
 
@@ -209,6 +211,8 @@ pub async fn delete_mount(
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let files = state.files.clone();
     let removed = tokio::task::spawn_blocking(move || files.delete_mount(&ctx, id)).await.map_err(|error| AppError::internal(error.to_string()))??;
+    // The other admins' lists of mounts read again (code-leftovers-2026-12-20.md L12).
+    state.user_news.admins(crate::common::user_news::UserNewsItem::Settings);
     Ok(Json(serde_json::json!({ "removed": removed })))
 }
 

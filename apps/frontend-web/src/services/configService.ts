@@ -114,12 +114,49 @@ export const getRuntimeConfig = async (): Promise<UnifiedConfig> => {
   return response.data;
 };
 
-export const saveRuntimeConfig = async (config: UnifiedConfig): Promise<void> => {
-  await apiClient.patch(apiUrl(routes.config), {
-    ...settingsOf(config),
-    // The form keeps what is typed, spaces included (PA-291); trim here, once.
-    external_services: trimExternalServices(config.external_services),
-  });
+/** The form's settings as they are sent: what is typed, trimmed (PA-291). */
+const sentSettings = (config: UnifiedConfig): Record<string, unknown> => ({
+  ...settingsOf(config),
+  external_services: trimExternalServices(config.external_services),
+});
+
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * The settings `config` changed from `loaded` (what the screen read): only these are sent. The server
+ * lays a save over what it has, so a setting the screen did not change keeps the value another admin
+ * gave it since; a tab opened before used to send every setting back and undo theirs
+ * (live-sync-audit-remaining-2026-12-15.md B6, code-leftovers-2026-12-20.md L1).
+ */
+export const changedSettings = (config: UnifiedConfig, loaded: UnifiedConfig): Partial<Settings> => {
+  const now = sentSettings(config);
+  const before = sentSettings(loaded);
+  return Object.fromEntries(Object.entries(now).filter(([key, value]) => !sameValue(value, before[key]))) as Partial<Settings>;
+};
+
+/** Save what `config` changed from `loaded`. Nothing changed: nothing is sent. */
+export const saveRuntimeConfig = async (config: UnifiedConfig, loaded: UnifiedConfig): Promise<void> => {
+  const changed = changedSettings(config, loaded);
+  if (Object.keys(changed).length === 0) return;
+  await apiClient.patch(apiUrl(routes.config), changed);
+};
+
+/**
+ * The settings read again while the screen holds edits (another admin saved; code-leftovers-2026-12-20.md L2):
+ * a setting not edited here takes the server's value, an edit stays. `clashes` names the settings both
+ * changed: saving would put this screen's value over the other admin's.
+ */
+export const takeServerSettings = (
+  config: UnifiedConfig,
+  loaded: UnifiedConfig,
+  server: UnifiedConfig
+): { config: UnifiedConfig; clashes: string[] } => {
+  const edited = changedSettings(config, loaded) as Record<string, unknown>;
+  const theirs = changedSettings(server, loaded) as Record<string, unknown>;
+  const clashes = Object.keys(edited).filter((key) => key in theirs && !sameValue(edited[key], theirs[key]));
+  // An edit is the form's own value (untrimmed), not the sent one.
+  const kept = Object.fromEntries(Object.keys(edited).map((key) => [key, (config as unknown as Record<string, unknown>)[key]]));
+  return { config: { ...server, ...kept } as UnifiedConfig, clashes };
 };
 
 /**

@@ -8,7 +8,7 @@
 
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
-use crate::common::user_news::UserNewsItem;
+use crate::common::user_news::{UserNewsItem, ADMINS};
 use axum::extract::State;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::IntoResponse;
@@ -19,9 +19,11 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
 /// What the stream sends for an item of `reader`'s, or for items lost; nothing for another user's.
-fn event_for(reader: u32, received: Result<(u32, UserNewsItem), BroadcastStreamRecvError>) -> Option<Event> {
+/// An item for the admins goes to a reader who is an admin as it is passed on (`is_admin`).
+fn event_for(reader: u32, is_admin: impl FnOnce() -> bool, received: Result<(u32, UserNewsItem), BroadcastStreamRecvError>) -> Option<Event> {
     match received {
         Ok((owner, item)) if owner == reader => Event::default().json_data(item).ok(),
+        Ok((ADMINS, item)) if is_admin() => Event::default().json_data(item).ok(),
         Ok(_) => None,
         Err(BroadcastStreamRecvError::Lagged(_)) => Some(crate::api::util::resync_event()),
     }
@@ -32,10 +34,11 @@ pub async fn stream_user_events(AuthUid(uid): AuthUid, State(state): State<Arc<A
         Ok(slot) => slot,
         Err(response) => return response,
     };
-    let stream = BroadcastStream::new(state.user_news.subscribe()).filter_map(move |received| {
+    let news = state.user_news.subscribe();
+    let stream = BroadcastStream::new(news).filter_map(move |received| {
         // Held for as long as the stream is.
         let _held = &slot;
-        event_for(uid, received).map(Ok::<Event, Infallible>)
+        event_for(uid, || state.is_admin_uid(uid), received).map(Ok::<Event, Infallible>)
     });
     // As the explorer's listing: a proxy in front is told not to hold the events back.
     ([("X-Accel-Buffering", "no")], Sse::new(stream).keep_alive(KeepAlive::default())).into_response()
@@ -48,7 +51,7 @@ mod tests {
 
     /// The stream's choice, read as the text it sends.
     fn sent(reader: u32, received: Result<(u32, UserNewsItem), BroadcastStreamRecvError>) -> Option<String> {
-        event_for(reader, received).map(|event| format!("{event:?}"))
+        event_for(reader, || false, received).map(|event| format!("{event:?}"))
     }
 
     #[test]
@@ -57,6 +60,18 @@ mod tests {
         assert!(sent(1000, Ok((1000, mine.clone()))).is_some_and(|text| text.contains("s1") && text.contains("created")));
         assert_eq!(sent(1001, Ok((1000, mine))), None, "another user's conversation is not told");
         assert!(sent(1000, Err(BroadcastStreamRecvError::Lagged(3))).is_some_and(|text| text.contains("resync")));
+    }
+
+    /// An item for the admins reaches a reader who is an admin when it is passed on, and no one else
+    /// (code-leftovers-2026-12-20.md L2).
+    #[test]
+    fn an_item_for_the_admins_reaches_admins_only() {
+        let told = || Ok((ADMINS, UserNewsItem::Settings));
+        assert!(event_for(1000, || true, told()).is_some_and(|event| format!("{event:?}").contains("settings")));
+        assert!(event_for(1001, || false, told()).is_none(), "a user who is no admin hears nothing of the settings");
+        // The admin check is asked only for an item for the admins.
+        let mine = UserNewsItem::Smb;
+        assert!(event_for(1001, || panic!("not asked"), Ok((1001, mine))).is_some());
     }
 
     /// Two screens of one user hear every write of a conversation of theirs; the other user's screen

@@ -7866,6 +7866,7 @@
         "save": "Save All Changes",
         "save_success": "Settings updated successfully",
         "save_error": "Failed to update settings",
+        "changed_elsewhere": "Another admin changed settings you have edited here and not saved ({{keys}}). Saving puts your values over theirs.",
         "logging_system": "Logging & System",
         "audit_log": "Audit Log File Path",
         "storage_pools": "Storage Pool Configuration",

@@ -214,6 +214,10 @@ pub async fn enable(
         .unwrap_or_else(|e| Err(SmbEnableFailure::Sync(format!("sync task panicked: {e}"))))
     };
 
+    if result.is_ok() {
+        // The user's other screens show the access as set up (code-leftovers-2026-12-20.md L12).
+        state.user_news.tell(uid, crate::common::user_news::UserNewsItem::Smb);
+    }
     match result {
         Ok(_) => Json(serde_json::json!({
             "enabled": true,
