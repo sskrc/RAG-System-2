@@ -180,7 +180,7 @@ describe('the albums', () => {
 describe('the open photo', () => {
     it('reads its faces again when who is in it changes on another screen', async () => {
         const photo = { id: 7, ino: 70, file_uuid: 'u7', filename: 'beach.jpg', media_type: 'image' } as unknown as PhotoAsset;
-        let faces = [{ id: 1, person_name: null }];
+        let faces: Array<{ id: number; person_name: string | null }> = [{ id: 1, person_name: null }];
         const get = vi.spyOn(apiClient, 'get').mockImplementation(async () => ({ data: { asset: photo, faces } }) as never);
         const hub = new PhotoEventHub();
         let lightbox: ReturnType<typeof usePhotoLightbox> | null = null;

@@ -90,7 +90,8 @@ export const useChatComposer = () => {
         return transport.uploadFile(file, (fraction) => patchAttachment(id, { uploadProgress: fraction }), controller.signal)
             .then((uploaded) => {
                 uploadsRef.current.delete(id);
-                const recording = uploaded.kind === 'audio' || uploaded.kind === 'video';
+                const recordingKind = uploaded.kind === 'audio' || uploaded.kind === 'video' ? uploaded.kind : null;
+                const recording = recordingKind !== null;
                 patchAttachment(id, {
                     uploadId: uploaded.upload_id,
                     uploadState: 'uploaded',
@@ -98,7 +99,7 @@ export const useChatComposer = () => {
                     mime: uploaded.mime || file.type,
                     // The server reads what a recording is from its bytes: a `.webm` of sound
                     // alone the browser called a video comes back a sound (webm-audio-only-2026-12-15.md).
-                    ...(recording ? { kind: uploaded.kind } : {}),
+                    ...(recordingKind ? { kind: recordingKind } : {}),
                     duration: typeof uploaded.duration === 'number' ? uploaded.duration : undefined,
                     ...(recording ? { transcriptState: 'running' as const } : {}),
                 });

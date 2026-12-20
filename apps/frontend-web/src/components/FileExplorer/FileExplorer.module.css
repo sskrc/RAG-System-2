@@ -26,26 +26,15 @@
   font-size: var(--text-3);
 }
 
-.restoreNotice > span {
+.restoreNoticeText {
   flex: 1;
   min-width: 0;
 }
 
+/* The look and the hover are the shared `.ui-icon-button`'s; this only makes it smaller. */
 .restoreNoticeClose {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   padding: var(--space-1);
-  border: none;
   border-radius: var(--radius-1);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.restoreNoticeClose:hover {
-  background: var(--surface-hover);
-  color: var(--text-primary);
 }
 
 .fileNavigator {

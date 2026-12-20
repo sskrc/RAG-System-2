@@ -174,7 +174,8 @@ describe('breakpoints', () => {
             visit(source);
         }
         expect(offenders.sort()).toEqual([]);
-    });
+        // Parsing every source file takes about 3 s alone and past the default 5 s when the whole suite runs at once.
+    }, 30_000);
 
     it('switches the responsive role tokens at the compact width', () => {
         // The roles are the CSS half of `useIsMobile()`; if they moved apart,

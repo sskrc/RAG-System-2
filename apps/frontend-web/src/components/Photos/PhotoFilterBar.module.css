@@ -36,21 +36,9 @@
   right: 6px;
   top: 50%;
   transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 30px;
   height: 30px;
-  border: none;
-  border-radius: var(--radius-2);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.querySubmit:hover {
-  background: var(--surface-hover);
-  color: var(--text-primary);
+  padding: 0;
 }
 
 .personPicker {

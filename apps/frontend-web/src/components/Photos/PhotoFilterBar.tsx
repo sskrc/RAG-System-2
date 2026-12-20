@@ -170,7 +170,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           />
           <button
             type="button"
-            className={styles.querySubmit}
+            className={`ui-icon-button ${styles.querySubmit}`}
             onClick={submitQuery}
             aria-label={t('photos.search.submit')}
             title={t('photos.search.submit')}

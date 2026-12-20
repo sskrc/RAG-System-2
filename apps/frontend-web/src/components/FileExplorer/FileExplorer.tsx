@@ -555,10 +555,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 >
                     {restoreFailure !== null && (
                         <div role="alert" className={styles.restoreNotice}>
-                            <span>{t(restoreFailure === 'dir' ? 'explorer.folderNotFound' : 'explorer.fileNotFound')}</span>
+                            <span className={styles.restoreNoticeText}>{t(restoreFailure === 'dir' ? 'explorer.folderNotFound' : 'explorer.fileNotFound')}</span>
                             <button
                                 type="button"
-                                className={styles.restoreNoticeClose}
+                                className={`ui-icon-button ${styles.restoreNoticeClose}`}
                                 onClick={() => setRestoreFailure(null)}
                                 aria-label={t('common.close')}
                                 title={t('common.close')}
