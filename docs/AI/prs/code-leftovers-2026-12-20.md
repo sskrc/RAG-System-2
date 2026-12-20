@@ -157,3 +157,17 @@
   `cargo test -p fs --lib -- user_news user_events chat_shares ai_chat_store services::sharing api::shares schedules memory`:
   163 passed。tsc・eslint・vitest (`src/chat`・`src/components/RagSystemChat`・`src/components/common`・`src/lib`・
   `src/__tests__`・`src/services`): 188 ファイル 1323 passed。
+
+## L13 共有アルバムの訪問者 (live-sync B13)
+
+- アルバムの変更 (作る・名前・写真を足す・外す・表紙・消す) は、持ち主の利用者ごとの流れにしか言っていなかった。
+  アルバムのリンクの訪問者の流れは、開いたときにアルバムにあった写真の知らせしか渡さず、足された写真や名前の変更は
+  読み直すまで見えなかった。
+- 利用者ごとの知らせの `photos` に、アルバムの変更ではその id を足した (`{"type":"photos","change":"albums","album_id":N}`、
+  `UserNews::album`)。持ち主の画面はこれまでどおり読む (余分の欄は読まない)。
+- 訪問者の流れ (`shared_gallery_events` のアルバムの枝) は、木の流れと持ち主の知らせを合わせて聞く。そのアルバムの
+  知らせ (`album_news_reads_again`) を聞いたら、`resync` を送って読み直させ、何が変わったかは言わない。そのとき
+  アルバムの写真を読み直し、足された写真の削除も渡すようにする。どちらかの流れで遅れて知らせを落としたときも読み直させる。
+- 試験: `an_album_stream_says_to_read_again_when_its_album_changes` (ほかのアルバムの名前では何も言わず、このアルバムの
+  名前で `resync`)・`only_the_albums_own_news_or_lost_news_reads_it_again`、`user_events` の試験に `album_id` を足した。
+  `cargo test -p fs --lib -- user_news user_events api::shares photo_store`: 158 passed。

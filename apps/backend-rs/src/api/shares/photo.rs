@@ -2,6 +2,7 @@
 //! public photo event streams.
 
 use super::*;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
 /// A folder filter that no stored path is at or below.
 pub(super) const NO_SUCH_FOLDER: &str = "/\0";
@@ -354,6 +355,22 @@ pub(crate) fn end_stream_with_share(
 /// creator can no longer see, went on being announced). A deletion is also
 /// told for a photo the album had when the stream opened, since the visitor's
 /// gallery holds it.
+/// Whether the owner's news `received` tells the visitor of album `album_id` to read it again:
+/// a change to that album, or news lost by falling behind (code-leftovers-2026-12-20.md L13).
+/// The owner's other albums, their other news and other users' are not the visitor's.
+pub(super) fn album_news_reads_again(
+    owner_uid: u32,
+    album_id: i64,
+    received: &Result<(u32, crate::common::user_news::UserNewsItem), BroadcastStreamRecvError>,
+) -> bool {
+    use crate::common::user_news::UserNewsItem;
+    match received {
+        Ok((uid, UserNewsItem::Photos { album_id: Some(changed), .. })) => *uid == owner_uid && *changed == album_id,
+        Ok(_) => false,
+        Err(_) => true,
+    }
+}
+
 pub(super) fn album_event_relevant(
     state: &Arc<ApiState>,
     album_id: i64,
@@ -433,13 +450,34 @@ pub(crate) async fn shared_gallery_events(
     let SharePhotoScope::Album { album_id, owner_uid, asset_ids } = root else {
         unreachable!();
     };
-    let rx = state.event_tx.subscribe();
+    // The photos' news comes on the tree's stream; the album's own (its photos added or taken
+    // out, its name, its cover) on its owner's news, which names the album. Hearing that, or
+    // falling behind on either, the visitor reads the album again (code-leftovers-2026-12-20.md
+    // L13). The photos added since the link was opened join those whose deletion is passed on.
+    enum Heard {
+        Tree(Result<FsEvent, BroadcastStreamRecvError>),
+        News(Result<(u32, crate::common::user_news::UserNewsItem), BroadcastStreamRecvError>),
+    }
+    let tree = BroadcastStream::new(state.event_tx.subscribe()).map(Heard::Tree);
+    let news = BroadcastStream::new(state.user_news.subscribe()).map(Heard::News);
     let event_state = state.clone();
-    let stream = BroadcastStream::new(rx).filter_map(move |result| {
-        let Ok(FsEvent::PhotoUpdate { event }) = result else {
-            return None;
+    let mut known = (*asset_ids).clone();
+    let stream = tree.merge(news).filter_map(move |heard| {
+        let event = match heard {
+            Heard::Tree(Ok(FsEvent::PhotoUpdate { event })) => event,
+            Heard::Tree(Ok(_)) => return None,
+            Heard::Tree(Err(_)) => return Some(Ok(crate::api::util::resync_event())),
+            Heard::News(received) => {
+                if !album_news_reads_again(owner_uid, album_id, &received) {
+                    return None;
+                }
+                if let Ok(ids) = event_state.photo_store.list_album_asset_ids(album_id, owner_uid) {
+                    known.extend(ids);
+                }
+                return Some(Ok(crate::api::util::resync_event()));
+            }
         };
-        if !album_event_relevant(&event_state, album_id, owner_uid, &asset_ids, &event) {
+        if !album_event_relevant(&event_state, album_id, owner_uid, &known, &event) {
             return None;
         }
         crate::api::photos::photo_event_for_client(event).map(Ok::<Event, Infallible>)

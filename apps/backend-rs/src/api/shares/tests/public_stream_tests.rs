@@ -133,6 +133,42 @@ async fn an_album_stream_ends_when_its_album_goes() {
     assert!(ends_within(response, 5).await);
 }
 
+/// code-leftovers-2026-12-20.md L13 (live-sync B13): the visitor of an album's link reads the
+/// album again when its owner renames it or adds or takes out its photos; another album of the
+/// owner's says nothing to them.
+#[tokio::test]
+async fn an_album_stream_says_to_read_again_when_its_album_changes() {
+    let state = test_state();
+    let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab18";
+    let album = state.photo_store.create_album(20_001, "trip".into(), None).unwrap();
+    let other = state.photo_store.create_album(20_001, "home".into(), None).unwrap();
+    state.system.create_share(share(token, ShareTarget::Album(album.id), None)).unwrap();
+    let response = open(&state, token, None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut data = response.into_body().into_data_stream();
+    async fn next(data: &mut axum::body::BodyDataStream) -> Option<String> {
+        let chunk = tokio::time::timeout(std::time::Duration::from_secs(2), futures::StreamExt::next(data)).await.ok()??;
+        Some(String::from_utf8_lossy(&chunk.unwrap()).into_owned())
+    }
+    state.photo_store.update_album(other.id, 20_001, "home 2".into(), None).unwrap();
+    assert_eq!(next(&mut data).await, None, "another album's change");
+    state.photo_store.update_album(album.id, 20_001, "summer trip".into(), None).unwrap();
+    assert!(next(&mut data).await.is_some_and(|said| said.contains(r#"{"type":"resync"}"#)));
+}
+
+#[test]
+fn only_the_albums_own_news_or_lost_news_reads_it_again() {
+    use crate::common::user_news::{PhotosChange, UserNewsItem};
+    let news = |uid: u32, change, album_id| Ok((uid, UserNewsItem::Photos { change, album_id }));
+    assert!(album_news_reads_again(20_001, 7, &news(20_001, PhotosChange::Albums, Some(7))));
+    assert!(!album_news_reads_again(20_001, 7, &news(20_001, PhotosChange::Albums, Some(8))), "another album");
+    assert!(!album_news_reads_again(20_001, 7, &news(20_002, PhotosChange::Albums, Some(7))), "another user's");
+    assert!(!album_news_reads_again(20_001, 7, &news(20_001, PhotosChange::Settings, None)), "the owner's settings");
+    assert!(!album_news_reads_again(20_001, 7, &Ok((20_001, UserNewsItem::Jobs))));
+    let lost = Err(tokio_stream::wrappers::errors::BroadcastStreamRecvError::Lagged(3));
+    assert!(album_news_reads_again(20_001, 7, &lost));
+}
+
 /// A stream whose share is fine goes on.
 #[tokio::test]
 async fn a_stream_of_a_share_that_stands_stays_open() {

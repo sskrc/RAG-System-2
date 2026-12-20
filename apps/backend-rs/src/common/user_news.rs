@@ -38,7 +38,13 @@ pub enum UserNewsItem {
     Chat { session_id: String, change: ChatChange },
     /// Something of the user's own in the photos changed (`{"type":"photos","change":…}`;
     /// live-sync-photos-2026-12-15.md P6).
-    Photos { change: PhotosChange },
+    /// An album's change names the album (`"album_id":…`), so a visitor of a link to that album
+    /// hears it too (`shared_gallery_events`; code-leftovers-2026-12-20.md L13).
+    Photos {
+        change: PhotosChange,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        album_id: Option<i64>,
+    },
     /// One of the user's jobs (a conversion, an upscale, a separation...) began (`{"type":"jobs"}`):
     /// the screens that did not start it read the list and follow it (live-sync-tail-2026-12-15.md T2).
     Jobs,
@@ -113,7 +119,12 @@ impl UserNews {
 
     /// A change to `uid`'s photos of their own (albums, index settings).
     pub fn photos(&self, uid: u32, change: PhotosChange) {
-        self.tell(uid, UserNewsItem::Photos { change });
+        self.tell(uid, UserNewsItem::Photos { change, album_id: None });
+    }
+
+    /// A change to `uid`'s album `album_id`: made, renamed, its photos or cover changed, or gone.
+    pub fn album(&self, uid: u32, album_id: i64) {
+        self.tell(uid, UserNewsItem::Photos { change: PhotosChange::Albums, album_id: Some(album_id) });
     }
 
     /// A change to what the chat keeps for `uid` beside their conversations.

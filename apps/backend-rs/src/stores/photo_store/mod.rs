@@ -743,8 +743,8 @@ impl PhotoStore {
         self
     }
 
-    fn tell_albums(&self, owner_uid: u32) {
-        self.news.photos(owner_uid, crate::common::user_news::PhotosChange::Albums);
+    fn tell_albums(&self, owner_uid: u32, album_id: i64) {
+        self.news.album(owner_uid, album_id);
     }
 }
 

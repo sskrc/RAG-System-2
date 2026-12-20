@@ -136,10 +136,12 @@ mod tests {
         store.save_user_index_settings(1000, "all".into(), Vec::new(), Vec::new()).unwrap();
 
         let heard: Vec<(u32, UserNewsItem)> = std::iter::from_fn(|| screen.try_recv().ok()).collect();
-        let photos = |change| (1000, UserNewsItem::Photos { change });
+        let photos = |change, album_id| (1000, UserNewsItem::Photos { change, album_id });
+        let albums = photos(PhotosChange::Albums, Some(album));
+        assert_eq!(heard, vec![albums.clone(), albums.clone(), albums, photos(PhotosChange::Settings, None)]);
         assert_eq!(
-            heard,
-            vec![photos(PhotosChange::Albums), photos(PhotosChange::Albums), photos(PhotosChange::Albums), photos(PhotosChange::Settings)],
+            serde_json::to_string(&heard[0].1).unwrap(),
+            format!(r#"{{"type":"photos","change":"albums","album_id":{album}}}"#),
         );
         assert!(sent(1001, Ok(heard[0].clone())).is_none());
         assert!(sent(1000, Ok(heard[3].clone())).is_some());

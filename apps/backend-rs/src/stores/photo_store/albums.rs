@@ -76,7 +76,7 @@ impl PhotoStore {
         let album_id = conn.last_insert_rowid();
         let album = load_album(&conn, album_id, owner_uid)?.ok_or("created photo album not found")?;
         drop(conn);
-        self.tell_albums(owner_uid);
+        self.tell_albums(owner_uid, album_id);
         Ok(album)
     }
 
@@ -101,7 +101,7 @@ impl PhotoStore {
         }
         let album = load_album(&conn, album_id, owner_uid)?;
         drop(conn);
-        self.tell_albums(owner_uid);
+        self.tell_albums(owner_uid, album_id);
         Ok(album)
     }
 
@@ -117,7 +117,7 @@ impl PhotoStore {
         )?;
         drop(conn);
         if changed > 0 {
-            self.tell_albums(owner_uid);
+            self.tell_albums(owner_uid, album_id);
         }
         Ok(changed > 0)
     }
@@ -170,7 +170,7 @@ impl PhotoStore {
         tx.commit()?;
         drop(conn);
         if added > 0 {
-            self.tell_albums(owner_uid);
+            self.tell_albums(owner_uid, album_id);
         }
         Ok(added)
     }
@@ -224,7 +224,7 @@ impl PhotoStore {
         tx.commit()?;
         drop(conn);
         if removed > 0 {
-            self.tell_albums(owner_uid);
+            self.tell_albums(owner_uid, album_id);
         }
         Ok(removed)
     }
@@ -259,7 +259,7 @@ impl PhotoStore {
         )?;
         tx.commit()?;
         drop(conn);
-        self.tell_albums(owner_uid);
+        self.tell_albums(owner_uid, album_id);
         self.get_album(album_id, owner_uid)
     }
 
