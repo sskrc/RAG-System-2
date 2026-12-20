@@ -8,8 +8,9 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MapPinPlus, X } from 'lucide-react';
+import { FolderPlus, X } from 'lucide-react';
 import { useChatHost } from './chatHost';
+import { useHostWords } from './hostWords';
 import { HostPart } from './partScope';
 import { controls } from './chatControls';
 import styles from './ChatPlacesEditor.module.css';
@@ -22,6 +23,7 @@ interface ChatPlacesEditorProps {
 const ChatPlacesEditor: React.FC<ChatPlacesEditorProps> = ({ places, onChange }) => {
     const { t } = useTranslation();
     const { PlacePicker } = useChatHost();
+    const say = useHostWords();
     const [picking, setPicking] = useState(false);
     const [typed, setTyped] = useState('');
     const add = (picked: string) => {
@@ -34,7 +36,7 @@ const ChatPlacesEditor: React.FC<ChatPlacesEditorProps> = ({ places, onChange })
     return (
         <div className={styles.places}>
             {places.length > 0 && (
-                <ul className={styles.placeList} aria-label={t('chat.places.list')}>
+                <ul className={styles.placeList} aria-label={say('placesList', 'chat.places.list')}>
                     {places.map((place) => (
                         <li key={place} className={styles.placeRow}>
                             <span className={styles.placePath}>{place}</span>
@@ -53,14 +55,14 @@ const ChatPlacesEditor: React.FC<ChatPlacesEditorProps> = ({ places, onChange })
             )}
             {PlacePicker ? (
                 <button type="button" className={controls.secondaryAction} onClick={() => setPicking(true)}>
-                    <MapPinPlus size={14} />
-                    {t('chat.places.pick')}
+                    <FolderPlus size={14} />
+                    {say('placesPick', 'chat.places.pick')}
                 </button>
             ) : (
                 <div className={styles.placeAdd}>
                     <input
                         className={controls.glassInput}
-                        aria-label={t('chat.places.type')}
+                        aria-label={say('placesType', 'chat.places.type')}
                         placeholder="/メモ"
                         value={typed}
                         onChange={(event) => setTyped(event.target.value)}
@@ -70,15 +72,15 @@ const ChatPlacesEditor: React.FC<ChatPlacesEditorProps> = ({ places, onChange })
                     </button>
                 </div>
             )}
-            <p className={controls.fieldHint}>{t('chat.places.byPath')}</p>
+            <p className={controls.fieldHint}>{say('placesByPath', 'chat.places.byPath')}</p>
             {picking && PlacePicker && (
                 <HostPart>
                     <PlacePicker
                         isOpen
                         onClose={() => setPicking(false)}
                         pick="folder"
-                        icon={<MapPinPlus size={20} />}
-                        title={t('chat.places.pickTitle')}
+                        icon={<FolderPlus size={20} />}
+                        title={say('placesPickTitle', 'chat.places.pickTitle')}
                         submitLabel={t('chat.places.pickSubmit')}
                         onPick={(picked) => {
                             add(picked.place);

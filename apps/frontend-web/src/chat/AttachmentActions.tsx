@@ -31,7 +31,7 @@ const SaveIntoApp: React.FC<{ id: string; name: string; PlacePicker: ComponentTy
     const sessionId = useContext(ChatSessionIdContext);
     const [picking, setPicking] = useState(false);
     const [state, setState] = useState<SaveState>({ kind: 'idle' });
-    const label = hostWord(host, i18n.language, 'save', name) ?? t('chat.attachments.save', { name });
+    const label = hostWord(host, i18n.language, 'save', { name }) ?? t('chat.attachments.save', { name });
 
     const save = async (place: string) => {
         setPicking(false);
@@ -74,7 +74,7 @@ const SaveIntoApp: React.FC<{ id: string; name: string; PlacePicker: ComponentTy
                         onClose={() => setPicking(false)}
                         pick="folder"
                         icon={<FolderInput size={20} />}
-                        title={hostWord(host, i18n.language, 'saveTitle', name) ?? t('chat.attachments.saveTitle', { name })}
+                        title={hostWord(host, i18n.language, 'saveTitle', { name }) ?? t('chat.attachments.saveTitle', { name })}
                         submitLabel={t('chat.attachments.saveSubmit')}
                         onPick={(picked) => void save(picked.place)}
                     />

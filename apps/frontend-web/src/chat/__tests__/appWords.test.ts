@@ -93,8 +93,8 @@ const ALLOWED: Allowance[] = [
     },
     {
         word: 'place',
-        text: /\bFolder(?:Input|Open)?\b|\bfolder(?=: Folder\b)/,
-        why: 'names of the code: lucide-react\'s icons (`Folder`, `FolderInput`, `FolderOpen`), and the kind `\'folder\'` as the key of its icon (`KIND_ICONS`).',
+        text: /\bFolder(?:Input|Open|Plus)?\b|\bfolder(?=: Folder\b)/,
+        why: 'names of the code: lucide-react\'s icons (`Folder`, `FolderInput`, `FolderOpen`, `FolderPlus`), and the kind `\'folder\'` as the key of its icon (`KIND_ICONS`).',
     },
 ];
 

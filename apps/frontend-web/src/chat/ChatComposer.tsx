@@ -1,8 +1,9 @@
 import React, { useEffect, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRightToLine, CornerDownRight, MapPin, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowRightToLine, CornerDownRight, Folder, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { isImeComposing } from './ui/ime';
+import { useHostWords } from './hostWords';
 import type { ChatModelOption, ContextUsage, PermissionMode, ThinkingChoice } from './chatTypes';
 import type { ChatComposerState } from './useChatComposer';
 import type { PendingSteer } from './useChatThread';
@@ -97,6 +98,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     autoFocus,
 }) => {
     const { t } = useTranslation();
+    const say = useHostWords();
     const { input, attachments, attachmentNotice, textareaRef, fileInputRef } = composer;
     const full = permissionMode === 'full';
     const hasContent = input.trim() !== '' || attachments.length > 0;
@@ -236,11 +238,11 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                             type="button"
                             className={controls.modeChip}
                             onClick={onEditPlaces}
-                            aria-label={places.length > 0 ? t('chat.places.chipCount', { count: places.length }) : t('chat.places.chip')}
-                            title={places.length > 0 ? t('chat.places.chipHintSome', { places: places.join('、') }) : t('chat.places.chipHint')}
+                            aria-label={places.length > 0 ? say('placesChipCount', 'chat.places.chipCount', { count: places.length }) : say('placesChip', 'chat.places.chip')}
+                            title={places.length > 0 ? say('placesChipHintSome', 'chat.places.chipHintSome', { places: places.join('、') }) : say('placesChipHint', 'chat.places.chipHint')}
                         >
-                            <MapPin size={14} />
-                            <span className={styles.permissionLabel}>{places.length > 0 ? t('chat.places.chipCount', { count: places.length }) : t('chat.places.chip')}</span>
+                            <Folder size={14} />
+                            <span className={styles.permissionLabel}>{places.length > 0 ? say('placesChipCount', 'chat.places.chipCount', { count: places.length }) : say('placesChip', 'chat.places.chip')}</span>
                         </button>
                     )}
                     {offered && (

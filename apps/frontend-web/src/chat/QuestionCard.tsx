@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { Circle, CircleDot, FolderOpen, MessageCircleQuestion, Send, Square, SquareCheck } from 'lucide-react';
 import { isImeComposing } from './ui/ime';
 import { useChatHost } from './chatHost';
+import { useHostWords } from './hostWords';
 import { HostPart } from './partScope';
 import type { PendingOperation, QuestionAnswerRecord } from './chatTypes';
 import type { QuestionAnswer } from './operationFollowUp';
@@ -39,6 +40,7 @@ interface QuestionCardProps {
  */
 export const QuestionCard: React.FC<QuestionCardProps> = ({ operation, onAnswer }) => {
     const { t } = useTranslation();
+    const say = useHostWords();
     const { PlacePicker } = useChatHost();
     const titleId = useId();
     const questions = questionsOf(operation);
@@ -107,7 +109,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({ operation, onAnswer 
                             <div className={styles.pick}>
                                 <button type="button" className={styles.pickButton} onClick={() => setPicking(index)}>
                                     <FolderOpen size={14} />
-                                    {question.pick === 'folder' ? t('chat.question.pickPlace') : t('chat.question.pickFile')}
+                                    {question.pick === 'folder' ? say('pickPlace', 'chat.question.pickPlace') : t('chat.question.pickFile')}
                                 </button>
                                 {draft.path && <span className={styles.pickedPath}>{draft.path}</span>}
                             </div>

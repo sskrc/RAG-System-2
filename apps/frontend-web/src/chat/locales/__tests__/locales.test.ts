@@ -24,7 +24,8 @@ const sources = (dir: string): string[] =>
         return /\.tsx?$/.test(entry.name) ? [path] : [];
     });
 
-const KEY = /(?:\bt\(\s*|(?:titleKey|labelKey):\s*)(['"])([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_-]+)+)\1/g;
+/** A key asked for: `t('…')`, a `titleKey`/`labelKey`, and the chat's sentence behind an app's (`say('placesChip', '…')`, hostWords.ts). */
+const KEY = /(?:\bt\(\s*|\bsay\(\s*'[A-Za-z]+',\s*|(?:titleKey|labelKey):\s*)(['"])([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_-]+)+)\1/g;
 
 /** A name built at run time: the text before the first `${`. */
 const BUILT = /(?:\bt\(\s*)`([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_-]+)*)\.\$\{/g;

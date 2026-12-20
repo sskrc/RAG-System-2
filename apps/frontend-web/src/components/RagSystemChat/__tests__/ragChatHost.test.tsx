@@ -65,10 +65,17 @@ describe('RAG-System as the chat host', () => {
         expect(hostOf().words).toBe(RAG_CHAT_WORDS);
         expect(RAG_CHAT_WORDS).toEqual({ ja: ja.chatHost, en: en.chatHost });
         for (const words of [ja.chatHost, en.chatHost]) {
-            expect(Object.keys(words).sort()).toEqual(['save', 'saveTitle', 'showInApp']);
-            // The chat puts the file's name in itself.
+            expect(Object.keys(words).sort()).toEqual([
+                'pickPlace', 'placesByPath', 'placesChip', 'placesChipCount', 'placesChipHint', 'placesChipHintSome', 'placesExplain',
+                'placesFullWarning', 'placesList', 'placesPick', 'placesPickTitle', 'placesTitle', 'placesType', 'save', 'saveTitle',
+                'schedulesAccessChoicePlaces', 'schedulesAccessExplain', 'schedulesAccessListPlaces', 'schedulesDescription', 'showInApp',
+            ]);
+            // The chat puts the file's name, the count and the chosen places in itself.
             expect(words.save).toContain('{{name}}');
             expect(words.saveTitle).toContain('{{name}}');
+            expect(words.placesChipCount).toContain('{{count}}');
+            expect(words.placesChipHintSome).toContain('{{places}}');
+            expect(words.schedulesAccessListPlaces).toContain('{{places}}');
         }
     });
 

@@ -201,7 +201,8 @@ export type ChatTools = Readonly<Record<string, ChatHostTool>>;
 /**
  * The words an app has for what the chat says in general terms. Each is one
  * sentence in the app's own vocabulary ("Save to the notebook") that replaces the
- * chat's ("Save"); `{{name}}` stands for the file's name. Every one is optional,
+ * chat's ("Save"); `{{name}}` stands for the file's name, and the others named
+ * below for what the chat's own sentence has there. Every one is optional,
  * and one the app leaves out is the chat's own.
  */
 export interface ChatHostWords {
@@ -211,6 +212,47 @@ export interface ChatHostWords {
     saveTitle?: string;
     /** The button on a file's card that shows it where the app lists it (`showInApp`). */
     showInApp?: string;
+    /** A question's button that picks a place (`chat.question.pickPlace`). */
+    pickPlace?: string;
+
+    // The places a run writes under without asking: the composer's chip, its dialog and the
+    // editor of the list (`chat.places.*`). The chat calls them places; an app says what they are.
+
+    /** The chip when no place is chosen (`chat.places.chip`). */
+    placesChip?: string;
+    /** The chip with `{{count}}` places chosen (`chat.places.chipCount`). */
+    placesChipCount?: string;
+    /** The chip's hint when none is chosen (`chat.places.chipHint`). */
+    placesChipHint?: string;
+    /** The chip's hint with the chosen `{{places}}` (`chat.places.chipHintSome`). */
+    placesChipHintSome?: string;
+    /** The dialog's title (`chat.places.title`). */
+    placesTitle?: string;
+    /** The dialog's explanation (`chat.places.explain`). */
+    placesExplain?: string;
+    /** The dialog's warning once a place is chosen (`chat.places.fullWarning`). */
+    placesFullWarning?: string;
+    /** The name of the list of chosen places (`chat.places.list`). */
+    placesList?: string;
+    /** The button that opens the picker (`chat.places.pick`). */
+    placesPick?: string;
+    /** The picker's title (`chat.places.pickTitle`). */
+    placesPickTitle?: string;
+    /** The field a path is typed in, where the app has no picker (`chat.places.type`). */
+    placesType?: string;
+    /** The note that places are kept by their path (`chat.places.byPath`). */
+    placesByPath?: string;
+
+    // The same places, for a schedule (`chat.schedules.*`).
+
+    /** The schedules dialog's explanation (`chat.schedules.description`). */
+    schedulesDescription?: string;
+    /** What a schedule does without asking (`chat.schedules.access.explain`). */
+    schedulesAccessExplain?: string;
+    /** The choice of writing only under the places chosen (`chat.schedules.access.choice.places`). */
+    schedulesAccessChoicePlaces?: string;
+    /** A schedule's permissions in the list, with its `{{places}}` (`chat.schedules.access.listPlaces`). */
+    schedulesAccessListPlaces?: string;
 }
 
 /**

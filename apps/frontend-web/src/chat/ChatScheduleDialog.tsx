@@ -21,6 +21,7 @@ import SelectMenu from './ui/SelectMenu';
 import ChatPlacesEditor from './ChatPlacesEditor';
 import { ChatPortal } from './chatLayer';
 import { controls } from './chatControls';
+import { useHostWords } from './hostWords';
 import styles from './ChatScheduleDialog.module.css';
 
 type Repeat = ChatScheduleInput['repeat'];
@@ -98,6 +99,7 @@ const inputOf = (draft: Draft, enabled?: boolean): ChatScheduleInput => ({
 
 const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (sessionId: string) => void }> = ({ onClose, onOpenConversation }) => {
     const { t, i18n } = useTranslation();
+    const say = useHostWords();
     const titleId = useId();
     const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(onClose);
     const transport = useChatTransport();
@@ -180,7 +182,7 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
     const accessText = (schedule: ChatSchedule): string => {
         const access = accessOf(schedule.writable_places);
         const permissions = access === 'places'
-            ? t('chat.schedules.access.listPlaces', { places: schedule.writable_places.join('、') })
+            ? say('schedulesAccessListPlaces', 'chat.schedules.access.listPlaces', { places: schedule.writable_places.join('、') })
             : t(`chat.schedules.access.list.${access}`);
         return `${t('chat.schedules.model.list', { model: modelName(schedule.model_id) })} · ${permissions}`;
     };
@@ -255,13 +257,13 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
                 ]}
             />
             <span className={controls.fieldLabel}>{t('chat.schedules.access.title')}</span>
-            <p className={styles.accessNote}>{t('chat.schedules.access.explain')}</p>
+            <p className={styles.accessNote}>{say('schedulesAccessExplain', 'chat.schedules.access.explain')}</p>
             {data && !data.unattended && <p className={styles.problem} role="note">{t('chat.schedules.access.adminOff')}</p>}
             <div className={styles.accessChoices} role="radiogroup" aria-label={t('chat.schedules.access.title')}>
                 {ACCESSES.map((access) => (
                     <label key={access} className={styles.choice}>
                         <input type="radio" name={`${titleId}-access`} checked={draft.access === access} onChange={() => setDraft({ ...draft, access })} />
-                        <span>{t(`chat.schedules.access.choice.${access}`)}</span>
+                        <span>{access === 'places' ? say('schedulesAccessChoicePlaces', 'chat.schedules.access.choice.places') : t(`chat.schedules.access.choice.${access}`)}</span>
                     </label>
                 ))}
             </div>
@@ -304,7 +306,7 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
                         </button>
                     </div>
                     <div className={styles.body}>
-                        <p className={styles.description}>{t('chat.schedules.description')}</p>
+                        <p className={styles.description}>{say('schedulesDescription', 'chat.schedules.description')}</p>
                         {problem && <p className={styles.problem} role="alert">{problem}</p>}
                         {notice && <p className={controls.fieldHint} role="status">{notice}</p>}
                         {data && !data.allowed && <p className={styles.problem} role="note">{t('chat.schedules.off')}</p>}
