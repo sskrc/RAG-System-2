@@ -8,6 +8,7 @@
 use super::{new_id, AiChatStore, StoreResult};
 use ai_host_contract::chat_api::ChatMemory;
 use ai_host_contract::text::USER_MEMORY_MAX_CHARS;
+use crate::common::user_news::ChatSettingsChange;
 use rusqlite::params;
 
 /// The longest note (the schema CHECKs the same).
@@ -66,13 +67,18 @@ impl AiChatStore {
             "INSERT INTO ai_chat_memories (id, owner_uid, text, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)",
             params![id, uid as i64, text, now],
         )?;
+        self.news.chat_settings(uid, ChatSettingsChange::Memory);
         Ok(Ok(ChatMemory { id, text, created_at: now, updated_at: now }))
     }
 
     /// Remove one of the user's notes; another user's is not found (false).
     pub fn forget_memory(&self, uid: u32, id: &str) -> StoreResult<bool> {
         let conn = self.writer();
-        Ok(conn.execute("DELETE FROM ai_chat_memories WHERE id = ?1 AND owner_uid = ?2", params![id, uid as i64])? > 0)
+        let forgot = conn.execute("DELETE FROM ai_chat_memories WHERE id = ?1 AND owner_uid = ?2", params![id, uid as i64])? > 0;
+        if forgot {
+            self.news.chat_settings(uid, ChatSettingsChange::Memory);
+        }
+        Ok(forgot)
     }
 
     /// The user's own switch (on unless they turned it off).
@@ -92,6 +98,7 @@ impl AiChatStore {
                 params![uid as i64, crate::common::util::unix_now_secs_i64()],
             )?;
         }
+        self.news.chat_settings(uid, ChatSettingsChange::Memory);
         Ok(())
     }
 }

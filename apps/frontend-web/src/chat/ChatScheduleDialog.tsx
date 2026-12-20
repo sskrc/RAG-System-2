@@ -12,6 +12,7 @@
  */
 
 import React, { useEffect, useId, useState } from 'react';
+import { useChatSettingsNews } from './useChatSettingsNews';
 import { useTranslation } from 'react-i18next';
 import { MessageSquare, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
 import { chatErrorMessage, useChatTransport } from './chatTransport';
@@ -125,6 +126,8 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
     }, [transport]);
     const modelName = (id: string | null) => (id ? models.find((model) => model.id === id)?.label ?? id : t('chat.schedules.model.default'));
 
+    // A schedule changed elsewhere, or one that ran, shows as it is now (code-leftovers-2026-12-20.md L11).
+    const heard = useChatSettingsNews('schedules');
     useEffect(() => {
         if (!schedules) return undefined;
         let cancelled = false;
@@ -138,7 +141,7 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
         return () => {
             cancelled = true;
         };
-    }, [schedules, t]);
+    }, [schedules, t, heard]);
 
     const change = async (call: () => Promise<ChatSchedules>) => {
         setBusy(true);

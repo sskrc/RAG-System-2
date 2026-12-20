@@ -6,6 +6,7 @@
  */
 
 import React, { useEffect, useId, useState } from 'react';
+import { useChatSettingsNews } from './useChatSettingsNews';
 import { useTranslation } from 'react-i18next';
 import { Trash2, X } from 'lucide-react';
 import { chatErrorStatus, useChatTransport } from './chatTransport';
@@ -24,6 +25,8 @@ const ChatMemoryDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const [problem, setProblem] = useState<string | null>(null);
     const [draft, setDraft] = useState('');
     const [busy, setBusy] = useState(false);
+    // A note kept elsewhere (by the model, or on another screen) shows (code-leftovers-2026-12-20.md L11).
+    const heard = useChatSettingsNews('memory');
 
     useEffect(() => {
         if (!memories) return undefined;
@@ -38,7 +41,7 @@ const ChatMemoryDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         return () => {
             cancelled = true;
         };
-    }, [memories, t]);
+    }, [memories, t, heard]);
 
     const change = async (call: () => Promise<ChatMemories>, failed: (status: number | undefined) => string) => {
         setBusy(true);

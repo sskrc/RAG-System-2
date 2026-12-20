@@ -133,3 +133,27 @@
 - メタデータ (`useRichMetadata`) は `version` を受け、版が替わったら問い直す (URL に `v=` を付ける)。答えが `pending`
   の間は、これまでどおり数秒ごとに問い直す。プレビューも同じ版で問う。
 - tsc・eslint (変えたファイル)・vitest (`src/components/FileExplorer`・`src/hooks`): 222 ファイル 2277 passed。
+
+## L11 チャットの記憶・予定・カスタム指示・共有、共有した会話の訪問者 (live-sync B8)
+
+- 記憶・予定・カスタム指示・共有のリンクの窓は、どれも開いたときに 1 回だけ読んでいた。利用者ごとの知らせには、
+  その種類が無かった。共有した会話の訪問者は、ページを開いた後のターンを受け取らなかった。
+- **持ち主の窓**: 利用者ごとの知らせに `{"type":"chat_settings","change":"memory|schedules|instructions|shares"}` を足した。
+  - 記憶は、足す・消す・オンオフで言う (モデルが記憶を足したときも)。
+  - 予定は、作る・変える・消すと、実行を取ったとき・終えたときに言う (実行は持ち主を読んで言う)。
+  - カスタム指示は、保存で言う。
+  - 共有は、会話のリンクを作ったとき・消したときに言う (`services::sharing`。チャットの道具の作成も同じ道)。
+  - チャットの部品は `ChatTransport.watchSettings` (任意) で聞く。記憶・予定・カスタム指示の窓は、`useChatSettingsNews`
+    の数を読み込みの依存に入れて読み直す。カスタム指示の下書きは、ここで書き換えていなければ新しい値に替える。
+    共有の窓 (`LinkShareModal`) は `reloadKey` で読み直す。
+- **共有した会話の訪問者**: `GET /api/v1/public/shares/:token/chat/events` を足した。持ち主の知らせのうち、
+  その会話の `chat` のものだけを渡す (`shared_chat_event`)。ほかの会話・ほかの人・持ち主のほかの知らせは渡さない。
+  共有の写真の流れと同じく、共有と送り元の数で数え (`ShareStreams::take`)、共有が訪問者を入れなくなったら流れを
+  終える (`end_stream_with_share`)。
+  - 訪問者の画面 (`ChatReadOnlyView`) は、変化を聞いたら少し待って最新の頁を読み直す。読み直した頁の最初の
+    メッセージより上に読み込んだ分は残す。ターンが始まったという知らせでは読まない (答えは終わりに読む)。
+  - `sharedChatTransport` に `watchChanges` を足した (切れたら倍々で待って繋ぎ直し、繋がったら読み直す)。
+- 試験: `a_visitor_hears_the_shared_conversation_only`・`an_item_reads_as_the_screen_reads_it` に `chat_settings` を足した。
+  `cargo test -p fs --lib -- user_news user_events chat_shares ai_chat_store services::sharing api::shares schedules memory`:
+  163 passed。tsc・eslint・vitest (`src/chat`・`src/components/RagSystemChat`・`src/components/common`・`src/lib`・
+  `src/__tests__`・`src/services`): 188 ファイル 1323 passed。

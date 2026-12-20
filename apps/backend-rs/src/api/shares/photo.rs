@@ -321,7 +321,7 @@ pub(super) async fn public_share_closed(state: Arc<ApiState>, token: String, hea
 /// public routes have no session to bind a stream to (`auth.rs`
 /// `end_streams_with_session`), so the share is what it is held to
 /// (SD-74).
-pub(super) fn end_stream_with_share(
+pub(crate) fn end_stream_with_share(
     response: axum::response::Response,
     state: Arc<ApiState>,
     token: String,

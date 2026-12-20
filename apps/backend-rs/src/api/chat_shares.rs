@@ -25,6 +25,7 @@ use crate::api::shares::{
     CreateShareRequest, ShareListing, ShareListingTarget, ShareNode, SharedChat,
 };
 use crate::api::util::AuthUid;
+use crate::common::user_news::UserNewsItem;
 use crate::api::ApiState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -152,6 +153,51 @@ async fn public_chat_attachment_office(
     crate::api::wopi::issue_chat_file_token(&state, chat.owner, &chat.session_id, &attachment_id, Some(&token), None)
 }
 
+/// What `GET …/chat/events` passes on: the owner's news of the shared
+/// conversation and nothing else of theirs, and the word to read again when
+/// some were lost.
+fn shared_chat_event(
+    owner: u32,
+    session: &str,
+    received: Result<(u32, UserNewsItem), tokio_stream::wrappers::errors::BroadcastStreamRecvError>,
+) -> Option<axum::response::sse::Event> {
+    match received {
+        Ok((who, item @ UserNewsItem::Chat { .. })) if who == owner && matches!(&item, UserNewsItem::Chat { session_id, .. } if session_id == session) => {
+            axum::response::sse::Event::default().json_data(item).ok()
+        }
+        Ok(_) => None,
+        Err(_) => Some(crate::api::util::resync_event()),
+    }
+}
+
+/// `GET /api/v1/public/shares/:token/chat/events`: what changes in the shared
+/// conversation, for the visitor's page (live-sync B8, code-leftovers-2026-12-20.md
+/// L11). A visitor read the conversation once and never heard of the turns after.
+/// It hears the owner's news of this conversation only, as the owner's screens
+/// do (`{"type":"chat","session_id":…,"change":…}`), and reads the page again;
+/// the stream ends when the share stops letting the visitor in, and is counted
+/// by the share and the address, as the shared photos' stream is.
+async fn public_chat_events(State(state): State<Arc<ApiState>>, Path(token): Path<String>, headers: HeaderMap) -> Response {
+    use tokio_stream::StreamExt as _;
+    let chat = match shared_chat(&state, &token, &headers) {
+        Ok(chat) => chat,
+        Err(error) => return error.into_response(),
+    };
+    let slot = match state.share_streams.take(&token, &headers) {
+        Ok(slot) => slot,
+        Err(error) => return error.into_response(),
+    };
+    let (owner, session) = (chat.owner, chat.session_id.clone());
+    let stream = tokio_stream::wrappers::BroadcastStream::new(state.user_news.subscribe())
+        .filter_map(move |received| shared_chat_event(owner, &session, received).map(Ok::<_, std::convert::Infallible>));
+    let response = (
+        [("X-Accel-Buffering", "no")],
+        axum::response::sse::Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default()),
+    )
+        .into_response();
+    crate::api::shares::end_stream_with_share(response, state, token, headers, slot)
+}
+
 /// The owner's routes: under the conversation, like its other routes.
 pub fn internal_router() -> Router<Arc<ApiState>> {
     Router::new().route(
@@ -165,6 +211,7 @@ pub fn internal_router() -> Router<Arc<ApiState>> {
 pub(crate) fn public_routes() -> Router<Arc<ApiState>> {
     Router::new()
         .route("/api/v1/public/shares/:token/chat", get(public_chat_session))
+        .route("/api/v1/public/shares/:token/chat/events", get(public_chat_events))
         .route("/api/v1/public/shares/:token/chat/messages/:message_id/details", get(public_chat_message_details))
         .route("/api/v1/public/shares/:token/chat/attachments/:attachment_id", get(public_chat_attachment))
         .route("/api/v1/public/shares/:token/chat/attachments/:attachment_id/office", get(public_chat_attachment_office))
@@ -173,6 +220,20 @@ pub(crate) fn public_routes() -> Router<Arc<ApiState>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// code-leftovers-2026-12-20.md L11: the visitor hears the shared
+    /// conversation's changes, and nothing else of its owner's.
+    #[test]
+    fn a_visitor_hears_the_shared_conversation_only() {
+        use crate::common::user_news::ChatChange;
+        let chat = |owner: u32, session: &str| Ok((owner, UserNewsItem::Chat { session_id: session.into(), change: ChatChange::TurnEnded }));
+        assert!(shared_chat_event(1000, "s1", chat(1000, "s1")).is_some_and(|event| format!("{event:?}").contains("turn_ended")));
+        assert!(shared_chat_event(1000, "s1", chat(1000, "s2")).is_none(), "another conversation of the owner's");
+        assert!(shared_chat_event(1000, "s1", chat(1001, "s1")).is_none(), "another user's");
+        assert!(shared_chat_event(1000, "s1", Ok((1000, UserNewsItem::Jobs))).is_none(), "the owner's other news");
+        let lost = Err(tokio_stream::wrappers::errors::BroadcastStreamRecvError::Lagged(2));
+        assert!(shared_chat_event(1000, "s1", lost).is_some_and(|event| format!("{event:?}").contains("resync")));
+    }
     use crate::common::metadata::{Share, ShareTarget};
     use crate::api::shares::resolve_shared_inode_by_uuid;
     use crate::api::test_support::{make_inode, test_state};

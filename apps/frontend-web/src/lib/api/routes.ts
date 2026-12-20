@@ -151,6 +151,7 @@ export const routes = {
     shareChildren: pub('shares/:token/children', 'GET'),
     /** A shared conversation of the AI chat, read only (chat-share-link-2026-11-22.md): `?before=` the page above. */
     shareChat: pub('shares/:token/chat', 'GET'),
+    shareChatEvents: pub('shares/:token/chat/events', 'GET'),
     shareChatMessageDetails: pub('shares/:token/chat/messages/:message_id/details', 'GET'),
     shareChatAttachment: pub('shares/:token/chat/attachments/:attachment_id', 'GET'),
     /** `aiChatAttachmentOffice`, for the link's visitor. */

@@ -3,6 +3,7 @@
 //! (chat-features-2026-10-22.md D).
 
 use super::{AiChatStore, StoreResult};
+use crate::common::user_news::ChatSettingsChange;
 use rusqlite::{params, OptionalExtension};
 
 /// The longest instructions a user may keep (the schema CHECKs the same).
@@ -39,6 +40,7 @@ impl AiChatStore {
         let conn = self.writer();
         if text.is_empty() {
             conn.execute("DELETE FROM ai_chat_user_preferences WHERE uid = ?1", params![uid as i64])?;
+            self.news.chat_settings(uid, ChatSettingsChange::Instructions);
             return Ok(Ok(None));
         }
         conn.execute(
@@ -46,6 +48,7 @@ impl AiChatStore {
              ON CONFLICT(uid) DO UPDATE SET custom_instructions = excluded.custom_instructions, updated_at = excluded.updated_at",
             params![uid as i64, text, crate::common::util::unix_now_secs_i64()],
         )?;
+        self.news.chat_settings(uid, ChatSettingsChange::Instructions);
         Ok(Ok(Some(text.to_string())))
     }
 }

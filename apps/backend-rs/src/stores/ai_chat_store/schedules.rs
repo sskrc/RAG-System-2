@@ -4,6 +4,7 @@
 //! (it knows the time zones); this keeps what it says.
 
 use super::{new_id, AiChatStore, StoreResult};
+use crate::common::user_news::ChatSettingsChange;
 use rusqlite::{params, OptionalExtension};
 
 /// The most schedules one user keeps.
@@ -131,6 +132,7 @@ impl AiChatStore {
                 places_json(&row.writable_places),
             ],
         )?;
+        self.news.chat_settings(row.owner_uid, ChatSettingsChange::Schedules);
         Ok(Ok(row))
     }
 
@@ -138,7 +140,7 @@ impl AiChatStore {
     /// conversation, the owner and the record of runs stay).
     pub fn update_schedule(&self, row: &ScheduleRow) -> StoreResult<bool> {
         let conn = self.writer();
-        Ok(conn.execute(
+        let updated = conn.execute(
             "UPDATE ai_chat_schedules SET title = ?3, prompt = ?4, repeat = ?5, at_local = ?6, time_of_day = ?7, weekdays = ?8, every_hours = ?9, \
              time_zone = ?10, model_id = ?11, enabled = ?12, next_run_at = ?13, updated_at = ?14, writable_places = ?15 WHERE id = ?1 AND owner_uid = ?2",
             params![
@@ -158,12 +160,20 @@ impl AiChatStore {
                 row.updated_at,
                 places_json(&row.writable_places),
             ],
-        )? > 0)
+        )? > 0;
+        if updated {
+            self.news.chat_settings(row.owner_uid, ChatSettingsChange::Schedules);
+        }
+        Ok(updated)
     }
 
     pub fn delete_schedule(&self, uid: u32, id: &str) -> StoreResult<bool> {
         let conn = self.writer();
-        Ok(conn.execute("DELETE FROM ai_chat_schedules WHERE id = ?1 AND owner_uid = ?2", params![id, uid as i64])? > 0)
+        let deleted = conn.execute("DELETE FROM ai_chat_schedules WHERE id = ?1 AND owner_uid = ?2", params![id, uid as i64])? > 0;
+        if deleted {
+            self.news.chat_settings(uid, ChatSettingsChange::Schedules);
+        }
+        Ok(deleted)
     }
 
     /// The schedules that are on and due at `now`, the longest waiting first.
@@ -180,10 +190,24 @@ impl AiChatStore {
     /// `due` that was read, so two takers never run it twice.
     pub fn take_schedule_run(&self, id: &str, due: i64, next: Option<i64>, now: i64) -> StoreResult<bool> {
         let conn = self.writer();
-        Ok(conn.execute(
+        let taken = conn.execute(
             "UPDATE ai_chat_schedules SET next_run_at = ?3, last_run_at = ?4 WHERE id = ?1 AND enabled = 1 AND next_run_at = ?2",
             params![id, due, next, now],
-        )? > 0)
+        )? > 0;
+        if taken {
+            self.tell_schedule_owner(&conn, id);
+        }
+        Ok(taken)
+    }
+
+    /// The owner of schedule `id` hears that it changed (a run taken or finished, which name no owner).
+    fn tell_schedule_owner(&self, conn: &rusqlite::Connection, id: &str) {
+        let owner: Option<i64> = conn
+            .query_row("SELECT owner_uid FROM ai_chat_schedules WHERE id = ?1", params![id], |row| row.get(0))
+            .ok();
+        if let Some(owner) = owner {
+            self.news.chat_settings(owner as u32, ChatSettingsChange::Schedules);
+        }
     }
 
     /// How a run went; `stop` also turns the schedule off (its owner or the sign-in mode is gone).
@@ -193,6 +217,7 @@ impl AiChatStore {
             "UPDATE ai_chat_schedules SET last_status = ?2, last_error = ?3, enabled = CASE WHEN ?4 THEN 0 ELSE enabled END WHERE id = ?1",
             params![id, status, error, stop],
         )?;
+        self.tell_schedule_owner(&conn, id);
         Ok(())
     }
 }

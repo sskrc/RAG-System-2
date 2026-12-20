@@ -6,7 +6,8 @@
  * them below its rules; the dialog shows that text as the server builds it.
  */
 
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { useChatSettingsNews } from './useChatSettingsNews';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { chatErrorStatus, useChatTransport } from './chatTransport';
@@ -27,14 +28,24 @@ const ChatInstructionsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) 
     const [loadFailed, setLoadFailed] = useState(false);
     const [draft, setDraft] = useState('');
     const [status, setStatus] = useState<Status>({ kind: 'idle' });
+    // Saved on another screen: the saved words are read again, and the draft follows them unless it was edited
+    // here (code-leftovers-2026-12-20.md L11).
+    const heard = useChatSettingsNews('instructions');
+    const savedRef = useRef<ChatPreferences | null>(null);
+    const draftRef = useRef('');
+    useEffect(() => {
+        savedRef.current = saved;
+        draftRef.current = draft;
+    }, [saved, draft]);
 
     useEffect(() => {
         let cancelled = false;
         transport.getPreferences()
             .then((data) => {
                 if (cancelled) return;
+                const before = savedRef.current;
                 setSaved(data);
-                setDraft(data.custom_instructions);
+                if (before === null || draftRef.current.trim() === before.custom_instructions) setDraft(data.custom_instructions);
             })
             .catch(() => {
                 if (!cancelled) setLoadFailed(true);
@@ -42,7 +53,7 @@ const ChatInstructionsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) 
         return () => {
             cancelled = true;
         };
-    }, [transport]);
+    }, [transport, heard]);
 
     const length = [...draft.trim()].length;
     const tooLong = saved !== null && length > saved.max_chars;

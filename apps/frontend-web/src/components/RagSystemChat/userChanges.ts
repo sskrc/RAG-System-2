@@ -1,5 +1,5 @@
 import { readUserNews, watchUserNews, type UserNewsItem } from '../../lib/userNews';
-import type { ChatChange, ChatChangeKind, ChatChangeListener } from '../../chat/chatTransport';
+import type { ChatChange, ChatChangeKind, ChatChangeListener, ChatSettingsListener } from '../../chat/chatTransport';
 
 /**
  * The chat's part of the user's news (`lib/userNews.ts`, chat-live-sync-2026-12-15.md): the changes of their
@@ -18,6 +18,14 @@ export const readUserChange = (data: string): ChatChange | 'resync' | null => {
     if (read === null || read === 'resync') return read;
     return chatChangeOf(read);
 };
+
+/** Listen to the changes of what the chat keeps for the user beside their conversations; the answer stops. */
+export const watchUserChatSettings = (listener: ChatSettingsListener): (() => void) => watchUserNews({
+    onItem: (item) => {
+        if (item.type === 'chat_settings') listener.onChange(item.change);
+    },
+    onResync: () => listener.onResync(),
+});
 
 /** Listen to the changes of the user's conversations; the answer stops. */
 export const watchUserChanges = (listener: ChatChangeListener): (() => void) => watchUserNews({

@@ -306,6 +306,8 @@ pub async fn create_chat_share(app: &AppContext, uid: u32, session_id: &str, ask
     };
     app.system.create_share(share.clone()).map_err(failed)?;
     app.sharing.announce_changed();
+    // The owner's open share dialogs read their links again (code-leftovers-2026-12-20.md L11).
+    app.user_news.chat_settings(uid, crate::common::user_news::ChatSettingsChange::Shares);
     Ok(ShareMade { share, reused: false })
 }
 
@@ -341,6 +343,9 @@ pub fn delete_share(app: &AppContext, uid: u32, id: &str) -> Result<Option<Share
     }
     app.system.delete_share(&share.token).map_err(failed)?;
     app.sharing.announce_changed();
+    if matches!(share.target, ShareTarget::Chat(_)) {
+        app.user_news.chat_settings(share.created_by, crate::common::user_news::ChatSettingsChange::Shares);
+    }
     Ok(Some(share))
 }
 

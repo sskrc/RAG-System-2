@@ -12,7 +12,7 @@ import type {
 } from '../../chat/chatSessionsApi';
 import { ChatTransportError, type ChatTransport } from '../../chat/chatTransport';
 import { readVoiceEvents } from '../../chat/voiceStream';
-import { watchUserChanges } from './userChanges';
+import { watchUserChanges, watchUserChatSettings } from './userChanges';
 
 /**
  * RAG-System as the chat's server: the routes of `lib/api/routes.ts`, read
@@ -126,6 +126,7 @@ export const ragChatTransport: ChatTransport = {
 
     // The user's changes, one stream for the page (`userChanges.ts`, chat-live-sync-2026-12-15.md).
     watchChanges: watchUserChanges,
+    watchSettings: watchUserChatSettings,
 
     stopTurn: (sessionId) => told(async () => {
         await apiFetch(apiUrl(routes.aiChatStop), {

@@ -43,6 +43,9 @@ const NoBackLayer = ({ onBack, children }: ChatBackLayerProps) => <>{children(on
  * conversation (`ChatReadOnlyContext`). The transport it is mounted with
  * reads the one conversation the link opens, whatever id it is asked for.
  */
+/** How long the changes of a moment are gathered before the page is read again. */
+const READ_AGAIN_SETTLE_MS = 400;
+
 const ChatReadOnlyView: React.FC<ChatReadOnlyViewProps> = ({ theme = DEFAULT_CHAT_THEME }) => {
     const { t } = useTranslation();
     const box = useRef<HTMLDivElement>(null);
@@ -97,6 +100,52 @@ const ChatReadOnlyView: React.FC<ChatReadOnlyViewProps> = ({ theme = DEFAULT_CHA
             loadingOlderRef.current = false;
         }
     });
+
+    /**
+     * The newest page read again, the conversation having changed since (a turn ended, a message was edited or
+     * taken out; code-leftovers-2026-12-20.md L11): it replaces what was shown from its first message on, and what
+     * was read above it stays. A failure leaves the page as it is; the next change reads it again.
+     */
+    const readNewest = useEventCallback(async () => {
+        try {
+            const detail = await transport.fetchSession('');
+            const newest = hydrateStoredMessages(detail.messages, t('chat.stopped'), attachmentUrl);
+            const first = newest[0]?.storedId;
+            const at = first ? messagesRef.current.findIndex((message) => message.storedId === first) : -1;
+            setTitle(detail.title.trim());
+            if (at > 0) {
+                setMessages((prev) => (prev[at]?.storedId === first ? [...prev.slice(0, at), ...newest] : newest));
+            } else {
+                setMessages(newest);
+                setHasOlder(detail.has_more);
+            }
+        } catch (error) {
+            console.warn('Failed to read the shared conversation again:', error);
+        }
+    });
+    const ready = state === 'ready';
+    useEffect(() => {
+        if (!ready || !transport.watchChanges) return undefined;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const soon = () => {
+            if (timer !== null) clearTimeout(timer);
+            timer = setTimeout(() => {
+                timer = null;
+                void readNewest();
+            }, READ_AGAIN_SETTLE_MS);
+        };
+        const stop = transport.watchChanges({
+            // A turn that began has nothing to show yet: its answer is read when it ends.
+            onChange: ({ change }) => {
+                if (change !== 'turn_started') soon();
+            },
+            onResync: soon,
+        });
+        return () => {
+            stop();
+            if (timer !== null) clearTimeout(timer);
+        };
+    }, [ready, transport, readNewest]);
 
     const loadMessageDetails = useEventCallback(async (rowKey: string, part: 'thinking' | 'trace') => {
         const message = messagesRef.current.find((candidate) => candidate.rowKey === rowKey);

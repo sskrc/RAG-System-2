@@ -26,7 +26,9 @@ export type UserNewsItem =
     /** The deployment's settings or external mounts changed; told to admins only (code-leftovers-2026-12-20.md L2). */
     | { type: 'settings' }
     /** The user's own SMB access changed (code-leftovers-2026-12-20.md L12). */
-    | { type: 'smb' };
+    | { type: 'smb' }
+    /** What the chat keeps for the user beside their conversations changed (code-leftovers-2026-12-20.md L11). */
+    | { type: 'chat_settings'; change: 'memory' | 'schedules' | 'instructions' | 'shares' };
 
 export interface UserNewsListener {
     onItem: (item: UserNewsItem) => void;
@@ -51,6 +53,7 @@ export const readUserNews = (data: string): UserNewsItem | 'resync' | null => {
     if (type === 'chat' && typeof sessionId === 'string' && typeof change === 'string') return { type, session_id: sessionId, change };
     if (type === 'photos' && (change === 'albums' || change === 'settings')) return { type, change };
     if (type === 'jobs' || type === 'settings' || type === 'smb') return { type };
+    if (type === 'chat_settings' && (change === 'memory' || change === 'schedules' || change === 'instructions' || change === 'shares')) return { type, change };
     return null;
 };
 

@@ -32,6 +32,8 @@ export interface LinkShareModalProps {
   endpoint: string;
   /** The words for a refusal to make a link that is the subject's own, when there is one. */
   createRefusal?: (error: unknown) => string | null;
+  /** Goes up when the links changed elsewhere: they are read again (code-leftovers-2026-12-20.md L11). */
+  reloadKey?: number;
   onClose: () => void;
 }
 
@@ -51,6 +53,7 @@ const LinkShareModal: React.FC<LinkShareModalProps> = ({
   hint,
   endpoint,
   createRefusal,
+  reloadKey = 0,
   onClose,
 }) => {
   const { t } = useTranslation();
@@ -84,7 +87,7 @@ const LinkShareModal: React.FC<LinkShareModalProps> = ({
 
   useEffect(() => {
     void loadShares();
-  }, [loadShares]);
+  }, [loadShares, reloadKey]);
 
   const resetForm = () => {
     setUsePassword(false);

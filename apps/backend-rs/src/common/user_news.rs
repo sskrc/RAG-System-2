@@ -49,6 +49,24 @@ pub enum UserNewsItem {
     /// The user's own SMB access changed (`{"type":"smb"}`): it was set up from another screen
     /// (code-leftovers-2026-12-20.md L12).
     Smb,
+    /// What the chat keeps for the user beside their conversations changed
+    /// (`{"type":"chat_settings","change":…}`): the dialog that shows it reads it again
+    /// (live-sync B8, code-leftovers-2026-12-20.md L11).
+    ChatSettings { change: ChatSettingsChange },
+}
+
+/// Which of what the chat keeps for a user beside their conversations changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatSettingsChange {
+    /// The notes it keeps of them (written by them or by the model), or the switch that turns them off.
+    Memory,
+    /// Their schedules: made, changed, deleted, or run.
+    Schedules,
+    /// Their custom instructions.
+    Instructions,
+    /// The links to their conversations (`{"session_id"}` is not said: the dialog of any reads its own again).
+    Shares,
 }
 
 /// What of a user's own in the photos changed.
@@ -98,6 +116,11 @@ impl UserNews {
         self.tell(uid, UserNewsItem::Photos { change });
     }
 
+    /// A change to what the chat keeps for `uid` beside their conversations.
+    pub fn chat_settings(&self, uid: u32, change: ChatSettingsChange) {
+        self.tell(uid, UserNewsItem::ChatSettings { change });
+    }
+
     /// One of `uid`'s jobs began.
     pub fn jobs(&self, uid: u32) {
         self.tell(uid, UserNewsItem::Jobs);
@@ -125,6 +148,10 @@ mod tests {
         assert_eq!(serde_json::to_value(UserNewsItem::Jobs).unwrap(), serde_json::json!({"type": "jobs"}));
         assert_eq!(serde_json::to_value(UserNewsItem::Settings).unwrap(), serde_json::json!({"type": "settings"}));
         assert_eq!(serde_json::to_value(UserNewsItem::Smb).unwrap(), serde_json::json!({"type": "smb"}));
+        assert_eq!(
+            serde_json::to_value(UserNewsItem::ChatSettings { change: ChatSettingsChange::Schedules }).unwrap(),
+            serde_json::json!({"type": "chat_settings", "change": "schedules"})
+        );
     }
 
     #[test]

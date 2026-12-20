@@ -131,6 +131,12 @@ export interface ChatTransport {
      */
     watchChanges?(listener: ChatChangeListener): () => void;
     /**
+     * Hear that what the chat keeps for the caller beside their conversations changed elsewhere: another tab, the
+     * model (a memory it kept), a schedule's run (code-leftovers-2026-12-20.md L11). The dialog that shows it reads
+     * it again. The answer stops listening. An app that cannot tell leaves it out.
+     */
+    watchSettings?(listener: ChatSettingsListener): () => void;
+    /**
      * A message for the caller's turn that is answering in a conversation: its loop
      * reads it before it next asks the model, and the turn's `steer` event says when
      * it has. False when the turn did not take it (it is ending, or none runs): the
@@ -239,6 +245,14 @@ export type ChatChangeKind = 'created' | 'updated' | 'deleted' | 'messages' | 't
 export interface ChatChange {
     sessionId: string;
     change: ChatChangeKind;
+}
+
+/** What the chat keeps for the caller beside their conversations (`watchSettings`). */
+export type ChatSettingsKind = 'memory' | 'schedules' | 'instructions' | 'shares';
+
+export interface ChatSettingsListener {
+    onChange: (kind: ChatSettingsKind) => void;
+    onResync: () => void;
 }
 
 export interface ChatChangeListener {

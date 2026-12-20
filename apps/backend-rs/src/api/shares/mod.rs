@@ -47,7 +47,7 @@ pub(crate) use page::keep_password_share_out_of_caches;
 pub(crate) use photo::{
     ensure_photo_share_asset_context, people_named_in_share, person_for_share_response,
     resolve_public_photo_face_thumbnail_id, share_asset_gate, share_heavy_read, share_person_summaries,
-    share_relative_photo_path, shared_gallery_events,
+    share_relative_photo_path, shared_gallery_events, end_stream_with_share,
 };
 pub(crate) use walk::{
     load_public_share, resolve_shared_inode_by_uuid, resolve_shared_relative, scan_share, share_children,
@@ -687,7 +687,7 @@ impl ShareStreams {
     /// A place for one more stream of `token` from this address, or the
     /// refusal (SD-74: nothing bounded how many an anonymous visitor kept
     /// open, each one a subscriber to every event of the process).
-    fn take(&self, token: &str, headers: &axum::http::HeaderMap) -> Result<PublicStreamSlot, AppError> {
+    pub(crate) fn take(&self, token: &str, headers: &axum::http::HeaderMap) -> Result<PublicStreamSlot, AppError> {
         self.take_within(token, headers, PUBLIC_STREAMS_PER_SHARE, PUBLIC_STREAMS_PER_SOURCE)
     }
 

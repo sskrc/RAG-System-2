@@ -1,7 +1,9 @@
 import { apiClient, apiFetch, apiUrl, routes } from '../../lib/api';
 import type { MessageDetails } from '../../chat/types/chatApi.generated';
 import type { ChatSessionDetail } from '../../chat/chatSessionsApi';
-import type { ChatTransport } from '../../chat/chatTransport';
+import type { ChatChangeListener, ChatTransport } from '../../chat/chatTransport';
+import { reconnectDelayMs } from '../../hooks/useReconnectingEventSource';
+import { readUserChange } from './userChanges';
 import { unsupportedTransport } from '../../chat/unsupportedTransport';
 import { chatTransportError } from './ragChatTransport';
 
@@ -23,6 +25,54 @@ const told = async <T>(call: () => Promise<T>): Promise<T> => {
  * the conversation showed are read through the same share
  * (`ShareContext`, the viewers' own share mode).
  */
+const RETRY_MS = 1500;
+const MAX_RETRY_MS = 30_000;
+
+/**
+ * The changes of the shared conversation, for its visitor (`…/chat/events`, code-leftovers-2026-12-20.md L11): the
+ * owner's news of this conversation, as the owner's screens read theirs. A dropped connection comes back after a
+ * wait that doubles, and the visitor's page reads again what it missed (`onResync`).
+ */
+const watchSharedChat = (token: string) => (listener: ChatChangeListener): (() => void) => {
+    let source: EventSource | null = null;
+    let timer: number | null = null;
+    let failures = 0;
+    let dropped = false;
+    let stopped = false;
+    const connect = () => {
+        timer = null;
+        if (stopped) return;
+        const opened = new EventSource(apiUrl(routes.shareChatEvents, { token }), { withCredentials: true });
+        source = opened;
+        opened.onopen = () => {
+            failures = 0;
+            if (!dropped) return;
+            dropped = false;
+            listener.onResync();
+        };
+        opened.onmessage = (event: MessageEvent<string>) => {
+            const read = readUserChange(event.data);
+            if (read === 'resync') listener.onResync();
+            else if (read) listener.onChange(read);
+        };
+        opened.onerror = () => {
+            opened.close();
+            if (source !== opened || stopped) return;
+            source = null;
+            failures += 1;
+            dropped = true;
+            timer = window.setTimeout(connect, reconnectDelayMs(failures, RETRY_MS, MAX_RETRY_MS));
+        };
+    };
+    connect();
+    return () => {
+        stopped = true;
+        if (timer !== null) window.clearTimeout(timer);
+        source?.close();
+        source = null;
+    };
+};
+
 export const sharedChatTransport = (token: string): ChatTransport => {
     const attachmentUrl = (attachmentId: string) => apiUrl(routes.shareChatAttachment, { token, attachment_id: attachmentId });
     return unsupportedTransport({
@@ -38,6 +88,7 @@ export const sharedChatTransport = (token: string): ChatTransport => {
             ));
             return response.data;
         }),
+        watchChanges: watchSharedChat(token),
         attachmentUrl,
         attachmentPreviewUrl: (attachmentId) => `${attachmentUrl(attachmentId)}?preview=1`,
         fileUrl: (id) => apiUrl(routes.file, { uuid: id }, { share: token }),
