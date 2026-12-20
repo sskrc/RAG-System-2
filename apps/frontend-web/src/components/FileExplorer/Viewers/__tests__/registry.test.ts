@@ -426,4 +426,11 @@ describe('what a viewer takes of where to open it', () => {
         }
         expect(wrong).toEqual([]);
     });
+
+    // chat-view-file-as-image-remaining-2026-12-01.md R1: a DICOM opens at the slice asked, as a page.
+    it('is the slice of a DICOM, asked as a page', () => {
+        const dicom = VIEWER_REGISTRY.find((viewer) => viewer.id === 'dicom');
+        expect(dicom?.takes).toEqual(['page']);
+        expect(dicom?.props(context({ page: 4 }))).toEqual({ slice: 4 });
+    });
 });

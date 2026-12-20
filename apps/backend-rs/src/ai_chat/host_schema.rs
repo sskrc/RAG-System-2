@@ -99,7 +99,7 @@ pub mod host_defs {
             object_schema(
                 json!({
                     "target": {"type": "string", "description": TARGET_OR_CHAT_FILE},
-                    "page": {"type": "integer", "minimum": 1, "description": "見る頁 (1 から)。文書と、頁のあるビューアで使う。省くと 1 頁目"},
+                    "page": {"type": "integer", "minimum": 1, "description": "見る頁 (1 から)。文書と、頁のあるビューア (DICOM は枚) で使う。省くと 1 頁目"},
                     "region": {
                         "type": "object",
                         "description": "見る場所。region を付けずに見た全体の画像 (文書は頁全体) の幅・高さに対する比率 (0〜1)。2 回目の拡大も全体に対して書く。例: 右下の 4 分の 1 は {\"x\": 0.5, \"y\": 0.5, \"width\": 0.5, \"height\": 0.5}。省くと全体",

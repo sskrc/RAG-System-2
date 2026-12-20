@@ -1790,6 +1790,10 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('dicom'),
         test: (name) => utils.isDicomFile(name),
         component: DicomPreview,
+        // The slice to open at, counted from 1 as a document's pages are (the chat's `view_file`;
+        // chat-view-file-as-image-remaining-2026-12-01.md R1).
+        takes: ['page'],
+        props: (c) => ({ slice: c.openAt?.page }),
     }),
     // CeVIO's talk, before the song below: a `.ccs` is either, and the head
     // tells (a talk unit and no singing one). `.ccst` is always a talk track.

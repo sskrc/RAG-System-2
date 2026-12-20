@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { App, AppOptions, ViewConfig } from 'dwv';
+import { App, AppOptions, Index, ViewConfig } from 'dwv';
 import type { App as DwvApp } from 'dwv';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
@@ -12,7 +12,23 @@ interface DicomPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /**
+     * The slice to open at, from 1 (`openAt.page`): the chat's `view_file` asks for one of a
+     * series (chat-view-file-as-image-remaining-2026-12-01.md R1). Past the last, the last.
+     */
+    slice?: number;
 }
+
+/** Shows slice `slice` (from 1, held to the study's) of what `app` loaded. */
+const showSlice = (app: DwvApp, slice: number) => {
+    const controller = app.getActiveLayerGroup()?.getActiveViewLayer()?.getViewController();
+    if (!controller?.canScroll()) return;
+    const dimension = controller.getScrollDimIndex();
+    const count = controller.getImageSize().get(dimension) ?? 1;
+    const values = controller.getCurrentIndex().getValues();
+    values[dimension] = Math.min(Math.max(Math.round(slice), 1), count) - 1;
+    controller.setCurrentIndex(new Index(values));
+};
 
 const getDwvErrorMessage = (event: unknown) => {
     if (event && typeof event === 'object') {
@@ -38,7 +54,7 @@ const getDwvErrorMessage = (event: unknown) => {
     return 'Failed to load DICOM';
 };
 
-const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareToken, slice }) => {
     const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
@@ -88,6 +104,13 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
 
             const handleLoad = () => {
                 if (cancelled) return;
+                if (slice !== undefined) {
+                    try {
+                        showSlice(app, slice);
+                    } catch {
+                        // A study DWV cannot move through stays at its first slice.
+                    }
+                }
                 loadedRef.current = true;
                 setLoading(false);
                 window.requestAnimationFrame(() => {
@@ -174,7 +197,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
             appRef.current = null;
             loadedRef.current = false;
         };
-    }, [fileUuid, filename, layerGroupId, contentUrl]);
+    }, [fileUuid, filename, layerGroupId, contentUrl, slice]);
 
     return (
         /* The viewer is one media stage: what fills it is the study's own

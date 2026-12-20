@@ -171,3 +171,14 @@
 - 試験: `an_album_stream_says_to_read_again_when_its_album_changes` (ほかのアルバムの名前では何も言わず、このアルバムの
   名前で `resync`)・`only_the_albums_own_news_or_lost_news_reads_it_again`、`user_events` の試験に `album_id` を足した。
   `cargo test -p fs --lib -- user_news user_events api::shares photo_store`: 158 passed。
+
+## L14 DICOM の枚 (view_file R1)
+
+- チャットの `view_file` は、DICOM の何枚目かを選べなかった (ビューアの行が `openAt` を何も受けなかった)。
+- DICOM の行に `takes: ['page']` を宣言し、`props` が `openAt.page` を `slice` として渡す。枚は文書の頁と同じく 1 から数える。
+  `DicomPreview` は読み込みが終わったら、その枚へ動かす (DWV の `ViewController` のスクロールの次元で、`setCurrentIndex`)。
+  枚の数より大きければ最後の枚、動かせない像なら最初の枚のまま。
+- `view_file` の `page` の説明に「DICOM は枚」を足した。
+- 試験: `registry.test.ts` に `is the slice of a DICOM, asked as a page` を足した (宣言と `props` の突き合わせは前からの試験が全部の行で見る)。
+  tsc・eslint・vitest (`registry.test.ts`): 30 passed。何枚もある実物を描くのは、閉じ込めた dev のブラウザでの確かめ
+  (chat-view-file-as-image-remaining-2026-12-01.md の R2・R4) で見る。
