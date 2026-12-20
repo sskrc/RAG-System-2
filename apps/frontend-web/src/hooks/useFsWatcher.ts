@@ -38,6 +38,8 @@ export const useFsWatcher = (
     onEvent: (events: FsEvent[]) => void,
     enabled = true,
     onResync?: () => void,
+    /** Another event the caller hears too (the folders above the open one: code-leftovers-2026-12-20.md L8). */
+    alsoConcerns?: (event: FsEvent) => boolean,
 ) => {
     const [batch] = useState(() => new EventBatch<FsEvent>());
     const droppedRef = useRef(false);
@@ -60,7 +62,7 @@ export const useFsWatcher = (
                 onResync?.();
                 return;
             }
-            if (!affectsFolder(event, currentIno)) return;
+            if (!affectsFolder(event, currentIno) && !alsoConcerns?.(event)) return;
             batch.add(event, onEvent);
         },
         onOpen: () => {

@@ -102,10 +102,20 @@ const PENDING_RETRIES = 20;
  */
 export function useRichMetadata(
     fileUuid: string | null | undefined,
-    { filename, shareToken, enabled = true }: { filename?: string; shareToken?: string; enabled?: boolean } = {},
+    { filename, shareToken, enabled = true, version }: {
+        filename?: string;
+        shareToken?: string;
+        enabled?: boolean;
+        /**
+         * The version of the file's bytes, when the caller follows it: a new one (the file was overwritten) asks
+         * again, since what was read described the old bytes (live-sync B7, code-leftovers-2026-12-20.md L10).
+         */
+        version?: number;
+    } = {},
 ): RichMetadataState {
     const asks = Boolean(enabled && fileUuid && (filename === undefined || hasRichMetadata(filename)));
-    const url = asks && fileUuid ? apiUrl(routes.fileRichMetadata, { uuid: fileUuid }, { share: shareToken }) : null;
+    const base = asks && fileUuid ? apiUrl(routes.fileRichMetadata, { uuid: fileUuid }, { share: shareToken }) : null;
+    const url = base && version !== undefined ? `${base}${base.includes('?') ? '&' : '?'}v=${version}` : base;
     const { data: answer, error, loading, refresh } = useApiResource<RichMetadataAnswer>(url);
     const pending = answer?.state === 'pending';
     const retries = useRef({ url, count: 0 });

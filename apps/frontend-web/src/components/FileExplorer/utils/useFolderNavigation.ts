@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { apiClient, apiUrl, routes } from '../../../lib/api';
+import { apiClient, apiUrl, isApiError, routes } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { goBack, pushEntry, replaceEntry } from '../../../router';
@@ -112,6 +112,46 @@ export const useFolderNavigation = (rootName: string) => {
         return [root, ...chain.reverse()];
     });
 
+    /**
+     * The folder shown, or a folder above it, was renamed or moved, deleted or put out of sight on another screen
+     * (live-sync B1, code-leftovers-2026-12-20.md L8). Still there: its breadcrumbs are read again. Gone or out
+     * of sight: the explorer moves up to the nearest folder of the old breadcrumbs it can still open. A move made
+     * meanwhile wins. A failure that is not the folder's being gone (the network) leaves things as they are.
+     */
+    const followShownFolder = useEventCallback(async (): Promise<void> => {
+        const generation = generationRef.current;
+        const ino = currentInoRef.current;
+        const stack = pathStack;
+        const moved = () => generation !== generationRef.current || ino !== currentInoRef.current;
+        const gone = (error: unknown) => isApiError(error) && (error.status === 404 || error.status === 403);
+        const read = async (at: number): Promise<Inode | 'gone' | null> => {
+            try {
+                return (await apiClient.get<Inode>(apiUrl(routes.metadata, { ino: at }))).data;
+            } catch (error) {
+                return gone(error) ? 'gone' : null;
+            }
+        };
+        if (ino <= 1) return;
+        const here = await read(ino);
+        if (here === null || moved()) return;
+        if (here !== 'gone') {
+            // Its name and place now; a folder above it that cannot be read keeps the old crumbs.
+            const crumbs = await crumbsTo(ino).catch(() => null);
+            if (moved()) return;
+            setPathStack(crumbs ?? stack.map((crumb) => (crumb.id === ino ? { id: ino, name: here.name || crumb.name } : crumb)));
+            return;
+        }
+        for (let index = stack.length - 2; index >= 0; index -= 1) {
+            const candidate = stack[index];
+            const there = candidate.id <= 1 ? { name: candidate.name } : await read(candidate.id);
+            if (moved()) return;
+            if (there === null) return;
+            if (there === 'gone') continue;
+            navigate(candidate.id, there.name || candidate.name);
+            return;
+        }
+    });
+
     return {
         currentIno,
         pathStack,
@@ -123,6 +163,7 @@ export const useFolderNavigation = (rootName: string) => {
         back,
         up,
         crumbsTo,
+        followShownFolder,
         /** The restore generation; a restore holds the number it started with. */
         generation: () => generationRef.current,
         nextGeneration: () => ++generationRef.current,

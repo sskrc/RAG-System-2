@@ -139,9 +139,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // What the server's pipeline extracted from the file (the media streams,
     // the archive type), for the file shown here: the caller's selection may
     // be another (the preview steps on its own).
-    const richMetadataState = useRichMetadata(actualFileUuid, { filename: actualFilename, shareToken, enabled: !bytesOnly });
+    // The bytes the preview shows, as the explorer last heard of them: overwritten on another screen, the
+    // file's row comes back with a new version (`useLiveInodeSync` → `follow`), and what draws the old bytes
+    // starts again (live-sync B2, code-leftovers-2026-12-20.md L9). `contentKey` stays: it also holds what the
+    // user chose for the file (open as text, the Gerber tab), and the text editor follows its own saves.
+    const bytesVersion = file?.content_version;
+    const richMetadataState = useRichMetadata(actualFileUuid, { filename: actualFilename, shareToken, enabled: !bytesOnly, version: bytesVersion });
     const richMetadata = richMetadataState.metadata;
     const contentKey = `${actualFileUuid}\u0000${shareToken ?? ''}`;
+    const versioned = (url: string) => (bytesVersion === undefined || !url ? url : `${url}${url.includes('?') ? '&' : '?'}v=${bytesVersion}`);
     const canRead = Boolean(actualFileUuid || shareToken);
     // A folder shown as a file (`folderFormats.ts`) has no bytes to read, as text or otherwise.
     const isFolder = file?.kind === 'Directory';
@@ -383,8 +389,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         heicHighQualityEnabled: photoHeicHighQualityEnabled,
         showsAsVideo,
         originalRequested: showOriginalPreview,
-        contentUrl: resolveUrl('content'),
-        thumbnailUrl: resolveUrl('thumbnail'),
+        contentUrl: versioned(resolveUrl('content')),
+        thumbnailUrl: versioned(resolveUrl('thumbnail')),
     });
     const previewSourceUrl = readyPreviewUrl || undefined;
     // Wait for the library's record before loading the full-size original:
@@ -533,7 +539,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             case 'read-failed':
                 return <StatusPane tone="error">{t('preview.contentLoadFailed')}</StatusPane>;
             case 'viewer':
-                return <RegistryViewerHost viewer={body.viewer} context={viewerContext} fileKey={actualFileUuid || actualFilename} />;
+                return <RegistryViewerHost viewer={body.viewer} context={viewerContext} fileKey={actualFileUuid || actualFilename} bytesVersion={bytesVersion} />;
             case 'archive-loading':
                 return spinner(<Clock size={48} />);
             case 'gerber-archive':
@@ -585,13 +591,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
     const inlineStage = isVideoFile(actualFilename) ? (
         <React.Suspense fallback={<div className="status-pane status-pane--filled"><Clock size={28} className="animate-spin" /></div>}>
-            <VideoPlayer fileUuid={actualFileUuid} filename={actualFilename} {...previewVideoProps} />
+            <VideoPlayer key={`${actualFileUuid}:${bytesVersion ?? ''}`} fileUuid={actualFileUuid} filename={actualFilename} {...previewVideoProps} />
         </React.Suspense>
     ) : (
         <>
             <ZoomablePreviewImage
-                key={actualFileUuid}
-                sourceKey={actualFileUuid}
+                key={`${actualFileUuid}:${bytesVersion ?? ''}`}
+                sourceKey={`${actualFileUuid}:${bytesVersion ?? ''}`}
                 previewSrc={imagePreviewUrl}
                 originalSrc={imageHighResolutionUrl}
                 deferOriginalLoad={shouldDeferOriginalImageLoad}

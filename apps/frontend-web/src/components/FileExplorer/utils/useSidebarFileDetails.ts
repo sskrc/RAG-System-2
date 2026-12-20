@@ -266,7 +266,8 @@ export function useSidebarFileDetails(
             return false;
         }
 
-        const nextDetailsKey = `${file.id}:${nextUuid}:${file.kind}:${file.name}`;
+        // The bytes' version too: an overwritten file's summary is read again (code-leftovers-2026-12-20.md L10).
+        const nextDetailsKey = `${file.id}:${nextUuid}:${file.kind}:${file.name}:${file.content_version ?? ''}`;
         const isNewFile = loadedKeyRef.current !== nextDetailsKey;
         if (isNewFile) {
             activeUuidRef.current = null;
@@ -286,7 +287,7 @@ export function useSidebarFileDetails(
 
     const sidebarSelectedFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
     const sidebarDetailsKey = sidebarSelectedFile
-        ? `${sidebarSelectedFile.id}:${sidebarSelectedFile.file_uuid ?? ''}:${sidebarSelectedFile.kind}:${sidebarSelectedFile.name}`
+        ? `${sidebarSelectedFile.id}:${sidebarSelectedFile.file_uuid ?? ''}:${sidebarSelectedFile.kind}:${sidebarSelectedFile.name}:${sidebarSelectedFile.content_version ?? ''}`
         : null;
     /** The file the panel can describe, or null: a folder or a multi-selection has nothing to fetch. */
     const detailsSubjectUuid = sidebarSelectedFile && sidebarSelectedFile.kind !== 'Directory'
@@ -359,11 +360,14 @@ export function useSidebarFileDetails(
     const rich = useRichMetadata(detailsSubjectUuid, {
         filename: sidebarSelectedFile?.name,
         enabled: sidebarDetailsVisible,
+        version: sidebarSelectedFile?.content_version,
     });
 
     // AI Summary SSE
     const primaryFileUuid = selectedFiles.length === 1 ? selectedFiles[0].file_uuid : null;
-    const isAiIndexingSession = summaryStatus === 'queued' || summaryStatus === 'indexing';
+    // A summary of older bytes (`stale`) is being made again: its progress is followed as a queued one's, so
+    // the new summary shows when it is done (live-sync B7, code-leftovers-2026-12-20.md L10).
+    const isAiIndexingSession = summaryStatus === 'queued' || summaryStatus === 'indexing' || summaryStatus === 'stale';
 
     // The summary's progress while it is being made. A dropped stream comes
     // back (it stayed down after an HTTP error, AR-91); what it said while it

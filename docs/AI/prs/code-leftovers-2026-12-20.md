@@ -94,3 +94,42 @@
   ai_chat_view photo_event_worker photo_index`: 76 passed。
 - 音だけの WebM の残り (R1〜R3) はこれで全部入ったので、plan の `webm-audio-only-remaining-2026-12-15.md` と research の
   `webm-audio-only-shown-as-video-2026-12-15.md` を done へ移した。
+
+## L8 開いているフォルダ自体の名前の変更・削除・見えなくなったこと (live-sync B1)
+
+- エクスプローラーの知らせの絞り (`affectsFolder`) は、開いているフォルダの中の行の変化しか拾っていなかった。
+  フォルダ自体や上のフォルダの名前が変わっても、パンくずは古い名前のままだった。消えたり見えなくなったりしても、
+  行が消えるだけで、そのフォルダに留まっていた。
+- `useFsWatcher` に「ほかにも聞く知らせ」を渡せるようにした。エクスプローラーは、パンくずのフォルダ (根を除く) の
+  `renamed`・`directory_deleted`・`acl_updated` を聞く (`movesShownFolder`)。
+- 聞いたら `useFolderNavigation.followShownFolder` が開いているフォルダを読み直す。
+  - まだ読めるなら、パンくずを今の名前と場所で作り直す。上のフォルダが読めないときは、古いパンくずの最後の名前だけ替える。
+  - 消えた・見えなくなった (404・403) なら、古いパンくずを上へたどり、開ける最初のフォルダへ移る (根は必ず開ける)。
+  - 網の失敗では何もしない。読んでいる間に利用者がほかへ移ったら、そちらを優先する。
+  - 知らせを取りこぼしたとき (`resync`) にも確かめる。
+- 試験: `movesShownFolder` (fsEventTargets.test.ts)。
+
+## L9 ビューアで開いているファイルの上書き (live-sync B2)
+
+- 上書きでは uuid が変わらず、`content_version` だけが上がる。プレビューは uuid で描くので、画像・PDF・動画・専用の
+  ビューアは、古いバイトのまま残っていた。
+- 上書きの知らせで、ファイルの行は新しい版になって戻る (`useLiveInodeSync` → `preview.follow`)。プレビューはその版
+  (`bytesVersion`) を見て、古いバイトを描いている部品を作り直す。
+  - 専用のビューア (`RegistryViewerHost`) は、版が替わると作り直す。ただし、ファイルに書くことがあるビューア
+    (行が `readOnly` を渡すもの: 文字の編集・Office・draw.io など) は作り直さない。自分の保存でも版が上がるので、
+    作り直すと開いている中身を失う。
+  - 画像と動画の段 (`ZoomablePreviewImage`・`VideoPlayer`) は、版を key に入れる。画像の元の URL と縮小画像の URL には
+    `v=<版>` を付け、ブラウザーの手元の写しを使わせない (サーバーは知らない問いを読まない)。
+  - `contentKey` は変えていない。「文字で開く」・ガーバーのタブのような利用者の選びも持っているので、上書きで消さない。
+    文字のエディターは、これまでどおり共同編集で取り込む。
+
+## L10 詳細の面の要約・メタデータ (live-sync B7)
+
+- 詳細の面は、ファイルの要約とメタデータを uuid ごとに 1 回だけ読んでいた。上書きの後も前の中身を見せていた。
+- 面の鍵 (`sidebarDetailsKey`) に `content_version` を入れた。上書きで版が上がると、要約を読み直す。
+- 要約の状態が `stale` (前のバイトの要約。作り直しは頼まれている) のときも、進みの流れ
+  (`files/:uuid/summary/events`) を開く。作り直しが終わったら、新しい要約を読む。流れは、開いている間ずっと、見える
+  ファイルの知らせを渡す (`stream_summary_events`)。
+- メタデータ (`useRichMetadata`) は `version` を受け、版が替わったら問い直す (URL に `v=` を付ける)。答えが `pending`
+  の間は、これまでどおり数秒ごとに問い直す。プレビューも同じ版で問う。
+- tsc・eslint (変えたファイル)・vitest (`src/components/FileExplorer`・`src/hooks`): 222 ファイル 2277 passed。

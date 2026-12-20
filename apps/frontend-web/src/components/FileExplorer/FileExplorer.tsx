@@ -83,6 +83,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const navigation = useFolderNavigation(t('explorer.root'));
     const { currentIno, pathStack } = navigation;
+    // The open folder and those above it, whose renaming, deletion or loss of access moves the explorer (L8).
+    const shownFolders = React.useMemo(() => new Set(pathStack.map((crumb) => crumb.id).filter((id) => id > 1)), [pathStack]);
     const listing = useDirectoryListing(navigation.pending ? null : currentIno);
     // The folder or file a link named was not there (Issue #24-6): said above
     // the list until the user moves on.
@@ -197,6 +199,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             preview.follow(inode, here);
         },
         reload: () => listing.reload({ silent: true }),
+        shown: shownFolders,
+        onShownFolderChanged: () => void navigation.followShownFolder(),
     });
 
     const uploads = useExplorerUpload({

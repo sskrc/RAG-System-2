@@ -51,6 +51,16 @@ export const fsEventTargets = (events: FsEvent[], recentlyUploaded: ReadonlySet<
  */
 const LIVE_REFRESH_MAX = 50;
 
+/**
+ * Whether an event moves the open folder from under the explorer: it, or a folder above it (`shown`, the
+ * breadcrumbs' folders), was renamed or moved, deleted, or its access changed (live-sync B1,
+ * code-leftovers-2026-12-20.md L8). The breadcrumbs then name it as it was, or a folder no longer there.
+ */
+export const movesShownFolder = (event: FsEvent, shown: ReadonlySet<number>) =>
+    typeof event.ino === 'number'
+    && shown.has(event.ino)
+    && (event.type === 'renamed' || event.type === 'directory_deleted' || event.type === 'acl_updated');
+
 interface LiveInodeSyncOptions {
     currentIno: number;
     /** False while the page is hidden: the event stream closes. */
@@ -66,13 +76,17 @@ interface LiveInodeSyncOptions {
     onChanged: (inode: Inode, here: boolean) => void;
     /** Read the folder afresh: the event stream came back after a drop (the events in between are lost), or too many rows changed at once. */
     reload: () => void;
+    /** The open folder and the folders above it (the breadcrumbs' ids, the root's left out). */
+    shown: ReadonlySet<number>;
+    /** One of `shown` was renamed, moved, deleted or its access changed (`movesShownFolder`). */
+    onShownFolderChanged: () => void;
 }
 
 /**
  * The open folder kept in step with the server: file-system events remove
  * rows and read rows again, and uploads put their rows in as they finish.
  */
-export const useLiveInodeSync = ({ currentIno, enabled, rows, onGone, onChanged, reload }: LiveInodeSyncOptions) => {
+export const useLiveInodeSync = ({ currentIno, enabled, rows, onGone, onChanged, reload, shown, onShownFolderChanged }: LiveInodeSyncOptions) => {
     const recentlyUploadedRef = useRef<Set<number>>(new Set());
 
     const remove = useEventCallback((inos: ReadonlySet<number>) => {
@@ -119,6 +133,7 @@ export const useLiveInodeSync = ({ currentIno, enabled, rows, onGone, onChanged,
     });
 
     const handleEvents = useEventCallback((events: FsEvent[]) => {
+        if (events.some((event) => movesShownFolder(event, shown))) onShownFolderChanged();
         const targets = fsEventTargets(events, recentlyUploadedRef.current);
         targets.thumbnails.forEach((ino) => bumpThumbnailNonce(ino));
         remove(targets.remove);
@@ -129,7 +144,12 @@ export const useLiveInodeSync = ({ currentIno, enabled, rows, onGone, onChanged,
         if (targets.refresh.size > 0) void refreshAll([...targets.refresh]);
     });
 
-    useFsWatcher(currentIno, handleEvents, enabled, reload);
+    const concernsShown = useEventCallback((event: FsEvent) => movesShownFolder(event, shown));
+    useFsWatcher(currentIno, handleEvents, enabled, () => {
+        reload();
+        // What was missed may have moved the open folder too.
+        onShownFolderChanged();
+    }, concernsShown);
 
     return { putUploaded, refresh };
 };

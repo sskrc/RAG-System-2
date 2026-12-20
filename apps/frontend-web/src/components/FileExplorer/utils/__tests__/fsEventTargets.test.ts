@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FsEvent } from '../../../../hooks/useFsWatcher';
-import { fsEventTargets } from '../useLiveInodeSync';
+import { fsEventTargets, movesShownFolder } from '../useLiveInodeSync';
 
 const event = (type: string, ino?: number) => ({ type, ino, parent_ino: 1 }) as FsEvent;
 
@@ -25,5 +25,19 @@ describe('fsEventTargets', () => {
         const targets = fsEventTargets([event('file_created', 9), event('attributes_changed', 9), event('attributes_changed', 10)], new Set([9]));
         expect([...targets.refresh]).toEqual([10]);
         expect([...targets.thumbnails]).toEqual([9, 10]);
+    });
+});
+
+describe('movesShownFolder (code-leftovers-2026-12-20.md L8)', () => {
+    const shown = new Set([5, 9]);
+    it('is the open folder, or one above it, renamed, deleted or its access changed', () => {
+        expect(movesShownFolder({ type: 'renamed', ino: 9, old_parent_ino: 5, new_parent_ino: 5 }, shown)).toBe(true);
+        expect(movesShownFolder({ type: 'directory_deleted', ino: 5, parent_ino: 1 }, shown)).toBe(true);
+        expect(movesShownFolder({ type: 'acl_updated', ino: 9 }, shown)).toBe(true);
+    });
+    it('is not a row of the folder, nor another change of the folder', () => {
+        expect(movesShownFolder({ type: 'renamed', ino: 12, old_parent_ino: 9, new_parent_ino: 9 }, shown)).toBe(false);
+        expect(movesShownFolder({ type: 'file_modified', ino: 9 }, shown)).toBe(false);
+        expect(movesShownFolder({ type: 'attributes_changed', ino: 9 }, shown)).toBe(false);
     });
 });
