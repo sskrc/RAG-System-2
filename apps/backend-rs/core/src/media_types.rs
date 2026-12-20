@@ -964,6 +964,22 @@ pub fn media_kind_for_name(name: &str) -> Option<&'static str> {
     extension_lower(name).and_then(|extension| media_kind_for_extension(&extension))
 }
 
+/// Whether the photo kind its name gives a file is for its bytes to settle:
+/// a name two types share, one of them a photo kind (`.webm`: a video, or
+/// sound alone; `media_kind_at`).
+pub fn media_kind_by_head(name: &str) -> bool {
+    extension_lower(name).is_some_and(|extension| media_kind_for_extension(&extension).is_some() && head_needed(&extension) > 0)
+}
+
+/// The photo kind of the file at `path` named `name`: [`media_kind_for_name`],
+/// with a name two types share decided by the file's head (`ext_info_at`), so
+/// a `.webm` of sound alone is no video (webm-audio-only-remaining-2026-12-15.md
+/// R3). Blocking when it reads.
+pub fn media_kind_at(name: &str, path: &Path) -> Option<&'static str> {
+    let extension = extension_lower(name)?;
+    ext_info_at(&extension, path)?.photo_kind().map(Kind::as_str)
+}
+
 /// What a conversion reads the file at `path` as (its row, `ext_info_at`).
 pub async fn conversion_media_type_at(extension: &str, path: &Path) -> Option<&'static str> {
     ext_info_at_async(extension, path).await.filter(|row| row.convert_in).map(|row| row.kind.as_str())
@@ -1033,6 +1049,21 @@ pub fn conversion_formats_map() -> HashMap<String, Vec<&'static str>> {
 
 #[cfg(test)]
 mod tests {
+
+    /// webm-audio-only-remaining-2026-12-15.md R3: the photo kind of a `.webm` is its head's.
+    #[test]
+    fn a_webm_of_sound_alone_has_no_photo_kind_by_its_head() {
+        let dir = std::env::temp_dir().join(format!("media-kind-at-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (song, clip) = (dir.join("song.webm"), dir.join("clip.webm"));
+        std::fs::write(&song, include_bytes!("../tests/fixtures/webm/opus-only.webm")).unwrap();
+        std::fs::write(&clip, include_bytes!("../tests/fixtures/webm/vp9-opus.webm")).unwrap();
+        assert!(media_kind_by_head("song.webm") && !media_kind_by_head("song.mp4") && !media_kind_by_head("song.mp3"));
+        assert_eq!(media_kind_for_name("song.webm"), Some("video"), "its name alone says video");
+        assert_eq!(media_kind_at("song.webm", &song), None);
+        assert_eq!(media_kind_at("clip.webm", &clip), Some("video"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// webm-audio-only-2026-12-15.md: the same files the page's `webmSniff.ts` is tried with.
     #[test]

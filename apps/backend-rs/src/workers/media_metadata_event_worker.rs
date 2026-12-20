@@ -172,7 +172,10 @@ fn needs_redo(metadata: &TreeStore, store: &MediaMetadataStore, inode: &crate::c
     if inode.kind != FileKind::File {
         return false;
     }
-    let described = media_kind_for_name(&inode.name).is_some()
+    // A name whose bytes say (a `.webm`) is looked at with them, and its own
+    // row says so either way (`process_media_item`).
+    let by_head = crate::common::media_types::media_kind_by_head(&inode.name);
+    let described = (media_kind_for_name(&inode.name).is_some() && !by_head)
         || !crate::common::metadata_extractor::extraction_does_work(&inode.name)
         || describes(metadata, inode);
     match store.describes(inode) {
@@ -288,7 +291,17 @@ async fn process_media_event(
     // The metadata row (EXIF and the like) is for the photo and video kinds
     // only; a file renamed out of them loses it. Any other file's
     // description (an audio file's tags, a ZIP's listing) is its own row.
-    if media_kind_for_name(&inode.name).is_none() {
+    // A name two types share is its bytes' (a `.webm` of sound alone is no
+    // video; webm-audio-only-remaining-2026-12-15.md R3).
+    let by_head = crate::common::media_types::media_kind_by_head(&inode.name);
+    let photo_kind = match files.read(&inode) {
+        Ok(readable) if by_head => {
+            let (name, path) = (inode.name.clone(), readable.path().to_path_buf());
+            tokio::task::spawn_blocking(move || crate::common::media_types::media_kind_at(&name, &path)).await.ok().flatten()
+        }
+        _ => media_kind_for_name(&inode.name),
+    };
+    if photo_kind.is_none() {
         media_metadata_store.delete_by_ino(ino)?;
         return describe_file(metadata, files, &inode).await;
     }
@@ -297,6 +310,10 @@ async fn process_media_event(
     // file-intrinsic RDB metadata; RAG and PhotoIndex independently decide
     // whether their own work should run.
     ensure_media_metadata(media_metadata_store, metadata, files, &inode).await?;
+    // Its own row marks that its bytes were looked at, as a video (`needs_redo`).
+    if by_head {
+        describe_file(metadata, files, &inode).await?;
+    }
     Ok(())
 }
 
@@ -436,6 +453,36 @@ mod tests {
         std::fs::remove_file(pool.join(&inode.file_uuid)).unwrap();
         process().await.unwrap();
         assert_eq!(state.metadata.get_rich_metadata(inode.id).unwrap(), Some(row));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// webm-audio-only-remaining-2026-12-15.md R3: a `.webm` of sound alone
+    /// has no row of the photo kinds (as an `.mp3` has none) and its own row
+    /// describes it; one with a picture has the video's row. Neither is found
+    /// out of date afterwards.
+    #[tokio::test]
+    async fn a_webm_is_a_video_or_sound_by_its_bytes() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let mut imported = Vec::new();
+        for (name, bytes) in [
+            ("song.webm", &include_bytes!("../../core/tests/fixtures/webm/opus-only.webm")[..]),
+            ("clip.webm", &include_bytes!("../../core/tests/fixtures/webm/vp9-opus.webm")[..]),
+        ] {
+            let source = pool.join(format!("upload-{name}"));
+            std::fs::write(&source, bytes).unwrap();
+            let inode = state.files.sources().native().import_file(1, name, &source, 1000, 1000, 0o644, Default::default()).unwrap();
+            process_media_event(state.metadata.as_ref(), &state.files, state.media_metadata_store.as_ref(), MediaWorkItem::Upsert(inode.id))
+                .await
+                .unwrap();
+            imported.push(inode);
+        }
+        let (song, clip) = (&imported[0], &imported[1]);
+        assert!(state.media_metadata_store.get_by_uuid(&song.file_uuid).unwrap().is_none(), "sound alone is no video");
+        assert!(state.metadata.get_rich_metadata(song.id).unwrap().is_some_and(|row| row.describes(song)));
+        assert_eq!(state.media_metadata_store.get_by_uuid(&clip.file_uuid).unwrap().map(|row| row.media_type), Some("video".to_string()));
+        for inode in [song, clip] {
+            assert!(!needs_redo(state.metadata.as_ref(), state.media_metadata_store.as_ref(), inode), "{} is up to date", inode.name);
+        }
         let _ = std::fs::remove_dir_all(&pool);
     }
 

@@ -342,10 +342,12 @@ fn rich_metadata_answer(state: &crate::services::context::AppContext, inode: &cr
     let pending = serde_json::json!({ "state": "pending" });
     if crate::common::media_types::media_kind_for_name(&inode.name).is_some() {
         let row = state.media_metadata_store.get_by_uuid(&inode.file_uuid).map_err(|error| error.to_string())?;
-        return Ok(match row {
-            Some(row) if crate::stores::media_metadata::metadata_is_fresh(&row, inode) => answer(row.raw_metadata.as_deref()),
-            _ => pending,
-        });
+        match row {
+            Some(row) if crate::stores::media_metadata::metadata_is_fresh(&row, inode) => return Ok(answer(row.raw_metadata.as_deref())),
+            // A name whose bytes say (a `.webm` of sound alone): its own row, as an audio file's.
+            _ if crate::common::media_types::media_kind_by_head(&inode.name) => {}
+            _ => return Ok(pending),
+        }
     }
     if !crate::common::metadata_extractor::extraction_does_work(&inode.name) {
         return Ok(serde_json::json!({ "state": "none" }));

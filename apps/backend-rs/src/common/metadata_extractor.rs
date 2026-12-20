@@ -237,7 +237,10 @@ pub async fn extract_inode_rich_metadata(path: &Path, filename: &str) -> Option<
     // Image/video metadata is normalized and stored by MediaMetadataStore.
     // Inode rich_metadata remains only for other formats such as audio and
     // ZIP/Gerber, whose schemas do not belong to the photo-oriented table.
-    if crate::common::media_types::media_kind_for_name(filename).is_some() {
+    // A name two types share is its bytes' (a `.webm` of sound alone is described as audio is).
+    let (name, at) = (filename.to_string(), path.to_path_buf());
+    let photo = tokio::task::spawn_blocking(move || crate::common::media_types::media_kind_at(&name, &at)).await.ok().flatten();
+    if photo.is_some() {
         return None;
     }
     extract_metadata(path, filename).await
@@ -247,7 +250,7 @@ pub async fn extract_inode_rich_metadata(path: &Path, filename: &str) -> Option<
 /// `filename`, as opposed to returning nothing at once (a `.ts` may be a
 /// transport stream: its bytes decide).
 pub fn extraction_does_work(filename: &str) -> bool {
-    if crate::common::media_types::media_kind_for_name(filename).is_some() {
+    if crate::common::media_types::media_kind_for_name(filename).is_some() && !crate::common::media_types::media_kind_by_head(filename) {
         return false;
     }
     let ext = filename.split('.').next_back().unwrap_or("").to_lowercase();

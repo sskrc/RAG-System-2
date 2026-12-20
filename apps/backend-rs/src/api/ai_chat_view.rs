@@ -160,8 +160,34 @@ pub(crate) fn session_page(state: &ApiState, owner_uid: u32, session_id: &str, q
         Ok(None) => return message_not_found(),
         Err(error) => return internal_error(error),
     };
-    let messages = messages.into_iter().map(MessageView::from).collect();
+    let messages = messages
+        .into_iter()
+        .map(|mut message| {
+            for attachment in &mut message.attachments {
+                if let Some(mime) = sound_alone_mime(attachment, state.storage.ai_chat_attachment_paths(session_id, &attachment.id)) {
+                    attachment.mime = mime.to_string();
+                }
+            }
+            MessageView::from(message)
+        })
+        .collect();
     (StatusCode::OK, Json(SessionDetailResponse { session, messages, has_more })).into_response()
+}
+
+/// `audio/webm` for an attachment kept as `video/webm` whose bytes are sound
+/// alone: the browser sends every `.webm` as a video, and an upload from
+/// before the server looked at its head (webm-audio-only-2026-12-15.md W3)
+/// still says so; its card in the thread played it as a video
+/// (webm-audio-only-remaining-2026-12-15.md R2). Its head is read when the
+/// page is, as the explorer and the viewer read theirs; the row is not
+/// written again. `paths`: where its bytes may be.
+fn sound_alone_mime(attachment: &ai_host_contract::conversations::ChatAttachmentRow, paths: impl IntoIterator<Item = std::path::PathBuf>) -> Option<&'static str> {
+    if !attachment.mime.eq_ignore_ascii_case("video/webm") {
+        return None;
+    }
+    let path = paths.into_iter().find(|path| path.is_file())?;
+    let row = crate::common::media_types::ext_info_at("webm", &path)?;
+    (row.kind == crate::common::media_types::Kind::Audio).then_some("audio/webm")
 }
 
 /// `GET /ai/chat/sessions/:id/messages/:message_id/details?part=thinking|trace`.
@@ -280,6 +306,33 @@ mod tests {
     };
     use crate::stores::db::Database;
     use serde_json::json;
+
+    /// webm-audio-only-remaining-2026-12-15.md R2: an attachment kept as a
+    /// video says it is sound when its bytes are; any other stays as it was.
+    #[test]
+    fn a_webm_attachment_of_sound_alone_is_sent_as_audio() {
+        let dir = std::env::temp_dir().join(format!("sound-alone-mime-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("song");
+        std::fs::write(&song, include_bytes!("../../core/tests/fixtures/webm/opus-only.webm")).unwrap();
+        let clip = dir.join("clip");
+        std::fs::write(&clip, include_bytes!("../../core/tests/fixtures/webm/vp9-opus.webm")).unwrap();
+        let row = |mime: &str| ai_host_contract::conversations::ChatAttachmentRow {
+            id: "a1".into(),
+            position: 0,
+            kind: "document".into(),
+            name: "rec.webm".into(),
+            mime: mime.into(),
+            size: 1,
+            truncated: false,
+            preview: None,
+        };
+        assert_eq!(sound_alone_mime(&row("video/webm"), [dir.join("gone"), song.clone()]), Some("audio/webm"));
+        assert_eq!(sound_alone_mime(&row("video/webm"), [clip]), None, "a picture in it: the video it says");
+        assert_eq!(sound_alone_mime(&row("audio/webm"), [song.clone()]), None, "already sound");
+        assert_eq!(sound_alone_mime(&row("video/webm"), [dir.join("gone")]), None, "its bytes are gone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn store() -> AiChatStore {
         AiChatStore::new(Arc::new(Database::open_temp().unwrap())).unwrap()

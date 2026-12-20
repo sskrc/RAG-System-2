@@ -584,6 +584,11 @@ impl MediaMetadataStore {
         if media_kind_for_name(&inode.name).is_none() {
             return Ok(row.is_none());
         }
+        // A name whose bytes say (a `.webm`): sound alone has no row, and the
+        // file's own row says it was looked at (`needs_redo` of the worker).
+        if crate::common::media_types::media_kind_by_head(&inode.name) && row.is_none() {
+            return Ok(true);
+        }
         Ok(row.is_some_and(|existing| metadata_is_fresh(&existing, inode)))
     }
 

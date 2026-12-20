@@ -24,6 +24,18 @@ pub async fn ensure_media_metadata(
     let Some(media_type) = media_kind_for_name(&inode.name) else {
         return Ok(None);
     };
+    // A name two types share is its bytes': a `.webm` of sound alone has no
+    // row here, as an `.mp3` has none (webm-audio-only-remaining-2026-12-15.md R3).
+    if crate::common::media_types::media_kind_by_head(&inode.name) {
+        let Ok(readable) = files.read(inode) else {
+            return Ok(None);
+        };
+        let (name, path) = (inode.name.clone(), readable.path().to_path_buf());
+        let photo = tokio::task::spawn_blocking(move || crate::common::media_types::media_kind_at(&name, &path)).await.ok().flatten();
+        if photo.is_none() {
+            return Ok(None);
+        }
+    }
     let modified_at = system_time_to_unix(inode.mtime);
     let virtual_path =
         metadata_store.full_path(inode.id).unwrap_or_else(|_| inode.name.clone());

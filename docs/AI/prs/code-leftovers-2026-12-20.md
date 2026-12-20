@@ -67,3 +67,30 @@
   ので、画面は変えていない。見分け方を 3 か所目に写すこともしていない。
 - 試験: `a_webm_of_sound_alone_says_audio_by_its_head` (サーバーの見本で、音だけ・映像あり・切れたもの・別の拡張子)。
   `cargo test -p fs --lib -- ai_chat::fs_helpers ai_chat::fs_host ai_chat::chat_files ai_chat::turns::ytdlp ai_chat::uploads`: 62 passed。
+
+## L6 前に上げた音だけの WebM の添付 (webm-audio-only-remaining-2026-12-15.md R2)
+
+- ブラウザーは `.webm` を全部 `video/webm` として送る。サーバーが先頭を見るようになる (W3) より前に上げた添付は、
+  行の MIME が `video/webm` のままで、会話の吹き出しのカードが動画として鳴らしていた。
+- 会話の頁を返すとき (`ai_chat_view.rs` の `session_page`。持ち主にも、共有リンクの訪問者にも) に、MIME が
+  `video/webm` の添付だけ先頭を読み、音だけなら `audio/webm` として返す (`sound_alone_mime`)。行は書き直さない
+  (移行のコードは書かない)。画面は MIME で音か動画かを決める (`mediaKindOfAttachment`) ので、画面は変えていない。
+- 試験: `a_webm_attachment_of_sound_alone_is_sent_as_audio`。
+
+## L7 メディアのメタデータの種類 (webm-audio-only-remaining-2026-12-15.md R3)
+
+- メディアのメタデータの表 (`media_metadata`、写真と動画だけ) に入れるかどうかを、名前で決めていた
+  (`media_kind_for_name`)。音だけの `.webm` も `media_type: video` の行になり、詳しい情報の種類が「動画」になっていた。
+- `media_types` に `media_kind_by_head` (名前を 2 つの型が分け合い、その片方が写真か動画か) と `media_kind_at`
+  (先頭を読んで決める) を足した。`.webm` は先頭で決める。音だけなら、`.mp3` と同じく表の行を作らず、ファイルの
+  自分の行 (rich metadata) に音として書く。
+  - 決める所: ワーカー (`process_media_event`)・`ensure_media_metadata`・`extract_inode_rich_metadata`・
+    `extraction_does_work`・詳しい情報の答え (`rich_metadata_answer`)。
+  - 遅れを拾う道 (`needs_redo`・`MediaMetadataStore::describes`): `.webm` は、ファイルの自分の行が今のバイトを
+    指していれば済んだとみなす。ワーカーは、動画の `.webm` でも自分の行に「見た」印を書く。
+- 試験: `a_webm_of_sound_alone_has_no_photo_kind_by_its_head` (rag-core)・`a_webm_is_a_video_or_sound_by_its_bytes`
+  (処理の後に、音だけには表の行が無く自分の行があること・動画には video の行があること・どちらも遅れとされないこと)。
+- `cargo test -p rag-core --lib -- media_types`: 17 passed。`cargo test -p fs --lib -- media_metadata media_meta metadata_extractor
+  ai_chat_view photo_event_worker photo_index`: 76 passed。
+- 音だけの WebM の残り (R1〜R3) はこれで全部入ったので、plan の `webm-audio-only-remaining-2026-12-15.md` と research の
+  `webm-audio-only-shown-as-video-2026-12-15.md` を done へ移した。
