@@ -1,6 +1,6 @@
 # Claude だけで進められる残りを片付けた (2026-12-20)
 
-方針と進みは [code-leftovers-2026-12-20.md](../plan/open/code-leftovers-2026-12-20.md) (plan)。段ごとにコミットし、この文書に書き足す。
+方針と進みは [code-leftovers-2026-12-20.md](../plan/done/code-leftovers-2026-12-20.md) (plan)。段ごとにコミットし、この文書に書き足す。
 
 ## L1・L2・L12 管理の設定と SMB の状態を、ほかの画面へ伝える (live-sync B6・B10)
 
@@ -182,3 +182,17 @@
 - 試験: `registry.test.ts` に `is the slice of a DICOM, asked as a page` を足した (宣言と `props` の突き合わせは前からの試験が全部の行で見る)。
   tsc・eslint・vitest (`registry.test.ts`): 30 passed。何枚もある実物を描くのは、閉じ込めた dev のブラウザでの確かめ
   (chat-view-file-as-image-remaining-2026-12-01.md の R2・R4) で見る。
+
+## L15 読み取り専用の表計算への `sheet_edit` (ClaudeSheet 段 0)
+
+- 道具は、カードを作る前に `check_writable` を見て断る (前からのコード)。これを通す試験が無かった。
+- 試験 `an_edit_of_a_sheet_the_user_may_only_read_is_refused_before_the_card` を足した。ほかの利用者の xlsx を、読めるが
+  書けない利用者として直させると、カードを作る段でも、カードを押した後の段でも「書き込む権限がありません」で断る。
+  Office の view は 1 つも開かない (数える偽の Office で見た)。自分の xlsx ではカードが出る。
+  `cargo test -p fs --lib -- sheet_tools`: 7 passed。
+- dev で本物のモデルに通すのは user-actions の U81 へ写した。
+
+## 利用者に写した確かめ
+
+2 つの画面・dev・本物のモデルでしか見られないものは、`user-actions-2026-11-24.md` の U81〜U87 に写した
+(どの段のものかは plan の「終わったあと」)。

@@ -991,6 +991,60 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
+    /// An office that counts the views asked of it and opens none.
+    struct CountingOffice(std::sync::atomic::AtomicUsize);
+
+    impl OfficeDocuments for CountingOffice {
+        fn open_view(&self, _uid: u32, _of: ViewOf, _lang: &str) -> futures::future::BoxFuture<'static, Result<OfficeView, OfficeError>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { Err(OfficeError::Unreachable("test".into())) })
+        }
+    }
+
+    /// claude-sheet-collabora-remaining-2026-12-05.md 段 0 (code-leftovers-2026-12-20.md L15): an
+    /// edit of a spreadsheet the user may only read is refused before the card, on the card's
+    /// click too, and no view of the office is opened (nothing is typed into the document).
+    /// The file the user may write gets its card.
+    #[tokio::test]
+    async fn an_edit_of_a_sheet_the_user_may_only_read_is_refused_before_the_card() {
+        use crate::api::test_support::{make_inode, test_chat};
+        use crate::common::inode::Permission;
+        use crate::common::metadata::ROOT_INODE;
+        let state = test_chat();
+        let office = Arc::new(CountingOffice(Default::default()));
+        let _ = state.chat.office.set(office.clone());
+        // 2000's folder, which 1000 reads; 2000's sheet in it, which 1000 reads, and 1000's own.
+        let mut shared = make_inode(2, ROOT_INODE, "shared", FileKind::Directory, 2000);
+        shared.acl.entries.insert("1000".into(), vec![Permission::Read, Permission::Execute]);
+        let mut theirs = make_inode(3, 2, "売上.xlsx", FileKind::File, 2000);
+        theirs.acl.entries.insert("1000".into(), vec![Permission::Read]);
+        let mine = make_inode(4, 2, "mine.xlsx", FileKind::File, 1000);
+        for inode in [shared, theirs, mine] {
+            let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
+            state.app.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.app.metadata.link_child(parent, &name, id).unwrap();
+        }
+        let call = |path: &str, phase, operation_ref: Option<&str>| HostToolCall {
+            call_id: "s1".into(),
+            name: "sheet_edit".into(),
+            arguments: json!({"path": path, "cells": [{"at": "A1", "values": [["x"]]}]}),
+            phase,
+            operation_ref: operation_ref.map(str::to_string),
+        };
+        let conversation = || SheetConversation { session: None, line: None };
+        for (phase, operation_ref) in [(HostPhase::Preview, None), (HostPhase::Execute, Some("{}"))] {
+            let outcome = run_sheet_tool(&state, 1000, conversation(), SheetTool::Edit, &call("/shared/売上.xlsx", phase, operation_ref)).await;
+            assert!(
+                matches!(&outcome, HostToolOutcome::Failed { message, .. } if message.contains("書き込む権限がありません")),
+                "{phase:?}: {outcome:?}"
+            );
+        }
+        assert_eq!(office.0.load(std::sync::atomic::Ordering::SeqCst), 0, "no view was opened");
+        let mine = run_sheet_tool(&state, 1000, conversation(), SheetTool::Edit, &call("/shared/mine.xlsx", HostPhase::Preview, None)).await;
+        assert!(!matches!(mine, HostToolOutcome::Failed { .. }), "{mine:?}");
+        assert_eq!(office.0.load(std::sync::atomic::Ordering::SeqCst), 0, "a card opens no view either");
+    }
+
     #[test]
     fn a_read_shows_formulas_with_their_values_and_leaves_out_the_empty_end() {
         let area = Area::parse("A1:C3").unwrap();

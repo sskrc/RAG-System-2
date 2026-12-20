@@ -1,6 +1,6 @@
 # 同期の残り: 権限の変更・ほかのタブのジョブ・消えた人 (2026-12-15)
 
-調査は [live-sync-audit-remaining-2026-12-15.md](../../research/open/live-sync-audit-remaining-2026-12-15.md) (A9〜A11)。
+調査は [live-sync-audit-remaining-2026-12-15.md](../../research/done/live-sync-audit-remaining-2026-12-15.md) (A9〜A11)。
 同じ依頼の前の分は `live-sync-photos-2026-12-15.md`・`chat-live-sync-2026-12-15.md`。調査の「まだ確かめていないもの」は
 この方針に入れない (調べて分けるのは調査の仕事)。
 

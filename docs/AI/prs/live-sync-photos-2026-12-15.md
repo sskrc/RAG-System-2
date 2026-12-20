@@ -4,7 +4,7 @@
 すべてのクライアントで同期するように」。
 
 調査は [live-sync-audit-2026-12-15.md](../research/done/live-sync-audit-2026-12-15.md) (A1〜A8。残りは
-[live-sync-audit-remaining-2026-12-15.md](../research/open/live-sync-audit-remaining-2026-12-15.md))、
+[live-sync-audit-remaining-2026-12-15.md](../research/done/live-sync-audit-remaining-2026-12-15.md))、
 方針は [live-sync-photos-2026-12-15.md](../plan/done/live-sync-photos-2026-12-15.md)。チャットは
 [chat-live-sync-2026-12-15.md](chat-live-sync-2026-12-15.md) で先に直した。
 

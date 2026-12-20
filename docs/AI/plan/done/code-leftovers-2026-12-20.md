@@ -29,4 +29,26 @@
 | L12 | SMB の状態 | live-sync B10 | ✅ |
 | L13 | 共有アルバムの訪問者 (写真の追加・外し・名前) | live-sync B13 | ✅ |
 | L14 | DICOM のビューアに `takes` (枚を選ぶ欄) を宣言する | view_file R1 | ✅ |
-| L15 | 読み取り専用のファイルで `sheet_edit` がカードの前に断る | ClaudeSheet 段 0 | |
+| L15 | 読み取り専用のファイルで `sheet_edit` がカードの前に断る | ClaudeSheet 段 0 | ✅ 単体の試験。dev は U81 へ移した |
+
+## 終わったあと (2026-12-21)
+
+全部の段が入った。利用者の画面・dev でしか確かめられないものは `user-actions-2026-11-24.md` へ写した:
+
+| user-actions | 中身 | ここの段 |
+| --- | --- | --- |
+| U81 | 読み取り専用の表計算を AI に直させる | L15 |
+| U82 | 管理の設定と SMB を 2 つの画面で | L1・L2・L12 |
+| U83 | エクスプローラーを 2 つの画面で | L8・L9・L10 |
+| U84 | チャットの窓と共有した会話を 2 つの画面で | L11 |
+| U85 | 共有アルバムの訪問者 | L13 |
+| U86 | 出力の上限で切れた答え | L3 |
+| U87 | チャットの道具と添付の音だけの WebM | L5・L6・L7 |
+
+元の文書の行き先:
+
+- `live-sync-audit-remaining-2026-12-15.md` (research) は直したもの (B1・B2・B6・B7・B8・B10・B13) を残して `done/` へ移した。
+  直していないもの (B4 ほか) は `live-sync-audit-remaining-2026-12-21.md` に分けた。
+- `chat-view-file-as-image-remaining-2026-12-01.md` (plan) は R1 だけ済んだ。R2〜R6 (dev・利用者の判断) が残るので `open/` のまま。
+- `claude-sheet-collabora-remaining-2026-12-05.md` (plan) は段 0 を U81 へ移した。段 1・2 (PPTX) は利用者が言ってからなので `open/` のまま。
+- `yt-dlp-youtube-bot-check-2026-12-18.md` (research) は理由を残すようにした。ボットの判定そのものは直していないので `open/` のまま。

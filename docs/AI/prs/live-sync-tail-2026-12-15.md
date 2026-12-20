@@ -4,7 +4,7 @@
 確認してすべてのクライアントで同期するように」。前の分は [live-sync-photos-2026-12-15.md](live-sync-photos-2026-12-15.md)・
 [chat-live-sync-2026-12-15.md](chat-live-sync-2026-12-15.md)。
 
-調査は [live-sync-audit-remaining-2026-12-15.md](../research/open/live-sync-audit-remaining-2026-12-15.md) (A9〜A11)、
+調査は [live-sync-audit-remaining-2026-12-15.md](../research/done/live-sync-audit-remaining-2026-12-15.md) (A9〜A11)、
 方針は [live-sync-tail-2026-12-15.md](../plan/done/live-sync-tail-2026-12-15.md)。
 
 ## 変えたこと
@@ -85,5 +85,5 @@ U74 (`user-actions-2026-11-24.md`)。
 ## 残り
 
 調査の「まだ確かめていないもの」(エクスプローラーの開いているフォルダー自体の変化・上書きされたファイルのビューアー・共有の
-訪問者・管理の設定など) は、[live-sync-audit-remaining-2026-12-15.md](../research/open/live-sync-audit-remaining-2026-12-15.md) に
+訪問者・管理の設定など) は、[live-sync-audit-remaining-2026-12-15.md](../research/done/live-sync-audit-remaining-2026-12-15.md) に
 残る。

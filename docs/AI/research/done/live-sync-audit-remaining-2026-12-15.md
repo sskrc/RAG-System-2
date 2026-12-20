@@ -7,6 +7,9 @@ A9〜A11 は直した ([live-sync-tail-2026-12-15.md](../../prs/live-sync-tail-2
 [live-sync-tail-2026-12-15.md](../../plan/done/live-sync-tail-2026-12-15.md))。この文書は「まだ確かめていないもの」を調べ終えるまで
 `open/` に置く (同じ日にもう一度分けると名前が同じになるので、分けずに書き足す)。
 
+**2026-12-21 に `done/` へ移した。** B 表のうち直したものを残し、直していないものは
+[live-sync-audit-remaining-2026-12-21.md](../open/live-sync-audit-remaining-2026-12-21.md) に分けた。
+
 ## 伝わらないもの (確かめた) — 直した
 
 - **A9 権限の変更**: `photo_event_worker` は `FsEvent::AclUpdated` を写真の知らせにしない。共有の権限が変わって見えるように
@@ -52,7 +55,7 @@ A9〜A11 は直した ([live-sync-tail-2026-12-15.md](../../prs/live-sync-tail-2
 | B12 | アップロードの進み | 進みは伝わらない (できたファイルは伝わる) | 進みはタブの状態 (`FileUploadProvider.tsx`)。できたファイルは `FileCreated` で伝わる |
 | B13 | 共有アルバムの訪問者 (写真の追加・外し・名前) | 伝わらない | アルバムの変更は持ち主の利用者ごとの流れにしか言わない (`tell_albums`)。訪問者の流れはアルバムに前からある写真の知らせしか渡さない (`api/shares/photo.rs`)。権限の変更 (`AccessChanged`) のときだけ読み直す。**12-21 直した** (code-leftovers-2026-12-20.md L13) |
 
-まだ直していない。直すなら、すでに道のあるもの (B1・B2・B7・B13 は木・写真の流れ、B8・B10 は利用者ごとの流れ、B6 は管理者へ届ける
-新しい知らせ) から。B9・B11 は機械ごと・後から作るものとして直さない見込み。B12 の進みは、アップロードがジョブでないので
-今の道では運べない。
+B1・B2・B6・B7・B8・B10・B13 は 2026-12-20〜21 に直した (code-leftovers-2026-12-20.md の L1〜L13、prs も同じ名前)。
+直していないもの (B3 の一部・B4・B9・B11・B12) は [live-sync-audit-remaining-2026-12-21.md](../open/live-sync-audit-remaining-2026-12-21.md)
+に分けた。
 

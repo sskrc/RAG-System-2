@@ -42,6 +42,6 @@
   写真に含めるかが変わったことを知らない。
 - **A8 場所**: `PlacesView` は写真の知らせを聞かない。
 
-A9・A10 と「まだ確かめていないもの」は [live-sync-audit-remaining-2026-12-15.md](../open/live-sync-audit-remaining-2026-12-15.md) に分けた。
+A9・A10 と「まだ確かめていないもの」は [live-sync-audit-remaining-2026-12-15.md](live-sync-audit-remaining-2026-12-15.md) に分けた。
 A1〜A8 は [live-sync-photos-2026-12-15.md](../../prs/live-sync-photos-2026-12-15.md) で直した。
 
