@@ -82,7 +82,7 @@ fn dir_bytes(dir: &Path, depth: usize) -> u64 {
 
 /// One run of yt-dlp with `args` (which end with `--` and the target), through
 /// the egress proxy, in `workspace`; a download's workspace held to `room`. Why it
-/// failed is logged as its exit's first words, never its arguments.
+/// failed is logged and told (`failure_reason`), never its arguments.
 async fn run(program: Option<&Path>, args: &[String], workspace: Option<&Arc<Workspace>>, limit: Duration, room: Option<u64>) -> Result<std::process::Output, Failure> {
     let proxy = EgressProxy::start(EgressPolicy::public_web()).await.map_err(|_| Failure::fatal("yt-dlp の通信を中継できません"))?;
     for (command, leading) in candidates(program) {
@@ -102,8 +102,12 @@ async fn run(program: Option<&Path>, args: &[String], workspace: Option<&Arc<Wor
                 if said.contains("No module named") || said.contains("not found") || said.contains("No such file") {
                     continue;
                 }
-                tracing::warn!(code = output.status.code(), "yt-dlp failed");
-                return Err(Failure::retryable("yt-dlp が失敗しました"));
+                let reason = failure_reason(&said);
+                tracing::warn!(code = output.status.code(), reason = reason.as_deref().unwrap_or(""), "yt-dlp failed");
+                return Err(Failure::retryable(match reason {
+                    Some(reason) => format!("yt-dlp が失敗しました: {reason}"),
+                    None => "yt-dlp が失敗しました".to_string(),
+                }));
             }
             Err(Ended::PastItsRoom) => return Err(Failure::fatal("ダウンロードしたファイルが大きすぎます")),
             Err(Ended::Run(RunError::Spawn(error))) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied) => continue,
@@ -115,6 +119,38 @@ async fn run(program: Option<&Path>, args: &[String], workspace: Option<&Arc<Wor
         }
     }
     Err(Failure::fatal("yt-dlp を使えません"))
+}
+
+/// Why yt-dlp failed, from what it wrote: its last `ERROR:` line, without the
+/// extractor and the video's id it starts with (`[youtube] <id>: Sign in to
+/// confirm you're not a bot...`) and with any URL in it left out, so the log
+/// says why and not what was asked for. Only the code was logged, and a
+/// failure could not be told from another (yt-dlp-youtube-bot-check-2026-12-18.md).
+fn failure_reason(said: &str) -> Option<String> {
+    const MOST: usize = 300;
+    let line = said.lines().rev().find_map(|line| line.split_once("ERROR:").map(|(_, rest)| rest.trim()))?;
+    let mut rest = line;
+    if let Some(after) = rest.strip_prefix('[').and_then(|tail| tail.split_once("] ")).map(|(_, after)| after) {
+        rest = after;
+        // The id the extractor names: one word before a colon.
+        if let Some((id, after)) = rest.split_once(": ") {
+            if !id.is_empty() && !id.contains(char::is_whitespace) {
+                rest = after;
+            }
+        }
+    }
+    let words: Vec<&str> = rest
+        .split(' ')
+        .map(|word| if word.contains("://") { "<URL>" } else { word })
+        .collect();
+    let reason = words.join(" ").trim().to_string();
+    if reason.is_empty() {
+        return None;
+    }
+    Some(match reason.char_indices().nth(MOST) {
+        Some((cut, _)) => format!("{}…", &reason[..cut]),
+        None => reason,
+    })
 }
 
 /// A URL the model gave, held to the public web.
@@ -303,4 +339,20 @@ pub fn card(call: &HostToolCall) -> HostToolOutcome {
             outside_data: !matches!(name, YT_DOWNLOAD | YT_DOWNLOAD_SEARCH),
         },
     )
+}
+
+#[cfg(test)]
+mod failure_reason_tests {
+    use super::failure_reason;
+
+    #[test]
+    fn the_reason_is_the_last_error_without_the_video_or_a_url() {
+        let said = "WARNING: [youtube] No supported JavaScript runtime could be found.\nERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ for how to pass cookies\n";
+        let reason = failure_reason(said).unwrap();
+        assert!(reason.starts_with("Sign in to confirm you’re not a bot."), "{reason}");
+        assert!(!reason.contains("dQw4w9WgXcQ") && !reason.contains("https://") && reason.contains("<URL>"), "{reason}");
+        assert_eq!(failure_reason("ERROR: Unsupported URL: https://example.com/x").as_deref(), Some("Unsupported URL: <URL>"));
+        assert_eq!(failure_reason("nothing went wrong in words"), None);
+        assert_eq!(failure_reason(&format!("ERROR: {}", "a".repeat(400))).unwrap().chars().count(), 301);
+    }
 }

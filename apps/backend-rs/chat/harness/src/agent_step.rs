@@ -78,6 +78,8 @@ pub struct AgentLoop<'a> {
     pub unfinished_reprompted: bool,
     /// A reply with no words and no call was sent back (once a turn).
     pub empty_reprompted: bool,
+    /// A reply cut at the model's output limit was sent back to go on (once a turn).
+    pub cut_reprompted: bool,
     /// The step's calls come right after a retryable failure.
     pub after_failure: bool,
     /// A question asked right after one was refused (once a turn).
@@ -308,6 +310,7 @@ impl<'a> AgentLoop<'a> {
             generic_reprompts: 0,
             unfinished_reprompted: false,
             empty_reprompted: false,
+            cut_reprompted: false,
             after_failure: false,
             refused_early_question: false,
             measured: None,
@@ -492,13 +495,25 @@ impl<'a> AgentLoop<'a> {
         if !reply.thinking.trim().is_empty() {
             self.thinking.push_str(&reply.thinking);
         }
-        self.messages.push(assistant_message_from_reply(&reply));
+        // The model's server cut the reply at its output limit: a call in it
+        // may be cut in the middle of its arguments, so none is run, and the
+        // conversation goes on without them (a call needs its result after it).
+        let cut = reply.finish_reason() == llm_wire::llm_call::FinishReason::Length;
+        if cut && !reply.tool_calls.is_empty() {
+            let words = AssistantReply { content: reply.content.clone(), ..Default::default() };
+            self.messages.push(assistant_message_from_reply(&words));
+        } else {
+            self.messages.push(assistant_message_from_reply(&reply));
+        }
         let content = reply.content.clone();
 
         // Stopped while the model was writing: the reply stops where the
         // stream did, and what the screen shows is the answer (PA-194).
         if turn_stopped() {
             return StepEnd::Stopped(Some(content));
+        }
+        if cut {
+            return self.cut_at_limit(step, content, !reply.tool_calls.is_empty()).await;
         }
         if reply.tool_calls.is_empty() {
             return self.answer_or_reprompt(step, content).await;
@@ -665,6 +680,30 @@ impl<'a> AgentLoop<'a> {
             return StepEnd::Next;
         }
         StepEnd::Answer(content)
+    }
+
+    /// A reply the model's server cut at its output limit
+    /// (chat-reply-cut-at-output-limit-2026-11-25.md): a model that wrote a
+    /// whole site's code in its thinking ended "done" with an empty answer, and
+    /// nobody was told. What it wrote stays on the screen, and it is asked once
+    /// a turn to go on, shorter, with what it calls `dropped` said; cut again
+    /// (or on the last step), the answer ends there and says why.
+    pub async fn cut_at_limit(&mut self, step: usize, content: String, dropped: bool) -> StepEnd {
+        tracing::warn!(step, dropped, "AI chat: the model's reply was cut at its output limit");
+        if !self.cut_reprompted && (self.max_steps == 0 || step < self.max_steps) {
+            self.cut_reprompted = true;
+            if !content.is_empty() {
+                self.take_back(step, &content, None).await;
+            }
+            self.messages.push(cut_reply_reprompt(dropped, self.ctx.language));
+            self.had_result = false;
+            return StepEnd::Next;
+        }
+        let said = cut_reply_said(self.ctx.language);
+        if self.streams() {
+            self.send(LoopEvent::Token { content: said.to_string() }.into_value()).await;
+        }
+        StepEnd::Answer(format!("{content}{said}"))
     }
 
     /// One tool call: its card or its result to the model, or the card that
@@ -1081,6 +1120,37 @@ mod tests {
         let (tx, _rx) = mpsc::channel(256);
         let mut last = AgentLoop::new(&state, 1000, &models, &policy, None, "/", ToolSet::default(), &tx, AgentRole::Conversation, 3, vec![json!({"role": "user", "content": "x"})], ChatSessionState::default());
         assert!(matches!(last.step(3).await, StepEnd::Answer(_)));
+    }
+
+    /// chat-reply-cut-at-output-limit-2026-11-25.md: a reply the server cut at
+    /// its output limit is not the answer, and a call in it is not run; the
+    /// model is asked once to go on, and cut again, the answer says why.
+    #[tokio::test]
+    async fn a_reply_cut_at_the_output_limit_is_asked_to_go_on_once_and_then_said_cut() {
+        let cut_call = json!({"content": "書き始めます", "tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": "list_files", "arguments": "{\"pa"}}], "finish_reason": "length"});
+        let (base, seen) = crate::testing::recording_model(vec![cut_call, json!({"content": "続き", "finish_reason": "length"})]).await;
+        let chat = test_chat();
+        chat.settings.edit(|layer| {
+            layer.llm_rows = Some(crate::testing::rows_of(json!([{"service": "openai", "url": base, "group": "gpu1", "model": "m", "id": "row"}])));
+        });
+        let state = chat.context.clone();
+        let models = TurnModels::resolve(&state, Some("row")).unwrap();
+        let (tx, _rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let messages = vec![json!({"role": "user", "content": "サイトを作って"})];
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", ToolSet::default(), &tx, AgentRole::Conversation, 5, messages, ChatSessionState::default());
+        assert!(matches!(agent.step(1).await, StepEnd::Next), "a cut reply is not the answer");
+        let sent_back = &agent.messages[agent.messages.len() - 2];
+        assert_eq!(sent_back["role"], "assistant");
+        assert!(sent_back.get("tool_calls").is_none(), "the cut call is not run, nor left without its result: {sent_back}");
+        let told = agent.messages.last().unwrap()["content"].as_str().unwrap().to_string();
+        assert!(told.contains("上限") && told.contains("実行していない"), "{told}");
+        assert!(agent.ctx.tool_trace.iter().any(|event| event.to_string().contains("書き始めます")), "what it wrote stays on the screen");
+        match agent.step(2).await {
+            StepEnd::Answer(answer) => assert!(answer.starts_with("続き") && answer.contains("上限に達した"), "{answer}"),
+            _ => panic!("sent back once only"),
+        }
+        assert_eq!(seen.lock().unwrap().len(), 2);
     }
 
     // ----- ai-router-2026-11-01.md A4: the reads of one reply run together.

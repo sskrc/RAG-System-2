@@ -34,3 +34,36 @@
 - tsc (`tsconfig.app.json`)・eslint (変えたファイル)・vitest (`configService.test.ts`・`components/Settings`・
   `components/Config`、42 passed)。新しい試験は、送るのが変えた設定だけであることと、ほかの管理者の値を取り込みつつ、両方が変えた設定を名指すこと。
 - 2 つの画面で同時に開いて確かめるのは、user-actions に写す (この文書の最後に書く)。
+
+## L3 出力の上限で切れた答え (chat-reply-cut-at-output-limit-2026-11-25.md)
+
+- ハーネスは `finish_reason` を見ていなかった。モデルのサーバーが 1 回の出力の上限で切った答えも、言い終えた答えと
+  同じく「完了」になっていた。思考だけで上限に達したときは、本文が空のまま止まって見えた。
+- `AgentLoop::step` は、切れた答え (`FinishReason::Length`) を `cut_at_limit` に渡す。空の答えを聞き直す道
+  (「直前の応答は空でした」) には入れない。
+  - 1 ターンに 1 回だけ、続きを頼む (`cut_reply_reprompt`)。考えを短くすること、長いコードや文書はファイルを書く
+    道具で分けて書くことを言う。それまでに書いた本文は画面に残す (`take_back`)。
+  - 切れた答えの中の道具の呼び出しは、引数の途中で切れているかもしれないので、実行しない。会話には本文だけを
+    残す (呼び出しには結果が要るので、残すと次の要求が壊れる)。実行しなかったことはモデルに言う。
+  - もう一度切れたら (または最後の段なら)、答えの終わりに「上限に達したため、ここで切れている。続けるには
+    『続けて』と送る」と書いて終える (`cut_reply_said`)。
+- 試験: `a_reply_cut_at_the_output_limit_is_asked_to_go_on_once_and_then_said_cut`。試験のモデル (`recording_model`)
+  は、返事に `finish_reason` を書けるようにした。`cargo test -p ai-harness --lib`: 319 passed。
+
+## L4 yt-dlp の失敗の理由を残す (yt-dlp-youtube-bot-check-2026-12-18.md)
+
+- `ytdlp.rs` の `run` は、失敗の終了コードしか記録しておらず、stderr を捨てていた。
+- `failure_reason` は、stderr の最後の `ERROR:` の行を取る。先頭の `[抜き出し器] <動画の id>:` を外し、URL を `<URL>` に
+  替え、300 文字で切る。この理由を記録 (`reason`) に出し、モデルへの答えにも付ける
+  (「yt-dlp が失敗しました: Sign in to confirm you're not a bot. ...」)。頼まれた URL・動画は記録に残さない。
+- プロキシの経路でボットの判定にかかる件は直していない (research は open のまま)。
+
+## L5 チャットの道具が見せる音だけの WebM (webm-audio-only-remaining-2026-12-15.md R1)
+
+- `present_files` のカードと、会話のファイルをフォルダへ保存した行は、`kind` を付けていなかった。チャットの画面は
+  名前で種類を決めるので、音だけの `.webm` を動画のタイルにしていた。
+- サーバーが、`.webm` のファイルに限って先頭を読み (`ext_info_at_async`。W1 の見分け方と同じ)、音だけなら `kind: "audio"`
+  を付ける (`fs_helpers.rs` の `kind_by_head`・`say_kind_by_head`)。画面は行の `kind` を名前より先に読む (`appFileKind`)
+  ので、画面は変えていない。見分け方を 3 か所目に写すこともしていない。
+- 試験: `a_webm_of_sound_alone_says_audio_by_its_head` (サーバーの見本で、音だけ・映像あり・切れたもの・別の拡張子)。
+  `cargo test -p fs --lib -- ai_chat::fs_helpers ai_chat::fs_host ai_chat::chat_files ai_chat::turns::ytdlp ai_chat::uploads`: 62 passed。

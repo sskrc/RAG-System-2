@@ -328,6 +328,30 @@ pub fn empty_reply_reprompt(tools: &ToolSet, language: language::Language) -> Va
     json!({"role": "user", "content": content})
 }
 
+/// Sent back for a reply cut at the model's output limit
+/// (`AgentLoop::cut_at_limit`): go on from where it stopped, shorter, and
+/// put long code or text into files a part at a time, not into one reply.
+/// `dropped`: the reply's calls were cut too, and were not run.
+pub fn cut_reply_reprompt(dropped: bool, language: language::Language) -> Value {
+    let calls = if dropped { "途中で切れたツールの呼び出しは実行していないので、要るならもう一度呼んでください。" } else { "" };
+    json!({
+        "role": "user",
+        "content": format!(
+            "（システムより: 直前の応答は、モデルの 1 回の出力の上限に達して途中で切れました。{calls}考えは短くし、切れたところから続けてください。長いコードや文書は、考えの中や 1 回の応答にまとめて書かず、ファイルを書くツールで分けて書いてください。{}）",
+            language.reply_instruction()
+        )
+    })
+}
+
+/// What the answer ends with when a reply was cut at the model's output
+/// limit and there is no going on (`AgentLoop::cut_at_limit`).
+pub fn cut_reply_said(language: language::Language) -> &'static str {
+    match language {
+        language::Language::En => "\n\n(The answer stops here: it reached the most the model writes in one reply. Send \"continue\" to go on.)",
+        _ => "\n\n（モデルが 1 回に書ける長さの上限に達したため、答えはここで切れています。続けるには「続けて」と送ってください。）",
+    }
+}
+
 pub fn is_generic_help_reply(content: &str) -> bool {
     let text = normalize_whitespace(content).to_ascii_lowercase();
     if text.is_empty() {

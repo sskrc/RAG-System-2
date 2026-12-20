@@ -222,7 +222,9 @@ pub(super) async fn save_into(state: &ServerChat, uid: u32, session: &str, id: &
     let inode = written.inode;
     let path = state.app.metadata.full_path(inode.id).unwrap_or_else(|_| format!("{}/{}", parent_path.trim_end_matches('/'), inode.name));
     // The file as the chat's screen names one (a card's `uploaded`); `path` is what the save's own route answers.
-    Ok(app_file_row(&inode, &path, ""))
+    let mut row = app_file_row(&inode, &path, "");
+    super::fs_helpers::say_kind_by_head(state, &inode, &mut row).await;
+    Ok(row)
 }
 
 /// Why the screen's "save to folder" was not done.

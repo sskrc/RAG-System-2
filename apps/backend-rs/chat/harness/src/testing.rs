@@ -526,8 +526,14 @@ pub async fn recording_model(replies: Vec<Value>) -> (String, Arc<Mutex<Vec<Valu
             let kept = kept.clone();
             async move {
                 kept.lock().unwrap().push(body);
-                let delta = replies.lock().unwrap().pop_front().unwrap_or_else(|| json!({"content": "(no more)"}));
-                let body = format!("data: {}\n\ndata: [DONE]\n\n", json!({"choices": [{"delta": delta}]}));
+                let mut delta = replies.lock().unwrap().pop_front().unwrap_or_else(|| json!({"content": "(no more)"}));
+                // A reply's `finish_reason` is the choice's, not the delta's.
+                let finish = delta.as_object_mut().and_then(|delta| delta.remove("finish_reason"));
+                let choice = match finish {
+                    Some(finish) => json!({"delta": delta, "finish_reason": finish}),
+                    None => json!({"delta": delta}),
+                };
+                let body = format!("data: {}\n\ndata: [DONE]\n\n", json!({"choices": [choice]}));
                 axum::response::Response::builder().header("Content-Type", "text/event-stream").body(axum::body::Body::from(body)).unwrap()
             }
         }),

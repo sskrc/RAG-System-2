@@ -931,7 +931,9 @@ impl FsHost {
                     lines.push(format!("- {path}{suffix}"));
                     // The path as the tree has it, not as the model wrote it.
                     let full = state.app.metadata.full_path(inode.id).unwrap_or_else(|_| path.clone());
-                    presented_files.push(build_presented_file(&full, &inode, &note));
+                    let mut row = build_presented_file(&full, &inode, &note);
+                    say_kind_by_head(state, &inode, &mut row).await;
+                    presented_files.push(row);
                 }
                 // A file of the conversation is no path: it is on the screen already.
                 Err(_) if path.trim_start().starts_with(ai_harness::PREFIX) => errors.push(format!("{path}: {}", conversation_files_note(state, uid, session))),

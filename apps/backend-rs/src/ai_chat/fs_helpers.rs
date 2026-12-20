@@ -759,6 +759,29 @@ pub(super) fn app_file_row(inode: &Inode, path: &str, note: &str) -> Value {
     row
 }
 
+/// The kind a row of the app's file says when its name would mislead the
+/// screen, which reads a row's `kind` first and its name after: `audio` for a
+/// `.webm` of sound alone, which its name makes a video (its head says;
+/// webm-audio-only-remaining-2026-12-15.md R1). Nothing for any other file.
+pub(super) async fn kind_by_head(name: &str, path: &FsPath) -> Option<&'static str> {
+    if crate::common::media_types::extension_lower(name).as_deref() != Some("webm") {
+        return None;
+    }
+    let row = crate::common::media_types::ext_info_at_async("webm", path).await?;
+    (row.kind == crate::common::media_types::Kind::Audio).then_some("audio")
+}
+
+/// [`app_file_row`]'s `kind` for a file whose name would mislead the screen ([`kind_by_head`]).
+pub(super) async fn say_kind_by_head(state: &ServerChat, inode: &Inode, row: &mut Value) {
+    if inode.kind != FileKind::File || row.get("kind").is_some() {
+        return;
+    }
+    let Ok(readable) = state.app.files.read(inode) else { return };
+    if let Some(kind) = kind_by_head(&inode.name, readable.path()).await {
+        row["kind"] = json!(kind);
+    }
+}
+
 /// A file a tool's answer drew on (`sources`), as the screen keeps it: a file of
 /// the app's by its id when the tool had the inode at hand (`ino`), with what the
 /// search said of it.
@@ -1439,6 +1462,27 @@ fn parse_char_class(pattern: &[char], start_idx: usize) -> Option<(CharClass, us
 mod tests {
     use super::*;
 
+    /// webm-audio-only-remaining-2026-12-15.md R1: a `.webm` of sound alone says
+    /// it is audio, by its head; one with a picture, a cut one and any other
+    /// file say nothing (the screen reads their names).
+    #[tokio::test]
+    async fn a_webm_of_sound_alone_says_audio_by_its_head() {
+        let dir = std::env::temp_dir().join(format!("kind-by-head-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cases: [(&str, &[u8], Option<&str>); 4] = [
+            ("song.webm", include_bytes!("../../core/tests/fixtures/webm/opus-only.webm"), Some("audio")),
+            ("clip.webm", include_bytes!("../../core/tests/fixtures/webm/vp9-opus.webm"), None),
+            ("cut.webm", include_bytes!("../../core/tests/fixtures/webm/truncated.webm"), None),
+            ("song.mka", include_bytes!("../../core/tests/fixtures/webm/opus-only.webm"), None),
+        ];
+        for (name, bytes, said) in cases {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(kind_by_head(name, &path).await, said, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn fnmatch_like_supports_python_style_wildcards() {
         assert!(fnmatch_like("report-2026.txt", "report-*.txt"));
@@ -1865,7 +1909,7 @@ beta = 20
         assert_eq!((item["id"].as_str(), item["name"].as_str(), item["size"].as_u64(), item["place"].as_str()), (Some("42"), Some("graph.png"), Some(10), Some("/work")));
         // The app's own, which the chat hands back as they are.
         assert_eq!((item["uuid"].as_str(), item["content_version"].as_u64(), item["path"].as_str()), (Some("uuid-42"), Some(3), Some("/work/graph.png")));
-        assert!(item.get("kind").is_none() && item.get("note").is_none(), "a file says no kind (the screen reads its name), and no empty note: {item}");
+        assert!(item.get("kind").is_none() && item.get("note").is_none(), "a file says no kind by its name (the screen reads its name), and no empty note: {item}");
         for gone in ["ino", "filename", "is_dir", "source"] {
             assert!(item.get(gone).is_none(), "{gone} is not a field of the row: {item}");
         }
