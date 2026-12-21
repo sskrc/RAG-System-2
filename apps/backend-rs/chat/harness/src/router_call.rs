@@ -33,7 +33,7 @@ use super::*;
 use crate::step_retry::StepFailure;
 use ai_contract::lease::LeaseClass;
 use ai_contract::thinking::ThinkingMode;
-use ai_router_client::extensions::{Extensions, Wait};
+use ai_router_client::extensions::{Draft, Extensions, Wait};
 use llm_wire::anthropic_compat::{self as ant, MessageCall, MessageError};
 use llm_wire::llm::ReplySink;
 use llm_wire::openai_compat as oai;
@@ -152,8 +152,23 @@ fn failure_of(error: &MessageError) -> StepFailure {
 /// does not read, handed on in their place among the pieces, wherever they come
 /// (AI-Router tells the waits of a later step of the same stream too: a
 /// server tool's answer, then the model's wait for the step after it).
+///
+/// AI-Router holds a call until its step ends and tells how far it is written
+/// as its own event (`ai_router_tool_draft`, for the tools marked
+/// `eager_input_streaming`): that is the draft the sink is given. The wire's
+/// own draft of the same call, read when the whole call lands, is dropped once
+/// AI-Router has told one: it numbers the call by its block, not as AI-Router
+/// did, and would stand beside it as a second call (chat-tool-drafts-router-2026-12-21.md).
 struct Waits<'a, S> {
     sink: &'a mut S,
+    /// AI-Router has told a draft in this stream.
+    told_drafts: bool,
+}
+
+impl<'a, S> Waits<'a, S> {
+    fn new(sink: &'a mut S) -> Self {
+        Self { sink, told_drafts: false }
+    }
 }
 
 impl<S: RouterSink> ReplySink for Waits<'_, S> {
@@ -166,7 +181,9 @@ impl<S: RouterSink> ReplySink for Waits<'_, S> {
     }
 
     async fn tool_draft(&mut self, draft: &ToolDraft) {
-        self.sink.tool_draft(draft).await;
+        if !self.told_drafts {
+            self.sink.tool_draft(draft).await;
+        }
     }
 
     /// Said before the reply only when the row said it then (an Anthropic row
@@ -176,10 +193,21 @@ impl<S: RouterSink> ReplySink for Waits<'_, S> {
     }
 
     async fn other_event(&mut self, event: &Value) {
-        match Wait::of(event) {
-            Some(wait) => self.sink.waiting(wait).await,
-            None => self.sink.other_event(event).await,
+        if let Some(wait) = Wait::of(event) {
+            return self.sink.waiting(wait).await;
         }
+        if let Some(told) = Draft::of(event) {
+            self.told_drafts = true;
+            let draft = ToolDraft {
+                index: told.index,
+                tool: told.tool,
+                target: told.target,
+                lines: usize::try_from(told.lines).unwrap_or(usize::MAX),
+                bytes: usize::try_from(told.bytes).unwrap_or(usize::MAX),
+            };
+            return self.sink.tool_draft(&draft).await;
+        }
+        self.sink.other_event(event).await;
     }
 }
 
@@ -215,7 +243,7 @@ pub async fn call(
         window: ask.window,
         drafted: ask.drafted.clone(),
     };
-    let answer = ant::send_message(http, endpoint, &body, &call, &mut Waits { sink }, stop).await.map_err(|error| failure_of(&error))?;
+    let answer = ant::send_message(http, endpoint, &body, &call, &mut Waits::new(sink), stop).await.map_err(|error| failure_of(&error))?;
     let mut reply = answer.reply;
     ant::bind_blocks(&mut reply, &body, ask.model);
     Ok(AssistantReply::from_wire(reply, ask.window))
@@ -287,6 +315,10 @@ mod tests {
         async fn other_event(&mut self, event: &Value) {
             self.0.push(format!("other {}", event["type"].as_str().unwrap_or_default()));
         }
+
+        async fn tool_draft(&mut self, draft: &ToolDraft) {
+            self.0.push(format!("draft {} {} {} {:?}", draft.index, draft.tool, draft.lines, draft.target));
+        }
     }
 
     impl RouterSink for Told {
@@ -303,7 +335,7 @@ mod tests {
     async fn a_wait_is_told_before_the_reply_and_after_it() {
         let wait = |stage: &str, ahead: u64, done: bool| json!({"type": "ai_router_wait", "stage": stage, "ahead": ahead, "done": done});
         let mut told = Told::default();
-        let mut waits = Waits { sink: &mut told };
+        let mut waits = Waits::new(&mut told);
         waits.other_event(&wait("slot", 2, false)).await;
         waits.other_event(&wait("slot", 0, true)).await;
         waits.thinking("考える").await;
@@ -317,5 +349,33 @@ mod tests {
             ["wait Slot 2 false", "wait Slot 0 true", "thinking 考える", "wait Queue 1 false", "wait Loading 0 false", "content はい", "other server_note", "wait Slot 3 false"],
             "a wait with no stage is the slot's"
         );
+    }
+
+    /// AI-Router's draft of a call it still holds is the sink's draft, its
+    /// lines growing; the wire's draft of the call when it lands whole is
+    /// not told beside it. A stream AI-Router told none in keeps the wire's
+    /// (chat-tool-drafts-router-2026-12-21.md).
+    #[tokio::test]
+    async fn a_draft_ai_router_tells_is_the_calls_draft() {
+        let told_by_router = |lines: u64, target: Option<&str>| {
+            let mut event = json!({"type": "ai_router_tool_draft", "index": 0, "tool": "design_create", "lines": lines, "bytes": lines * 30});
+            if let Some(target) = target {
+                event["target"] = json!(target);
+            }
+            event
+        };
+        let landed = ToolDraft { index: 1, tool: "design_create".into(), target: None, lines: 40, bytes: 1200 };
+        let mut told = Told::default();
+        let mut waits = Waits::new(&mut told);
+        waits.content("作ります").await;
+        waits.other_event(&told_by_router(0, None)).await;
+        waits.other_event(&told_by_router(12, None)).await;
+        waits.other_event(&told_by_router(40, Some("/a.html"))).await;
+        waits.tool_draft(&landed).await;
+        assert_eq!(told.0, ["content 作ります", "draft 0 design_create 0 None", "draft 0 design_create 12 None", "draft 0 design_create 40 Some(\"/a.html\")"]);
+
+        let mut told = Told::default();
+        Waits::new(&mut told).tool_draft(&landed).await;
+        assert_eq!(told.0, ["draft 1 design_create 40 None"], "an AI-Router that tells none: the wire's draft as before");
     }
 }

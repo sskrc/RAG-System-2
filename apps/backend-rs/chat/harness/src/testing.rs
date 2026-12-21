@@ -584,6 +584,10 @@ struct Script {
     fail_left: Option<usize>,
     /// What the step read, said at the end (`message_delta`).
     read: u64,
+    /// A call after the text: its tool, its input, and the lines AI-Router
+    /// tells it has as it is written (`ai_router_tool_draft`, to a request that
+    /// marks the tool `eager_input_streaming`).
+    call: Option<(String, Value, Vec<u64>)>,
 }
 
 /// AI-Router's compatible API in Anthropic's form (`POST /v1/messages`), as the
@@ -613,6 +617,7 @@ impl FakeRouter {
                 async move {
                     let stream = body["stream"] == true;
                     let asks_waits = headers.get("x-ai-wait-events").and_then(|value| value.to_str().ok()) == Some("1");
+                    let eager: Vec<Value> = body["tools"].as_array().into_iter().flatten().filter(|offered| offered["eager_input_streaming"] == true).map(|offered| offered["name"].clone()).collect();
                     kept.lock().unwrap().push(Seen { path: "/v1/messages".to_string(), headers, body });
                     let mut script = said.lock().unwrap();
                     let fails = match script.fail_left {
@@ -633,8 +638,12 @@ impl FakeRouter {
                         blocks.push(json!({"type": "thinking", "thinking": thought, "signature": signature}));
                     }
                     blocks.push(json!({"type": "text", "text": "はい"}));
+                    let stop_reason = if script.call.is_some() { "tool_use" } else { "end_turn" };
                     if !stream {
-                        let message = json!({"type": "message", "role": "assistant", "content": blocks, "stop_reason": "end_turn", "usage": {"input_tokens": script.read, "output_tokens": 2}});
+                        if let Some((tool, input, _)) = &script.call {
+                            blocks.push(json!({"type": "tool_use", "id": "toolu_1", "name": tool, "input": input}));
+                        }
+                        let message = json!({"type": "message", "role": "assistant", "content": blocks, "stop_reason": stop_reason, "usage": {"input_tokens": script.read, "output_tokens": 2}});
                         return response.header("content-type", "application/json").body(axum::body::Body::from(message.to_string())).unwrap();
                     }
                     let event = |name: &str, data: Value| format!("event: {name}\ndata: {data}\n\n");
@@ -658,10 +667,21 @@ impl FakeRouter {
                         }
                         text.push_str(&event("content_block_stop", json!({"type": "content_block_stop", "index": index})));
                     }
+                    if let Some((tool, input, lines)) = &script.call {
+                        let drafted = eager.iter().any(|name| name == tool);
+                        for lines in lines.iter().filter(|_| drafted) {
+                            text.push_str(&event("ai_router_tool_draft", json!({"type": "ai_router_tool_draft", "index": 0, "tool": tool, "lines": lines, "bytes": lines * 30})));
+                        }
+                        // The call itself, whole at the end of the step, as AI-Router sends it.
+                        let index = blocks.len();
+                        text.push_str(&event("content_block_start", json!({"type": "content_block_start", "index": index, "content_block": {"type": "tool_use", "id": "toolu_1", "name": tool, "input": {}}})));
+                        text.push_str(&event("content_block_delta", json!({"type": "content_block_delta", "index": index, "delta": {"type": "input_json_delta", "partial_json": input.to_string()}})));
+                        text.push_str(&event("content_block_stop", json!({"type": "content_block_stop", "index": index})));
+                    }
                     match &fails {
                         Some(code) => text.push_str(&event("error", json!({"type": "error", "error": {"type": "overloaded_error", "code": code, "message": format!("{code} at http://127.0.0.1:1/secret")}}))),
                         None => {
-                            text.push_str(&event("message_delta", json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"input_tokens": script.read, "output_tokens": 2}})));
+                            text.push_str(&event("message_delta", json!({"type": "message_delta", "delta": {"stop_reason": stop_reason}, "usage": {"input_tokens": script.read, "output_tokens": 2}})));
                             text.push_str(&event("message_stop", json!({"type": "message_stop"})));
                         }
                     }
@@ -694,6 +714,12 @@ impl FakeRouter {
     /// `loading`.
     pub fn wait_stages(&self, stages: &[(&str, u64)]) {
         self.script.lock().unwrap().waits = stages.iter().map(|(stage, ahead)| json!({"type": "ai_router_wait", "stage": stage, "ahead": ahead, "done": false})).collect();
+    }
+
+    /// After its text, the reply calls `tool` with `input`; while the call is
+    /// written, AI-Router tells `lines` (to a request that drafts the tool).
+    pub fn call_drafted(&self, tool: &str, input: Value, lines: &[u64]) {
+        self.script.lock().unwrap().call = Some((tool.to_string(), input, lines.to_vec()));
     }
 
     /// The waits come `every` apart.

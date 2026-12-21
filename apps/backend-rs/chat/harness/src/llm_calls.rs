@@ -851,6 +851,28 @@ mod router_tests {
         assert!(events.iter().rposition(|event| event["type"] == "status").unwrap() < first_draft, "the waits come before the answer");
     }
 
+    /// A call AI-Router still holds is drafted as it tells (`ai_router_tool_draft`):
+    /// the tool is marked `eager_input_streaming`, the drafts are the turn's
+    /// `tool_draft` with their lines growing, all of one call, and the call
+    /// landing whole adds no second draft (chat-tool-drafts-router-2026-12-21.md).
+    #[tokio::test]
+    async fn a_call_ai_router_holds_is_drafted_as_it_tells() {
+        let router = FakeRouter::start().await;
+        let html = (1..=40).map(|line| format!("<p>{line}</p>")).collect::<Vec<_>>().join("\n");
+        router.call_drafted("design_create", json!({"title": "見本", "html": html}), &[0, 12, 40]);
+        let chat = test_chat();
+        chat.settings.edit(|layer| layer.llm_rows = Some(router.rows(&[("row", false)], None, LeaseClass::Interactive, 4)));
+        let state = chat.context.clone();
+        let models = TurnModels::resolve(&state, Some("row")).unwrap();
+        let tools = vec![json!({"type": "function", "function": {"name": "design_create", "description": "d", "parameters": {"type": "object"}}})];
+        let (reply, events) = step_with(&state, &models, Some(tools), &Drafted::of(["design_create"])).await;
+        let reply = reply.unwrap();
+        assert_eq!(reply.tool_calls.iter().map(|call| call.name.as_str()).collect::<Vec<_>>(), ["design_create"]);
+        assert_eq!(router.seen()[0].body["tools"][0]["eager_input_streaming"], true);
+        let drafts: Vec<(u64, u64)> = events.iter().filter(|event| event["type"] == "tool_draft").map(|event| (event["index"].as_u64().unwrap(), event["lines"].as_u64().unwrap())).collect();
+        assert_eq!(drafts, [(0, 0), (0, 12), (0, 40)], "{events:?}");
+    }
+
     /// What AI-Router says a step waits for is the turn's status in the screen's
     /// words: the GPU's turn is `queue_wait` (with how many are ahead), the
     /// model's loading is `model_loading`, and each ends in `inference`
