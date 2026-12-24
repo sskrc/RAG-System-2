@@ -26,5 +26,15 @@
 
 ## 残り
 
-- dev の AI-Router と dev の backend にはまだ入れていない。実画面の確かめは user-actions の U88。
+- 実画面の確かめは user-actions の U88 (dev には 2026-12-24 に入れた。下の「dev に入れたこと」)。
 - dev の行が道具の引数を断片で流すかは、まだ見ていない (調査の「確かめていないこと」)。
+
+## dev に入れたこと (2026-12-24)
+
+- 利用者の許可 (12-24) を受けて入れた。走っているターンが 0 件なのを別の呼び出しで見てから始めた。
+- 12:49〜12:56 に `./async-setup.sh --dev rag-dev.toml` (終わりの値 0、6 分 32 秒)。中身はコミット `8426352d`。
+  `rag-backend`・`rag-index-worker`・`rag-frontend-dev`・`rag-sandbox-broker` は active、失敗したユニットは無い。
+  `journalctl -u rag-backend -p warning` は空。`/api/fs/ai/chat/files` はログイン無しで 401。
+  新しい `fs` に `ai_router_tool_draft` を比べる断片が入っていることを見た。
+- そのあと dev の AI-Router を v0.16.0 に入れ替えた (12:58、`/healthz` は `0.16.0`)。記録は AI-Router の `release-v0-16-0-2026-12-21.md`。
+- 画面は変えていないので、dev の vite のままでよい。
