@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useEffectEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Check, ChevronDown, ChevronUp, FileCode, FileVideo, AlertCircle, AlertTriangle, X, Trash2, Sparkles, AudioLines, Eraser } from 'lucide-react';
-import type { JobRow } from './jobRows';
+import { MAX_ROWS, shownRows, type JobRow } from './jobRows';
 import { useTranslation } from 'react-i18next';
+import { copyTextToClipboard } from '../utils/clipboard';
 import styles from './JobMonitoringWidget.module.css';
 
 interface JobMonitoringWidgetProps {
@@ -104,7 +105,7 @@ const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs
                         className={styles.expandedPanel}
                     >
                         <div className="job-monitor-list ui-list-scroll">
-                            {allJobs.map(job => {
+                            {shownRows(allJobs).map(job => {
                                 const isError = job.outcome === 'failed';
                                 const isDone = job.outcome === 'completed';
                                 const isCancelled = job.outcome === 'cancelled';
@@ -137,9 +138,17 @@ const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs
                                                 </div>
                                             )}
                                             {failureReason && (
-                                                <div className={`ui-text-ellipsis ${styles.failureReason}`} title={failureReason}>
-                                                    {failureReason}
-                                                </div>
+                                                <details className={styles.failureReason}>
+                                                    <summary className={`ui-text-ellipsis ${styles.failureSummary}`}>{failureReason}</summary>
+                                                    <p className={styles.failureFile}>{job.name}</p>
+                                                    <button
+                                                        type="button"
+                                                        className="job-monitor-btn-clear"
+                                                        onClick={() => { void copyTextToClipboard(`${job.name}\n${failureReason}`); }}
+                                                    >
+                                                        {t('jobs.copyReason')}
+                                                    </button>
+                                                </details>
                                             )}
                                         </div>
                                         <div className={styles.jobStatus}>
@@ -167,6 +176,9 @@ const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs
                                     </div>
                                 );
                             })}
+                            {totalCount > MAX_ROWS && (
+                                <div className={styles.moreRows}>{t('jobs.moreRows', { count: totalCount - MAX_ROWS })}</div>
+                            )}
                         </div>
                         <div className="job-monitor-footer">
                             <div className={styles.footerActions}>

@@ -23,9 +23,9 @@ print(" ".join(p["path"].split("/")[-1] for p in json.load(open(sys.argv[1]))["u
 PY
 )" "$here/native/build.sh" "$work/stock" -O2 -DNDEBUG
 files=("$here"/fixtures/fuzz-seed.*)
-tarball="$(ls "$root"/apps/fm-audio/.cache/upstream/gme-*.tar.gz 2>/dev/null | head -1 || true)"
-if [[ -n "$tarball" ]]; then
-  tar -xzf "$tarball" -C "$work" --strip-components=1 --wildcards '*/test.nsf' 2>/dev/null || true
+tarballs=("$root"/apps/fm-audio/.cache/upstream/gme-*.tar.gz)
+if [[ -f "${tarballs[0]}" ]]; then
+  tar -xzf "${tarballs[0]}" -C "$work" --strip-components=1 --wildcards '*/test.nsf' 2>/dev/null || true
   [[ -f "$work/test.nsf" ]] && files+=("$work/test.nsf")
 fi
 python3 -I - "$work" "${files[@]}" <<'PY'

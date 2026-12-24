@@ -1,6 +1,6 @@
 //! `image_remove_background`: a picture of the conversation's with its background
-//! taken away, by AI-Router's `POST /v1/images/background-removal` (BiRefNet; AI-Router's
-//! birefnet-background-removal-2026-12-01.md, here chat-background-removal-2026-12-01.md).
+//! taken away, by AI-Router's `POST /v1/images/background-removal` (BiRefNet;
+//! chat-background-removal-2026-12-01.md).
 //!
 //! The call is one request, not a job (a picture takes a second or two on a GPU): the
 //! picture's bytes go in it and the PNG comes back in the answer, the way `speak`'s

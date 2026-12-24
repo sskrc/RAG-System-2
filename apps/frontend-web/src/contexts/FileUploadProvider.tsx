@@ -1,11 +1,13 @@
-import React, { useState, useCallback, type ReactNode } from 'react';
-import { apiClient, buildUploadForm, errorStatus, isAbortLike, apiUrl, routes } from '../lib/api';
+import React, { useRef, useState, useCallback, type ReactNode } from 'react';
+import { apiClient, buildUploadForm, errorMessage, errorStatus, isAbortLike, apiUrl, routes } from '../lib/api';
 import type { Inode } from '../types';
 import { randomUUID } from '../utils/randomId';
 import { UPLOAD_DIRS_MAX_PATHS, chunked } from '../hooks/batchCopy';
 import {
     FileUploadContext,
     type ConflictInfo,
+    type ConflictResolution,
+    type DeletableItem,
     type FileWithOrWithoutPath,
     type UploadDestination,
     type UploadJob,
@@ -56,12 +58,20 @@ const transportFor = (destination: UploadDestination): UploadTransport => {
     };
 };
 
+/** Why a request failed, for its row: the server's own words, else the status line. */
+const failureReason = (err: unknown): string => errorMessage(err, err instanceof Error ? err.message : String(err));
+
+const ownInodeUrl = (item: DeletableItem) => apiUrl(routes.inode, { ino: item.id });
+
 export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [jobs, setJobs] = useState<UploadJob[]>([]);
-    const [conflictInfo, setConflictInfo] = useState<ConflictInfo | null>(null);
+    // The questions waiting for an answer, asked one at a time: two drops can
+    // both meet a taken name, and each waits for its own answer.
+    const [conflicts, setConflicts] = useState<ConflictInfo[]>([]);
 
     const updateJob = useCallback((id: string, updates: Partial<UploadJob>) => {
-        setJobs(prev => prev.map(job => job.id === id ? { ...job, ...updates } : job));
+        // A cancelled job stays cancelled, whatever its requests still say.
+        setJobs(prev => prev.map(job => job.id === id && job.status !== 'cancelled' ? { ...job, ...updates } : job));
     }, []);
 
     const clearCompleted = useCallback(() => {
@@ -72,31 +82,60 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         setJobs(prev => withoutSucceeded(prev, j => uploadJobOutcome(j.status)));
     }, []);
 
+    // What cancels each unfinished job. The loops below read the signals, not
+    // the state: whether React has run an updater yet says nothing about
+    // whether the user has cancelled.
+    const controllersRef = useRef(new Map<string, AbortController>());
+
+    /** Lists `prepared` as waiting; each can be cancelled from now until it is `released`. */
+    const register = useCallback((prepared: { id: string; name: string; type: UploadJob['type']; controller: AbortController }[]) => {
+        for (const { id, controller } of prepared) controllersRef.current.set(id, controller);
+        setJobs(prev => [...prev, ...prepared.map(({ id, name, type }) => ({ id, name, type, progress: 0, status: 'pending' as const }))]);
+    }, []);
+
+    const release = useCallback((id: string) => {
+        controllersRef.current.delete(id);
+    }, []);
+
+    /** Asks about a taken name. Cancelling the job answers for it: skip. */
+    const askConflict = useCallback((id: string, name: string, remaining: number, signal: AbortSignal) => new Promise<ConflictResolution>((resolve) => {
+        const settle = (action: ConflictResolution) => {
+            signal.removeEventListener('abort', onAbort);
+            setConflicts(prev => prev.filter(conflict => conflict.id !== id));
+            resolve(action);
+        };
+        const onAbort = () => settle('skip');
+        if (signal.aborted) {
+            resolve('skip');
+            return;
+        }
+        signal.addEventListener('abort', onAbort);
+        setConflicts(prev => [...prev, { id, name, remaining, onResolve: settle }]);
+    }), []);
+
     const cancelJob = useCallback((id: string) => {
-        setJobs(prev => {
-            const job = prev.find(j => j.id === id);
-            if (job) {
-                if (job.abortController) {
-                    job.abortController.abort();
-                }
-                return prev.map(j => j.id === id ? { ...j, status: 'cancelled' as const } : j);
-            }
-            return prev;
-        });
+        controllersRef.current.get(id)?.abort();
+        setJobs(prev => prev.map(j => j.id === id && uploadJobOutcome(j.status) === 'active' ? { ...j, status: 'cancelled' as const } : j));
     }, []);
 
     const cancelAllJobs = useCallback(() => {
+        for (const controller of controllersRef.current.values()) controller.abort();
+        setJobs(prev => prev.map(j => uploadJobOutcome(j.status) === 'active' ? { ...j, status: 'cancelled' as const } : j));
+    }, []);
+
+    /**
+     * How far a file is, by the bytes sent. All of them sent is not done: the
+     * server still puts the file in place, so the row says it is being saved
+     * until the answer comes.
+     */
+    const reportSent = useCallback((id: string, sent: number, total: number) => {
+        const saving = sent >= total;
+        const progress = saving ? 99 : Math.min(99, Math.floor((sent * 100) / total));
         setJobs(prev => {
-            prev.forEach(job => {
-                if (job.status === 'uploading' || job.status === 'pending' || job.status === 'deleting') {
-                    if (job.abortController) {
-                        job.abortController.abort();
-                    }
-                }
-            });
-            return prev.map(j => (j.status === 'uploading' || j.status === 'pending' || j.status === 'deleting')
-                ? { ...j, status: 'cancelled' as const }
-                : j);
+            const job = prev.find(j => j.id === id);
+            // Most events move no whole percent: nothing to draw.
+            if (!job || job.status !== 'uploading' || (job.progress === progress && Boolean(job.saving) === saving)) return prev;
+            return prev.map(j => (j === job ? { ...j, progress, saving } : j));
         });
     }, []);
 
@@ -106,15 +145,12 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
             headers: { 'Content-Type': 'multipart/form-data' },
             signal,
             onUploadProgress: (progressEvent) => {
-                if (progressEvent.total) {
-                    const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-                    updateJob(jobId, { progress: percent, status: 'uploading' });
-                }
+                if (progressEvent.total) reportSent(jobId, progressEvent.loaded, progressEvent.total);
             }
         });
 
         return response.data;
-    }, [updateJob]);
+    }, [reportSent]);
 
     const uploadChunked = useCallback(async (file: File, transport: UploadTransport, jobId: string, signal: AbortSignal, overwrite = false, path?: string): Promise<Inode> => {
         const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
@@ -133,13 +169,11 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
                     headers: { 'Content-Type': 'application/octet-stream' },
                     signal,
                     onUploadProgress: (progressEvent) => {
-                        if (progressEvent.total) {
-                            const chunkPercent = (progressEvent.loaded / progressEvent.total);
-                            const totalPercent = Math.round(((i + chunkPercent) / totalChunks) * 100);
-                            updateJob(jobId, { progress: totalPercent, status: 'uploading' });
-                        }
+                        // The request's own bytes, not the file's: never past the chunk.
+                        reportSent(jobId, start + Math.min(progressEvent.loaded, end - start), file.size);
                     }
                 });
+                reportSent(jobId, end, file.size);
             }
         } catch (err) {
             // Cancelled or failed: the session goes now rather than when it
@@ -153,7 +187,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         const finish = transport.finish(uploadId, file, totalChunks, overwrite, path);
         const finishRes = await apiClient.post<Inode>(finish.url, finish.body, { signal });
         return finishRes.data;
-    }, [updateJob]);
+    }, [reportSent]);
 
     const createDirectories = useCallback(async (paths: string[], targetIno: number): Promise<Inode[]> => {
         const cleaned = Array.from(new Set(
@@ -164,92 +198,84 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         // One request for the whole batch, but a job so a failure is visible in
         // the transfer panel like every other upload.
         const jobId = randomUUID();
-        setJobs(prev => [...prev, {
+        const controller = new AbortController();
+        register([{
             id: jobId,
             name: cleaned.length === 1 ? cleaned[0] : `${cleaned[0]} (+${cleaned.length - 1})`,
-            progress: 0,
-            status: 'pending' as const,
-            type: 'upload' as const,
+            type: 'upload',
+            controller,
         }]);
+        const made = new Map<number, Inode>();
 
         try {
             // The server takes UPLOAD_DIRS_MAX_PATHS paths a request; a larger folder goes in parts.
             // A top folder named by two parts is reported by both: keep it once.
-            const made = new Map<number, Inode>();
             for (const part of chunked(cleaned, UPLOAD_DIRS_MAX_PATHS)) {
                 const response = await apiClient.post<Inode[]>(apiUrl(routes.uploadDirs), {
                     parent_id: targetIno,
                     paths: part,
-                });
+                }, { signal: controller.signal });
                 for (const inode of response.data) made.set(inode.id, inode);
             }
             updateJob(jobId, { status: 'completed', progress: 100 });
             return [...made.values()];
-        } catch (err: any) {
-            updateJob(jobId, { status: 'error', error: err.message });
-            return [];
+        } catch (err: unknown) {
+            if (!isAbortLike(err)) updateJob(jobId, { status: 'error', error: failureReason(err) });
+            return [...made.values()];
+        } finally {
+            release(jobId);
         }
-    }, [updateJob]);
+    }, [updateJob, register, release]);
 
     const handleUpload = useCallback(async (files: FileList | File[] | FileWithOrWithoutPath[], destination: UploadDestination, onComplete?: () => void, onFileComplete?: (jobId: string, uploadedFile?: Inode) => void) => {
-        const fileArray: { file: File, path?: string }[] = Array.from(files as any).map((f: any) => {
-            if (f instanceof File) return { file: f };
-            if (f.file) return f;
-            return { file: f };
-        });
+        const fileArray: FileWithOrWithoutPath[] = Array.from<File | FileWithOrWithoutPath>(files)
+            .map((entry) => ('file' in entry ? entry : { file: entry }));
 
         if (fileArray.length === 0) return;
         const transport = transportFor(destination);
 
-        const preparedJobs = fileArray.map(f => {
-            const abortController = new AbortController();
-            return {
-                id: randomUUID(),
-                name: f.path || f.file.name,
-                progress: 0,
-                status: 'pending' as const,
-                type: 'upload' as const,
-                abortController,
-                file: f.file,
-                path: f.path
-            };
-        });
+        const preparedJobs = fileArray.map(f => ({
+            id: randomUUID(),
+            name: f.path || f.file.name,
+            type: 'upload' as const,
+            controller: new AbortController(),
+            file: f.file,
+            path: f.path,
+        }));
+        register(preparedJobs);
 
-        setJobs(prev => [...prev, ...preparedJobs.map(({ id, name, progress, status, type, abortController }) => ({ id, name, progress, status, type, abortController }))]);
-
-        for (const jobInfo of preparedJobs) {
-            const { id, file, path, abortController } = jobInfo;
+        for (const [index, jobInfo] of preparedJobs.entries()) {
+            const { id, file, path, controller } = jobInfo;
+            // Cancelled while it waited: no request goes out for it.
+            if (controller.signal.aborted) {
+                release(id);
+                continue;
+            }
 
             const attemptUpload = async (overwriteAttr = false): Promise<Inode> => {
-                updateJob(id, { status: 'uploading' });
+                updateJob(id, { status: 'uploading', progress: 0, saving: false });
                 if (file.size > CHUNKED_ABOVE) {
-                    return await uploadChunked(file, transport, id, abortController.signal, overwriteAttr, path);
+                    return await uploadChunked(file, transport, id, controller.signal, overwriteAttr, path);
                 }
-                return await uploadNormal(file, transport, id, abortController.signal, overwriteAttr, path);
+                return await uploadNormal(file, transport, id, controller.signal, overwriteAttr, path);
             };
 
             try {
                 let uploadedFile: Inode | null = null;
                 try {
                     uploadedFile = await attemptUpload(false);
-                } catch (err: any) {
+                } catch (err: unknown) {
                     if (errorStatus(err) === 409) {
-                        const resolution = await new Promise<'overwrite' | 'skip' | 'cancel'>((resolve) => {
-                            setConflictInfo({
-                                name: jobInfo.name,
-                                onResolve: (action) => {
-                                    setConflictInfo(null);
-                                    resolve(action);
-                                }
-                            });
-                        });
+                        const later = preparedJobs.slice(index + 1).filter((job) => !job.controller.signal.aborted);
+                        const resolution = await askConflict(id, jobInfo.name, later.length, controller.signal);
 
-                        if (resolution === 'overwrite') {
-                            uploadedFile = await attemptUpload(true);
-                        } else if (resolution === 'cancel' || resolution === 'skip') {
+                        if (resolution !== 'overwrite') {
                             updateJob(id, { status: 'cancelled' });
+                            // The rest of this drop; another drop's files go on.
+                            if (resolution === 'cancel') for (const job of later) cancelJob(job.id);
                             continue;
                         }
+                        uploadedFile = await attemptUpload(true);
                     } else {
                         throw err;
                     }
@@ -257,63 +283,49 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
 
                 updateJob(id, { status: 'completed', progress: 100 });
                 if (uploadedFile && onFileComplete) onFileComplete(id, uploadedFile);
-            } catch (err: any) {
-                if (isAbortLike(err)) {
-                    // Stay in cancelled state
-                } else {
-                    updateJob(id, { status: 'error', error: err.message });
-                }
+            } catch (err: unknown) {
+                updateJob(id, isAbortLike(err) ? { status: 'cancelled' } : { status: 'error', error: failureReason(err) });
+            } finally {
+                release(id);
             }
         }
         if (onComplete) onComplete();
-    }, [updateJob, uploadChunked, uploadNormal]);
+    }, [updateJob, uploadChunked, uploadNormal, register, release, askConflict, cancelJob]);
 
-    const handleDelete = useCallback(async (items: any[], onComplete?: () => void) => {
-        const preparedJobs = items.map(item => {
-            const abortController = new AbortController();
-            return {
-                id: randomUUID(),
-                name: item.name,
-                progress: 0,
-                status: 'pending' as const,
-                type: 'delete' as const,
-                abortController,
-                ino: item.id
-            };
-        });
+    const handleDelete = useCallback(async <T extends DeletableItem>(items: T[], requestUrl: (item: T) => string = ownInodeUrl): Promise<T[]> => {
+        const preparedJobs = items.map(item => ({
+            id: randomUUID(),
+            name: item.name,
+            type: 'delete' as const,
+            controller: new AbortController(),
+            item,
+        }));
+        register(preparedJobs);
 
-        setJobs(prev => [...prev, ...preparedJobs.map(({ id, name, progress, status, type, abortController }) => ({ id, name, progress, status, type, abortController }))]);
-
-        for (const job of preparedJobs) {
-            // Check if already cancelled
-            let isCancelled = false;
-            setJobs(prev => {
-                const currentJob = prev.find(j => j.id === job.id);
-                if (currentJob?.status === 'cancelled') isCancelled = true;
-                return prev;
-            });
-
-            if (isCancelled) continue;
-
-            updateJob(job.id, { status: 'deleting' });
+        const left: T[] = [];
+        for (const { id, controller, item } of preparedJobs) {
+            // Cancelled while it waited: no DELETE goes out for it.
+            if (controller.signal.aborted) {
+                release(id);
+                left.push(item);
+                continue;
+            }
+            updateJob(id, { status: 'deleting' });
             try {
-                await apiClient.delete(apiUrl(routes.inode, { ino: job.ino }), {
-                    signal: job.abortController.signal
-                });
-                updateJob(job.id, { status: 'completed', progress: 100 });
-            } catch (err: any) {
-                if (isAbortLike(err)) {
-                    // Stay in cancelled state
-                } else {
-                    updateJob(job.id, { status: 'error', error: err.message });
-                }
+                await apiClient.delete(requestUrl(item), { signal: controller.signal });
+                updateJob(id, { status: 'completed', progress: 100 });
+            } catch (err: unknown) {
+                left.push(item);
+                updateJob(id, isAbortLike(err) ? { status: 'cancelled' } : { status: 'error', error: failureReason(err) });
+            } finally {
+                release(id);
             }
         }
-        if (onComplete) onComplete();
-    }, [updateJob]);
+        return left;
+    }, [updateJob, register, release]);
 
     return (
-        <FileUploadContext.Provider value={{ jobs, handleUpload, createDirectories, handleDelete, cancelJob, cancelAllJobs, clearCompleted, clearSucceeded, conflictInfo, setConflictInfo }}>
+        <FileUploadContext.Provider value={{ jobs, handleUpload, createDirectories, handleDelete, cancelJob, cancelAllJobs, clearCompleted, clearSucceeded, conflictInfo: conflicts[0] ?? null }}>
             {children}
         </FileUploadContext.Provider>
     );

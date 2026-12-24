@@ -95,6 +95,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
   const [googleOAuthBusyIndex, setGoogleOAuthBusyIndex] = useState<number | null>(null);
   const [googleOAuthStatus, setGoogleOAuthStatus] = useState<Record<number, string>>({});
   const [faviconUploading, setFaviconUploading] = useState(false);
+  const [faviconError, setFaviconError] = useState<string | null>(null);
   // What the ai-worker's resolve_yomitoku_device understands: `cuda` does
   // the same as `auto`, and anything else falls back to the CPU. A value set
   // in the settings file (`cuda:1`) is offered as it is.
@@ -157,7 +158,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         type === 'checkbox'
           ? checked
           : type === 'number'
-            ? (value === '' ? (prev as any)[name] : Number(value))
+            ? (value === '' ? prev[name as keyof typeof prev] : Number(value))
             : value,
     }));
   };
@@ -168,12 +169,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
     if (!file || faviconUploading) return;
 
     setFaviconUploading(true);
+    setFaviconError(null);
 
     try {
       const { updated_at_ms } = await uploadFavicon(file, mode);
       applyBrandingFavicon({ cacheBuster: updated_at_ms });
-    } catch (err: any) {
+    } catch (err) {
       console.error('Failed to upload favicon:', err);
+      setFaviconError(errorMessage(err, String(t('setup.fields.faviconError'))));
     } finally {
       setFaviconUploading(false);
     }
@@ -191,11 +194,10 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
     });
   };
 
-  const handleBackendChange = (index: number, field: string, value: any) => {
+  const handleBackendChange = (index: number, field: string, value: unknown) => {
     setConfig((prev) => {
-      const next = [...prev.backends];
-      (next[index] as any)[field] = value;
-      return { ...prev, backends: next };
+      const backends = prev.backends.map((backend, i) => (i === index ? { ...backend, [field]: value } : backend));
+      return { ...prev, backends };
     });
   };
 
@@ -338,8 +340,10 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               disabled={faviconUploading}
               className={`glass-input ${styles.faviconButton} ${faviconUploading ? styles.faviconButtonUploading : styles.faviconButtonIdle}`}
             >
-              {t('setup.fields.faviconButton')}
+              {t(faviconUploading ? 'setup.fields.faviconUploading' : 'setup.fields.faviconButton')}
             </button>
+            <span className={styles.faviconNote}>{t('setup.fields.faviconImmediate')}</span>
+            {faviconError && <span role="alert" className={styles.faviconFailure}>{faviconError}</span>}
           </div>
           <div>
             <label className="ui-field-label">{t('setup.fields.systemLang')}</label>

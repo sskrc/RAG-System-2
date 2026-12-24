@@ -58,7 +58,7 @@ const AppContent = () => {
   // all move the URL, and the tab follows it (architecture-review-router-2026-10-18.md).
   const urlTab = useActiveTab();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const { user, isLoading: isUserLoading, isAuthenticated, isOffline, refreshUser } = useUser();
+  const { user, isLoading: isUserLoading, isAuthenticated, isOffline, offlineStatus, refreshUser } = useUser();
   const { config, isLoading: isConfigLoading, error: configError, refreshConfig } = useConfig();
 
   const setupRequired = isSetupRequiredError(configError);
@@ -103,7 +103,7 @@ const AppContent = () => {
   if (apiDown) {
     return (
       <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
-        <BackendOffline onRetry={retryConnection} loading={isLoading} />
+        <BackendOffline onRetry={retryConnection} loading={isLoading} status={isOffline ? offlineStatus : configError?.status ?? null} />
       </Suspense>
     );
   }

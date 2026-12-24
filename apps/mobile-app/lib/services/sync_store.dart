@@ -7,10 +7,11 @@ import 'package:path_provider/path_provider.dart';
 /// One asset the server is known to hold (PA-157).
 ///
 /// Written only after the server showed the file: the reply to the upload,
-/// or a file of the same name and size already in the month folder. The
-/// server's name alone (the old 409 → "synced") is not enough: another photo
-/// with the same name in the same month would be recorded without ever being
-/// sent, and then deleted from the phone by the auto-delete.
+/// or a file already in the month folder whose bytes were compared with the
+/// photo's. The server's name alone (the old 409 → "synced") is not enough,
+/// nor is the name with the size: another photo with the same name in the
+/// same month would be recorded without ever being sent, and then deleted
+/// from the phone by the auto-delete.
 ///
 /// [server] ties the record to the server it was checked on (PA-173).
 /// [mtime] and [ctime] are the file's times on the server when it was shown
@@ -32,6 +33,7 @@ class SyncRecord {
     required this.ctime,
     required this.localSize,
     required this.created,
+    required this.modified,
     required this.path,
   });
 
@@ -58,6 +60,11 @@ class SyncRecord {
   /// `AssetEntity.createDateSecond` when recorded (0 when unknown).
   final int created;
 
+  /// `AssetEntity.modifiedDateSecond` when the asset was listed for the run
+  /// that recorded it (0 when unknown). An edit after that moves it even when
+  /// the size stays the same; the auto-delete leaves such a photo.
+  final int modified;
+
   /// Where it is under the destination folder, e.g. `2026/09/IMG_0001.HEIC`.
   final String path;
 
@@ -69,6 +76,7 @@ class SyncRecord {
         'ctime': ctime,
         'localSize': localSize,
         'created': created,
+        'modified': modified,
         'path': path,
       };
 
@@ -83,6 +91,7 @@ class SyncRecord {
     final ctime = json['ctime'];
     final localSize = json['localSize'];
     final created = json['created'];
+    final modified = json['modified'];
     final path = json['path'];
     if (server is! String ||
         ino is! int ||
@@ -91,6 +100,7 @@ class SyncRecord {
         ctime is! int ||
         localSize is! int ||
         created is! int ||
+        modified is! int ||
         path is! String) {
       return null;
     }
@@ -102,6 +112,7 @@ class SyncRecord {
       ctime: ctime,
       localSize: localSize,
       created: created,
+      modified: modified,
       path: path,
     );
   }
@@ -111,18 +122,24 @@ class SyncRecord {
 /// Kept in a local JSON file and used both to skip assets when syncing and
 /// to pick what the auto-delete may remove.
 class SyncStore {
-  SyncStore._(this._file, this._records);
+  SyncStore._(this._file, this._records, {required this.rebuilding});
 
   /// Version of sync_state.json. Version 1 (assetId -> remote path, with
   /// '(既存)' for every 409) recorded names, not files, so it is not read:
   /// the next sync checks every asset against the server again (PA-157).
   /// Version 2 had no mtime and ctime of the file (SE-50): nothing in it
   /// could show a file replaced since, so it is not read either.
-  static const int formatVersion = 3;
+  /// Version 3 could hold a file that only had the photo's name and size, and
+  /// does not say which records those are: none of it is read.
+  static const int formatVersion = 4;
 
   /// Records are written to the file after this many changes (and at the end
   /// of a run).
   static const int flushEvery = 20;
+
+  /// There was a file, and it was not taken over (an older version, or not
+  /// readable): the next sync checks every asset against the server again.
+  final bool rebuilding;
 
   final File _file;
   final Map<String, SyncRecord> _records;
@@ -138,12 +155,15 @@ class SyncStore {
   @visibleForTesting
   static Future<SyncStore> openFile(File file) async {
     final records = <String, SyncRecord>{};
+    var rebuilding = false;
     if (await file.exists()) {
+      rebuilding = true;
       try {
         final decoded = jsonDecode(await file.readAsString());
         if (decoded is Map &&
             decoded['version'] == formatVersion &&
             decoded['records'] is Map) {
+          rebuilding = false;
           (decoded['records'] as Map).forEach((id, raw) {
             final record = SyncRecord.fromJson(raw);
             if (record != null) records[id.toString()] = record;
@@ -154,7 +174,7 @@ class SyncStore {
         // every asset against the server instead of trusting it.
       }
     }
-    return SyncStore._(file, records);
+    return SyncStore._(file, records, rebuilding: rebuilding);
   }
 
   /// The record that may stand for this asset: made on [server], for an

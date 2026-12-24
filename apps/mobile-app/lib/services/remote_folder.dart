@@ -5,15 +5,18 @@ import '../models/inode.dart';
 ///
 /// The first name that is free wins: `IMG_1.HEIC`, then `IMG_1 (1).HEIC`,
 /// `IMG_1 (2).HEIC`, ... A file already under one of these names with the
-/// asset's size is taken to be this asset from an earlier run (the server
-/// has no hash to ask for), so it is recorded instead of sent again. Any
-/// other size is another photo that happens to share the name — two phones'
-/// IMG_4210 in the same month, Android's many `image.jpg` — and the next
-/// name is tried. The order is fixed, so a later run lands on the same name.
+/// asset's size may be this asset from an earlier run, and is handed back for
+/// the caller to compare the bytes: the same size alone does not show it
+/// (uncompressed RAW files of one camera all have the same size). A name the
+/// caller found to hold other bytes goes into [others], and the next name is
+/// tried, as for any other size — two phones' IMG_4210 in the same month,
+/// Android's many `image.jpg`. The order is fixed, so a later run lands on
+/// the same name.
 ({String name, Inode? existing}) chooseRemoteName(
   String name,
   int size,
   Map<String, Inode> taken, {
+  Set<String> others = const {},
   int maxTries = 1000,
 }) {
   final dot = name.lastIndexOf('.');
@@ -24,7 +27,9 @@ import '../models/inode.dart';
     final candidate = n == 0 ? name : '$stem ($n)$extension';
     final existing = taken[candidate];
     if (existing == null) return (name: candidate, existing: null);
-    if (existing.isFile && existing.size == size) {
+    if (existing.isFile &&
+        existing.size == size &&
+        !others.contains(candidate)) {
       return (name: candidate, existing: existing);
     }
   }

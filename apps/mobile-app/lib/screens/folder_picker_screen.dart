@@ -23,6 +23,10 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
   bool _loading = true;
   String? _error;
 
+  /// The latest listing asked for: an answer for a folder left since then
+  /// does not go under the folder shown now.
+  int _request = 0;
+
   ({int ino, String name}) get _current => _stack.last;
 
   String get _displayPath =>
@@ -37,21 +41,22 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
   Future<void> _load() async {
     final api = context.read<AppState>().api;
     if (api == null) return;
+    final request = ++_request;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final children = await api.listChildren(_current.ino);
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       final dirs = children.where((c) => c.isDirectory).toList()
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       setState(() => _dirs = dirs);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() => _error = 'フォルダ一覧を取得できません: $e');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _request) setState(() => _loading = false);
     }
   }
 
@@ -167,8 +172,11 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
             child: FilledButton.icon(
               icon: const Icon(Icons.check),
               label: const Text('このフォルダを同期先にする'),
-              onPressed: () => Navigator.of(context)
-                  .pop((ino: _current.ino, path: _displayPath)),
+              // 一覧を読めていないフォルダは同期先にしない。
+              onPressed: _loading || _error != null
+                  ? null
+                  : () => Navigator.of(context)
+                      .pop((ino: _current.ino, path: _displayPath)),
             ),
           ),
         ),

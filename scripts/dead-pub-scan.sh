@@ -9,7 +9,7 @@
 # dead_code finds. Something only tests use shows up too: delete it or put it
 # under `#[cfg(test)]`.
 #
-# Usage: scripts/dead-pub-scan.sh            (exit 1 when something is found)
+# Usage: scripts/dead-pub-scan.sh            (exit 1 when something is found, 2 when the copy does not build)
 #   DEAD_PUB_SCAN_TARGET=<dir>  cargo target dir for the copy (default: a temp dir)
 set -euo pipefail
 
@@ -62,9 +62,16 @@ with open("src/lib.rs", "a") as lib:
     lib.write("\npub mod __roots {\n" + "".join(f"    pub mod {m};\n" for m in roots) + "}\n")
 PY
 
+# A copy that does not build has no findings either: that is a failure of the
+# scan, not a clean crate.
+log="$tmp/build.log"
+if ! (cd "$work" && CARGO_TARGET_DIR="$target" cargo build --lib --quiet) >"$log" 2>&1; then
+  tail -n 60 "$log" >&2
+  echo "dead-pub-scan: the copy did not build, so nothing was checked" >&2
+  exit 2
+fi
 findings="$(
-  cd "$work" && CARGO_TARGET_DIR="$target" cargo build --lib --quiet 2>&1 \
-    | grep -E '^(warning|error)' -A3 \
+  grep -E '^(warning|error)' -A3 "$log" \
     | grep -E '^(warning|error)|-->' \
     | paste -d' ' - - \
     | grep -v '__roots\|generated' \

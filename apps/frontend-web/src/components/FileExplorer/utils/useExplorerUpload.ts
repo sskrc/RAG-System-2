@@ -26,7 +26,7 @@ interface ExplorerUploadOptions {
  * their path.
  */
 export const useExplorerUpload = ({ currentIno, putUploaded, reveal }: ExplorerUploadOptions) => {
-    const { handleUpload, createDirectories, conflictInfo, setConflictInfo } = useFileUploadGlobal();
+    const { handleUpload, createDirectories, conflictInfo } = useFileUploadGlobal();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const folderInputRef = useRef<HTMLInputElement>(null);
 
@@ -128,6 +128,5 @@ export const useExplorerUpload = ({ currentIno, putUploaded, reveal }: ExplorerU
         fileInputRef,
         folderInputRef,
         conflict: conflictInfo,
-        setConflict: setConflictInfo,
     };
 };

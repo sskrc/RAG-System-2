@@ -7,6 +7,7 @@ import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import styles from './LogViewer.module.css';
 import DrawerMenuButton from '../common/DrawerMenuButton';
+import { addNewer, addOlder, LIVE_ROWS, NO_ROWS, type LogRows } from './logRows';
 
 /** One row of the audit log (the backend's `AuditEntry`). */
 interface AuditEntry {
@@ -35,6 +36,9 @@ interface AuditEntry {
    the backend will overrun any width chosen here. */
 const LOG_COLUMNS = '120px 80px 110px 136px 1fr 100px';
 
+/** The most rows one message of the stream carries (`stream_logs`, api/logs.rs). */
+const STREAM_BATCH = 200;
+
 /** One status role per action, so the chip follows the theme instead of
     staying a dark-theme green on a light row. */
 const actionTone = (action: string): 'danger' | 'warning' | 'success' | 'info' => {
@@ -53,56 +57,57 @@ const actionTone = (action: string): 'danger' | 'warning' | 'success' | 'info' =
 
 const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const { t } = useTranslation();
-    const [logs, setLogs] = useState<AuditEntry[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [held, setHeld] = useState<LogRows<AuditEntry>>(NO_ROWS);
+    const [loading, setLoading] = useState(false);
+    // The last read asked for failed: what is shown may be old, or nothing.
+    const [readFailed, setReadFailed] = useState(false);
+    const [stream, setStream] = useState<'connecting' | 'live' | 'broken'>('connecting');
     const lastIdRef = useRef<number | null>(null);
+    // Rows asked for backwards stay when new ones arrive.
+    const keepRef = useRef(LIVE_ROWS);
+    const readingRef = useRef(false);
     const logScrollRef = useRef<HTMLDivElement | null>(null);
 
-
-    const fetchLogs = async (isInitial = false) => {
-        if (!isInitial && loading) return;
-        setLoading(true);
-        try {
-            const sinceId = lastIdRef.current;
-            const url = sinceId
-                ? apiUrl(routes.logs, { query: { limit: 100, since_id: sinceId } })
-                : apiUrl(routes.logs, { query: { limit: 50 } });
-
-            const resp = await apiClient.get<AuditEntry[]>(url);
-            const newLogs = resp.data;
-
-            if (newLogs.length > 0) {
-                // Determine the highest ID among new logs for subsequent fetches
-                const maxId = Math.max(...newLogs.map(l => l.id));
-                if (lastIdRef.current === null || maxId > lastIdRef.current) {
-                    lastIdRef.current = maxId;
-                }
-
-                setLogs(prev => {
-                    if (isInitial) return newLogs.slice(0, 200);
-                    // Prepend new logs and de-duplicate by audit id to avoid unstable rendering
-                    // when many events are inserted in a short time.
-                    const seen = new Set<number>();
-                    const merged: AuditEntry[] = [];
-                    for (const item of [...newLogs, ...prev]) {
-                        if (seen.has(item.id)) continue;
-                        seen.add(item.id);
-                        merged.push(item);
-                        if (merged.length >= 200) break;
-                    }
-                    return merged;
-                });
-            }
-        } catch (err) {
-            console.error('Failed to fetch logs:', err);
-        }
-        setLoading(false);
+    const takeNewer = (rows: AuditEntry[], limit: number) => {
+        if (rows.length === 0) return;
+        lastIdRef.current = rows.reduce((high, row) => Math.max(high, row.id), lastIdRef.current ?? 0);
+        setHeld((prev) => addNewer(prev, rows, limit, keepRef.current));
     };
 
-    // The mount effect below must run exactly once, but fetchLogs is re-created
+    /** One read at a time: a second press while one runs does nothing. */
+    const read = async (query: { limit: number; since_id?: number; before_id?: number }, take: (rows: AuditEntry[]) => void) => {
+        if (readingRef.current) return;
+        readingRef.current = true;
+        setLoading(true);
+        try {
+            const resp = await apiClient.get<AuditEntry[]>(apiUrl(routes.logs, { query }));
+            take(resp.data);
+            setReadFailed(false);
+        } catch (err) {
+            console.error('Failed to fetch logs:', err);
+            setReadFailed(true);
+        } finally {
+            readingRef.current = false;
+            setLoading(false);
+        }
+    };
+
+    const fetchNewer = () => {
+        const sinceId = lastIdRef.current;
+        const limit = sinceId ? 100 : 50;
+        return read(sinceId ? { limit, since_id: sinceId } : { limit }, (rows) => takeNewer(rows, limit));
+    };
+
+    const fetchOlder = (below: number) =>
+        read({ limit: 100, before_id: below }, (rows) => {
+            keepRef.current += rows.length;
+            setHeld((prev) => addOlder(prev, below, rows, 100));
+        });
+
+    // The mount effect below must run exactly once, but fetchNewer is re-created
     // on every render. An effect event lets the one-shot effect call the latest
     // closure without listing it as a dependency.
-    const fetchInitialLogs = useEffectEvent(() => fetchLogs(true));
+    const fetchInitialLogs = useEffectEvent(fetchNewer);
 
     // The stream starts once the first page is in, so `since_id` picks up
     // exactly where it ends; a reconnect resumes from the newest entry seen.
@@ -117,33 +122,27 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             const sinceId = lastIdRef.current;
             return sinceId ? apiUrl(routes.logEvents, { query: { since_id: sinceId } }) : apiUrl(routes.logEvents);
         },
+        onOpen: () => setStream('live'),
+        onDisconnect: () => setStream('broken'),
         onMessage: (ev) => {
             try {
-                const incoming = JSON.parse(ev.data) as AuditEntry[];
-                if (!Array.isArray(incoming) || incoming.length === 0) return;
-
-                const maxId = Math.max(...incoming.map(l => l.id));
-                if (lastIdRef.current === null || maxId > lastIdRef.current) {
-                    lastIdRef.current = maxId;
+                const incoming = JSON.parse(ev.data) as AuditEntry[] | { error: string };
+                if (!Array.isArray(incoming)) {
+                    // The server could not read the log; it goes on trying.
+                    console.error('The log stream reported an error:', incoming.error);
+                    setStream('broken');
+                    return;
                 }
-
-                setLogs(prev => {
-                    const seen = new Set<number>();
-                    const merged: AuditEntry[] = [];
-                    for (const item of [...incoming, ...prev]) {
-                        if (seen.has(item.id)) continue;
-                        seen.add(item.id);
-                        merged.push(item);
-                        if (merged.length >= 200) break;
-                    }
-                    return merged;
-                });
+                setStream('live');
+                takeNewer(incoming, STREAM_BATCH);
             } catch (err) {
                 console.error('Failed to parse log SSE payload:', err);
             }
         },
     });
 
+    const logs = held.rows;
+    const oldest = logs[logs.length - 1]?.id;
     const formatTime = (ts: AuditEntry['timestamp']) => new Date(ts.secs_since_epoch * 1000).toLocaleString();
 
     return (
@@ -159,13 +158,20 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     </div>
                 </div>
                 <button
-                    onClick={() => fetchLogs(false)}
+                    onClick={() => void fetchNewer()}
+                    disabled={loading}
                     className={`ui-secondary-action ${styles.refreshButton}`}
                 >
                     <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
                     <span>{t('logs.refresh')}</span>
                 </button>
             </header>
+
+            {(readFailed || stream === 'broken') && (
+                <p className={styles.problem} role="status">
+                    {readFailed ? t('logs.readFailed') : t('logs.reconnecting')}
+                </p>
+            )}
 
             <div className="glass ui-list-panel">
                 <div className={`ui-list-header ${styles.columnHeader}`} style={{
@@ -180,13 +186,13 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 </div>
 
                 <div ref={logScrollRef} className={`ui-list-scroll ui-oscroll ${styles.logList}`}>
-                    {logs.map((log, i) => {
+                    {logs.map((log) => {
                         const tone = actionTone(log.action);
                         const actionBg = `var(--${tone}-soft)`;
                         const actionColor = `var(--${tone})`;
                         return (
+                            <React.Fragment key={log.id}>
                             <motion.div
-                                key={log.id ?? `${log.timestamp.secs_since_epoch}-${log.authority_uid}-${log.full_path}-${i}`}
                                 initial={{ opacity: 0, x: -10 }}
                                 animate={{ opacity: 1, x: 0 }}
                                 className={`ui-list-row ui-hover-soft ${styles.logRow}`}
@@ -222,8 +228,22 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     </span>
                                 </div>
                             </motion.div>
+                            {held.gaps.includes(log.id) && (
+                                <button type="button" className={`ui-plain-button ${styles.moreRows}`} disabled={loading} onClick={() => void fetchOlder(log.id)}>
+                                    {t('logs.gap')}
+                                </button>
+                            )}
+                            </React.Fragment>
                         );
                     })}
+                    {oldest !== undefined && (held.complete
+                        ? <p className={styles.endOfLog}>{t('logs.noOlder')}</p>
+                        : (
+                            <button type="button" className={`ui-plain-button ${styles.moreRows}`} disabled={loading} onClick={() => void fetchOlder(oldest)}>
+                                {t('logs.older')}
+                            </button>
+                        ))}
+                    {oldest === undefined && !loading && streamReady && !readFailed && <p className={styles.endOfLog}>{t('logs.empty')}</p>}
                 </div>
             </div>
             <OverlayScrollbar targetRef={logScrollRef} />

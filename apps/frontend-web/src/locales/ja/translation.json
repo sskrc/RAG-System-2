@@ -14,6 +14,10 @@
             "save": "保存"
         },
         "convertingCount": "{{count}} 個のファイルを変換中:",
+        "state": {
+            "started": "開始済み",
+            "excluded": "対象外 (保存前のファイル)"
+        },
         "errors": {
             "mixedTypes": "音声・動画・画像のうち、種類の違うファイルが混ざっています。どれか 1 種類だけを選んでください。",
             "unsupported": "サポートされていないファイル形式が含まれています。",
@@ -162,6 +166,7 @@
             "descending": "降順",
             "columnState": "{{column}}で並べ替え中 ({{order}})"
         },
+        "searchLabel": "このフォルダの中を名前で検索",
         "searchPlaceholder": "フォルダ内を検索...",
         "file": "ファイル",
         "folder": "フォルダ",
@@ -187,6 +192,8 @@
         "breadcrumbs": "現在のフォルダパス"
     },
     "sidebar": {
+        "listingFailed": "一覧を取得できませんでした。リンクが残っている可能性があります。",
+        "listingRetry": "再読み込み",
         "infoTitle": "情報",
         "summaryTitle": "選択の概要",
         "deleteSelected": "選択した項目を削除",
@@ -6987,7 +6994,7 @@
             "setCover": "カバーに設定",
             "remove": "アルバムから外す",
             "loadMore": "さらに読み込む",
-            "confirmDelete": "このアルバムを削除しますか？写真本体は削除されません。",
+            "confirmDelete": "アルバム「{{title}}」({{count}} 枚) を削除しますか？消えるのはアルバムだけで、写真本体は削除されません。",
             "share": "共有",
             "shareTitle": "アルバムを共有",
             "shareHint": "このアルバムに含まれる写真だけが共有されます。",
@@ -7175,6 +7182,7 @@
             "splitFaces": "顔の分割に失敗しました",
             "updateSimilarGroup": "類似グループの更新に失敗しました",
             "deleteDuplicates": "重複写真の削除に失敗しました",
+            "deleteDuplicatesSome": "{{total}} 枚のうち {{failed}} 枚を削除できませんでした: {{reason}}",
             "regeneratePreview": "プレビューの再生成に失敗しました"
         },
         "preview": {
@@ -7203,9 +7211,11 @@
         "conflict": {
             "title": "名前の衝突",
             "message": "「{{name}}」は既に存在します。上書きしますか？",
+            "remaining": "このあとに {{count}} 件が待っています。",
+            "cancelRest": "残りを中止",
             "overwrite": "置換する",
             "cancel": "中止",
-            "skip": "スキップ"
+            "skip": "このファイルをスキップ"
         },
         "clear": "クリア",
         "enabled": "有効",
@@ -7430,7 +7440,11 @@
             },
             "workerEndpoint": "ワーカー",
             "emptyQueue": "タスクなし",
-            "waitingChildren": "モデル待ち"
+            "waitingChildren": "モデル待ち",
+            "failedAll": "失敗 {{count}} 件をすべて見る",
+            "failedFewer": "閉じる",
+            "failedNewest": "新しい {{count}} 件だけを表示しています。",
+            "failedUnread": "失敗の一覧を読めませんでした。"
         },
         "overview": {
             "title": "システム概要",
@@ -7493,9 +7507,15 @@
                 "code": "コード",
                 "folder": "フォルダ"
             }
+        },
+        "freshness": {
+            "at": "{{time}} に取得",
+            "failedSince": "更新できていません。{{time}} の値です。",
+            "failed": "まだ取得できていません。"
         }
     },
     "settings": {
+        "speed_estimated": "ブラウザーの推定",
         "title": "設定",
         "description": "個人設定およびシステム構成を管理します。",
         "backToExplorer": "エクスプローラーに戻る",
@@ -7974,6 +7994,8 @@
         "completeTitle": "セットアップ完了！",
         "completeMessage": "すべての設定が保存されました。システムを再起動しています。",
         "redirectMessage": "数秒後にメイン画面に移動します...",
+        "errorNoAnswer": "応答がありません",
+        "errorRetrying": "接続し直しています…",
         "errorApiDown": "Core API に接続できません",
         "errorApiDownDesc": "バックエンドサーバーが起動していないか、ネットワークに問題があります。サーバーの状態を確認してください。",
         "errorUserTitle": "システムが一時的に利用できません",
@@ -7996,6 +8018,7 @@
             "favicon": "ファビコン",
             "faviconButton": "ファビコンを設定",
             "faviconHint": "正方形の PNG / JPEG / WebP / ICO 画像が最適です。",
+            "faviconImmediate": "選ぶとすぐに反映されます (保存ボタンとは別)。",
             "faviconUploading": "ファビコンをアップロード中...",
             "faviconSaved": "ファビコンを更新しました。",
             "faviconError": "ファビコンの更新に失敗しました。",
@@ -8103,6 +8126,9 @@
         "imageUpscaleStartFailed": "高解像度化を開始できませんでした。詳細はコンソールを確認してください。",
         "failedCount": "{{count}} 件のタスクが失敗しました",
         "jobGone": "サーバーにこのジョブがありません (再起動などで失われました)",
+        "saving": "保存を確認中",
+        "copyReason": "理由をコピー",
+        "moreRows": "ほか {{count}} 件 (失敗と実行中を先に表示しています)",
         "waitQueued": "順番待ち",
         "waitQueuedAhead": "順番待ち (前に {{ahead}} 件)",
         "waitLoading": "モデル読み込み中",
@@ -8119,7 +8145,13 @@
             "action": "操作",
             "path": "パス",
             "status": "状態"
-        }
+        },
+        "readFailed": "ログを読めませんでした。「更新」でもう一度読めます。",
+        "reconnecting": "新しい記録の受信が切れています。つなぎ直しています。",
+        "gap": "ここに表示していない記録があります。読み込む",
+        "older": "もっと前の記録を読み込む",
+        "noOlder": "これより前の記録はありません",
+        "empty": "記録はまだありません"
     },
     "publish": {
         "created": "公開を作成しました",

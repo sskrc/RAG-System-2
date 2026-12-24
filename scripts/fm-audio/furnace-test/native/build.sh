@@ -22,7 +22,8 @@ if [[ ! -d "$up/$tag" ]]; then
   for pair in fmt:fmt adpcm:adpcm json:json ym2414-lle:YM2414-LLE; do
     rm -rf "$up/$tag.tmp/extern/${pair#*:}"
     mkdir -p "$up/$tag.tmp/extern/${pair#*:}"
-    tar -xzf "$cache/$(cd "$cache" && ls "${pair%%:*}"-*.tar.gz | head -1)" -C "$up/$tag.tmp/extern/${pair#*:}" --strip-components=1
+    tarballs=("$cache/${pair%%:*}"-*.tar.gz)
+    tar -xzf "${tarballs[0]}" -C "$up/$tag.tmp/extern/${pair#*:}" --strip-components=1
   done
   patch -p1 -d "$up/$tag.tmp" <"$app/patches/furnace-wasm.patch" >/dev/null
   mv "$up/$tag.tmp" "$up/$tag"

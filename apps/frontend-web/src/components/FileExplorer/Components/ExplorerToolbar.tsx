@@ -3,19 +3,20 @@ import { ArrowLeft, FolderPlus, UploadCloud, Search, List, LayoutGrid, Plus, Fil
 import { useTranslation } from 'react-i18next';
 import Breadcrumbs from './Breadcrumbs';
 import styles from './ExplorerToolbar.module.css';
+import type { CrumbId } from './Breadcrumbs';
 import DrawerMenuButton from '../../common/DrawerMenuButton';
 
-interface ExplorerToolbarProps {
+interface ExplorerToolbarProps<Id extends CrumbId> {
     onMenuClick?: () => void;
     onBack: () => void;
     canBack: boolean;
-    pathStack: { id: number | string, name: string }[];
-    onNavigate: (id: any, name: string) => void;
-    onDropToFolder?: (inos: any[], targetIno: any) => void;
+    pathStack: { id: Id; name: string }[];
+    onNavigate: (id: Id, name: string) => void;
+    onDropToFolder?: (inos: number[], targetIno: Id) => void;
     touchDropTargetIno?: number | null;
     /** OS files dropped on a crumb: upload into that folder (Breadcrumbs). */
-    onUploadToFolder?: (entries: FileSystemEntry[], folder: { id: number; name: string }) => void;
-    onUploadTargetChange?: (folder: { id: number; name: string } | null) => void;
+    onUploadToFolder?: (entries: FileSystemEntry[], folder: { id: Id; name: string }) => void;
+    onUploadTargetChange?: (folder: { id: Id; name: string } | null) => void;
     onCreateFile?: () => void;
     onCreateFolder?: () => void;
     search: string;
@@ -39,7 +40,7 @@ interface ExplorerToolbarProps {
     title?: string;
 }
 
-const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
+const ExplorerToolbar = <Id extends CrumbId>(props: ExplorerToolbarProps<Id>) => {
     const { t } = useTranslation();
     const {
         onMenuClick, onBack, canBack, pathStack, onNavigate,
@@ -366,7 +367,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                         onClick={(event) => {
                             event.currentTarget.value = '';
                         }}
-                        {...({ webkitdirectory: "", directory: "" } as any)}
+                        {...{ webkitdirectory: '', directory: '' }}
                     />
                 </>
             )}

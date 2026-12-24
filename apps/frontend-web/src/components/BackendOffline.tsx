@@ -6,9 +6,11 @@ import styles from './BackendOffline.module.css';
 interface BackendOfflineProps {
     onRetry: () => void;
     loading?: boolean;
+    /** What the last try got: the HTTP status, null when nothing answered, not given when it is not known. */
+    status?: number | null;
 }
 
-const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => {
+const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading, status }) => {
     const { t } = useTranslation();
 
     return (
@@ -38,7 +40,9 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
                     </button>
 
                     <div className={styles.errorDetail}>
-                        {t('setup.errorApiDown')}: CORE_API_UNREACHABLE / 502_BAD_GATEWAY
+                        {loading
+                            ? t('setup.errorRetrying')
+                            : [t('setup.errorApiDown'), status === null ? t('setup.errorNoAnswer') : status && `HTTP ${status}`].filter(Boolean).join(': ')}
                     </div>
                 </div>
             </div>

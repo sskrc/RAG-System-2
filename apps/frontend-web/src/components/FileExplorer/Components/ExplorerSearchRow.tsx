@@ -48,6 +48,7 @@ const ExplorerSearchRow: React.FC<ExplorerSearchRowProps> = ({ search, onSearchC
                     ref={searchInputRef}
                     type="text"
                     placeholder={t('explorer.searchPlaceholder')}
+                    aria-label={t('explorer.searchLabel')}
                     value={search}
                     onChange={(e) => onSearchChange(e.target.value)}
                     className={`w-full bg-surface ${styles.searchInput}`}

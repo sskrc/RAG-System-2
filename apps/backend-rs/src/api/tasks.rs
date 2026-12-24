@@ -164,6 +164,32 @@ pub async fn get_queue_status(
     }
 }
 
+#[derive(serde::Deserialize)]
+pub struct FailedTasksQuery {
+    pub queue: String,
+}
+
+/// The most parked tasks one answer lists.
+const MAX_FAILED_TASKS: usize = 500;
+
+/// `GET /tasks/failed?queue=`: the parked tasks of one queue, which the
+/// snapshot above carries only the newest few of.
+pub async fn get_failed_tasks(
+    super::util::AuthUid(uid): super::util::AuthUid,
+    State(state): State<Arc<super::ApiState>>,
+    axum::extract::Query(query): axum::extract::Query<FailedTasksQuery>,
+) -> impl IntoResponse {
+    if !state.is_admin_uid(uid) {
+        return AppError::forbidden("Admin only").into_response();
+    }
+    let store = Arc::clone(&state.task_queue);
+    match tokio::task::spawn_blocking(move || store.failed_tasks(&query.queue, MAX_FAILED_TASKS)).await {
+        Ok(Ok(tasks)) => Json(tasks).into_response(),
+        Ok(Err(e)) => AppError::internal(e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
+    }
+}
+
 pub async fn task_events(
     super::util::AuthUid(uid): super::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,

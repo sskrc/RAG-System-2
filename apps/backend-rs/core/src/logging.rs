@@ -100,8 +100,8 @@ mod tests {
     ///   the SEARCH/REPLACE matching tests run their strategies over.
     /// - `core/src/setup_script.rs`: the test that runs a real Caddy says so
     ///   when there is none on the PATH.
-    /// - `core/src/converter.rs`: likewise the tests that need root to see
-    ///   the converter become another user (one helper).
+    /// - `src/ai_chat/design/import/tests.rs`: `deck_import_dump`, run by hand
+    ///   on a real deck, prints its measures on the standard output.
     /// - `src/api/editor_collab/tests.rs`: the test that measures how many blocks
     ///   and how much memory a saved state of replaced words takes prints the
     ///   measurement, which is where the limit's comment gets its numbers.
@@ -110,8 +110,8 @@ mod tests {
         // Built at runtime so this file's own allowlist does not match.
         let needle = format!("{}{}", "print", "ln!");
         let expected: &[(&str, usize)] = &[
-            ("core/src/converter.rs", 1),
             ("core/src/setup_script.rs", 1),
+            ("src/ai_chat/design/import/tests.rs", 1),
             ("src/ai_chat/edit_match.rs", 5),
             ("src/ai_chat/fs_helpers.rs", 2),
             ("src/api/editor_collab/tests.rs", 1),

@@ -11,6 +11,8 @@ export interface UserContextType {
     isLoading: boolean;
     isAuthenticated: boolean;
     isOffline: boolean;
+    /** The HTTP status of the failure that `isOffline` stands for; null when nothing answered. */
+    offlineStatus: number | null;
     login: () => void;
     logout: () => void;
     refreshUser: () => Promise<void>;

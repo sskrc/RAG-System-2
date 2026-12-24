@@ -2,10 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:provider/provider.dart';
 
+import '../services/app_settings.dart';
 import '../state/app_state.dart';
 
-/// 端末側の同期対象フォルダ (アルバム) を複数選択する。
-/// 何も選択しない場合は端末のすべての写真が同期対象になる。
+/// 画面が返す選択: 端末のすべての写真か、選んだフォルダ (id -> 表示名、空にならない)。
+typedef DeviceAlbumChoice = ({bool all, Map<String, String> albums});
+
+/// 端末側の同期対象を選ぶ。「すべての写真」と「選んだフォルダだけ」は別の選択で、
+/// フォルダが 1 つも選ばれていないことを「すべて」とは読まない。一覧を読めなかった
+/// ときは確定できず、以前に選んだフォルダが一覧に無いときも、その行を残して見せる
+/// (黙って外すと、整理と同期の範囲が変わる)。
 class DeviceAlbumPickerScreen extends StatefulWidget {
   const DeviceAlbumPickerScreen({super.key});
 
@@ -14,22 +20,31 @@ class DeviceAlbumPickerScreen extends StatefulWidget {
       _DeviceAlbumPickerScreenState();
 }
 
-class _AlbumRow {
-  final AssetPathEntity path;
-  final int count;
-  _AlbumRow(this.path, this.count);
-}
+/// [count] is null for an album chosen before that the device does not list now.
+typedef _AlbumRow = ({String id, String name, int? count});
 
 class _DeviceAlbumPickerScreenState extends State<DeviceAlbumPickerScreen> {
+  /// 件数を同時に尋ねるアルバムの数。
+  static const int _countBatch = 8;
+
   List<_AlbumRow> _albums = [];
   late Set<String> _selected;
+
+  /// null はまだどちらも選んでいない (初めて開いたとき)。
+  bool? _all;
   bool _loading = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _selected = context.read<AppState>().deviceAlbumIds.toSet();
+    final app = context.read<AppState>();
+    _selected = app.deviceAlbumIds.toSet();
+    _all = switch (app.albumScope) {
+      AlbumScope.unset => null,
+      AlbumScope.all => true,
+      AlbumScope.selected => false,
+    };
     _load();
   }
 
@@ -38,24 +53,47 @@ class _DeviceAlbumPickerScreenState extends State<DeviceAlbumPickerScreen> {
       _loading = true;
       _error = null;
     });
-    final includeVideos = context.read<AppState>().includeVideos;
+    final app = context.read<AppState>();
+    final includeVideos = app.includeVideos;
+    final savedIds = app.deviceAlbumIds;
+    final savedNames = app.deviceAlbumsLabel.split(', ');
     try {
       final permission = await PhotoManager.requestPermissionExtend();
+      if (!mounted) return;
       if (!permission.hasAccess) {
         setState(() => _error = '写真ライブラリへのアクセスが許可されていません');
         return;
       }
-      final paths = await PhotoManager.getAssetPathList(
-        type: includeVideos ? RequestType.common : RequestType.image,
-      );
+      final paths = [
+        for (final p in await PhotoManager.getAssetPathList(
+          type: includeVideos ? RequestType.common : RequestType.image,
+        ))
+          if (!p.isAll) p, // 「すべて」は別の選択で表す
+      ];
       final rows = <_AlbumRow>[];
-      for (final p in paths) {
-        if (p.isAll) continue; // 「すべて」は未選択状態で表現する
-        rows.add(_AlbumRow(p, await p.assetCountAsync));
+      for (var i = 0; i < paths.length; i += _countBatch) {
+        if (!mounted) return;
+        final batch = paths.skip(i).take(_countBatch).toList();
+        final counts = await Future.wait(batch.map((p) => p.assetCountAsync));
+        for (var j = 0; j < batch.length; j++) {
+          rows.add((id: batch[j].id, name: batch[j].name, count: counts[j]));
+        }
       }
-      rows.sort((a, b) => b.count.compareTo(a.count));
+      rows.sort((a, b) => b.count!.compareTo(a.count!));
+      final listed = {for (final row in rows) row.id};
+      final missing = <_AlbumRow>[
+        for (final (i, id) in savedIds.indexed)
+          if (!listed.contains(id))
+            (
+              id: id,
+              name: savedNames.length == savedIds.length
+                  ? savedNames[i]
+                  : '名前の分からないフォルダ',
+              count: null,
+            ),
+      ];
       if (!mounted) return;
-      setState(() => _albums = rows);
+      setState(() => _albums = [...missing, ...rows]);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = 'フォルダ一覧を取得できません: $e');
@@ -64,13 +102,31 @@ class _DeviceAlbumPickerScreenState extends State<DeviceAlbumPickerScreen> {
     }
   }
 
+  bool get _canSave =>
+      !_loading &&
+      _error == null &&
+      (_all == true || (_all == false && _selected.isNotEmpty));
+
   void _save() {
-    final idToName = <String, String>{
-      for (final row in _albums)
-        if (_selected.contains(row.path.id)) row.path.id: row.path.name,
-    };
-    Navigator.of(context).pop(idToName);
+    final DeviceAlbumChoice choice = (
+      all: _all!,
+      albums: _all!
+          ? const {}
+          : {
+              for (final row in _albums)
+                if (_selected.contains(row.id)) row.id: row.name,
+            },
+    );
+    Navigator.of(context).pop(choice);
   }
+
+  String get _saveLabel => switch (_all) {
+        null => '対象を選んでください',
+        true => 'すべての写真を対象にする',
+        false => _selected.isEmpty
+            ? 'フォルダを選んでください'
+            : '${_selected.length} 個のフォルダを対象にする',
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +134,7 @@ class _DeviceAlbumPickerScreenState extends State<DeviceAlbumPickerScreen> {
       appBar: AppBar(
         title: const Text('同期する端末フォルダ'),
         actions: [
-          if (_selected.isNotEmpty)
+          if (_all == false && _selected.isNotEmpty)
             TextButton(
               onPressed: () => setState(() => _selected.clear()),
               child: const Text('すべて解除'),
@@ -93,6 +149,9 @@ class _DeviceAlbumPickerScreenState extends State<DeviceAlbumPickerScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(_error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
+                    const Text('いまの設定は変わっていません。',
+                        textAlign: TextAlign.center),
                     const SizedBox(height: 12),
                     OutlinedButton(onPressed: _load, child: const Text('再試行')),
                   ],
@@ -101,49 +160,58 @@ class _DeviceAlbumPickerScreenState extends State<DeviceAlbumPickerScreen> {
             )
           : _loading
               ? const Center(child: CircularProgressIndicator())
-              : Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      child: Text(
-                        '何も選択しない場合は端末のすべての写真が同期対象になります。',
-                        style: Theme.of(context).textTheme.bodySmall,
+              : RadioGroup<bool>(
+                  groupValue: _all,
+                  onChanged: (all) => setState(() => _all = all),
+                  child: Column(
+                    children: [
+                      const RadioListTile<bool>(
+                        value: true,
+                        title: Text('端末のすべての写真'),
                       ),
-                    ),
-                    Expanded(
-                      child: _albums.isEmpty
-                          ? const Center(child: Text('フォルダが見つかりません'))
-                          : ListView.builder(
-                              itemCount: _albums.length,
-                              itemBuilder: (context, index) {
-                                final row = _albums[index];
-                                return CheckboxListTile(
-                                  value: _selected.contains(row.path.id),
-                                  onChanged: (checked) => setState(() {
-                                    if (checked == true) {
-                                      _selected.add(row.path.id);
-                                    } else {
-                                      _selected.remove(row.path.id);
-                                    }
-                                  }),
-                                  title: Text(row.path.name),
-                                  subtitle: Text('${row.count} 件'),
-                                  secondary: const Icon(Icons.folder),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
+                      const RadioListTile<bool>(
+                        value: false,
+                        title: Text('選んだフォルダだけ'),
+                      ),
+                      const Divider(height: 1),
+                      Expanded(
+                        child: _albums.isEmpty
+                            ? const Center(child: Text('フォルダが見つかりません'))
+                            : ListView.builder(
+                                itemCount: _albums.length,
+                                itemBuilder: (context, index) {
+                                  final row = _albums[index];
+                                  return CheckboxListTile(
+                                    enabled: _all == false,
+                                    value: _selected.contains(row.id),
+                                    onChanged: (checked) => setState(() {
+                                      if (checked == true) {
+                                        _selected.add(row.id);
+                                      } else {
+                                        _selected.remove(row.id);
+                                      }
+                                    }),
+                                    title: Text(row.name),
+                                    subtitle: Text(row.count == null
+                                        ? '以前に選んだフォルダ (いまは端末の一覧にありません)'
+                                        : '${row.count} 件'),
+                                    secondary: Icon(row.count == null
+                                        ? Icons.folder_off
+                                        : Icons.folder),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: FilledButton.icon(
             icon: const Icon(Icons.check),
-            label: Text(_selected.isEmpty
-                ? 'すべての写真を対象にする'
-                : '${_selected.length} 個のフォルダを対象にする'),
-            onPressed: _loading ? null : _save,
+            label: Text(_saveLabel),
+            onPressed: _canSave ? _save : null,
           ),
         ),
       ),

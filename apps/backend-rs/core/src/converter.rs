@@ -1567,10 +1567,15 @@ pub fn rewind_output(file: &File) -> io::Result<()> {
 
 /// Say why a test of a converter did not run all the way (no root, a tool
 /// that is not installed), so a green run that skipped is not mistaken for
-/// one that ran.
+/// one that ran. Written to the stream itself: what a test prints with the
+/// macros is captured, and shown only when it fails. One write, with the
+/// test's name (its thread's), for `scripts/cargo-test-report.sh` to count.
 #[cfg(any(test, feature = "test-support"))]
 pub fn skipped(reason: &str) {
-    eprintln!("skipped: {reason}");
+    use std::io::Write;
+    let thread = std::thread::current();
+    let line = format!("\nskipped: {}: {reason}\n", thread.name().unwrap_or("?"));
+    let _ = std::io::stderr().write_all(line.as_bytes());
 }
 
 /// Whether `program` is installed (on the converters' PATH).

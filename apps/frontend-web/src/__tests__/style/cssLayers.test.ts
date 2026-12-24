@@ -66,7 +66,7 @@ describe('the global layer', () => {
         // A scanner that sees nothing reports a clean result.
         expect(seen).toBeGreaterThan(5);
         expect(stray).toEqual([]);
-    });
+    }, 30000); // reads every source: 2 s of work, more when a run of the whole suite shares the CPUs
 
     it('wraps each library sheet in it and does nothing else', () => {
         const vendor = files.filter(isVendorSheet);

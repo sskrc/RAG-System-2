@@ -18,7 +18,7 @@
 
 ## 経路
 
-- [files.rs `rotate_image_file`](../../../../apps/backend-rs/src/api/files.rs) が
+- [files.rs `rotate_image_file`](../../../../apps/backend-rs/src/api/files/) が
   [exif_orientation.rs `write_orientation`](../../../../apps/backend-rs/src/common/exif_orientation.rs)
   を呼ぶ。引数は `-n -Orientation=N -overwrite_original` のみで、`-P` (FileModifyDate 保持) が無い。
 - 同じハンドラの `tokio::spawn` 内で inode を複製し、`size` を実ファイルから取り直したうえで

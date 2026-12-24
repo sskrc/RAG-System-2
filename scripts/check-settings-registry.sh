@@ -22,6 +22,9 @@
 #
 # 依存は bash / awk / grep / sed / find だけ (CI の registry ジョブで回す)。
 set -uo pipefail
+# sort・comm・grep の並びと文字の範囲をどの環境でも同じにする (ja_JP.UTF-8 では
+# comm が食い違い、使われている設定を「参照されない」と報告した)。
+export LC_ALL=C
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 setup_sh="$root/async-setup.sh"

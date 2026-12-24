@@ -440,7 +440,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
 
   const deleteAlbum = async () => {
     if (!album) return;
-    if (!window.confirm(t('photos.albums.confirmDelete'))) return;
+    if (!window.confirm(t('photos.albums.confirmDelete', { title: album.title, count: album.item_count }))) return;
     setSaving(true);
     try {
       await apiClient.delete(apiUrl(routes.photoAlbum, { id: album.id }));

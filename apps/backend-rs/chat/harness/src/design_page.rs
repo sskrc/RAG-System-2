@@ -638,11 +638,14 @@ mod tests {
         assert!(err.contains("見つかりません"), "{err}");
     }
 
+    /// One import asked for: the file's extension and title, and the first and last slide wanted.
+    type AskedImport = (String, Option<(usize, usize)>);
+
     /// A deck made a design by the app, as `design_import` is lent it: two slides' pictures,
     /// a page of `size` bytes naming them.
     struct FakeImports {
         size: usize,
-        asked: std::sync::Mutex<Vec<(String, Option<(usize, usize)>)>>,
+        asked: std::sync::Mutex<Vec<AskedImport>>,
     }
 
     #[async_trait::async_trait]

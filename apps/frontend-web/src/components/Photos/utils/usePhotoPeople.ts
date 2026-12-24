@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { readAllPages, readError } from '../photoShared';
@@ -16,21 +16,36 @@ export const usePhotoPeople = (shareToken: string | undefined, hub: PhotoEventHu
   const [clusters, setClusters] = useState<FaceCluster[]>([]);
   const [loaded, setLoaded] = useState(false);
 
+  // Only the newest reading may set the lists: a slow one from before two
+  // people were joined would part them again on the screen.
+  const requestRef = useRef(0);
+
+  /**
+   * The people first, then the unsorted faces page by page: the people are
+   * there to open while the faces still come, and when a later page fails.
+   */
   const reload = useCallback(async () => {
+    const request = ++requestRef.current;
+    const current = () => request === requestRef.current;
     try {
-      const [peopleList, clusterList] = await Promise.all([
-        listPeople(shareToken),
-        readAllPages<FaceCluster>(async (offset) => {
-          const page = await listFaceClusters(offset, 300, shareToken);
-          return { items: page.clusters, nextOffset: page.next_offset, hasMore: page.has_more };
-        }),
-      ]);
+      const peopleList = await listPeople(shareToken);
+      if (!current()) return;
       setPeople(peopleList);
-      setClusters(clusterList);
-    } catch (e: unknown) {
-      onError(readError(e, t('photos.errors.loadPeople')));
-    } finally {
       setLoaded(true);
+      const read: FaceCluster[] = [];
+      await readAllPages<FaceCluster>(async (offset) => {
+        const page = await listFaceClusters(offset, 300, shareToken);
+        if (!current()) return { items: [], nextOffset: 0, hasMore: false };
+        read.push(...page.clusters);
+        // On a first reading each page shows as it comes; a later one takes
+        // the place of the whole list, which would otherwise shrink and grow.
+        setClusters((shown) => (shown.length <= read.length || !page.has_more ? [...read] : shown));
+        return { items: page.clusters, nextOffset: page.next_offset, hasMore: page.has_more };
+      });
+    } catch (e: unknown) {
+      if (current()) onError(readError(e, t('photos.errors.loadPeople')));
+    } finally {
+      if (current()) setLoaded(true);
     }
   }, [shareToken, onError, t]);
 

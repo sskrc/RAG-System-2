@@ -15,7 +15,7 @@ const AppJobMonitor: React.FC = () => {
     const userJobs = useUserJobs();
     const { t } = useTranslation();
     const rows: JobRow[] = [
-        ...uploadJobRows(uploads.jobs, uploads.cancelJob),
+        ...uploadJobRows(uploads.jobs, uploads.cancelJob, t),
         ...userJobs.jobs.map(j => ({
             id: j.id,
             type: j.kind,

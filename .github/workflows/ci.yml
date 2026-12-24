@@ -6,7 +6,7 @@
 #             vendor/ai-router-crates/)。チャットのクレートは chat/ に戻っていて、資産ではない。
 #             非公開のリリースなので、読める鍵を AI_ROUTER_ASSETS_TOKEN に置く (リポジトリの Actions の秘密。利用者が置く)。
 #             scripts/dead-pub-scan.sh も回す (lib の `pub` を絞って、何も使わない pub を出す。指摘が残るので今は
-#             continue-on-error。dead-pub-items-2026-10-30.md)
+#             それでは失敗にしない。dead-pub-items-2026-10-30.md)
 # - frontend: pnpm lint / pnpm test / tsc -b / vite build (リポジトリ直下の pnpm の workspace を入れてから、apps/frontend-web で。
 #             画面のパッケージは、ほかの製品の Release の tarball で、pnpm install の前に scripts/assets-dist.py ensure で vendor/ に置く:
 #             @sskrc/ai-router-types (ai-router-assets.manifest.json)。
@@ -75,8 +75,8 @@ jobs:
         # ImageMagick は、変換器に記述子で渡したファイルを読み書きできることのテスト
         # (common/imagemagick.rs・common/converter_media_tests.rs) が使う。
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg libimage-exiftool-perl imagemagick
-      - name: cargo test --workspace --lib
-        run: cargo test --workspace --lib --locked
+      - name: cargo test --workspace --lib (飛ばした試験は最後に名前と理由を出す)
+        run: ../../scripts/cargo-test-report.sh --workspace --lib --locked
       - name: cargo check --workspace --bins
         # テストが lib をコンパイルするので、bin のラッパだけ型検査する
         # (以前は cargo build で lib をもう一度コンパイルしていた)。rag-core はここで
@@ -88,10 +88,9 @@ jobs:
       - name: 使われない pub (scripts/dead-pub-scan.sh)
         # lib の `pub` を `pub(crate)` に絞った写しを組み、rustc の dead_code が見つけたものを出す。
         # テストからしか使わないものも出る (消すか #[cfg(test)] にする)。
-        # 2026-10-30 の時点で 17 件の指摘が残っている (dead-pub-items-2026-10-30.md)。全部消したら
-        # continue-on-error を外して失敗にする。
-        continue-on-error: true
-        run: scripts/dead-pub-scan.sh
+        # 指摘が残っている (code-quality-review-remaining-2026-12-24.md Q7)。全部消したら
+        # `|| [ $? -eq 1 ]` を外して失敗にする (1 = 指摘あり)。写しを組めなかったとき (2) は、いまも失敗にする。
+        run: scripts/dead-pub-scan.sh || [ $? -eq 1 ]
         working-directory: .
 
   frontend:

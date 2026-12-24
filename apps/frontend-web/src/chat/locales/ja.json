@@ -494,6 +494,8 @@
             "busy": "この会話は応答中です",
             "search": "会話を検索",
             "searchPlaceholder": "会話を検索…",
+            "searchFailed": "検索できませんでした。接続を確かめてください。",
+            "searchRetry": "再試行",
             "noMatches": "見つかりませんでした",
             "share": "この会話を共有",
             "shareLabel": "共有",
@@ -646,7 +648,9 @@
                 "title": "実行のモデル",
                 "default": "チャットの既定",
                 "list": "モデル: {{model}}",
-                "gone": "{{id}} (いまはありません)"
+                "gone": "{{id}} (いまはありません)",
+                "unread": "モデルの一覧を読めませんでした。いまの選択はそのまま保存できます。",
+                "retry": "もう一度読む"
             },
             "access": {
                 "title": "権限",

@@ -515,20 +515,28 @@ impl SystemStore {
         )?;
         Ok(())
     }
-    pub fn delete_system_param(&self, key: &str) -> Result<(), BoxError> {
-        let conn = self.writer();
-        conn.execute("DELETE FROM system_kv WHERE key = ?1", params![key])?;
-        Ok(())
-    }
     /// Queued for the `audit-log` thread; returns at once.
     pub fn log_audit(&self, entry: crate::common::audit::AuditEntry) -> Result<(), BoxError> {
         self.audit.push(entry);
         Ok(())
     }
+    /// The newest rows, for the tests.
+    #[cfg(test)]
     pub fn get_audit_logs(
         &self,
         limit: usize,
         since_id: Option<i64>,
+        uid: Option<u32>,
+    ) -> Result<Vec<crate::common::audit::AuditEntry>, BoxError> {
+        self.audit_logs_between(limit, since_id, None, uid)
+    }
+    /// The newest rows after `since_id` and before `before_id`: the log view
+    /// reads backwards from a row it holds (feature-review-2026-12-24.md 12).
+    pub fn audit_logs_between(
+        &self,
+        limit: usize,
+        since_id: Option<i64>,
+        before_id: Option<i64>,
         uid: Option<u32>,
     ) -> Result<Vec<crate::common::audit::AuditEntry>, BoxError> {
         let conn = self.reader();
@@ -537,6 +545,10 @@ impl SystemStore {
         if let Some(sid) = since_id {
             values.push(sid.into());
             conditions.push(format!("id > ?{}", values.len()));
+        }
+        if let Some(before) = before_id {
+            values.push(before.into());
+            conditions.push(format!("id < ?{}", values.len()));
         }
         if let Some(uid) = uid {
             values.push(i64::from(uid).into());

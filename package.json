@@ -27,6 +27,8 @@
       "@thaunknown/simple-websocket>ws": "^8.23.0",
       "socks>ip-address": "^10.7.4",
       "axios>follow-redirects": "^1.16.2",
+      "mermaid>es-toolkit": "^1.53.1",
+      "node-abi>semver": "^7.8.6",
       "monaco-editor>dompurify": "^3.4.17",
       "katex": "^0.19.1",
       "@sskrc/ai-router-types": "file:vendor/ai-router-packages/sskrc-ai-router-types-0.16.0.tgz"

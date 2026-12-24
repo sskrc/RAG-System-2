@@ -15,7 +15,8 @@ app="$root/apps/fm-audio"
 here="$root/scripts/fm-audio/vgm-test/native"
 up="${FM_AUDIO_NATIVE_UP:-$HOME/.cache/fm-audio-native}"
 mkdir -p "$up"
-tarball="$(ls "$app"/.cache/upstream/ymfm-*.tar.gz | head -1)"
+tarballs=("$app"/.cache/upstream/ymfm-*.tar.gz)
+tarball="${tarballs[0]}"
 tag="ymfm-$(basename "$tarball" .tar.gz | sed 's/.*-//')"
 if [[ ! -d "$up/$tag" ]]; then
   mkdir -p "$up/$tag.tmp"
@@ -24,7 +25,8 @@ if [[ ! -d "$up/$tag" ]]; then
 fi
 ymfm="$up/$tag/src"
 # zlib's contrib/puff (the engine's inflate), as it is in the pinned tarball
-ptar="$(ls "$app"/.cache/upstream/zlib-puff-*.tar.gz | head -1)"
+tarballs=("$app"/.cache/upstream/zlib-puff-*.tar.gz)
+ptar="${tarballs[0]}"
 ptag="zlib-puff-$(basename "$ptar" .tar.gz | sed 's/.*-//')"
 if [[ ! -d "$up/$ptag" ]]; then
   mkdir -p "$up/$ptag.tmp"

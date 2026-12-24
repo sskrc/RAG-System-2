@@ -1,3 +1,4 @@
+import { firstOfEach } from '../../../utils/firstOfEach';
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
@@ -288,7 +289,7 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
 
     /** Files just uploaded into the shown folder: selected (several: all of them) and scrolled to. */
     const revealUploaded = useEventCallback((uploaded: Inode[]) => {
-        const unique = uploaded.filter((file, index, list) => list.findIndex((candidate) => candidate.id === file.id) === index);
+        const unique = firstOfEach(uploaded, (file) => file.id);
         if (unique.length === 0) return;
         pendingRevealIdRef.current = null;
         pendingUploadIdsRef.current = unique.map((file) => file.id);

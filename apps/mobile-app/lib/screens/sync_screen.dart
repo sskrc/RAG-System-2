@@ -67,6 +67,11 @@ class SyncScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     Text('${sync.processed} / ${sync.total} 件処理'),
+                    if (sync.notice != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(sync.notice!),
+                      ),
                     Text('アップロード: ${sync.uploaded}  '
                         'スキップ: ${sync.skipped}  '
                         '失敗: ${sync.failed}'),
@@ -145,7 +150,7 @@ class SyncScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '同期済みの写真は、端末内の履歴と、サーバー上の同じ名前・同じ大きさのファイルに照らして、送り直しません。'
+            '同期済みの写真は、端末内の履歴と、サーバー上のファイルの中身に照らして、送り直しません。'
             'アップロード済みの写真は「写真を選んでアップロード」画面でチェックマーク付きで表示されます。',
             style: theme.textTheme.bodySmall,
           ),

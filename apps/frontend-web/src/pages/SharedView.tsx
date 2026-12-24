@@ -169,7 +169,7 @@ const shareTokenFromLocation = () => {
 
 const SharedView: React.FC = () => {
     const { t } = useTranslation();
-    const { handleUpload } = useFileUploadGlobal();
+    const { handleUpload, handleDelete } = useFileUploadGlobal();
     const [token] = useState(shareTokenFromLocation);
     const [info, setInfo] = useState<SharedItemInfo | null>(null);
     const [loading, setLoading] = useState(true);
@@ -452,25 +452,15 @@ const SharedView: React.FC = () => {
         setWriteBusy(true);
         // Each item on its own, as uploads are (PA-258): one refused delete
         // used to throw out of the loop, leave the rest, say nothing and not
-        // even re-read the folder (PA-327).
-        const failures: string[] = [];
+        // even re-read the folder (PA-327). The corner's widget shows the
+        // progress and keeps the reasons; what is left stays selected.
         try {
-            for (const item of items) {
-                try {
-                    await apiClient.delete(apiUrl(routes.shareFiles, { token }), {
-                        params: { uuid: String(item.file_uuid || '') },
-                    });
-                } catch (e) {
-                    failures.push(`${item.name}: ${errorMessage(e, t('shared.actions.deleteFailedItem'))}`);
-                }
-            }
+            const left = await handleDelete(items, (item) => apiUrl(routes.shareFiles, { token }, { query: { uuid: String(item.file_uuid || '') } }));
             selection.clear();
+            setSelectedFiles(left);
             refreshCurrentDirectory();
         } finally {
             setWriteBusy(false);
-        }
-        if (failures.length > 0) {
-            alert(`${t('shared.actions.deleteFailed', { count: failures.length })}\n${failures.join('\n')}`);
         }
     };
 
@@ -1017,16 +1007,17 @@ const SharedView: React.FC = () => {
 
 /** A share's uploads: the corner's widget and the question about a taken name. */
 const SharedUploads: React.FC = () => {
-    const { conflictInfo, setConflictInfo } = useFileUploadGlobal();
+    const { conflictInfo } = useFileUploadGlobal();
     return (
         <>
             <UploadJobMonitor />
             {conflictInfo && (
                 <ConflictModal
+                    key={conflictInfo.id}
                     isOpen
-                    onClose={() => setConflictInfo(null)}
-                    onResolve={(action) => conflictInfo.onResolve(action)}
+                    onResolve={conflictInfo.onResolve}
                     itemName={conflictInfo.name}
+                    remaining={conflictInfo.remaining}
                 />
             )}
         </>

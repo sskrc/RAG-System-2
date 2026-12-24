@@ -1,3 +1,4 @@
+import type { User as Account } from '../UserContext';
 import React from 'react';
 import { motion } from 'framer-motion';
 import { Trash2, X, Download, Clock, Hash, MoreVertical, Music, Film, AudioLines, Gamepad2, User, Camera, Calendar, RotateCcw, Edit2, Move, Box, Share2, Globe, Copy, ExternalLink, Lock as LockIcon, Link2, Sparkles, Eraser } from 'lucide-react';
@@ -23,6 +24,14 @@ import styles from './FileDetailsSidebar.module.css';
 import { describeRichMetadata, type RichMetadata } from './richMetadata';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 
+/** A row of `GET /pages` (PageListItem, api/pages.rs). */
+interface PublishedPage {
+    slug: string;
+    inode_id: number;
+    has_password: boolean;
+    expires_at: number | null;
+}
+
 interface FileDetailsSidebarProps {
     selectedFiles: Inode[];
     setSelectedFiles: (files: Inode[]) => void;
@@ -36,7 +45,7 @@ interface FileDetailsSidebarProps {
     onOpenEmulator: (file: Inode) => void;
     metadataLoading: boolean;
     richMetadata: RichMetadata | null;
-    user: any;
+    user: Account | null;
     onEditAcl: () => void;
     summaryStatus: 'none' | 'queued' | 'indexing' | 'completed' | 'stale' | 'error';
     aiIndexReport: AiIndexReport | null;
@@ -108,26 +117,24 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     };
     const canBatchConvert = mediaConversionEnabled && selectedFiles.length > 1 && selectedFiles.every(file => isConvertible(file.name));
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: publishedPagesRaw, refresh: refreshPublished } = useApiResource<any[]>(
+    const { data: publishedPagesRaw, refresh: refreshPublished } = useApiResource<PublishedPage[]>(
         singleFile && allowPublishing ? apiUrl(routes.pages, { query: { inode_id: singleFile.id } }) : null
     );
     const publishedPages = React.useMemo(
-        () => (publishedPagesRaw || []).filter((p: any) => singleFileId !== null ? p.inode_id === singleFileId : true),
+        () => (publishedPagesRaw || []).filter((p) => singleFileId !== null ? p.inode_id === singleFileId : true),
         [publishedPagesRaw, singleFileId]
     );
 
     const [publishModalOpen, setPublishModalOpen] = React.useState(false);
     const [publishDeleteOpen, setPublishDeleteOpen] = React.useState(false);
     const [publishSlugToDelete, setPublishSlugToDelete] = React.useState<string | null>(null);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: linkStatus } = useApiResource<any>(
+    const { data: linkStatus } = useApiResource<{ inherited_shared: boolean; inherited_published: boolean }>(
         singleFile ? apiUrl(routes.fileLinkStatus, { ino: singleFile.id }) : null
     );
 
     React.useEffect(() => {
-        const handleUpdate = (e: any) => {
-            if (singleFileId !== null && e.detail?.fileId === singleFileId) {
+        const handleUpdate = (e: Event) => {
+            if (singleFileId !== null && (e as CustomEvent<{ fileId?: number } | null>).detail?.fileId === singleFileId) {
                 refreshPublished();
             }
         };
@@ -480,7 +487,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                 {t('sidebar.webPublished')}
                                             </h5>
                                             <div className={`glass ${styles.publishedList}`}>
-                                                {publishedPages.map((p: any, idx: number) => {
+                                                {publishedPages.map((p, idx) => {
                                                     const slugShort = (p.slug || '').toString().substring(0, 10).toUpperCase();
                                                     return (
                                                         <div

@@ -1,0 +1,9 @@
+.fresh {
+  font-size: var(--text-1);
+  color: var(--text-secondary);
+}
+
+.stale {
+  font-size: var(--text-1);
+  color: var(--warning);
+}

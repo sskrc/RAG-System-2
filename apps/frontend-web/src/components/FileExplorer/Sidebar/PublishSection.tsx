@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
 import { apiClient, errorMessage, isValidPageSlug, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../../lib/api';
 import { copyTextToClipboard } from '../../../utils/clipboard';
@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Inode } from '../../../types';
 import PublishDeleteConfirmModal from '../Modals/PublishDeleteConfirmModal';
+import ListingFailed from './ListingFailed';
 import styles from './PublishSection.module.css';
 
 interface PublishSectionProps {
@@ -36,6 +37,11 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
     const { t } = useTranslation();
     const [entries, setEntries] = useState<Published[]>([]);
     const [loading, setLoading] = useState(true);
+    // Not read is not "none": the pages that exist are still public.
+    const [loadFailed, setLoadFailed] = useState(false);
+    // Only the newest request may set the list: a slow one from before a page
+    // was made would take the page off the screen.
+    const requestRef = useRef(0);
     const [creating, setCreating] = useState(false);
     const [showCreateForm, setShowCreateForm] = useState(initialShowCreateForm);
     const [slug, setSlug] = useState(slugFromName(file?.name));
@@ -60,16 +66,20 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
 
     const fetchEntries = useEventCallback(async () => {
         if (!file?.id) return;
+        const request = ++requestRef.current;
         setLoading(true);
         try {
             const res = await apiClient.get(apiUrl(routes.pages, { query: { inode_id: file.id } }));
-            const list = Array.isArray(res.data) ? res.data : [];
-            setEntries(list);
+            if (request !== requestRef.current) return;
+            if (!Array.isArray(res.data)) throw new Error('The list of published pages is not a list');
+            setEntries(res.data);
+            setLoadFailed(false);
         } catch (e) {
+            if (request !== requestRef.current) return;
             console.error('Failed to fetch published pages:', e);
-            setEntries([]);
+            setLoadFailed(true);
         } finally {
-            setLoading(false);
+            if (request === requestRef.current) setLoading(false);
         }
     });
 
@@ -140,8 +150,8 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
         setTimeout(() => setCopying(null), 1500);
     };
 
-    if (!isModal && loading && entries.length === 0) return null;
-    if (!isModal && entries.length === 0 && !showCreateForm) return null;
+    if (!isModal && loading && entries.length === 0 && !loadFailed) return null;
+    if (!isModal && entries.length === 0 && !loadFailed && !showCreateForm) return null;
 
     if (isModal) {
         return (
@@ -306,6 +316,8 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                     </motion.div>
                 ) : null}
             </AnimatePresence>
+
+            {!isModal && loadFailed && <ListingFailed loading={loading} onRetry={() => { void fetchEntries(); }} />}
 
             {!isModal && entries.length > 0 && (
                 <div className={`glass ${styles.publishedList}`}>

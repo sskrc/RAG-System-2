@@ -153,10 +153,10 @@ const FileListRow = React.memo<FileListRowProps>(({
                     isDropTarget && 'drop-target',
                 ].filter(Boolean).join(' ')}
                 draggable={!isMobile}
-                onDragStart={(e: any) => onDragStart(e, file)}
-                onDragOver={(e: any) => onDragOver(e, file)}
+                onDragStart={(e: unknown) => onDragStart(e as React.DragEvent, file)} // motion types this as its own pan gesture; with `draggable` it is the browser's
+                onDragOver={(e) => onDragOver(e, file)}
                 onDragLeave={onDragLeave}
-                onDrop={(e: any) => onDrop(e, file)}
+                onDrop={(e) => onDrop(e, file)}
             >
             {selectionActive && (
                 <div
@@ -291,7 +291,7 @@ const FileListInner: React.FC<FileListProps> = ({
     const ownPrefix = useId();
     const idPrefix = optionIdPrefix ?? ownPrefix;
     const scrollRef = React.useRef<HTMLDivElement | null>(null);
-    const lastTapRef = React.useRef<{ id: any, time: number } | null>(null);
+    const lastTapRef = React.useRef<{ id: number, time: number } | null>(null);
     // `selectedFiles.some(...)` per row is O(files x selection); a set makes
     // the whole pass linear.
     const selectedIds = React.useMemo(

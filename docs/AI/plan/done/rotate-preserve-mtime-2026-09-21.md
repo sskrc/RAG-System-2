@@ -35,7 +35,7 @@ FileModifyDate を保たない)。
 
 ## 段 2 — inode を触る範囲を絞る
 
-[files.rs `rotate_image_file`](../../../../apps/backend-rs/src/api/files.rs) の背景タスク:
+[files.rs `rotate_image_file`](../../../../apps/backend-rs/src/api/files/) の背景タスク:
 
 - `touched.size` … 実ファイルから取り直す (初回の回転でタグの分だけ増える)。残す
 - `touched.mtime = now()` … **消す**

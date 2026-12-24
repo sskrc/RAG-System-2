@@ -77,6 +77,7 @@ const SelectMenu = <T extends string = string>(props: SelectMenuProps<T>) => {
         placeholder,
     } = props;
     const chosen: readonly T[] = props.multiple ? props.value : [props.value];
+    const chosenSet = new Set(chosen);
     const [open, setOpen] = useState(false);
     const [above, setAbove] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -98,7 +99,7 @@ const SelectMenu = <T extends string = string>(props: SelectMenuProps<T>) => {
         };
     }, [open]);
 
-    const selected = options.filter((option) => chosen.includes(option.value));
+    const selected = options.filter((option) => chosenSet.has(option.value));
     const optionElements = () =>
         Array.from(rootRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? []);
 
@@ -127,8 +128,8 @@ const SelectMenu = <T extends string = string>(props: SelectMenuProps<T>) => {
     const pick = (option: SelectMenuOption<T>) => {
         if (option.disabled) return;
         if (props.multiple) {
-            const on = !chosen.includes(option.value);
-            props.onChange(options.map((other) => other.value).filter((other) => (other === option.value ? on : chosen.includes(other))), option.value);
+            const on = !chosenSet.has(option.value);
+            props.onChange(options.map((other) => other.value).filter((other) => (other === option.value ? on : chosenSet.has(other))), option.value);
             return;
         }
         props.onChange(option.value);
@@ -208,7 +209,7 @@ const SelectMenu = <T extends string = string>(props: SelectMenuProps<T>) => {
                 >
                     {options.map((option) => {
                         const OptionIcon = option.icon;
-                        const isSelected = chosen.includes(option.value);
+                        const isSelected = chosenSet.has(option.value);
                         return (
                             <button
                                 key={option.value}

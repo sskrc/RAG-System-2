@@ -112,18 +112,25 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
     const [busy, setBusy] = useState(false);
     // The chat's model menu: what a run may ask.
     const [models, setModels] = useState<ChatModelRow[]>([]);
+    // Not read: the field offers the chat's default and what the schedule has,
+    // and says so, instead of calling a saved model one that is gone.
+    const [modelsRead, setModelsRead] = useState<'reading' | 'read' | 'failed'>('reading');
+    const [modelsAsked, setModelsAsked] = useState(0);
     useEffect(() => {
         let cancelled = false;
         transport.fetchStatus()
             .then((status) => {
-                if (!cancelled) setModels(status.models.chat.available);
+                if (cancelled) return;
+                setModels(status.models.chat.available);
+                setModelsRead('read');
             })
-            // No menu: the field offers the chat's default and what the schedule has.
-            .catch(() => undefined);
+            .catch(() => {
+                if (!cancelled) setModelsRead('failed');
+            });
         return () => {
             cancelled = true;
         };
-    }, [transport]);
+    }, [transport, modelsAsked]);
     const modelName = (id: string | null) => (id ? models.find((model) => model.id === id)?.label ?? id : t('chat.schedules.model.default'));
 
     // A schedule changed elsewhere, or one that ran, shows as it is now (code-leftovers-2026-12-20.md L11).
@@ -256,9 +263,24 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
                     { value: '', label: t('chat.schedules.model.default') },
                     ...models.map((model) => ({ value: model.id, label: model.label })),
                     // A model the menu no longer has stays shown, so it can be seen and changed.
-                    ...(draft.modelId && !models.some((model) => model.id === draft.modelId) ? [{ value: draft.modelId, label: t('chat.schedules.model.gone', { id: draft.modelId }) }] : []),
+                    ...(draft.modelId && !models.some((model) => model.id === draft.modelId) ? [{ value: draft.modelId, label: modelsRead === 'read' ? t('chat.schedules.model.gone', { id: draft.modelId }) : draft.modelId }] : []),
                 ]}
             />
+            {modelsRead === 'failed' && (
+                <p className={styles.problem} role="status">
+                    {t('chat.schedules.model.unread')}{' '}
+                    <button
+                        type="button"
+                        className={controls.plainButton}
+                        onClick={() => {
+                            setModelsRead('reading');
+                            setModelsAsked((asked) => asked + 1);
+                        }}
+                    >
+                        {t('chat.schedules.model.retry')}
+                    </button>
+                </p>
+            )}
             <span className={controls.fieldLabel}>{t('chat.schedules.access.title')}</span>
             <p className={styles.accessNote}>{say('schedulesAccessExplain', 'chat.schedules.access.explain')}</p>
             {data && !data.unattended && <p className={styles.problem} role="note">{t('chat.schedules.access.adminOff')}</p>}

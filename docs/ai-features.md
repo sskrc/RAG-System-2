@@ -1,6 +1,6 @@
 # AI 機能
 
-RAG-System は **AI のモデルを動かしません**。GPU の判別も、モデルや推論エンジンの取得も、Ollama・Whisper・埋め込みサーバー・Python の AI ワーカーも、RAG-System のセットアップは入れません。モデルと GPU の順番待ちが要る仕事 (埋め込み・キャプション・OCR・顔・画像のベクトル・文字起こし・読み上げ・音の分離・高解像度化・画像と音楽の生成・チャットのモデル) は、**AI-Router** という別のサーバーに頼みます。AI-Router は別のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)、非公開) で作り、別のコンテナ (別の機械でもよい) に入れます。このリポジトリは、その Release (`v0.6.0`) の型を [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) に固定して使います ([architecture.md](architecture.md))。
+RAG-System は **AI のモデルを動かしません**。GPU の判別も、モデルや推論エンジンの取得も、Ollama・Whisper・埋め込みサーバー・Python の AI ワーカーも、RAG-System のセットアップは入れません。モデルと GPU の順番待ちが要る仕事 (埋め込み・キャプション・OCR・顔・画像のベクトル・文字起こし・読み上げ・音の分離・高解像度化・画像と音楽の生成・チャットのモデル) は、**AI-Router** という別のサーバーに頼みます。AI-Router は別のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)、非公開) で作り、別のコンテナ (別の機械でもよい) に入れます。このリポジトリは、その Release の型を [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) に固定して使います ([architecture.md](architecture.md))。
 
 チャットのターンのループ (ツールの実行・MCP・外部 API の接続 `ai_chat_connections`) は、AI ではなく RAG-System のバックエンドの中にあります。別のチャットサーバー (ai-chat) は廃止しました ([AI_Chat.md](AI_Chat.md))。
 

@@ -15,6 +15,10 @@
         },
         "convertingCount": "Converting {{count}} file",
         "convertingCount_plural": "Converting {{count}} files",
+        "state": {
+            "started": "Started",
+            "excluded": "Not included (not saved yet)"
+        },
         "errors": {
             "mixedTypes": "Selected files have mixed media types. Please select only Audio, Video, or Image files.",
             "unsupported": "Unsupported file type selected.",
@@ -162,6 +166,7 @@
             "descending": "descending",
             "columnState": "Sorted by {{column}} ({{order}})"
         },
+        "searchLabel": "Search this folder by name",
         "searchPlaceholder": "Search in folder...",
         "file": "File",
         "folder": "Folder",
@@ -187,6 +192,8 @@
         "breadcrumbs": "Current folder path"
     },
     "sidebar": {
+        "listingFailed": "The list could not be read. There may still be links.",
+        "listingRetry": "Reload",
         "infoTitle": "Info & Permissions",
         "summaryTitle": "Selection Summary",
         "deleteSelected": "Delete Selected",
@@ -6987,7 +6994,7 @@
             "setCover": "Set cover",
             "remove": "Remove from album",
             "loadMore": "Load more",
-            "confirmDelete": "Delete this album? Photos will not be deleted.",
+            "confirmDelete": "Delete the album \"{{title}}\" ({{count}} photos)? Only the album goes; the photos themselves are not deleted.",
             "share": "Share",
             "shareTitle": "Share album",
             "shareHint": "Only photos in this album are shared.",
@@ -7175,6 +7182,7 @@
             "splitFaces": "Failed to split faces",
             "updateSimilarGroup": "Failed to update similar group",
             "deleteDuplicates": "Failed to delete duplicate photos",
+            "deleteDuplicatesSome": "{{failed}} of {{total}} photos could not be deleted: {{reason}}",
             "regeneratePreview": "Failed to regenerate preview"
         },
         "preview": {
@@ -7203,9 +7211,11 @@
         "conflict": {
             "title": "File Conflict",
             "message": "\"{{name}}\" already exists. Would you like to overwrite it?",
+            "remaining": "{{count}} more files are waiting.",
+            "cancelRest": "Stop the rest",
             "overwrite": "Replace",
             "cancel": "Cancel",
-            "skip": "Skip"
+            "skip": "Skip this file"
         },
         "clear": "Clear",
         "enabled": "Enabled",
@@ -7430,7 +7440,11 @@
             },
             "workerEndpoint": "Worker",
             "emptyQueue": "No tasks",
-            "waitingChildren": "Awaiting models"
+            "waitingChildren": "Awaiting models",
+            "failedAll": "Show all {{count}} failures",
+            "failedFewer": "Close",
+            "failedNewest": "Only the newest {{count}} are shown.",
+            "failedUnread": "The failures could not be read."
         },
         "overview": {
             "title": "System Overview",
@@ -7493,9 +7507,15 @@
                 "code": "Code",
                 "folder": "Folder"
             }
+        },
+        "freshness": {
+            "at": "Read at {{time}}",
+            "failedSince": "Not updating. These are the figures of {{time}}.",
+            "failed": "Not read yet."
         }
     },
     "settings": {
+        "speed_estimated": "estimated by the browser",
         "title": "Settings",
         "description": "Manage personal preferences and system configuration.",
         "backToExplorer": "Back to Explorer",
@@ -7974,6 +7994,8 @@
         "completeTitle": "Setup Complete!",
         "completeMessage": "Configuration saved. Restarting system...",
         "redirectMessage": "Redirecting in a few seconds...",
+        "errorNoAnswer": "no answer",
+        "errorRetrying": "Connecting again…",
         "errorApiDown": "Cannot Connect to Core API",
         "errorApiDownDesc": "The backend server is not running or there is a network issue. Please check the server status.",
         "errorUserTitle": "System Temporarily Unavailable",
@@ -7996,6 +8018,7 @@
             "favicon": "Favicon",
             "faviconButton": "Set favicon",
             "faviconHint": "Square PNG, JPEG, WebP, or ICO files work best.",
+            "faviconImmediate": "Applied as soon as it is chosen, apart from the Save button.",
             "faviconUploading": "Uploading favicon...",
             "faviconSaved": "Favicon updated.",
             "faviconError": "Failed to update favicon.",
@@ -8103,6 +8126,9 @@
         "imageUpscaleStartFailed": "Failed to start upscaling. Check console for details.",
         "failedCount": "{{count}} task(s) failed",
         "jobGone": "The server no longer has this job (it may have restarted)",
+        "saving": "Confirming the save",
+        "copyReason": "Copy the reason",
+        "moreRows": "{{count}} more (failed and running ones are shown first)",
         "waitQueued": "Waiting for its turn",
         "waitQueuedAhead": "Waiting for its turn ({{ahead}} ahead)",
         "waitLoading": "Loading the model",
@@ -8119,7 +8145,13 @@
             "action": "Action",
             "path": "Path",
             "status": "Status"
-        }
+        },
+        "readFailed": "The log could not be read. Refresh reads it again.",
+        "reconnecting": "New entries are not arriving. Reconnecting.",
+        "gap": "Some entries here are not shown. Load them",
+        "older": "Load older entries",
+        "noOlder": "There are no older entries",
+        "empty": "No entries yet"
     },
     "publish": {
         "created": "Published page created",

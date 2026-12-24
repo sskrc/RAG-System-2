@@ -44,18 +44,20 @@ mkdir -p "$inc" "$incp"
 for id in emu2149 emu2212 emu2413 emu8950 emu76489 kmz80; do ln -sfn "$up/$id" "$inc/$id"; ln -sfn "$up/$id" "$incp/$id"; done
 ln -sfn "$up/kmz80-patched" "$incp/kmz80"
 ln -sfn "$up/emu76489-patched" "$incp/emu76489"
-chips_of() { # the directories of kmz80 and of emu76489
-  echo "$up/emu2149/emu2149.c" "$up/emu2212/emu2212.c" "$up/emu2413/emu2413.c" "$up/emu8950/emu8950.c" "$up/emu8950/emuadpcm.c" "$2/emu76489.c"
+chips_of() { # the directories of kmz80 and of emu76489; one source per line
+  printf '%s\n' "$up/emu2149/emu2149.c" "$up/emu2212/emu2212.c" "$up/emu2413/emu2413.c" "$up/emu8950/emu8950.c" "$up/emu8950/emuadpcm.c" "$2/emu76489.c"
   for f in kmz80 kmz80c kmdmg kmevent kmr800 kmz80t; do echo "$1/$f.c"; done
 }
 # libkss's own sources: what its CMakeLists globs (kss2vgm.c is not part of the player)
-libkss_sources() { ls "$1"/src/kssplay.c "$1"/src/kss/*.c "$1"/src/vm/*.c "$1"/src/filters/*.c "$1"/src/rconv/*.c; }
+libkss_sources() { printf '%s\n' "$1"/src/kssplay.c "$1"/src/kss/*.c "$1"/src/vm/*.c "$1"/src/filters/*.c "$1"/src/rconv/*.c; }
 # The gcc of today refuses the pointer types libkss passes to kmevent (the calls are by the same signature in effect): the same flag the WASM build has.
 cflags=(-std=gnu11 -DFM98_TEST_HOOKS -Wall -Wno-unused -Wno-incompatible-pointer-types -Wno-int-conversion -fno-fast-math "$@")
 engine_drivers=(-DEXCLUDE_DRIVER_KINROU -DEXCLUDE_DRIVER_OPX4KSS -DEXCLUDE_DRIVER_MBR143 -DEXCLUDE_DRIVER_MPK106 "-I$app/kss")
 # the engine: the wrapper, the harness and the patched libkss
 patched="$up/libkss-patched"
-gcc "${cflags[@]}" "${engine_drivers[@]}" "-I$incp" "-I$patched/src" -o "$out/harness" "$app/kss/wrapper.c" "$here/harness.c" $(libkss_sources "$patched") $(chips_of "$up/kmz80-patched" "$up/emu76489-patched") -lm
+mapfile -t sources < <(libkss_sources "$patched"; chips_of "$up/kmz80-patched" "$up/emu76489-patched")
+gcc "${cflags[@]}" "${engine_drivers[@]}" "-I$incp" "-I$patched/src" -o "$out/harness" "$app/kss/wrapper.c" "$here/harness.c" "${sources[@]}" -lm
 # the reference: libkss as it is
 plain="$up/libkss"
-gcc "${cflags[@]}" -DEXCLUDE_DRIVER_ALL "-I$inc" "-I$plain/src" -o "$out/ref" "$here/ref.c" $(libkss_sources "$plain") $(chips_of "$up/kmz80" "$up/emu76489") -lm
+mapfile -t sources < <(libkss_sources "$plain"; chips_of "$up/kmz80" "$up/emu76489")
+gcc "${cflags[@]}" -DEXCLUDE_DRIVER_ALL "-I$inc" "-I$plain/src" -o "$out/ref" "$here/ref.c" "${sources[@]}" -lm

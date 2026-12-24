@@ -253,11 +253,13 @@ export const routes = {
     configFavicon: fs('config/favicon', 'POST'),
     adminMounts: fs('admin/mounts', 'GET'),
     adminMount: fs('admin/mounts/:id', 'DELETE'),
-    /** `?limit=&since_id=` */
+    /** `?limit=&since_id=&before_id=` */
     logs: fs('logs', 'GET'),
     /** `?since_id=` */
     logEvents: fs('logs/events', 'GET'),
     tasksStatus: fs('tasks/status', 'GET'),
+    /** `?queue=` */
+    tasksFailed: fs('tasks/failed', 'GET'),
     tasksEvents: fs('tasks/events', 'GET'),
     smbStatus: fs('smb/status', 'GET'),
     smbEnable: fs('smb/enable', 'POST'),

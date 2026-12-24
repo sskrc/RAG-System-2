@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Inode } from '../../../types';
 import ShareDeleteConfirmModal from '../Modals/ShareDeleteConfirmModal';
+import ListingFailed from './ListingFailed';
 import styles from './ShareSection.module.css';
 import type { ShareListing } from '../../../types/api.generated';
 
@@ -21,6 +22,8 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
     const { t } = useTranslation();
     const [shares, setShares] = useState<ShareListing[]>([]);
     const [loading, setLoading] = useState(true);
+    // Not read is not "none": the links that exist may still open the file.
+    const [loadFailed, setLoadFailed] = useState(false);
     const [creating, setCreating] = useState(false);
     const [showCreateForm, setShowCreateForm] = useState(initialShowCreateForm);
 
@@ -56,15 +59,13 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
         try {
             const res = await apiClient.get(apiUrl(routes.fileShares, { ino: file.id }));
             if (request !== sharesRequestRef.current) return;
-            if (Array.isArray(res.data)) {
-                setShares(res.data);
-            } else {
-                setShares([]);
-            }
+            if (!Array.isArray(res.data)) throw new Error('The list of shares is not a list');
+            setShares(res.data);
+            setLoadFailed(false);
         } catch (e) {
             if (request !== sharesRequestRef.current) return;
             console.error('Failed to fetch shares:', e);
-            setShares([]);
+            setLoadFailed(true);
         } finally {
             if (request === sharesRequestRef.current) setLoading(false);
         }
@@ -75,8 +76,8 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
             fetchShares();
         }
 
-        const handleUpdate = (e: any) => {
-            if (e.detail?.fileId === file?.id) {
+        const handleUpdate = (e: Event) => {
+            if ((e as CustomEvent<{ fileId?: number } | null>).detail?.fileId === file?.id) {
                 fetchShares();
             }
         };
@@ -153,8 +154,8 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
     if (isModal) {
         if (!lastCreatedToken && !showCreateForm) setShowCreateForm(true);
     } else {
-        if (loading && shares.length === 0) return null;
-        if (shares.length === 0 && !showCreateForm && !lastCreatedToken) return null;
+        if (loading && shares.length === 0 && !loadFailed) return null;
+        if (shares.length === 0 && !loadFailed && !showCreateForm && !lastCreatedToken) return null;
     }
 
     if (isModal) {
@@ -467,6 +468,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                         </motion.div>
                     ) : (
                         <motion.div key="list">
+                            {!isModal && loadFailed && <ListingFailed loading={loading} onRetry={() => { void fetchShares(); }} />}
                             {isModal ? (
                                 <div className={styles.modalListSpacer} />
                             ) : Array.isArray(shares) && shares.length > 0 ? (
@@ -549,7 +551,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         );
                                     })}
                                 </div>
-                            ) : (
+                            ) : loadFailed ? null : (
                                 <div className={styles.emptyState}>
                                     <p className={styles.emptyNote}>
                                         {String(t('sidebar.shareEmptyState') || 'No active sharing links.')}

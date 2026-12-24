@@ -33,8 +33,15 @@ const getMetadataMediaType = (metadata?: RichMetadata | null): string | null => 
     return null;
 };
 
-const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, files, richMetadata }) => {
+const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose: close, files, richMetadata }) => {
     const { t } = useTranslation();
+    // The files whose job the server took, so that starting again after a
+    // refusal asks only for the others.
+    const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
+    const onClose = () => {
+        setStarted(new Set());
+        close();
+    };
     const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const titleId = useId();
     const { start } = useUserJobs();
@@ -115,11 +122,12 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
         setStartError(null);
         setStarting(true);
         try {
-            for (const file of files) {
-                if (!file.file_uuid) continue;
-                const request = requestFor(file.file_uuid, save);
+            for (const { file_uuid: uuid } of files) {
+                if (!uuid || started.has(uuid)) continue;
+                const request = requestFor(uuid, save);
                 if (!request) return;
                 await start(request);
+                setStarted((prev) => new Set(prev).add(uuid));
             }
             onClose();
         } catch (err: unknown) {
@@ -176,6 +184,8 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                         {files.map(f => (
                                             <div key={f.id} className={styles.fileItem}>
                                                 <FileVideo size={14} /> {f.name}
+                                                {!f.file_uuid && <span className={styles.fileState}>{t('conversion.state.excluded')}</span>}
+                                                {f.file_uuid && started.has(f.file_uuid) && <span className={styles.fileState}>{t('conversion.state.started')}</span>}
                                             </div>
                                         ))}
                                     </div>

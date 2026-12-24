@@ -1,7 +1,7 @@
 # 音だけの WebM の残り (2026-12-15)
 
 [webm-audio-only-2026-12-15.md](../done/webm-audio-only-2026-12-15.md) (W1〜W7、済み) の残り。調査は
-[webm-audio-only-shown-as-video-2026-12-15.md](../../research/open/webm-audio-only-shown-as-video-2026-12-15.md)、
+[webm-audio-only-shown-as-video-2026-12-15.md](../../research/done/webm-audio-only-shown-as-video-2026-12-15.md)、
 済んだ分の記録は [webm-audio-only-2026-12-15.md](../../prs/webm-audio-only-2026-12-15.md)。
 
 依頼の「その他すべて」のうち、W1〜W7 の後も名前で動画と決めている所。

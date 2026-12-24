@@ -32,7 +32,8 @@ class AppState extends ChangeNotifier {
   bool includeVideos = false;
 
   /// 同期対象にする端末側アルバム (photo_manager の AssetPathEntity.id)。
-  /// 空なら端末のすべての写真が対象。
+  /// 端末のすべての写真を対象にするかは [albumScope] が決める (空のリストは「すべて」ではない)。
+  AlbumScope albumScope = AlbumScope.unset;
   List<String> deviceAlbumIds = [];
   String deviceAlbumsLabel = '';
 
@@ -85,6 +86,8 @@ class AppState extends ChangeNotifier {
     wifiOnly = AppSettings.wifiOnly.read(_prefs);
     includeVideos = AppSettings.includeVideos.read(_prefs);
     deviceAlbumIds = List.of(AppSettings.deviceAlbumIds.read(_prefs));
+    albumScope =
+        AlbumScope.of(AppSettings.albumScope.read(_prefs), deviceAlbumIds);
     deviceAlbumsLabel = AppSettings.deviceAlbumsLabel.read(_prefs);
     allowedSsids = List.of(AppSettings.allowedSsids.read(_prefs));
     autoSync = AppSettings.autoSync.read(_prefs);
@@ -250,12 +253,32 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 端末側の同期対象アルバムを設定する (id -> 表示名)。空マップで「すべて」。
-  Future<void> setDeviceAlbums(Map<String, String> idToName) async {
+  /// 端末のすべての写真を同期の対象にする。
+  Future<void> setAllPhotos() => _setAlbums(AlbumScope.all, const {});
+
+  /// 端末側の同期対象アルバムを設定する (id -> 表示名)。
+  Future<void> setDeviceAlbums(Map<String, String> idToName) {
+    if (idToName.isEmpty) {
+      throw ArgumentError.value(idToName, 'idToName', 'フォルダが選ばれていません');
+    }
+    return _setAlbums(AlbumScope.selected, idToName);
+  }
+
+  Future<void> _setAlbums(
+      AlbumScope scope, Map<String, String> idToName) async {
+    albumScope = scope;
     deviceAlbumIds = idToName.keys.toList();
     deviceAlbumsLabel = idToName.values.join(', ');
+    // 途中で落ちても範囲が広がらない順に書く: 狭めるときは範囲を先に、
+    // 「すべて」にするときは範囲を最後に。
+    if (scope == AlbumScope.selected) {
+      await AppSettings.albumScope.write(_prefs, scope.name);
+    }
     await AppSettings.deviceAlbumIds.write(_prefs, deviceAlbumIds);
     await AppSettings.deviceAlbumsLabel.write(_prefs, deviceAlbumsLabel);
+    if (scope == AlbumScope.all) {
+      await AppSettings.albumScope.write(_prefs, scope.name);
+    }
     notifyListeners();
   }
 

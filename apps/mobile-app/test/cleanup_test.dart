@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:rag_photo_sync/models/inode.dart';
@@ -93,6 +94,7 @@ void main() {
           ctime: 1000,
           localSize: 100,
           created: 1,
+          modified: 5,
           path: '2026/10/IMG_1.HEIC',
         ),
       );
@@ -118,11 +120,21 @@ void main() {
           'file_uuid': 'same-uuid',
         };
 
+    ResponseBody lastByte() => ResponseBody.fromBytes([7], 206, headers: {
+          'content-range': ['bytes 99-99/100'],
+        });
+
     Future<({List<AssetEntity> kept, int changed})> check(
-        Map<String, dynamic> served) {
+        Map<String, dynamic> served,
+        {ResponseBody Function()? content}) {
+      content ??= lastByte;
       final api = ApiClient(
         baseUrl: 'http://server',
         httpClientAdapter: FakeHttp((options) {
+          if (options.path == '/api/fs/files/same-uuid') {
+            expect(options.headers['range'], 'bytes=99-99');
+            return content!();
+          }
           expect(options.path, '/api/fs/metadata/42');
           return FakeHttp.json(served);
         }),
@@ -157,6 +169,25 @@ void main() {
       expect((await check(metadata(kind: 'Directory'))).kept, isEmpty);
     });
 
+    test('a row whose content the server cannot hand out to its end is not '
+        'enough', () async {
+      for (final content in [
+        () => FakeHttp.json({'error': 'not_found'}, status: 404),
+        () => FakeHttp.json({'error': 'range'}, status: 416),
+        // The whole file instead of a part, and a part of a shorter file.
+        () => ResponseBody.fromBytes([7], 200),
+        () => ResponseBody.fromBytes([7], 206, headers: {
+              'content-range': ['bytes 99-99/101'],
+            }),
+      ]) {
+        expect((await check(metadata(), content: content)).kept, isEmpty);
+      }
+      expect(
+          check(metadata(),
+              content: () => FakeHttp.json({'error': 'x'}, status: 500)),
+          throwsA(isA<ApiException>()));
+    });
+
     test('a reply without times is not trusted', () async {
       final bare = metadata()
         ..remove('mtime')
@@ -173,6 +204,7 @@ void main() {
         ctime: 0,
         localSize: 100,
         created: 1,
+        modified: 5,
         path: 'x',
       );
       expect(

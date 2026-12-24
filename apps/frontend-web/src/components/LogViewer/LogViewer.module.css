@@ -87,3 +87,24 @@
 .statusIndicatorError {
   color: var(--danger);
 }
+
+.problem {
+  font-size: var(--text-2);
+  color: var(--warning);
+}
+
+.moreRows {
+  display: block;
+  width: 100%;
+  padding: var(--space-4) var(--space-6);
+  font-size: var(--text-2);
+  color: var(--accent-primary);
+  text-align: center;
+}
+
+.endOfLog {
+  padding: var(--space-4) var(--space-6);
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+  text-align: center;
+}

@@ -16,6 +16,8 @@ pub struct LogQuery {
     #[serde(default = "default_limit")]
     pub limit: usize,
     pub since_id: Option<i64>,
+    /// Only rows older than this one (`GET /logs`; the stream is of new rows).
+    pub before_id: Option<i64>,
 }
 
 fn default_limit() -> usize {
@@ -49,11 +51,12 @@ async fn load_audit_logs(
     state: &Arc<ApiState>,
     limit: usize,
     since_id: Option<i64>,
+    before_id: Option<i64>,
     uid_filter: Option<u32>,
 ) -> Result<Vec<crate::common::audit::AuditEntry>, String> {
     let state = Arc::clone(state);
     tokio::task::spawn_blocking(move || {
-        state.system.get_audit_logs(clamp_limit(limit), since_id, uid_filter)
+        state.system.audit_logs_between(clamp_limit(limit), since_id, before_id, uid_filter)
             .map_err(|e| e.to_string())
     })
     .await
@@ -67,7 +70,7 @@ pub async fn get_logs(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let uid_filter = audit_uid_filter(&state, uid);
-    match load_audit_logs(&state, query.limit, query.since_id, uid_filter).await {
+    match load_audit_logs(&state, query.limit, query.since_id, query.before_id, uid_filter).await {
         Ok(logs) => Json(logs).into_response(),
         Err(error) => {
             AppError::internal(error).into_response()
@@ -121,7 +124,7 @@ pub async fn stream_logs(
             // query, so the rows a client may not see are never read and the
             // cursor moves over its own.
             let uid_filter = audit_uid_filter(&cursor.state, uid);
-            match load_audit_logs(&cursor.state, 200, cursor.since_id, uid_filter).await {
+            match load_audit_logs(&cursor.state, 200, cursor.since_id, None, uid_filter).await {
                 Ok(logs) => {
                     if let Some(max_id) = logs.iter().filter_map(|l| l.id).max() {
                         if cursor.since_id.is_none_or(|since| max_id > since) {
@@ -191,7 +194,7 @@ mod tests {
         let state = test_state();
         let admin = 20_101;
         state.admins.grants().grant(admin, u64::MAX);
-        let response = stream_logs(crate::api::util::AuthUid(admin), State(state.clone()), Query(LogQuery { limit: 50, since_id: None }))
+        let response = stream_logs(crate::api::util::AuthUid(admin), State(state.clone()), Query(LogQuery { limit: 50, since_id: None, before_id: None }))
             .await
             .into_response();
         let mut frames = response.into_body().into_data_stream();
@@ -239,7 +242,7 @@ mod tests {
         use axum::response::IntoResponse;
         let state = test_state();
         let uid = 20_201;
-        let open = || stream_logs(crate::api::util::AuthUid(uid), State(state.clone()), Query(LogQuery { limit: 50, since_id: None }));
+        let open = || stream_logs(crate::api::util::AuthUid(uid), State(state.clone()), Query(LogQuery { limit: 50, since_id: None, before_id: None }));
         let mut frames = open().await.into_response().into_body().into_data_stream();
         assert!(
             tokio::time::timeout(Duration::from_millis(2500), frames.next()).await.is_err(),
@@ -286,6 +289,7 @@ mod tests {
             Query(LogQuery {
                 limit: usize::MAX,
                 since_id: None,
+                before_id: None,
             }),
         )
         .await;
@@ -294,6 +298,19 @@ mod tests {
         let rows: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
         let paths: Vec<&str> = rows.iter().map(|row| row["full_path"].as_str().unwrap()).collect();
         assert_eq!(paths, ["f3", "f0"]);
+
+        // Backwards from a row: still the caller's own rows only.
+        let newest = rows[0]["id"].as_i64().unwrap();
+        let response = get_logs(
+            crate::api::util::AuthUid(2000),
+            State(state.clone()),
+            Query(LogQuery { limit: 50, since_id: None, before_id: Some(newest) }),
+        )
+        .await;
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let older: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+        let paths: Vec<&str> = older.iter().map(|row| row["full_path"].as_str().unwrap()).collect();
+        assert_eq!(paths, ["f0"]);
     }
 
     /// SR-34: a worker's row about a file belongs to the file's owner, and
@@ -333,7 +350,7 @@ mod tests {
                 let response = get_logs(
                     crate::api::util::AuthUid(uid),
                     State(state),
-                    Query(LogQuery { limit: 50, since_id: None }),
+                    Query(LogQuery { limit: 50, since_id: None, before_id: None }),
                 )
                 .await;
                 let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();

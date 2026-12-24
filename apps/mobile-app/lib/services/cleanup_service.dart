@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/inode.dart';
 import '../models/server_identity.dart';
 import 'api_client.dart';
+import 'app_settings.dart';
 import 'sync_engine.dart';
 import 'sync_store.dart';
 
@@ -113,7 +114,9 @@ class CleanupResult {
 /// (PA-157・PA-174)、そのうえ削除の直前にサーバーがその inode を、記録したときと
 /// 同じ大きさ・同じ更新時刻 (mtime・ctime) のファイルとして持っていること
 /// (SE-50)。サーバーのファイルに書ける別の利用者が同じ大きさの別の中身に差し替え
-/// ても、時刻が動くので端末の原本は残る。未同期・同期失敗の写真は決して削除しない。
+/// ても、時刻が動くので端末の原本は残る。サーバーが中身を最後まで返せることも
+/// 確かめる。端末の側では、送ったあとに編集された写真と、送ったファイルだけでは
+/// 元に戻せない写真 (Live Photos の動画、編集後の像) を残す ([sentWhole])。未同期・同期失敗の写真は決して削除しない。
 /// 実際の削除は PhotoManager 経由で OS の確認ダイアログを伴う (フォアグラウンド専用)。
 class CleanupService {
   /// How many records are checked against the server at once.
@@ -126,6 +129,7 @@ class CleanupService {
     required int keepDays,
     required int minFreeGb,
     required bool includeVideos,
+    required AlbumScope albumScope,
     required List<String> albumIds,
   }) async {
     if (mode == CleanupMode.none) {
@@ -142,12 +146,15 @@ class CleanupService {
     final store = await SyncStore.open();
     final targets = await SyncEngine.resolveTargetAlbums(
       includeVideos: includeVideos,
+      scope: albumScope,
       albumIds: albumIds,
     );
 
     // 同期済みの写真だけを候補にし、古い順に並べる
     final seen = <String>{};
     final candidates = <AssetEntity>[];
+    // How many the phone holds more of than what was sent.
+    var partial = 0;
     for (final album in targets) {
       for (var page = 0;; page++) {
         final assets = await album.getAssetListPaged(page: page, size: 200);
@@ -158,7 +165,14 @@ class CleanupService {
         ];
         final synced =
             await SyncEngine.syncedAssetIds(store, server.key, fresh);
-        candidates.addAll(fresh.where((a) => synced.contains(a.id)));
+        for (final asset in fresh) {
+          if (!synced.contains(asset.id)) continue;
+          if (sentWhole(asset, store.recordFor(asset.id)!)) {
+            candidates.add(asset);
+          } else {
+            partial++;
+          }
+        }
       }
     }
     candidates.sort(
@@ -182,7 +196,7 @@ class CleanupService {
         toDelete.addAll(check.kept);
         if (toDelete.isEmpty) {
           return CleanupResult(
-              0, '$keepDays 日より古い同期済み写真はありません${changedNote(changed)}');
+              0, '$keepDays 日より古い同期済み写真はありません${changedNote(changed)}${partialNote(partial)}');
         }
       } else {
         final freeMb = await DiskSpace.getFreeDiskSpace ?? -1;
@@ -216,7 +230,7 @@ class CleanupService {
         }
         if (toDelete.isEmpty) {
           return CleanupResult(
-              0, '削除できる同期済み写真がありません${changedNote(changed)}');
+              0, '削除できる同期済み写真がありません${changedNote(changed)}${partialNote(partial)}');
         }
       }
     } catch (e) {
@@ -240,7 +254,7 @@ class CleanupService {
       await ledger.save();
     }
     return CleanupResult(deletedIds.length,
-        '${deletedIds.length} 件を端末から削除しました${changedNote(changed)}');
+        '${deletedIds.length} 件を端末から削除しました${changedNote(changed)}${partialNote(partial)}');
   }
 
   /// ctime moves on the owner's own operations too (rotating, moving or
@@ -252,6 +266,24 @@ class CleanupService {
   static String changedNote(int changed) => changed == 0
       ? ''
       : '。サーバー側で変更されていた (回転・移動・名前や共有の変更を含む) $changed 件は端末に残しました';
+
+  @visibleForTesting
+  static String partialNote(int partial) => partial == 0
+      ? ''
+      : '。送ったファイルだけでは元に戻せない写真 (Live Photos・送ったあとに編集したものなど) '
+          '$partial 件は端末に残しました';
+
+  /// Whether the file that was sent is all there is of the asset, as it is
+  /// now. On iOS the upload is the original still image: the video of a Live
+  /// Photo is not in it, and for an edited photo the size of the current
+  /// resource (localSize) is not that of the original (size). An edit since
+  /// the record moves the modification time. Unknown times are not trusted.
+  @visibleForTesting
+  static bool sentWhole(AssetEntity asset, SyncRecord record) =>
+      !asset.isLivePhoto &&
+      record.localSize == record.size &&
+      record.modified > 0 &&
+      SyncEngine.modifiedSecond(asset) == record.modified;
 
   /// Whether the file the server holds under the recorded inode is the one
   /// the app saw: a file, of the recorded size, with the recorded mtime and
@@ -289,7 +321,10 @@ class CleanupService {
         final record = store.recordFor(asset.id);
         if (record == null) return null;
         try {
-          return sameFile(await api.inode(record.ino), record);
+          final inode = await api.inode(record.ino);
+          if (!sameFile(inode, record)) return false;
+          final uuid = inode.fileUuid;
+          return uuid != null && await api.contentReadable(uuid, record.size);
         } on ApiException catch (e) {
           if (e.statusCode == 404) return null;
           rethrow;

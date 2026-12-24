@@ -158,7 +158,10 @@ async fn leader_ends(pid: i32) {
     if fd >= 0 {
         // SAFETY: a descriptor just made, owned by nobody else.
         let pidfd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-        if let Ok(ready) = tokio::io::unix::AsyncFd::with_interest(pidfd, tokio::io::Interest::READABLE) {
+        // SAFETY: `pidfd` owns an open descriptor, which stays the same one
+        // until `ready`, which it is moved into, is dropped.
+        let ready = unsafe { tokio::io::unix::AsyncFd::register_with_interest(pidfd, tokio::io::Interest::READABLE) };
+        if let Ok(ready) = ready {
             if ready.readable().await.is_ok() {
                 return;
             }

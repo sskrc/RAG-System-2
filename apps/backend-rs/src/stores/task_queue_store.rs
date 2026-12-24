@@ -189,6 +189,14 @@ pub struct TaskQueueStore {
     db: Arc<Database>,
 }
 
+/// What a stored task carries for its worker; null for a row that is no task.
+fn parse_payload(payload: String) -> serde_json::Value {
+    serde_json::from_str::<serde_json::Value>(&payload)
+        .ok()
+        .and_then(|task| task.get("payload").cloned())
+        .unwrap_or(serde_json::Value::Null)
+}
+
 impl TaskQueueStore {
     /// Lock the shared write connection. Never call another store while
     /// holding it (they share the mutex).
@@ -1027,12 +1035,6 @@ impl TaskQueueStore {
             }
         }
 
-        let parse_payload = |payload: String| {
-            serde_json::from_str::<serde_json::Value>(&payload)
-                .ok()
-                .and_then(|task| task.get("payload").cloned())
-                .unwrap_or(serde_json::Value::Null)
-        };
 
         let mut running = Vec::new();
         {
@@ -1092,39 +1094,40 @@ impl TaskQueueStore {
             }
         }
 
-        let mut failed = Vec::new();
-        {
-            let mut statement = conn.prepare(
-                "SELECT id, queue, task_type, payload, attempts, last_error, updated_at
-                 FROM task_queue WHERE status = 'failed'
-                 ORDER BY updated_at DESC LIMIT 10",
-            )?;
-            let rows = statement.query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, Option<String>>(5)?,
-                    row.get::<_, i64>(6)?,
-                ))
-            })?;
-            for row in rows {
-                let (id, queue, task_type, payload, attempts, last_error, updated_at) = row?;
-                failed.push(FailedTaskView {
-                    id,
-                    queue,
-                    task_type,
-                    payload: parse_payload(payload),
-                    attempts,
-                    last_error,
-                    age_seconds: (now - updated_at).max(0),
-                });
-            }
-        }
+        let failed = Self::failed_tasks_on(&conn, None, 10)?;
 
         Ok(QueueStatus { queues, running, next_pending, failed, resources: None })
+    }
+
+    /// The parked tasks of one queue, newest first: the snapshot carries the
+    /// newest few of all queues (feature-review-2026-12-24.md 56).
+    pub fn failed_tasks(&self, queue: &str, limit: usize) -> Result<Vec<FailedTaskView>, rusqlite::Error> {
+        Self::failed_tasks_on(&self.reader(), Some(queue), limit)
+    }
+
+    fn failed_tasks_on(
+        conn: &rusqlite::Connection,
+        queue: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<FailedTaskView>, rusqlite::Error> {
+        let now = crate::common::util::unix_now_secs_i64();
+        let mut statement = conn.prepare(
+            "SELECT id, queue, task_type, payload, attempts, last_error, updated_at
+             FROM task_queue WHERE status = 'failed' AND (?1 IS NULL OR queue = ?1)
+             ORDER BY updated_at DESC, id LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![queue, limit as i64], |row| {
+            Ok(FailedTaskView {
+                id: row.get(0)?,
+                queue: row.get(1)?,
+                task_type: row.get(2)?,
+                payload: parse_payload(row.get(3)?),
+                attempts: row.get(4)?,
+                last_error: row.get(5)?,
+                age_seconds: (now - row.get::<_, i64>(6)?).max(0),
+            })
+        })?;
+        rows.collect()
     }
 
     /// Startup recovery for a restarted worker: return its still-"running"
@@ -1208,6 +1211,26 @@ mod tests {
             kind,
             payload: json!({"uuid": id}),
         }
+    }
+
+    /// The snapshot carries the newest ten parked tasks of all queues; one
+    /// queue's list carries its own, up to what is asked for.
+    #[test]
+    fn one_queues_failed_tasks_are_listed_past_the_snapshots() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        for i in 0..14 {
+            store.enqueue(&make_task(&format!("rag-{i}"), TaskKind::RagIndex)).unwrap();
+        }
+        store.enqueue(&make_task("photo", TaskKind::PhotoIndex)).unwrap();
+        store
+            .writer()
+            .execute("UPDATE task_queue SET status = 'failed', last_error = 'why'", [])
+            .unwrap();
+        assert_eq!(store.queue_status().unwrap().failed.len(), 10);
+        let listed = store.failed_tasks("tasks:rag_index", 100).unwrap();
+        assert_eq!(listed.len(), 14);
+        assert!(listed.iter().all(|task| task.queue == "tasks:rag_index" && task.last_error.as_deref() == Some("why")));
+        assert_eq!(store.failed_tasks("tasks:rag_index", 5).unwrap().len(), 5);
     }
 
     /// AR-47: a claim reports every top-level task it parks — out of

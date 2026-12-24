@@ -782,10 +782,11 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     )}
                     {uploads.conflict && dialog?.kind !== 'nameConflict' && (
                         <ConflictModal
+                            key={uploads.conflict.id}
                             isOpen
-                            onClose={() => uploads.setConflict(null)}
-                            onResolve={(action) => uploads.conflict?.onResolve(action)}
+                            onResolve={uploads.conflict.onResolve}
                             itemName={uploads.conflict.name}
+                            remaining={uploads.conflict.remaining}
                         />
                     )}
                     {dialog?.kind === 'move' && (

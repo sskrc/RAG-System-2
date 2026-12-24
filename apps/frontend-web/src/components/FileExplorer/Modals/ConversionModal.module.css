@@ -141,3 +141,9 @@
 .formatButtonIdle {
   background: var(--surface-hover);
 }
+
+.fileState {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: var(--text-1);
+}

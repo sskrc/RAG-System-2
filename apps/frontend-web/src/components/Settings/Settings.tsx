@@ -103,7 +103,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   const { preference, theme, setPreference } = useTheme();
   const { user } = useUser();
   const [showHidden, setShowHidden] = useShowHidden();
-  const { speedMbps: networkSpeed, measure: runSpeedTest, saveData, effectiveType, connectionType } = useNetworkSpeed();
+  const { speedMbps: networkSpeed, measured: speedMeasured, measure: runSpeedTest, saveData, effectiveType, connectionType } = useNetworkSpeed();
   // GET /config carries secrets and is admin-only. Everyone else gets the
   // personal sections, which never needed it (PA-197).
   const isAdmin = Boolean(user?.is_admin);
@@ -595,7 +595,9 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
             <div className={`settings-speed-row ${styles.speedRow}`}>
               <div className={styles.speedReadout}>
                 <div className={styles.speedLabel}>{t('settings.download_speed')}</div>
-                <div className={styles.speedValue}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing')}</div>
+                <div className={styles.speedValue}>{networkSpeed !== null
+                  ? `${networkSpeed} Mbps${speedMeasured ? '' : ` (${t('settings.speed_estimated')})`}`
+                  : testingSpeed ? t('common.testing') : t('common.unknown')}</div>
               </div>
               <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className={`glass settings-speed-button ${styles.retestButton} ${testingSpeed ? styles.retestButtonTesting : styles.retestButtonIdle}`}>
                 <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />

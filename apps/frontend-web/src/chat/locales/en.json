@@ -494,6 +494,8 @@
             "busy": "This conversation is already answering",
             "search": "Search conversations",
             "searchPlaceholder": "Search conversations…",
+            "searchFailed": "The search did not go through. Check the connection.",
+            "searchRetry": "Try again",
             "noMatches": "No matches",
             "share": "Share this conversation",
             "shareLabel": "Share",
@@ -646,7 +648,9 @@
                 "title": "Model for runs",
                 "default": "Chat default",
                 "list": "Model: {{model}}",
-                "gone": "{{id}} (no longer offered)"
+                "gone": "{{id}} (no longer offered)",
+                "unread": "The list of models could not be read. The current choice can still be saved.",
+                "retry": "Read again"
             },
             "access": {
                 "title": "Permissions",

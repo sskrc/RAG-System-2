@@ -87,6 +87,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   int failed = 0;
   String? currentName;
   String? fatalError;
+  String? notice;
   String? cleanupSummary;
   final List<String> errors = [];
 
@@ -107,6 +108,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     failed = outcome.failed;
     currentName = outcome.currentName;
     fatalError = outcome.fatalError;
+    notice = outcome.notice;
     errors
       ..clear()
       ..addAll(outcome.errors);
@@ -127,6 +129,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     errors.clear();
     fatalError = null;
     currentName = null;
+    notice = null;
     cleanupSummary = null;
     notifyListeners();
 
@@ -184,6 +187,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         keepDays: app.cleanupKeepDays,
         minFreeGb: app.cleanupMinFreeGb,
         includeVideos: app.includeVideos,
+        albumScope: app.albumScope,
         albumIds: app.deviceAlbumIds,
       );
       cleanupSummary = result.message;

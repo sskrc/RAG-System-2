@@ -89,7 +89,8 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     const [searchText, setSearchText] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
     const composingRef = useRef(false);
-    const [searchResult, setSearchResult] = useState<{ query: string; hits: ChatSearchHit[] } | null>(null);
+    const [searchResult, setSearchResult] = useState<{ query: string; hits: ChatSearchHit[]; failed?: boolean } | null>(null);
+    const [searchTry, setSearchTry] = useState(0);
 
     useEffect(() => {
         const query = searchQuery.trim();
@@ -99,18 +100,19 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
             transport.searchSessions(query, controller.signal)
                 .then((hits) => setSearchResult({ query, hits }))
                 .catch(() => {
-                    if (!controller.signal.aborted) setSearchResult({ query, hits: [] });
+                    if (!controller.signal.aborted) setSearchResult({ query, hits: [], failed: true });
                 });
         }, SEARCH_DEBOUNCE_MS);
         return () => {
             window.clearTimeout(timer);
             controller.abort();
         };
-    }, [searchQuery, transport]);
+    }, [searchQuery, searchTry, transport]);
 
     const searching = searchQuery.trim().length > 0;
     // Only the answer to what is in the box now; an older one is not shown.
-    const hits = searching && searchResult?.query === searchQuery.trim() ? searchResult.hits : null;
+    const answer = searching && searchResult?.query === searchQuery.trim() ? searchResult : null;
+    const hits = answer?.hits ?? null;
 
     useEffect(() => {
         if (renamingId) renameInputRef.current?.focus();
@@ -194,7 +196,22 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
 
                 {searching ? (
                     <ul className={styles.list} aria-busy={hits === null}>
-                        {hits !== null && hits.length === 0 && (
+                        {answer?.failed && (
+                            <li className={styles.empty} role="alert">
+                                {t('chat.sessions.searchFailed')}
+                                <button
+                                    type="button"
+                                    className={`${controls.plainButton} ${styles.searchRetry}`}
+                                    onClick={() => {
+                                        setSearchResult(null);
+                                        setSearchTry((count) => count + 1);
+                                    }}
+                                >
+                                    {t('chat.sessions.searchRetry')}
+                                </button>
+                            </li>
+                        )}
+                        {hits !== null && hits.length === 0 && !answer?.failed && (
                             <li className={styles.empty}>{t('chat.sessions.noMatches')}</li>
                         )}
                         {(hits ?? []).map((hit) => (

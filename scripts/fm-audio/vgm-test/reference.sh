@@ -19,8 +19,9 @@ if [[ ! -d "$up/nuked-opn2-$nuked_commit" ]]; then
   mv "$up/nuked-opn2-$nuked_commit.tmp" "$up/nuked-opn2-$nuked_commit"
 fi
 unpack() { # id -> directory
-  local tarball; tarball="$(ls "$app"/.cache/upstream/"$1"-*.tar.gz | head -1)"
-  local d="$up/$1-$(basename "$tarball" .tar.gz | sed 's/.*-//')"
+  local tarballs=("$app"/.cache/upstream/"$1"-*.tar.gz)
+  local tarball="${tarballs[0]}" d
+  d="$up/$1-$(basename "$tarball" .tar.gz | sed 's/.*-//')"
   if [[ ! -d "$d" ]]; then mkdir -p "$d.tmp"; tar -xzf "$tarball" -C "$d.tmp" --strip-components=1; mv "$d.tmp" "$d"; fi
   echo "$d"
 }

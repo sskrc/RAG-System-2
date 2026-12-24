@@ -285,3 +285,8 @@
   background: var(--chat-x-accent-primary);
   vertical-align: middle;
 }
+
+.searchRetry {
+  margin-left: 0.5em;
+  text-decoration: underline;
+}

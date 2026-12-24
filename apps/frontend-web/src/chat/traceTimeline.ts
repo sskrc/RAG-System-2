@@ -8,6 +8,7 @@
  * is not drawn.
  */
 
+import { firstOfEach } from '../utils/firstOfEach';
 import { CHAT_TOOLS } from './types/chatTools.generated';
 import type { ChatHostTool, ChatTools } from './chatHost';
 import type { ToolTraceItem } from './chatTypes';
@@ -178,7 +179,7 @@ export const runSummary = (entries: TimelineEntry[]) => {
     return {
         calls: calls.length,
         failed: calls.filter((trace) => trace.type === 'tool_error' || operationStatus(trace) === 'error').length,
-        tools: calls.filter((trace, index) => calls.findIndex((other) => other.tool === trace.tool) === index),
+        tools: firstOfEach(calls, (trace) => trace.tool),
         durationMs: calls.reduce((sum, trace) => sum + (trace.duration_ms ?? 0), 0),
     };
 };

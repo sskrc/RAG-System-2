@@ -1,7 +1,7 @@
 //! `generate_3d` and `generate_3d_hq`: a 3D model made of one picture of the
 //! conversation's, by AI-Router's `mesh` job: TripoSR (`triposr`; new-backends-2026-11-15.md
-//! section 3, C1 and C2) or TRELLIS.2 (`trellis2`, a mesh with PBR textures; AI-Router's
-//! trellis2-mesh-2026-11-30.md). The job names its engine (`JobRequest::engine`): with
+//! section 3, C1 and C2) or TRELLIS.2 (`trellis2`, a mesh with PBR
+//! textures). The job names its engine (`JobRequest::engine`): with
 //! both rows in AI-Router's table, a job that names none goes to either.
 //!
 //! The picture goes in the job's request (`JobKind::Mesh`), which is waited for

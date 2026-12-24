@@ -93,6 +93,7 @@ class CleanupSettingsScreen extends StatelessWidget {
       keepDays: app.cleanupKeepDays,
       minFreeGb: app.cleanupMinFreeGb,
       includeVideos: app.includeVideos,
+      albumScope: app.albumScope,
       albumIds: app.deviceAlbumIds,
     );
     messenger.hideCurrentSnackBar();

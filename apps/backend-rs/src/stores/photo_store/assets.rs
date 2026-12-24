@@ -425,7 +425,11 @@ impl PhotoStore {
         query: PhotoAssetQuery,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let mut sql = asset_select_sql("WHERE 1 = 1");
+        // The page's ids first, their rows after: the view looks up a path, a
+        // name and a place for each row it gives, and the sort used to have
+        // that done for every photo before the page
+        // (code-quality-review-2026-12-24.md Q11).
+        let mut sql = String::from("WHERE id IN (SELECT id FROM photo_asset_view WHERE 1 = 1");
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
 
         if let Some(uid) = query.index_uid {
@@ -479,14 +483,15 @@ impl PhotoStore {
         // parseable, otherwise modified_at. Sorting the raw string instead
         // would rank every captured asset above every non-captured one and
         // break the timeline's date ordering.
-        sql.push_str(
-            " ORDER BY COALESCE(captured_at, modified_at, 0) DESC, id DESC LIMIT ? OFFSET ?",
-        );
+        const ORDER: &str = " ORDER BY COALESCE(captured_at, modified_at, 0) DESC, id DESC";
+        sql.push_str(ORDER);
+        sql.push_str(" LIMIT ? OFFSET ?)");
+        sql.push_str(ORDER);
         params.push(Box::new(query.limit.clamp(1, 500)));
         params.push(Box::new(query.offset.max(0)));
 
         let params_ref = params.iter().map(|p| &**p);
-        let mut stmt = conn.prepare(&sql)?;
+        let mut stmt = conn.prepare(&asset_select_sql(&sql))?;
         let assets = stmt
             .query_map(params_from_iter(params_ref), map_asset)?
             .collect::<Result<Vec<_>, _>>()?;

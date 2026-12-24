@@ -125,27 +125,6 @@ impl PhotoStore {
             .collect())
     }
 
-    /// Which model produced this asset's stored vector, if it has one.
-    ///
-    /// Kept off `PhotoAsset` on purpose: the row is read for every gallery
-    /// page and this answer is only wanted by the index scan, which asks once
-    /// per asset against the primary key.
-    pub fn embedding_model_for(
-        &self,
-        ino: i64,
-    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let model = conn
-            .query_row(
-                "SELECT image_embedding_model FROM photo_assets WHERE ino = ?1",
-                params![ino],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        Ok(model)
-    }
-
     /// A video's per-moment vectors, oldest first. Empty for a still.
     ///
     /// Read back from SQLite rather than recomputed, so recovering from a

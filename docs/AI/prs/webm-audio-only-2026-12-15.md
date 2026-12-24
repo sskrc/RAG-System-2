@@ -2,7 +2,7 @@
 
 利用者の依頼 (2026-12-15): 「AIChat、エクスプローラー、その他すべての中で音楽しかない WebM は mp3 などと同じような表示にする」。
 
-調査は [webm-audio-only-shown-as-video-2026-12-15.md](../research/open/webm-audio-only-shown-as-video-2026-12-15.md)、
+調査は [webm-audio-only-shown-as-video-2026-12-15.md](../research/done/webm-audio-only-shown-as-video-2026-12-15.md)、
 方針は [webm-audio-only-2026-12-15.md](../plan/done/webm-audio-only-2026-12-15.md)。
 
 ## 変えたこと
@@ -69,7 +69,7 @@
 
 ## まだ名前で動画と出る所
 
-依頼の「その他すべて」のうち、次は名前で決めたまま ([webm-audio-only-remaining-2026-12-15.md](../plan/open/webm-audio-only-remaining-2026-12-15.md) に分けた):
+依頼の「その他すべて」のうち、次は名前で決めたまま ([webm-audio-only-remaining-2026-12-15.md](../plan/done/webm-audio-only-remaining-2026-12-15.md) に分けた):
 
 - チャットの道具が見せるエクスプローラーのファイル (`present_files` などのカード): サーバーは種類を付けず
   (`fs_helpers.rs`、画面が名前で読む)、チャットの部品は名前で動画のタイルにする (`appFileKind`)。タイルのサムネイルが

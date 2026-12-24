@@ -3,8 +3,7 @@
 //! 10 回やり直して" of 12-09: a model's server answered its own crash as a
 //! refusal, HTTP 400, and the step was not asked again;
 //! chat-retry-not-triggered-2026-12-09.md). The tries are one place, here: an
-//! AI-Router asks its row once (stream-whole-timeout-2026-12-09.md in its
-//! repository), so a failure is not tried ten times ten.
+//! AI-Router asks its row once (its own repository says why), so a failure is not tried ten times ten.
 
 use llm_wire::chat_error::ChatError;
 use std::time::Duration;

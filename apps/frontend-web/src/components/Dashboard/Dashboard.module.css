@@ -522,23 +522,6 @@
   color: var(--text-muted);
 }
 
-.failedTask {
-  padding: var(--space-3) var(--space-4);
-  background: var(--danger-soft);
-  border: 1px solid var(--danger-border);
-  border-radius: var(--radius-2);
-}
-
-.failedTaskTarget {
-  font-size: var(--text-1);
-}
-
-.failedTaskError {
-  font-size: var(--text-1);
-  color: var(--danger);
-  margin-top: var(--space-1);
-}
-
 .emptyQueueNote {
   font-size: var(--text-2);
   color: var(--text-muted);

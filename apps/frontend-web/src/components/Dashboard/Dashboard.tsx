@@ -27,10 +27,6 @@ import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmMo
 import PublishDeleteConfirmModal from '../FileExplorer/Modals/PublishDeleteConfirmModal';
 import FusePerformancePanel, { type FuseMeasure } from './FusePerformancePanel';
 
-const queueTaskTarget = (payload: any): string => {
-    if (!payload || typeof payload !== 'object') return 'N/A';
-    return payload.path || payload.filename || payload.uuid || 'N/A';
-};
 
 type QueueRunState = 'running' | 'queued' | 'idle';
 
@@ -124,6 +120,10 @@ const getServicePalette = (state: ServiceState) => {
 };
 
 import StorageTreemap from './StorageTreemap';
+import { useVisiblePolling } from '../../hooks/useVisiblePolling';
+import { CardFreshness, type Freshness } from './CardFreshness';
+import FailedTasks from './FailedTasks';
+import { queueTaskTarget } from './queueTaskTarget';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import DrawerMenuButton from '../common/DrawerMenuButton';
 import styles from './Dashboard.module.css';
@@ -147,6 +147,9 @@ interface PublishedPage {
     expires_at: number | null;
 }
 
+
+/** The reads behind the cards. */
+type DashboardRead = 'pages' | 'shares' | 'services' | 'stats' | 'disk';
 
 const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const { t } = useTranslation();
@@ -201,49 +204,48 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         setTimeout(() => setCopiedToken(null), 1500);
     };
 
+    // When each card's figures were last read, and whether the read after failed.
+    const [read, setRead] = useState<Partial<Record<DashboardRead, Freshness>>>({});
+    const noteRead = (card: DashboardRead, ok: boolean) =>
+        setRead((prev) => ({ ...prev, [card]: { at: ok ? Date.now() : prev[card]?.at ?? null, failed: !ok } }));
+
     const setFuseMeasure = (measure: FuseMeasure) => {
         setSystemStats((prev: typeof systemStats) => (prev ? { ...prev, storage: { ...prev.storage, fuse_performance: measure } } : prev));
     };
 
-    useEffect(() => {
-        const fetchPublishedPages = async () => {
-            setPublishedPagesLoading(true);
-            try {
-                const resp = await apiClient.get(apiUrl(routes.pages), { timeout: 3000 });
-                setPublishedPages(Array.isArray(resp.data) ? resp.data : []);
-                setPublishedPagesError(null);
-            } catch (err) {
-                console.error('Failed to fetch published pages:', err);
-                setPublishedPagesError(err instanceof Error ? err.message : String(err));
-            } finally {
-                setPublishedPagesLoading(false);
-            }
-        };
+    const fetchPublishedPages = async () => {
+        setPublishedPagesLoading(true);
+        try {
+            const resp = await apiClient.get(apiUrl(routes.pages), { timeout: 3000 });
+            setPublishedPages(Array.isArray(resp.data) ? resp.data : []);
+            setPublishedPagesError(null);
+            noteRead('pages', true);
+        } catch (err) {
+            console.error('Failed to fetch published pages:', err);
+            noteRead('pages', false);
+            setPublishedPagesError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setPublishedPagesLoading(false);
+        }
+    };
+    useVisiblePolling(fetchPublishedPages, 30000);
 
-        fetchPublishedPages();
-        const interval = setInterval(fetchPublishedPages, 30000);
-        return () => clearInterval(interval);
-    }, []);
-
-    useEffect(() => {
-        const fetchShares = async () => {
-            setSharesLoading(true);
-            try {
-                const resp = await apiClient.get(apiUrl(routes.shares), { timeout: 3000 });
-                setShares(ownShareListings(resp.data));
-                setSharesError(null);
-            } catch (err) {
-                console.error('Failed to fetch shares:', err);
-                setSharesError(err instanceof Error ? err.message : String(err));
-            } finally {
-                setSharesLoading(false);
-            }
-        };
-
-        fetchShares();
-        const interval = setInterval(fetchShares, 30000);
-        return () => clearInterval(interval);
-    }, []);
+    const fetchShares = async () => {
+        setSharesLoading(true);
+        try {
+            const resp = await apiClient.get(apiUrl(routes.shares), { timeout: 3000 });
+            setShares(ownShareListings(resp.data));
+            setSharesError(null);
+            noteRead('shares', true);
+        } catch (err) {
+            console.error('Failed to fetch shares:', err);
+            noteRead('shares', false);
+            setSharesError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setSharesLoading(false);
+        }
+    };
+    useVisiblePolling(fetchShares, 30000);
 
     // Real-time task updates. The first status is fetched up front to avoid
     // the stream's 2 s delay.
@@ -284,87 +286,82 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         },
     });
 
-    // [Problem 13] Optimized Tiered Polling
-    useEffect(() => {
-        // Every poll below carries its own timeout and they are independent,
-        // so they run concurrently: one slow endpoint must not delay the rest
-        // of the dashboard behind it. Neither status read asks a service
-        // while it is answered: the backend checks them every 15 s in the
-        // background and these read the last round.
-        const fetchAiStatus = async () => {
-            try {
-                const resp = await apiClient.get(apiUrl(routes.aiStatus), { timeout: 3000 });
-                setStatus(resp.data);
-            } catch (err) {
-                console.error('AI status fetch failed:', err);
-                setStatus(null);
-            }
-        };
+    // Every poll below carries its own timeout and they are independent,
+    // so they run concurrently: one slow endpoint must not delay the rest
+    // of the dashboard behind it. Neither status read asks a service
+    // while it is answered: the backend checks them every 15 s in the
+    // background and these read the last round.
+    const fetchAiStatus = async () => {
+        try {
+            const resp = await apiClient.get(apiUrl(routes.aiStatus), { timeout: 3000 });
+            setStatus(resp.data);
+        } catch (err) {
+            console.error('AI status fetch failed:', err);
+            setStatus(null);
+        }
+    };
 
-        const fetchServiceHealth = async () => {
-            try {
-                const resp = await apiClient.get<ServiceHealthReply>(apiUrl(routes.systemServices), { timeout: 3000 });
-                setMonitored(resp.data);
-            } catch (err) {
-                console.error('Service health fetch failed:', err);
-                setMonitored(null);
-            }
-        };
+    const fetchServiceHealth = async () => {
+        try {
+            const resp = await apiClient.get<ServiceHealthReply>(apiUrl(routes.systemServices), { timeout: 3000 });
+            setMonitored(resp.data);
+            noteRead('services', true);
+        } catch (err) {
+            console.error('Service health fetch failed:', err);
+            setMonitored(null);
+            noteRead('services', false);
+        }
+    };
 
-        const fetchSystemStats = async () => {
-            try {
-                const resp = await apiClient.get(apiUrl(routes.systemStats), { timeout: 2000 });
-                setSystemStats(resp.data);
-                setStatsReachable(true);
-            } catch (err) {
-                console.error('Rust API status check failed:', err);
-                setStatsReachable(false);
-            }
+    const fetchSystemStats = async () => {
+        try {
+            const resp = await apiClient.get(apiUrl(routes.systemStats), { timeout: 2000 });
+            setSystemStats(resp.data);
+            setStatsReachable(true);
+            noteRead('stats', true);
+        } catch (err) {
+            console.error('Rust API status check failed:', err);
+            setStatsReachable(false);
+            noteRead('stats', false);
+        }
 
-        };
+    };
 
-        const fetchVolatileStats = async () => {
-            await Promise.allSettled([
-                fetchAiStatus(),
-                fetchServiceHealth(),
-                fetchSystemStats(),
-            ]);
-        };
+    const fetchVolatileStats = async () => {
+        await Promise.allSettled([
+            fetchAiStatus(),
+            fetchServiceHealth(),
+            fetchSystemStats(),
+        ]);
+    };
 
-        const fetchHeavyStats = async () => {
-            try {
-                // The server walks every inode the user can see. A cold cache
-                // takes far longer than the 5 s this used to allow, and the
-                // walk is not cancelled when we give up, so a short timeout
-                // just burned CPU and never produced a tree. The server's
-                // cache outlives this poll interval, so one slow first call
-                // makes every later one instant.
-                const diskResp = await apiClient.get(apiUrl(routes.systemDiskUsage), { timeout: 120000 });
-                setDiskUsage(diskResp.data);
-            } catch (e) {
-                console.error('Disk usage fetch failed:', e);
-            }
-        };
+    const fetchHeavyStats = async () => {
+        try {
+            // The server walks every inode the user can see. A cold cache
+            // takes far longer than the 5 s this used to allow, and the
+            // walk is not cancelled when we give up, so a short timeout
+            // just burned CPU and never produced a tree. The server's
+            // cache outlives this poll interval, so one slow first call
+            // makes every later one instant.
+            const diskResp = await apiClient.get(apiUrl(routes.systemDiskUsage), { timeout: 120000 });
+            setDiskUsage(diskResp.data);
+            noteRead('disk', true);
+        } catch (e) {
+            console.error('Disk usage fetch failed:', e);
+            noteRead('disk', false);
+        }
+    };
 
-        fetchVolatileStats();
-        fetchHeavyStats();
-
-        const volatileInterval = setInterval(fetchVolatileStats, 15000); // 15s for service status/RAM
-        // Below the server's disk-usage cache TTL (300s), so a poll is served
-        // from cache rather than triggering a fresh walk every time.
-        const heavyInterval = setInterval(fetchHeavyStats, 120000);
-
-        return () => {
-            clearInterval(volatileInterval);
-            clearInterval(heavyInterval);
-        };
-    }, []);
+    useVisiblePolling(fetchVolatileStats, 15000); // 15s for service status/RAM
+    // Below the server's disk-usage cache TTL (300s), so a poll is served
+    // from cache rather than triggering a fresh walk every time.
+    useVisiblePolling(fetchHeavyStats, 120000);
 
     const mainStats = [
         { label: t('dashboard.stats.systemStatus'), value: rustOnline ? t('dashboard.stats.online') : t('dashboard.stats.offline'), icon: Shield, color: rustOnline ? 'var(--success)' : 'var(--danger)' },
         { label: t('dashboard.stats.aiRouter'), value: aiRouterState === 'up' ? t('dashboard.stats.online') : aiRouterState === 'down' ? t('dashboard.stats.offline') : t('dashboard.services.checking'), icon: Server, color: aiRouterState === 'up' ? 'var(--success)' : aiRouterState === 'down' ? 'var(--danger)' : 'var(--accent-primary)' },
         { label: t('dashboard.stats.ramUsage'), value: (systemStats && systemStats.memory) ? `${Math.round((systemStats.memory.used_bytes / systemStats.memory.total_bytes) * 100)}%` : '0%', icon: Cpu, color: 'var(--accent-secondary)' },
-        { label: t('dashboard.stats.totalStorage'), value: (systemStats && systemStats.storage) ? formatBytes(systemStats.storage.pools.reduce((acc: any, p: any) => acc + (p.total_bytes || 0), 0)) : '0 B', icon: HardDrive, color: 'var(--warning)' },
+        { label: t('dashboard.stats.totalStorage'), value: (systemStats && systemStats.storage) ? formatBytes(systemStats.storage.pools.reduce((acc, p) => acc + (p.total_bytes || 0), 0)) : '0 B', icon: HardDrive, color: 'var(--warning)' },
     ];
 
     const describeRuntime = (entry?: { provider?: string; model?: string; device?: string }) => {
@@ -595,10 +592,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 <div className={styles.cardColumn}>
                     <div className={`glass ${styles.storagePoolPanel}`}>
                         <h3 className={styles.storagePoolTitle}>{t('dashboard.storagePool.title')}</h3>
+                        <CardFreshness read={read.stats} />
                         <div className={styles.poolGroups}>
                         {systemStats ? (() => {
                             const pools = [...systemStats.storage.pools].sort((a, b) => a.path.localeCompare(b.path));
-                            const groups: { [key: string]: any[] } = {};
+                            const groups: Record<string, typeof pools> = {};
                             pools.forEach(p => {
                                 if (!groups[p.group]) groups[p.group] = [];
                                 groups[p.group].push(p);
@@ -732,7 +730,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         const key = q.queue.replace(/^tasks:/, '');
                                         const running = (queueStatus?.running || []).filter((task) => task.queue === q.queue);
                                         const pending = (queueStatus?.next_pending || []).filter((task) => task.queue === q.queue);
-                                        const failed = (queueStatus?.failed || []).filter((task) => task.queue === q.queue).slice(0, 3);
+                                        const failed = (queueStatus?.failed || []).filter((task) => task.queue === q.queue);
                                         let state: QueueRunState;
                                         if (running.length > 0) {
                                             state = 'running';
@@ -822,19 +820,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             </motion.div>
                                                         ))}
                                                     </AnimatePresence>
-                                                    {failed.map((task) => (
-                                                        <div key={task.id} className={styles.failedTask}>
-                                                            <div title={queueTaskTarget(task.payload)} className={`ui-text-ellipsis ${styles.failedTaskTarget}`}>
-                                                                {queueTaskTarget(task.payload)}
-                                                            </div>
-                                                            {task.last_error && (
-                                                                <div title={task.last_error} className={`ui-text-ellipsis ${styles.failedTaskError}`}>
-                                                                    {task.last_error}
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    ))}
-                                                    {running.length === 0 && pending.length === 0 && failed.length === 0 && (
+                                                    <FailedTasks queue={q.queue} newest={failed} total={q.failed} />
+                                                    {running.length === 0 && pending.length === 0 && q.failed === 0 && (
                                                         <div className={styles.emptyQueueNote}>
                                                             {t('dashboard.queueMonitor.emptyQueue')}
                                                         </div>
@@ -909,6 +896,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 {t('dashboard.published.count', { count: publishedPages.length })}
                             </span>
                         </div>
+                        <CardFreshness read={read.pages} />
                         <div className={styles.pageList}>
                             {config?.allow_publishing === false && (
                                 <p className={styles.publishedNote}>{t('dashboard.published.disabled')}</p>
@@ -916,7 +904,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             {config?.allow_publishing !== false && publishedPagesLoading && publishedPages.length === 0 && (
                                 <p className={styles.publishedNote}>{t('dashboard.published.loading')}</p>
                             )}
-                            {config?.allow_publishing !== false && !publishedPagesLoading && publishedPages.length === 0 && (
+                            {config?.allow_publishing !== false && !publishedPagesLoading && !publishedPagesError && publishedPages.length === 0 && (
                                 <p className={styles.publishedNote}>{t('dashboard.published.empty')}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPagesError && publishedPages.length === 0 && (
@@ -987,6 +975,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 {t('dashboard.shares.count', { count: shares.length })}
                             </span>
                         </div>
+                        <CardFreshness read={read.shares} />
                         <div className={styles.shareList}>
                             {config?.allow_sharing === false && (
                                 <p className={styles.sharesNote}>{t('dashboard.shares.disabled')}</p>
@@ -994,7 +983,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             {config?.allow_sharing !== false && sharesLoading && shares.length === 0 && (
                                 <p className={styles.sharesNote}>{t('dashboard.shares.loading')}</p>
                             )}
-                            {config?.allow_sharing !== false && !sharesLoading && shares.length === 0 && (
+                            {config?.allow_sharing !== false && !sharesLoading && !sharesError && shares.length === 0 && (
                                 <p className={styles.sharesNote}>{t('dashboard.shares.empty')}</p>
                             )}
                             {config?.allow_sharing !== false && sharesError && shares.length === 0 && (
@@ -1065,6 +1054,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 {checkedAt && (
                                     <p className={styles.servicesCheckedAt}>{t('dashboard.services.checkedAt', { time: checkedAt })}</p>
                                 )}
+                                <CardFreshness read={read.services} />
                             </div>
                         </div>
 
@@ -1077,6 +1067,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
             <div className={styles.treemapSection}>
                 <StorageTreemap data={diskUsage} />
+                <CardFreshness read={read.disk} />
             </div>
 
             <PublishDeleteConfirmModal

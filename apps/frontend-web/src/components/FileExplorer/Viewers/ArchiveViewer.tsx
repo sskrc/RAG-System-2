@@ -86,20 +86,19 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
     // The entry's bytes are asked for once and held as a blob the preview reads:
     // the server says at once whether it is within its limit (413) and cuts
     // nothing short, and the entry is decoded one time.
+    const openedUrlRef = useRef<string | null>(null);
+    const releaseOpened = useCallback(() => {
+        if (openedUrlRef.current) URL.revokeObjectURL(openedUrlRef.current);
+        openedUrlRef.current = null;
+    }, []);
     const closeOpened = useCallback(() => {
-        setOpened(current => {
-            if (current) URL.revokeObjectURL(current.url);
-            return null;
-        });
-    }, []);
+        releaseOpened();
+        setOpened(null);
+    }, [releaseOpened]);
     useEffect(() => () => extractRef.current?.abort(), []);
-    useEffect(() => () => {
-        // The viewer goes away with its entry still open.
-        setOpened(current => {
-            if (current) URL.revokeObjectURL(current.url);
-            return current;
-        });
-    }, []);
+    // The viewer goes away with its entry still open. A state updater does not
+    // run once the component is gone, so the URL is held in a ref.
+    useEffect(() => releaseOpened, [releaseOpened]);
     const openEntry = (entry: ListedEntry) => {
         if (!fileUuid || entry.is_dir || entry.encrypted) return;
         extractRef.current?.abort();
@@ -113,10 +112,13 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
                 if (controller.signal.aborted) return;
                 openedCount.current += 1;
                 setExtracting(null);
+                releaseOpened();
+                const url = URL.createObjectURL(blob);
+                openedUrlRef.current = url;
                 setOpened({
                     id: `archive-${fileUuid}-${openedCount.current}`,
                     name: entry.name,
-                    url: URL.createObjectURL(blob),
+                    url,
                     size: blob.size,
                     mime: blob.type || undefined,
                 });

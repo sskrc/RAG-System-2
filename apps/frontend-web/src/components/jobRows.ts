@@ -13,14 +13,26 @@ export interface JobRow {
     cancel: () => void;
 }
 
+/** The rows drawn at once. What failed and what runs come first, so the cut falls on what is waiting or done. */
+export const MAX_ROWS = 200;
+const ROW_ORDER: Record<JobRow['outcome'], number> = { failed: 0, active: 1, cancelled: 2, completed: 3 };
+
+/** The rows to draw: all of them in their order, or, past the limit, the first of the most telling. */
+export const shownRows = (rows: JobRow[]): JobRow[] => {
+    if (rows.length <= MAX_ROWS) return rows;
+    const rank = (row: JobRow) => (row.outcome === 'active' && row.progress > 0 ? 0.5 : ROW_ORDER[row.outcome]);
+    return [...rows].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_ROWS);
+};
+
 /** The widget's rows of the uploads and deletes of `FileUploadProvider`. */
-export const uploadJobRows = (jobs: UploadJob[], cancel: (id: string) => void): JobRow[] =>
+export const uploadJobRows = (jobs: UploadJob[], cancel: (id: string) => void, t: (key: string) => string): JobRow[] =>
     jobs.map(j => ({
         id: j.id,
         type: j.type || 'upload',
         name: j.name,
         progress: j.progress,
         outcome: uploadJobOutcome(j.status),
+        detail: j.saving ? t('jobs.saving') : undefined,
         error: j.error,
         cancel: () => cancel(j.id),
     }));

@@ -24,6 +24,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const [isLoading, setIsLoading] = useState(true);
     const [isAuthenticated, setIsAuthenticated] = useState(true);
     const [isOffline, setIsOffline] = useState(false);
+    const [offlineStatus, setOfflineStatus] = useState<number | null>(null);
     const redirectingToLoginRef = React.useRef(false);
 
     const login = () => {
@@ -88,6 +89,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             } else if (status === undefined || status >= 500) {
                 // Network error or server-side crash/proxy error
                 setIsOffline(true);
+                setOfflineStatus(status ?? null);
                 setIsAuthenticated(false);
                 setUser(null);
             } else {
@@ -114,6 +116,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             isLoading,
             isAuthenticated,
             isOffline,
+            offlineStatus,
             login,
             logout,
             refreshUser: fetchUserInfo,

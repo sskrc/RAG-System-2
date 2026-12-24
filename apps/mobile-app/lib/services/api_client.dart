@@ -35,7 +35,7 @@ class ApiException implements Exception {
 /// rag_session Cookie を Cookie ヘッダとして、サーバーと同じ origin への
 /// リクエストにだけ付与する (PA-158)。
 class ApiClient {
-  /// 例: http://100.89.33.65:28080 (末尾スラッシュなし)
+  /// 例: http://192.0.2.10:28080 (末尾スラッシュなし)
   final String baseUrl;
 
   /// "rag_session=..." 形式。null なら未認証 (auth 無効サーバー用)。
@@ -198,6 +198,65 @@ class ApiClient {
   }
 
   Future<Inode> inode(int ino) async => Inode.fromJson(await metadata(ino));
+
+  /// Whether the server's file [uuid] holds exactly the bytes of [local].
+  /// Reads only up to the first difference. A file the server cannot hand
+  /// out (404: a row without its content; 403: a folder that can be written
+  /// but not read) does not match: nothing was shown to be there.
+  Future<bool> contentEquals(String uuid, File local) async {
+    final cancel = CancelToken();
+    final raf = await local.open();
+    try {
+      final res = await _dio.get<ResponseBody>(
+        '/api/fs/files/$uuid',
+        cancelToken: cancel,
+        options: Options(responseType: ResponseType.stream),
+      );
+      await for (final chunk in res.data!.stream) {
+        var offset = 0;
+        while (offset < chunk.length) {
+          final mine = await raf.read(chunk.length - offset);
+          if (mine.isEmpty) return false;
+          for (var i = 0; i < mine.length; i++) {
+            if (mine[i] != chunk[offset + i]) return false;
+          }
+          offset += mine.length;
+        }
+      }
+      return (await raf.read(1)).isEmpty;
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 404 || status == 403) return false;
+      _convert(e);
+    } finally {
+      cancel.cancel();
+      await raf.close();
+    }
+  }
+
+  /// Whether the server can hand out the content of [uuid] up to its last
+  /// byte, [size] bytes in all. The inode row alone does not show that: the
+  /// content is a separate file in the storage pools.
+  Future<bool> contentReadable(String uuid, int size) async {
+    if (size <= 0) return false;
+    try {
+      final res = await _dio.get<List<int>>(
+        '/api/fs/files/$uuid',
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: {HttpHeaders.rangeHeader: 'bytes=${size - 1}-${size - 1}'},
+        ),
+      );
+      return res.statusCode == HttpStatus.partialContent &&
+          res.data?.length == 1 &&
+          res.headers.value(HttpHeaders.contentRangeHeader) ==
+              'bytes ${size - 1}-${size - 1}/$size';
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 404 || status == 416) return false;
+      _convert(e);
+    }
+  }
 
   /// Who this server says we are: the reply of `userInfo()` plus the VFS
   /// root (PA-173).

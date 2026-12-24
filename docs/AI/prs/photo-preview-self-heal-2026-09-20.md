@@ -47,8 +47,8 @@ DB は 535 件全部 `derivative_status = ready`。フロントは `ready` を�
 | [preview.rs](../../../apps/backend-rs/src/api/photos/preview.rs) | `invalidate_photo_derivatives(state, previews, heic, reason)` = ファイル削除 + (生成が有効なら) 全件 `pending` + `PhotoEvent::DerivativesInvalidated` 発火。`config.rs` はこれを呼ぶ。`photo_derivative_generation_enabled` / `fresh_cached_photo_heic_high_quality` を追加 |
 | [photo_store/assets.rs](../../../apps/backend-rs/src/stores/photo_store/assets.rs) | `reset_all_derivative_status(status, error)` (一括 UPDATE)、`list_asset_ids_after(after, limit)` (ページング) |
 | [photo_store/mod.rs](../../../apps/backend-rs/src/stores/photo_store/mod.rs) | 定数 `derivative_status::{PENDING, READY, ERROR, ORIGINAL_NOT_FOUND}`。テスト: 3 定数が CHECK を通り `generating` / `missing` は通らないこと、reset が全行を書き換えること、ページングが昇順で終端すること |
-| [event.rs](../../../apps/backend-rs/src/common/event.rs) / [events.rs](../../../apps/backend-rs/src/api/photos/events.rs) / [shares.rs](../../../apps/backend-rs/src/api/shares.rs) | `PhotoEvent::DerivativesInvalidated { count, reason }` 新設。SSE では常に relevant (一覧を再読込させる) |
-| [files.rs](../../../apps/backend-rs/src/api/files.rs) (回転) / preview.rs (再生成) | `generating` → `PENDING`。書き込み失敗は `warn` に出す |
+| [event.rs](../../../apps/backend-rs/src/common/event.rs) / [events.rs](../../../apps/backend-rs/src/api/photos/events.rs) / [shares.rs](../../../apps/backend-rs/src/api/shares/) | `PhotoEvent::DerivativesInvalidated { count, reason }` 新設。SSE では常に relevant (一覧を再読込させる) |
+| [files.rs](../../../apps/backend-rs/src/api/files/) (回転) / preview.rs (再生成) | `generating` → `PENDING`。書き込み失敗は `warn` に出す |
 | [PhotoExplorer.tsx](../../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx) | `derivatives_invalidated` を受けたら一覧再読込。バッジは `pending` を生成中、`error` を失敗として扱う (旧 `generating` / `missing` は存在しない値だった)。派生生成が無効なときはバッジを出さない |
 
 ### 消えても戻る

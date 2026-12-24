@@ -3,6 +3,7 @@ import 'package:network_info_plus/network_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
+import '../services/app_settings.dart';
 import '../services/background_sync.dart';
 import '../services/cleanup_service.dart';
 import '../services/sync_store.dart';
@@ -31,11 +32,14 @@ class SettingsScreen extends StatelessWidget {
 
   Future<void> _pickDeviceAlbums(BuildContext context) async {
     final app = context.read<AppState>();
-    final result = await Navigator.of(context).push<Map<String, String>>(
+    final result = await Navigator.of(context).push<DeviceAlbumChoice>(
       MaterialPageRoute(builder: (_) => const DeviceAlbumPickerScreen()),
     );
-    if (result != null) {
-      await app.setDeviceAlbums(result);
+    if (result == null) return;
+    if (result.all) {
+      await app.setAllPhotos();
+    } else {
+      await app.setDeviceAlbums(result.albums);
     }
   }
 
@@ -219,8 +223,8 @@ class SettingsScreen extends StatelessWidget {
         title: const Text('同期履歴をリセット'),
         content: const Text(
             '端末内の「アップロード済み」記録を消去します。次回の同期はすべての写真をサーバーと'
-            '照らし合わせ直します (同じ名前・同じ大きさのファイルがサーバーにあれば送らずに'
-            '記録し直し、名前だけ同じ別の写真は名前を変えて送ります)。よろしいですか?'),
+            '照らし合わせ直します (同じ名前・同じ大きさのファイルがサーバーにあれば読み出して比べ、'
+            '中身も同じなら送らずに記録し直し、違えば名前を変えて送ります)。よろしいですか?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -294,9 +298,11 @@ class SettingsScreen extends StatelessWidget {
             leading: const Icon(Icons.photo_library),
             title: const Text('同期する端末フォルダ'),
             subtitle: Text(
-              app.deviceAlbumIds.isEmpty
-                  ? 'すべての写真'
-                  : app.deviceAlbumsLabel,
+              switch (app.albumScope) {
+                AlbumScope.unset => '未設定 — タップして「すべての写真」かフォルダを選択',
+                AlbumScope.all => 'すべての写真',
+                AlbumScope.selected => app.deviceAlbumsLabel,
+              },
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),

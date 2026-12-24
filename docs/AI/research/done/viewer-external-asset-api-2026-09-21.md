@@ -45,7 +45,7 @@
 
    > **訂正 (2026-09-21, dev で実測)**: remaining.md §35 の「ディレクトリに uuid も無いため
    > 再帰不可」は**不正確**。`file_uuid` は blob の id
-   > (当時の `stores/metadata_store_sqlite.rs` の `i.blob_id`。今は [tree.rs](../../../../apps/backend-rs/src/storage/tree.rs)) だが、**ディレクトリにも付いている** (`mkdir` が `new_inode` に uuid を渡す。
+   > (当時の `stores/metadata_store_sqlite.rs` の `i.blob_id`。今は [tree.rs](../../../../apps/backend-rs/src/storage/tree/)) だが、**ディレクトリにも付いている** (`mkdir` が `new_inode` に uuid を渡す。
    > dev で `metadata/uuid/<textures の uuid>` が 200 で Directory を返す)。共有の一覧もそれを
    > 返しているので、**uuid を辿る作りに直せば再帰はできた**。原理的な壁ではなくフロントの作りの
    > 問題で、直したとしてもフォルダごとに 1 リクエストと下の 3. の重さがそのまま掛かる。
@@ -53,8 +53,8 @@
    ([MMDPreview.tsx:108](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/MMDPreview.tsx#L108))。
    PMX は `tex/`, `spa/`, `toon/` を掘るので 3 では足りないことがある。
 3. **一覧 API が重い。** `get_children` は 1 ページ最大 10,000 件
-   ([files.rs:1169](../../../../apps/backend-rs/src/api/files.rs#L1169)) を返し、**ページ内の
-   サブディレクトリ全部に再帰サイズ計算を走らせる** ([files.rs:1198](../../../../apps/backend-rs/src/api/files.rs#L1198))。
+   ([files.rs:1169](../../../../apps/backend-rs/src/api/files/)) を返し、**ページ内の
+   サブディレクトリ全部に再帰サイズ計算を走らせる** ([files.rs:1198](../../../../apps/backend-rs/src/api/files/))。
    テクスチャ 1 枚の名前を uuid に直すために、フォルダ全体のメタデータと再帰サイズを取っている。
    しかもフロントは `offset` / `limit` を渡していないので、1 万件を超えるフォルダでは黙って取りこぼす。
 4. **basename 総当たりで別物に当たる。** `referenceCandidates`
@@ -68,11 +68,11 @@
 ## 正しい形はすでに共有側にある
 
 共有の content エンドポイントは **`?path=` で共有ルートからの相対パスを 1 リクエストで解決する**
-([shares.rs:1083](../../../../apps/backend-rs/src/api/shares.rs#L1083))。段ごとに
+([shares.rs:1083](../../../../apps/backend-rs/src/api/shares/))。段ごとに
 `check_visible` を通し、`.` / `..` を弾き、ファイルの下には降りない。アルバム共有 (合成ディレクトリ)
 も `share_lookup` 経由で同じ扱いになる。
 
-ただし `share_scope::resolve_inode` ([shares.rs:1229](../../../../apps/backend-rs/src/api/shares.rs#L1229))
+ただし `share_scope::resolve_inode` ([shares.rs:1229](../../../../apps/backend-rs/src/api/shares/))
 は **`uuid` と `path` が排他**で、`uuid` があれば `path` を見ない。ビューアは自分の共有ルートからの
 パスを知らない (持っているのは `fileUuid` と `shareParentUuid` だけ) ので、この形のままでは使えない。
 

@@ -11,7 +11,7 @@
 
 - ファイルサーバー — FUSE の仮想ファイルシステム。Web UI・WebDAV・SMB (任意) から読み書きでき、複数のディスクをストレージプールにまとめてミラーできる
 - 多形式プレビュー — 画像 (RAW/PSD 含む)・動画・音声・Office/PDF・3D/CAD・DICOM・ROM (エミュレータ実行)・楽譜・UTAU/Vocaloid 歌声合成など、100 種類以上の形式をブラウザ内で表示 → [docs/frontend-preview.md](docs/frontend-preview.md)
-- RAG 検索と AI チャット — 保存したファイルの中身を抽出・チャンク化し、ベクトル化 (埋め込みは AI-Router の BGE-M3) して Qdrant に登録。AI チャットはチャットサーバーが動かし、このシステムはファイルのツール (検索・読み書き・確認待ちのカード) を出す → [docs/ai-features.md](docs/ai-features.md) / [docs/AI_Chat.md](docs/AI_Chat.md)
+- RAG 検索と AI チャット — 保存したファイルの中身を抽出・チャンク化し、ベクトル化 (埋め込みは AI-Router の BGE-M3) して Qdrant に登録。AI チャットは本体 (`fs`) の中で動き、ファイルのツール (検索・読み書き・確認待ちのカード) を使う。モデルの計算だけを外の AI-Router に頼む → [docs/ai-features.md](docs/ai-features.md) / [docs/AI_Chat.md](docs/AI_Chat.md)
 - 写真管理 (Photo Explorer) — 顔検出と人物ごとのまとめ (InsightFace)、言葉で写真を探す検索 (画像埋め込み・キャプション・OCR の融合)、類似・重複写真のグループ、タイムライン、カメラ・撮影地・撮影日での絞り込み
 - AI 処理 (AI-Router に頼む) — OCR (日本語対応)、音声・動画の文字起こし、画像キャプション、画像の高解像度化、読み上げ・音の分離・画像と音楽の生成。AI-Router が答える `GET /v1/capabilities` のとおりに、使える機能だけを出す
 - 共有・公開 — パスワード・期限付きの共有リンク、書き込みできる共有、共有フォトギャラリー、HTML の Web 公開 → [docs/sharing.md](docs/sharing.md)
@@ -104,7 +104,7 @@ GPU (NVIDIA / AMD / Intel) は自動検出してパススルーされます。
 | [docs/setup.md](docs/setup.md) | セットアップスクリプトの動作と設定項目 |
 | [docs/backends.md](docs/backends.md) | ストレージバックエンド (ObjectStorage / FileSystem / GoogleDrive) |
 | [docs/frontend-preview.md](docs/frontend-preview.md) | フロントエンドでプレビューできるファイル形式と機能 |
-| [docs/ai-features.md](docs/ai-features.md) | AI-Router とチャットサーバーへのつなぎ方、RAG インデックス・写真 AI の呼び手の側 |
+| [docs/ai-features.md](docs/ai-features.md) | AI-Router へのつなぎ方、RAG インデックス・写真 AI の呼び手の側 |
 | [docs/AI_Chat.md](docs/AI_Chat.md) | AI チャットのうち、このシステムが持つファイルのツールと呼び手の決まり |
 | [docs/sharing.md](docs/sharing.md) | 共有リンク・Web 公開・WebDAV・SMB・共同編集 |
 | [docs/assets-distribution.md](docs/assets-distribution.md) | git に載せない大きなフロントエンドのランタイムの配布 |

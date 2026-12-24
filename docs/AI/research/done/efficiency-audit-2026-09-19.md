@@ -80,7 +80,7 @@ journal では `Queued by the RAG reconcile pass (no current index state)` が *
   freshness 判定と upsert の間にロックが無いので、両タイマが同時に発火すると両方が「無い」と見て両方がプローブを走らせる
   (20 秒予算の exiftool / ffprobe)。
 - サムネイル生成は向きを取るためにもう 1 回 exiftool を起動する
-  ([`files.rs:1620`](../../../../apps/backend-rs/src/api/files.rs#L1620) → [`exif_orientation.rs:11-13`](../../../../apps/backend-rs/src/common/exif_orientation.rs#L11-L13))。
+  ([`files.rs:1620`](../../../../apps/backend-rs/src/api/files/) → [`exif_orientation.rs:11-13`](../../../../apps/backend-rs/src/common/exif_orientation.rs#L11-L13))。
   `media_metadata.orientation` に同じ値が既にある。
 - exiftool は Perl で、コールドスタート約 150〜300 ms CPU。1 万枚の取り込みで 2〜3 万プロセス ≈ 1〜2 CPU 時間。
 
@@ -195,7 +195,7 @@ blocking スレッドで走り、スレッドが 10 秒で終了しても arena 
 
 ### C-2. 一時的な大きい確保
 
-- サムネイル: [`files.rs:298, 1607-1608`](../../../../apps/backend-rs/src/api/files.rs#L1607-L1608) 256px 出力のために原寸をフルデコード
+- サムネイル: [`files.rs:298, 1607-1608`](../../../../apps/backend-rs/src/api/files/) 256px 出力のために原寸をフルデコード
   (EXIF 内蔵サムネや縮小デコードは使わない)。RAG 側 [`units.rs:75-84, 436`](../../../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L436) も同じ上に
   `image_bytes.clone()` を直後に上書きしている。
 - whisper-server 経路: [`whisper.rs:373-378`](../../../../apps/backend-rs/src/workers/rag_index_worker/whisper.rs#L373-L378) 16 kHz WAV を丸ごと読んで multipart に載せる (2 時間の録音 ≈ 230 MB)。

@@ -61,6 +61,28 @@
   line-height: var(--leading-tight);
 }
 
+.failureSummary {
+  cursor: pointer;
+}
+
+.failureReason[open] > .failureSummary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.failureFile {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.moreRows {
+  padding: var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
 .jobStatus {
   display: flex;
   align-items: center;

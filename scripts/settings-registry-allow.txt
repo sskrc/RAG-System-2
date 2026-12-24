@@ -29,6 +29,10 @@ RAG_TEST_PROXY_TARGET       # common/http.rs のテストが、テストのバ�
 RAG_SR38_UNDUMPABLE_COPY    # workers/rag_index_worker/child.rs のテストが、テストのバイナリの写しに「写しの側で走る」ことを伝える (security-review-2026-10-06.md SR-38)
 RAG_SE63_COPY             # api/editor_collab.rs のテストが、テストのバイナリの写しに「写しの側で走る場合」を伝える (security-review-2026-10-12.md SE-63)
 RAG_WRITE_GENERATED         # Rust のテストが、フロントの生成された型 (apps/frontend-web/src/types/*.generated.ts) を書き直す (common/source_scan.rs の settle_generated)
+RAG_TEST_APP_SITE           # ai_chat/design/view.rs・view_page.rs のテスト: 組み立てた画面 (dist) の場所。あるときだけ実の画面で確かめる
+RAG_TEST_VIEW_OUT           # 同じテスト: 撮った絵を書き出すフォルダ (目で見るため)
+DECK_IMPORT_DUMP            # ai_chat/design/import/tests.rs の deck_import_dump (#[ignore]、手で流す計測): 読む PPTX
+DECK_IMPORT_OUT             # 同じ計測: 結果を書き出すフォルダ
 RAG_TEST_CHROMIUM           # services/browser/tests.rs: 実の Chromium (chrome-headless-shell) の場所。あるときだけ実のブラウザの試験が走る (browser-server-chromium-2026-11-29.md)
 
 # --- systemd ユニットがサービスごとに値を変えて渡す (1 設定 = 1 値にならず表に書けない)

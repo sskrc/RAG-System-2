@@ -25,6 +25,7 @@ class SyncConfig {
   /// `ServerIdentity.key` of the server the destination was picked on.
   final String destinationServer;
   final bool includeVideos;
+  final AlbumScope albumScope;
   final List<String> deviceAlbumIds;
   final bool wifiOnly;
   final List<String> allowedSsids;
@@ -36,6 +37,7 @@ class SyncConfig {
     required this.destinationIno,
     required this.destinationServer,
     required this.includeVideos,
+    required this.albumScope,
     required this.deviceAlbumIds,
     required this.wifiOnly,
     required this.allowedSsids,
@@ -55,13 +57,16 @@ class SyncConfig {
         destinationServer == null) {
       return null;
     }
+    final deviceAlbumIds = AppSettings.deviceAlbumIds.read(prefs);
     return SyncConfig(
       serverUrl: serverUrl,
       sessionCookie: await SessionStore.read(),
       destinationIno: destinationIno,
       destinationServer: destinationServer,
       includeVideos: AppSettings.includeVideos.read(prefs),
-      deviceAlbumIds: AppSettings.deviceAlbumIds.read(prefs),
+      albumScope:
+          AlbumScope.of(AppSettings.albumScope.read(prefs), deviceAlbumIds),
+      deviceAlbumIds: deviceAlbumIds,
       wifiOnly: AppSettings.wifiOnly.read(prefs),
       allowedSsids: AppSettings.allowedSsids.read(prefs),
       autoSync: AppSettings.autoSync.read(prefs),
@@ -104,6 +109,10 @@ class SyncOutcome {
   String? fatalError;
   SyncAbortReason abortReason = SyncAbortReason.none;
   bool cancelled = false;
+
+  /// Said beside the progress, not an error: why everything is checked again,
+  /// or that some of the chosen albums are gone.
+  String? notice;
   final List<String> errors = [];
 
   bool get ok => fatalError == null;
@@ -112,22 +121,38 @@ class SyncOutcome {
 /// 端末フォトライブラリ → サーバーの差分アップロード本体。
 /// フォアグラウンド (SyncService) とバックグラウンド (workmanager) の両方から使う。
 class SyncEngine {
+  SyncEngine({
+    @visibleForTesting ApiClient Function(SyncConfig config)? api,
+    @visibleForTesting Future<File?> Function(AssetEntity asset)? originFile,
+  })  : _api = api ?? _connect,
+        _originFile = originFile ?? ((asset) => asset.originFile);
+
+  final ApiClient Function(SyncConfig config) _api;
+  final Future<File?> Function(AssetEntity asset) _originFile;
+
+  static ApiClient _connect(SyncConfig config) => ApiClient(
+        baseUrl: config.serverUrl,
+        sessionCookie: config.sessionCookie,
+      );
+
   static const int _chunkSize = 4 * 1024 * 1024;
   static const int _chunkThreshold = 8 * 1024 * 1024;
   static const int _pageSize = 100;
 
   /// 同期対象のアルバム一覧を解決する (CleanupService と共通のルール)。
-  /// 選択が空なら「すべての写真」だけを返す。
+  /// 「すべての写真」は [AlbumScope.all] のときだけ。選ばれていなければ空を返す。
   /// 撮影日時の古いものから順に返す (`getAssetListPaged` はこの並び順を引き継ぐ)。
   static Future<List<AssetPathEntity>> resolveTargetAlbums({
     required bool includeVideos,
+    required AlbumScope scope,
     required List<String> albumIds,
   }) async {
+    if (scope == AlbumScope.unset) return const [];
     final type = includeVideos ? RequestType.common : RequestType.image;
     final filterOption = FilterOptionGroup(
       orders: const [OrderOption(type: OrderOptionType.createDate, asc: true)],
     );
-    if (albumIds.isEmpty) {
+    if (scope == AlbumScope.all) {
       final paths = await PhotoManager.getAssetPathList(
         onlyAll: true,
         type: type,
@@ -151,6 +176,9 @@ class SyncEngine {
 
   /// The creation time a [SyncRecord] keeps (0 when unknown).
   static int createdSecond(AssetEntity asset) => asset.createDateSecond ?? 0;
+
+  /// The modification time a [SyncRecord] keeps (0 when unknown).
+  static int modifiedSecond(AssetEntity asset) => asset.modifiedDateSecond ?? 0;
 
   /// The ids of [assets] that [store] has a matching record for on [server]:
   /// same asset id, creation time and size (PA-174). Only the assets whose
@@ -209,24 +237,36 @@ class SyncEngine {
       final preflightError = await _preflight(config);
       if (preflightError != null) return fail(preflightError);
 
-      final api = ApiClient(
-        baseUrl: config.serverUrl,
-        sessionCookie: config.sessionCookie,
-      );
+      if (config.albumScope == AlbumScope.unset) {
+        return fail('同期する端末フォルダが未設定です。設定タブから「すべての写真」かフォルダを選んでください');
+      }
+
+      final api = _api(config);
       final server = await _checkServer(api, config);
       final folders = RemoteFolderCache(config.destinationIno, api.listChildren);
       store = await SyncStore.open();
       final targets = await resolveTargetAlbums(
         includeVideos: config.includeVideos,
+        scope: config.albumScope,
         albumIds: config.deviceAlbumIds,
       );
-      if (config.deviceAlbumIds.isNotEmpty && targets.isEmpty) {
+      if (config.albumScope == AlbumScope.selected && targets.isEmpty) {
         return fail('選択した端末フォルダが見つかりません。設定から選び直してください');
       }
       if (targets.isEmpty) {
         report();
         return outcome;
       }
+
+      final missing = config.albumScope == AlbumScope.selected
+          ? config.deviceAlbumIds.toSet().length - targets.length
+          : 0;
+      final notices = [
+        if (store.rebuilding)
+          '同期の記録を作り直しています。全件をサーバーのファイルと比べ、同じ中身のものは送り直しません',
+        if (missing > 0) '選んだ端末フォルダのうち $missing 個が見つかりません',
+      ];
+      if (notices.isNotEmpty) outcome.notice = notices.join('\n');
 
       var count = 0;
       for (final album in targets) {
@@ -300,10 +340,7 @@ class SyncEngine {
       final preflightError = await _preflight(config);
       if (preflightError != null) return fail(preflightError);
 
-      final api = ApiClient(
-        baseUrl: config.serverUrl,
-        sessionCookie: config.sessionCookie,
-      );
+      final api = _api(config);
       final server = await _checkServer(api, config);
       final folders = RemoteFolderCache(config.destinationIno, api.listChildren);
       store = await SyncStore.open();
@@ -415,6 +452,7 @@ class SyncEngine {
           ctime: result.inode.ctime,
           localSize: result.localSize,
           created: createdSecond(asset),
+          modified: modifiedSecond(asset),
           path: result.path,
         ),
       );
@@ -445,7 +483,7 @@ class SyncEngine {
 
   /// Sends the asset to `<年>/<月>/<名前>` under the destination, or finds it
   /// there already: a file of the same name and size (PA-157, see
-  /// [chooseRemoteName]). Returns the server's inode of the file.
+  /// [chooseRemoteName]) that holds the same bytes. Returns the server's inode of the file.
   Future<({Inode inode, bool uploaded, int localSize, String path})>
       _uploadAsset(
     ApiClient api,
@@ -455,7 +493,7 @@ class SyncEngine {
     required void Function(String name) onName,
   }) async {
     final localSize = await asset.fileSize;
-    final file = await asset.originFile;
+    final file = await _originFile(asset);
     if (file == null) {
       throw Exception('ファイル実体を取得できませんでした (iCloud 未ダウンロード等)');
     }
@@ -505,12 +543,20 @@ class SyncEngine {
     final size = await file.length();
     // A 409 means a file took the chosen name after the folder was listed
     // (another phone syncing into the same folder): list again, choose again.
-    for (var attempt = 0; attempt < 3; attempt++) {
+    final others = <String>{};
+    for (var attempt = 0; attempt < 3;) {
       final taken = await folders.entries(relDir);
-      final choice = chooseRemoteName(name, size, taken);
+      final choice = chooseRemoteName(name, size, taken, others: others);
       final path = '$relDir/${choice.name}';
       final existing = choice.existing;
       if (existing != null) {
+        // The times recorded are the listing's, from before the comparison:
+        // a write since then shows at the auto-delete (SE-50).
+        final uuid = existing.fileUuid;
+        if (uuid == null || !await api.contentEquals(uuid, file)) {
+          others.add(choice.name);
+          continue;
+        }
         return (inode: existing, uploaded: false, localSize: localSize, path: path);
       }
       try {
@@ -524,6 +570,7 @@ class SyncEngine {
       } on ApiException catch (e) {
         if (!e.isConflict) rethrow;
         folders.invalidate();
+        attempt++;
       }
     }
     throw Exception('同じ名前のファイルが続けて作られたため送れませんでした');

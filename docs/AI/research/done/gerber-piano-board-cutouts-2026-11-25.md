@@ -1,6 +1,6 @@
 # ガーバービュワーで Piano.zip の穴と基板の形が崩れる (2026-11-25)
 
-修正は [gerber-outline-loose-ends-2026-11-25.md](gerber-outline-loose-ends-2026-11-25.md) (prs)。
+修正は [gerber-outline-loose-ends-2026-11-25.md](../../prs/gerber-outline-loose-ends-2026-11-25.md) (prs)。
 
 ## 見えていたこと
 

@@ -15,12 +15,12 @@ printf "LOG_PREFIX='container '\n"
 # shellcheck disable=SC2016 # the line is written into the installer as it is
 printf 'PROXY_ROUTES_MANIFEST="${RAG_TREE:-/opt/rag-system}/deploy/proxy-routes.json"\n'
 # The values the backend reads from the same file (setup/lib/constants.sh).
-# Every one goes in.
+# Every one goes in, those only the backend reads too.
 printf '\n# ---- setup/constants.json\n'
 # shellcheck source=setup/lib/constants.sh
 source "$here/lib/constants.sh"
 setup_constant_lines "$here/constants.json" | while IFS= read -r line; do
-  printf '%s\n' "$line"
+  printf '# shellcheck disable=SC2034\n%s\n' "$line"
 done
 for part in "$here"/lib/common.sh "$here"/lib/units.sh "$here"/lib/assets.sh "$here"/lib/async-jobs.sh "$here"/container/*.sh; do
   printf '\n# ---- setup/%s\n' "${part#"$here"/}"

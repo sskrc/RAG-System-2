@@ -1,8 +1,8 @@
 # 音だけの WebM を mp3 と同じに扱う (2026-12-15)
 
-調査は [webm-audio-only-shown-as-video-2026-12-15.md](../../research/open/webm-audio-only-shown-as-video-2026-12-15.md)。
+調査は [webm-audio-only-shown-as-video-2026-12-15.md](../../research/done/webm-audio-only-shown-as-video-2026-12-15.md)。
 記録は [webm-audio-only-2026-12-15.md](../../prs/webm-audio-only-2026-12-15.md)。残り (エクスプローラーの外で名前で決めている所) は
-[webm-audio-only-remaining-2026-12-15.md](../open/webm-audio-only-remaining-2026-12-15.md)。
+[webm-audio-only-remaining-2026-12-15.md](webm-audio-only-remaining-2026-12-15.md)。
 
 ## 方式
 

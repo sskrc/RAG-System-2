@@ -1,21 +1,29 @@
 import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
+import type { ConflictResolution } from '../../../contexts/FileUploadContext';
 import styles from './ConflictModal.module.css';
 import { useModalLayer } from '../../../hooks/useModalLayer';
 
 interface ConflictModalProps {
     isOpen: boolean;
-    onClose: () => void;
-    onResolve: (action: 'overwrite' | 'skip' | 'cancel') => void;
+    onClose?: () => void;
+    onResolve: (action: ConflictResolution) => void;
     itemName: string;
+    /**
+     * How many files wait behind this one. With some, leaving this file out
+     * and stopping the rest are two answers; with none there is one.
+     */
+    remaining?: number;
 }
 
-const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolve, itemName }) => {
+const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolve, itemName, remaining = 0 }) => {
     const { t } = useTranslation();
+    // Escape and the backdrop are the last button: they never overwrite, and
+    // never send the files that wait.
     const cancel = () => {
         onResolve('cancel');
-        onClose();
+        onClose?.();
     };
     const modalLayerRef = useModalLayer('all', { onEscape: cancel });
     const titleId = useId();
@@ -53,6 +61,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
 
                         <p className={styles.message}>
                             {t('common.conflict.message', { name: itemName })}
+                            {remaining > 0 && <> {t('common.conflict.remaining', { count: remaining })}</>}
                         </p>
 
                         <div className={styles.actions}>
@@ -62,17 +71,19 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                             >
                                 {t('common.conflict.overwrite')}
                             </button>
-                            <button
-                                className={`ui-neutral-action ${styles.skipButton}`}
-                                onClick={() => onResolve('skip')}
-                            >
-                                {t('common.conflict.skip')}
-                            </button>
+                            {remaining > 0 && (
+                                <button
+                                    className={`ui-neutral-action ${styles.skipButton}`}
+                                    onClick={() => onResolve('skip')}
+                                >
+                                    {t('common.conflict.skip')}
+                                </button>
+                            )}
                             <button
                                 className={`ui-quiet-action ${styles.cancelButton}`}
                                 onClick={cancel}
                             >
-                                {t('common.conflict.cancel')}
+                                {t(remaining > 0 ? 'common.conflict.cancelRest' : 'common.conflict.cancel')}
                             </button>
                         </div>
                     </motion.div>

@@ -61,6 +61,32 @@ export function pruneDeletedFromGroups(
     .filter((group) => group.items.length >= 2);
 }
 
+/** Requests sent at the same time: a burst of a hundred photos must not hold the server's writer. */
+const DELETES_AT_ONCE = 4;
+
+/** Runs `work` on every item, `limit` at a time, and says which went through: one refusal stops nothing. */
+export async function settleInTurn<T>(
+  items: T[],
+  limit: number,
+  work: (item: T) => Promise<unknown>,
+): Promise<{ done: T[]; failed: { item: T; error: unknown }[] }> {
+  const done: T[] = [];
+  const failed: { item: T; error: unknown }[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      try {
+        await work(item);
+        done.push(item);
+      } catch (error) {
+        failed.push({ item, error });
+      }
+    }
+  }));
+  return { done, failed };
+}
+
 export interface UseDuplicateDelete {
   /** The group being resolved, or `null` when the modal is closed. */
   group: SimilarityGroup | null;
@@ -114,16 +140,30 @@ export function useDuplicateDelete({
     if (!group || deleting) return;
     const targets = duplicateDeletionTargets(group, keepIds);
     if (targets.length === 0) return;
+    setDeleting(true);
     try {
-      setDeleting(true);
-      await Promise.all(targets.map((asset) => apiClient.delete(apiUrl(routes.inode, { ino: asset.ino }))));
-      const prune = (groups: SimilarityGroup[]) => pruneDeletedFromGroups(groups, targets);
+      const { done, failed } = await settleInTurn(targets, DELETES_AT_ONCE, (asset) => (
+        apiClient.delete(apiUrl(routes.inode, { ino: asset.ino }))
+      ));
+      if (failed.length > 0) {
+        const reason = readError(failed[0].error, t('photos.errors.deleteDuplicates'));
+        onError(t('photos.errors.deleteDuplicatesSome', { failed: failed.length, total: targets.length, reason }));
+      }
+      if (done.length === 0) return;
+      const prune = (groups: SimilarityGroup[]) => pruneDeletedFromGroups(groups, done);
       // Twice on purpose: once now so the gallery updates immediately, and
       // again after the reloads, because the backend can still be returning
       // the deleted assets while its index catches up.
       onGroupsChange(prune);
-      setGroup(null);
-      setKeepIds([]);
+      if (failed.length === 0) {
+        setGroup(null);
+        setKeepIds([]);
+      } else {
+        // The dialog stays with what is left: the kept ones as they were, and
+        // the refused ones to try again.
+        const gone = new Set(done.map((asset) => asset.id));
+        setGroup({ ...group, items: group.items.filter((item) => !gone.has(item.asset.id)) });
+      }
       await onDeleted();
       onGroupsChange(prune);
     } catch (e: unknown) {

@@ -250,9 +250,9 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
             URL.revokeObjectURL(url);
 
             setTimeout(() => onClose(), 1000);
-        } catch (err: any) {
+        } catch (err) {
             console.error('Conversion failed:', err);
-            setError(err.message || t('common.error'));
+            setError((err instanceof Error && err.message) || t('common.error'));
         } finally {
             setConverting(false);
         }
@@ -309,7 +309,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                                 <span className={styles.formatIcon}>
                                                     {fmt.icon ? <img src={fmt.icon} alt="" className={styles.formatIconImage} /> : <Music size={24} color="var(--text-muted)" />}
                                                 </span>
-                                                <span className={styles.formatName}>{t((fmt as any).labelKey)}</span>
+                                                <span className={styles.formatName}>{t(fmt.labelKey)}</span>
                                                 <span className={styles.formatExt}>{fmt.ext}</span>
                                             </button>
                                         ))}
@@ -326,21 +326,21 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                             <label className="ui-field-label">{t('utaformatix.sourceLyrics')}</label>
                                             <select
                                                 value={japaneseSourceType}
-                                                onChange={(e) => setJapaneseSourceType(e.target.value as any)}
+                                                onChange={(e) => setJapaneseSourceType(e.target.value as JapaneseLyricsType | 'Auto')}
                                                 className={styles.lyricsTypeSelect}
                                             >
                                                 <option className={styles.selectOption} value="Auto">{t('utaformatix.autoDetect')}</option>
-                                                {JapaneseOptions.map(opt => <option className={styles.selectOption} key={opt.value} value={opt.value}>{t((opt as any).labelKey)}</option>)}
+                                                {JapaneseOptions.map(opt => <option className={styles.selectOption} key={opt.value} value={opt.value}>{t(opt.labelKey)}</option>)}
                                             </select>
                                         </div>
                                         <div>
                                             <label className="ui-field-label">{t('utaformatix.targetLyrics')}</label>
                                             <select
                                                 value={japaneseTargetType}
-                                                onChange={(e) => setJapaneseTargetType(e.target.value as any)}
+                                                onChange={(e) => setJapaneseTargetType(e.target.value as JapaneseLyricsType)}
                                                 className={styles.lyricsTypeSelect}
                                             >
-                                                {JapaneseOptions.map(opt => <option className={styles.selectOption} key={opt.value} value={opt.value}>{t((opt as any).labelKey)}</option>)}
+                                                {JapaneseOptions.map(opt => <option className={styles.selectOption} key={opt.value} value={opt.value}>{t(opt.labelKey)}</option>)}
                                             </select>
                                         </div>
                                     </div>

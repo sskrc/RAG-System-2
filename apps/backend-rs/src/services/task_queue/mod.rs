@@ -151,6 +151,10 @@ impl TaskQueue {
     pub fn queue_status(&self) -> Result<crate::stores::task_queue_store::QueueStatus, rusqlite::Error> {
         self.store.queue_status()
     }
+
+    pub fn failed_tasks(&self, queue: &str, limit: usize) -> Result<Vec<crate::stores::task_queue_store::FailedTaskView>, rusqlite::Error> {
+        self.store.failed_tasks(queue, limit)
+    }
 }
 
 /// How often a waiting request looks again without a signal: a retry's

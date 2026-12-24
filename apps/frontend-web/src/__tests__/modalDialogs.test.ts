@@ -142,7 +142,7 @@ describe('modal dialogs', () => {
     it('makes every modal dialog a named dialog that holds a layer', () => {
         const found = sourceRoots.flatMap(walk).flatMap((path) => problems(readFileSync(path, 'utf8'), relOf(path)));
         expect(found).toEqual([]);
-    });
+    }, 30000); // reads every source: 2 s of work, more when a run of the whole suite shares the CPUs
 
     // A layer holds the keyboard while it is open, so nothing under it hears
     // Escape: the layer has to answer it itself, or hold the keys in a scope

@@ -5,10 +5,13 @@ import { isInternalDrag, isOsFileDrag, readDroppedEntries } from '../utils/dropp
 import { draggedRowInos } from '../utils/internalRowDrag';
 import styles from './Breadcrumbs.module.css';
 
-interface BreadcrumbsProps {
-    pathStack: { id: any, name: string }[];
-    onNavigate: (id: any, name: string) => void;
-    onDropToFolder?: (inos: any[], targetIno: any) => void;
+/** A folder's id: its inode number, or on a shared page its uuid. */
+export type CrumbId = number | string;
+
+interface BreadcrumbsProps<Id extends CrumbId> {
+    pathStack: { id: Id; name: string }[];
+    onNavigate: (id: Id, name: string) => void;
+    onDropToFolder?: (inos: number[], targetIno: Id) => void;
     /** Crumb currently hovered by a touch drag-move (highlight only). */
     touchDropTargetIno?: number | null;
     /**
@@ -16,9 +19,9 @@ interface BreadcrumbsProps {
      * on a folder's name in the list. Without this, a crumb leaves them to
      * the page's drop zone and does not light up for them.
      */
-    onUploadToFolder?: (entries: FileSystemEntry[], folder: { id: number; name: string }) => void;
+    onUploadToFolder?: (entries: FileSystemEntry[], folder: { id: Id; name: string }) => void;
     /** The crumb OS files would now go into, or null: the page's overlay names it. */
-    onUploadTargetChange?: (folder: { id: number; name: string } | null) => void;
+    onUploadTargetChange?: (folder: { id: Id; name: string } | null) => void;
 }
 
 /**
@@ -31,9 +34,9 @@ interface BreadcrumbsProps {
  * folder row, a crumb opens for OS files too: it is small and far from the
  * list, so nobody rests on it by accident.
  */
-const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDropToFolder, touchDropTargetIno, onUploadToFolder, onUploadTargetChange }) => {
+const Breadcrumbs = <Id extends CrumbId>({ pathStack, onNavigate, onDropToFolder, touchDropTargetIno, onUploadToFolder, onUploadTargetChange }: BreadcrumbsProps<Id>) => {
     const { t } = useTranslation();
-    const [dragOverIno, setDragOverIno] = React.useState<any | null>(null);
+    const [dragOverIno, setDragOverIno] = React.useState<Id | null>(null);
     const springLoadTimerRef = React.useRef<NodeJS.Timeout | null>(null);
     const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -57,7 +60,7 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
         onUploadTargetChange?.(null);
     };
 
-    const handleDragOver = (e: React.DragEvent, p: { id: any, name: string }) => {
+    const handleDragOver = (e: React.DragEvent, p: { id: Id; name: string }) => {
         const move = isInternalDrag(e.dataTransfer);
         const upload = !move && Boolean(onUploadToFolder) && isOsFileDrag(e.dataTransfer);
         if (!move && !upload) {
@@ -82,7 +85,7 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
         clearTarget();
     };
 
-    const handleDrop = (e: React.DragEvent, p: { id: any, name: string }) => {
+    const handleDrop = (e: React.DragEvent, p: { id: Id; name: string }) => {
         e.preventDefault();
         clearTarget();
 

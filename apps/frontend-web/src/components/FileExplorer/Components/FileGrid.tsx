@@ -80,10 +80,10 @@ const FileGridCard = React.memo<FileGridCardProps>(({
             onClick={(e) => onTap(e, file)}
             onContextMenu={(e) => onContextMenu(e, file)}
             draggable={!isMobile}
-            onDragStart={(e: any) => onDragStart(e, file)}
-            onDragOver={(e: any) => onDragOver(e, file)}
+            onDragStart={(e: unknown) => onDragStart(e as React.DragEvent, file)} // motion types this as its own pan gesture; with `draggable` it is the browser's
+            onDragOver={(e) => onDragOver(e, file)}
             onDragLeave={onDragLeave}
-            onDrop={(e: any) => onDrop(e, file)}
+            onDrop={(e) => onDrop(e, file)}
             className={`${cardClassName} ${styles.card} ${isFocused ? styles.cardFocused : styles.cardUnfocused}`}
         >
             <AnimatePresence initial={false}>
@@ -205,7 +205,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
     const ownPrefix = useId();
     const idPrefix = optionIdPrefix ?? ownPrefix;
     const gridRef = React.useRef<HTMLDivElement | null>(null);
-    const lastTapRef = React.useRef<{ id: any, time: number } | null>(null);
+    const lastTapRef = React.useRef<{ id: number, time: number } | null>(null);
     // `selectedFiles.some(...)` per tile is O(files x selection); a set makes
     // the whole pass linear.
     const selectedIds = React.useMemo(

@@ -1,6 +1,6 @@
 # ガーバービュワー: 外形の断片をつないで切り抜く (2026-11-25)
 
-調査は [gerber-piano-board-cutouts-2026-11-25.md](gerber-piano-board-cutouts-2026-11-25.md)。
+調査は [gerber-piano-board-cutouts-2026-11-25.md](../research/done/gerber-piano-board-cutouts-2026-11-25.md)。
 Piano.zip (EasyEDA Pro) の基板モードで、基板の大部分が消え、切り欠き (スピーカーの穴) が塗られていたのを直した。
 
 ## 変えたこと
