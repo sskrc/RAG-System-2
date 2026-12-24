@@ -43,7 +43,10 @@ describe('planHandoff', () => {
         expect(behind).toMatchObject({ kind: 'rate', together: false });
         expect(behind.kind === 'rate' && behind.rate).toBeGreaterThan(1);
         const together = { ...playing, time: 10.01 };
-        expect(planHandoff(view({ original: together }))).toEqual({ kind: 'rate', rate: 1, together: true });
+        const level = planHandoff(view({ original: together }));
+        expect(level).toMatchObject({ kind: 'rate', together: true });
+        // Still trimmed towards no gap at all.
+        expect(level.kind === 'rate' && level.rate).toBeCloseTo(0.96);
         expect(planHandoff(view({ original: together, settled: 3 }))).toEqual({ kind: 'swap' });
         expect(planHandoff(view({ original: { ...together, readyState: 2 }, settled: 3 }))).toMatchObject({ kind: 'rate', together: false });
     });

@@ -5,6 +5,11 @@ import { FIRST_LEAD_SECONDS, planHandoff } from './sourceHandoffPlan';
 const LOOK_MS = 40;
 /** The sound passes from one to the other over this long: a hard cut clicks. */
 const FADE_MS = 80;
+/**
+ * The volume nobody hears. Not 0: Chrome does not play a sound at 0, and
+ * starting it when the volume leaves 0 sets the film back by 10 to 30 ms.
+ */
+const UNHEARD = 0.001;
 /** After this long without coming together, a picture that may stall is better than none. */
 const OVERDUE_MS = 30_000;
 
@@ -54,8 +59,8 @@ export const useSourceHandoff = ({ active, sourceKey, previewRef, originalRef, v
         let fadeStart: number | null = null;
         // The sound can join too, unheard: not where a page may not set the volume
         // (iOS), nor where the browser refuses to play it.
-        original.volume = 0;
-        let soundJoins = original.volume === 0;
+        original.volume = UNHEARD;
+        let soundJoins = original.volume < 0.01;
         let done = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -77,7 +82,7 @@ export const useSourceHandoff = ({ active, sourceKey, previewRef, originalRef, v
 
         const endFade = () => {
             fadeStart = null;
-            original.volume = 0;
+            original.volume = UNHEARD;
             preview.volume = chosen().volume;
         };
 
@@ -90,21 +95,21 @@ export const useSourceHandoff = ({ active, sourceKey, previewRef, originalRef, v
             }
             const share = Math.min(1, (performance.now() - fadeStart!) / FADE_MS);
             const level = chosen().volume;
-            preview.volume = level * (1 - share);
-            original.volume = level * share;
+            preview.volume = Math.max(Math.min(level, UNHEARD), level * (1 - share));
+            original.volume = Math.max(Math.min(level, UNHEARD), level * share);
             if (share === 1) swap();
             return 10;
         };
 
         /**
          * Unmuting starts the sound's own path, which costs the film some
-         * hundredths of a second. So it is done at volume 0 while the two still
+         * hundredths of a second. So it is done unheard while the two still
          * come together, not at the swap.
          */
         const joinSound = () => {
             const silent = !soundJoins || preview.muted;
             // The player writes the chosen volume to both elements when it changes.
-            if (!silent && original.volume !== 0) original.volume = 0;
+            if (!silent && original.volume > UNHEARD) original.volume = UNHEARD;
             if (original.muted === silent) return;
             original.muted = silent;
             settled = 0;
@@ -158,6 +163,7 @@ export const useSourceHandoff = ({ active, sourceKey, previewRef, originalRef, v
                     if (!original.paused) joinSound();
                     break;
                 case 'swap':
+                    original.playbackRate = chosen().rate;
                     if (still() || original.muted || preview.muted) {
                         swap();
                     } else {

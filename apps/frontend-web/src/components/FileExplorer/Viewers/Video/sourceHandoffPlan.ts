@@ -8,7 +8,7 @@
 
 /** The two are together: within half a frame at 30 a second. */
 const TOGETHER_SECONDS = 0.015;
-/** Together for this many looks in a row, at the film's own rate, before the swap. */
+/** Together for this many looks in a row before the swap. */
 const SETTLED_LOOKS = 3;
 /** How far ahead of the preview the original is first sent, to be ready when the preview gets there. */
 export const FIRST_LEAD_SECONDS = 0.6;
@@ -93,10 +93,11 @@ export const planHandoff = (view: HandoffView): HandoffStep => {
     }
     if (original.paused) return loaded && ahead <= 0 ? { kind: 'play' } : { kind: 'wait' };
     if (!loaded) return { kind: 'rate', rate: preview.rate, together: false };
-    if (Math.abs(ahead) <= TOGETHER_SECONDS) {
-        return view.settled >= SETTLED_LOOKS ? { kind: 'swap' } : { kind: 'rate', rate: preview.rate, together: true };
-    }
-    // Hidden and silent, so its speed can close the gap.
+    const together = Math.abs(ahead) <= TOGETHER_SECONDS;
+    if (together && view.settled >= SETTLED_LOOKS) return { kind: 'swap' };
+    // Hidden and silent, so its speed can close the gap. It goes on within
+    // TOGETHER_SECONDS too: the original comes from behind and would otherwise
+    // stay at that edge, always a little late.
     const factor = Math.min(1.5, Math.max(0.5, 1 - ahead * 4));
-    return { kind: 'rate', rate: preview.rate * factor, together: false };
+    return { kind: 'rate', rate: preview.rate * factor, together };
 };

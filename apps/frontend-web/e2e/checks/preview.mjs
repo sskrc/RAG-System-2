@@ -1,6 +1,6 @@
 // node e2e/checks/preview.mjs <label> [test ...]
 // Behaviour checks for the full-screen file preview on the mocked API.
-import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, clickAt, dblclick, byText, key as pressKey, shot, openTouch, join, readFileSync, writeFileSync, mkdirSync } from '../lib.mjs';
+import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, clickAt, dblclick, byText, key as pressKey, shot, openTouch, tapAt, join, readFileSync, writeFileSync, mkdirSync } from '../lib.mjs';
 
 import { execFileSync } from 'node:child_process';
 import { chatRoutes, conversation, U, A } from '../scenarios/chat.mjs';
@@ -166,13 +166,30 @@ const TESTS = {
         const back = Math.round(Math.min(0, ...stills.slice(1).map((m, i) => m - stills[i])));
         const quiet = playing ? Math.min(...near.map((x) => x.sound)) : null;
         const detail = { swapped, at: at > 0 ? Number(log[at].time.toFixed(2)) : null, paints: near.length, jump, frames, back, quiet: quiet === null ? null : Number(quiet.toFixed(2)), faded: near.filter((x) => x.faded).length, covered: log.filter((x) => x.covered).length, stopped: near.filter((x) => x.paused === playing).length, keys, errors: cdp.errors() };
-        return { ok: swapped && jump !== null && Math.abs(jump) <= 60 && back >= -50 && (quiet === null || quiet >= 0.7) && !detail.faded && !detail.covered && !detail.stopped && keys && !detail.errors.length, ...detail };
+        return { ok: swapped && jump !== null && Math.abs(jump) <= 40 && back >= -50 && (quiet === null || quiet >= 0.7) && !detail.faded && !detail.covered && !detail.stopped && keys && !detail.errors.length, ...detail };
       } finally { cdp.close(); }
     };
     const [playing, paused, moved] = await Promise.all([run('playing', { playing: true }), run('paused', { playing: false }), run('moved', { playing: true, seek: 14 })]);
     return { ok: playing.ok && paused.ok && moved.ok && moved.at >= 14, detail: { playing, paused, moved } };
   },
 
+
+  // Two quick taps on the right half skip 10 s ahead and do not play.
+  'video-double-tap': async () => {
+    const h = harness();
+    const cdp = await open(h, { mobile: true, list: makeInodes([{ name: 'trip.mp4', path: madePreview().original, mime: 'video/mp4' }]) });
+    try {
+      await openTouch(cdp, 'trip.mp4');
+      const video = `(${topCard})?.querySelector('video')`;
+      if (!(await waitFor(cdp, `${video}?.readyState >= 1`, 15000))) return { ok: false, detail: 'video' };
+      await sleep(1000);
+      const at = await evaluate(cdp, `(() => { const r = ${video}.getBoundingClientRect(); return { x: r.x + r.width * 0.75, y: r.y + r.height / 2 }; })()`);
+      for (let i = 0; i < 2; i++) await tapAt(cdp, at.x, at.y);
+      await sleep(700);
+      const [time, paused] = await evaluate(cdp, `[${video}.currentTime, ${video}.paused]`);
+      return { ok: Math.abs(time - 10) < 0.1 && paused, detail: { time, paused } };
+    } finally { cdp.close(); }
+  },
 
   // After stepping to the next photo (and the slide finishing), `i` still scrolls the page to the info.
   'info-after-step': async () => {

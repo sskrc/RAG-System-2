@@ -2,7 +2,9 @@
 
 本物のブラウザで、ビルドしたアプリを動かして確かめる道具。API はすべて模擬で答えるので、
 バックエンドも dev も要らない。要るのは Node 22 と `google-chrome` だけで、npm の依存は無い
-(Chrome とは DevTools のプロトコルで、Node の組み込みの WebSocket で話す)。
+(Chrome とは DevTools のプロトコルで、Node の組み込みの WebSocket で話す)。例外は `checks/preview.mjs` の `video-original`
+(動画をプレビュー版からオリジナルへ替えるときの継ぎ目を測る) で、見本の動画を `ffmpeg` (libx264・libvpx-vp9・libopus) で作る。
+ほかの重い処理と同時に流すと、測る値が揺れる。
 
 `vitest` には混ぜていない。ブラウザを起こすので遅く、揺れのある比較を含むからである。
 
