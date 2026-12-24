@@ -1,7 +1,8 @@
 // node e2e/checks/preview.mjs <label> [test ...]
 // Behaviour checks for the full-screen file preview on the mocked API.
-import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, clickAt, dblclick, byText, key as pressKey, shot, openTouch, join, writeFileSync, mkdirSync } from '../lib.mjs';
+import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, clickAt, dblclick, byText, key as pressKey, shot, openTouch, join, readFileSync, writeFileSync, mkdirSync } from '../lib.mjs';
 
+import { execFileSync } from 'node:child_process';
 import { chatRoutes, conversation, U, A } from '../scenarios/chat.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
@@ -85,7 +86,94 @@ const openFile = async (cdp, name) => {
 /** The point of `sel` inside the preview's frame, in the page's coordinates. */
 const inFrame = (cdp, sel) => evaluate(cdp, `(() => { const f = (${topCard})?.querySelector('iframe'); const e = f?.contentDocument?.querySelector(${JSON.stringify(sel)}); if (!e) return null; const a = f.getBoundingClientRect(), b = e.getBoundingClientRect(); return { x: a.x + b.x + b.width / 2, y: a.y + b.y + b.height / 2 }; })()`);
 
+/**
+ * The preview the server makes (VP9/Opus, smaller) and its original, 24 s of a
+ * moving test picture and a tone, made here with ffmpeg; and what the page shows of them.
+ */
+const madePreview = () => {
+  const [original, preview] = [join(OUT, 'handoff.mp4'), join(OUT, 'handoff.webm')];
+  const run = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args]);
+  run(['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=24', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=24',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '60', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', original]);
+  run(['-i', original, '-vf', 'scale=320:-2', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-crf', '45', '-b:v', '0', '-c:a', 'libopus', '-b:a', '64k', preview]);
+  return { original, preview };
+};
+/** In the page: each frame the videos present, and at each paint which one is on top and what covers it. */
+const watchVideos = `(() => {
+  const card = ${topCard}; const log = window.__shown = []; const latest = new WeakMap();
+  const follow = (v) => { if (latest.has(v)) return; latest.set(v, null); const next = (now, meta) => { latest.set(v, { media: meta.mediaTime, at: meta.expectedDisplayTime }); v.requestVideoFrameCallback(next); }; v.requestVideoFrameCallback(next); };
+  const paint = () => {
+    const videos = [...card.querySelectorAll('video')]; videos.forEach(follow);
+    const seen = videos.map((v, i) => { const c = getComputedStyle(v); return { v, i, opacity: Number(c.opacity), z: Number(c.zIndex) || 0 }; }).filter((x) => x.opacity > 0);
+    const top = [...seen].sort((a, b) => a.z - b.z || a.i - b.i).pop();
+    const frame = top && latest.get(top.v);
+    log.push({ t: performance.now(), src: top ? (top.v.src.includes('/preview') ? 'preview' : 'original') : null, faded: !top || top.opacity < 1, frame, time: top?.v.currentTime, paused: top?.v.paused,
+      sound: videos.filter((v) => !v.muted && !v.paused).reduce((sum, v) => sum + v.volume, 0),
+      covered: [...card.querySelectorAll('*')].some((e) => { const c = getComputedStyle(e); return c.backdropFilter.includes('blur') && e.getBoundingClientRect().width > 600 && e.querySelector('svg') && e.closest('[data-media-player]'); }) });
+    requestAnimationFrame(paint);
+  };
+  requestAnimationFrame(paint); })()`;
+
 const TESTS = {
+  // "Load the original" on a slow connection: the picture plays on, uncovered,
+  // and at the swap neither goes back nor skips, also when the viewer seeks meanwhile;
+  // paused, it stays on its frame.
+  'video-original': async () => {
+    const { original, preview } = madePreview();
+    const list = makeInodes([{ name: 'trip.mp4', path: original, mime: 'video/mp4' }]);
+    const bytes = { original: list[0].__bytes, preview: readFileSync(preview) };
+    const uuid = list[0].file_uuid;
+    const serve = (b, request, contentType) => {
+      const [, from, to] = /bytes=(\d+)-(\d*)/.exec(request.headers.Range || request.headers.range || '') || [];
+      // In pieces, so that a seek costs a round trip.
+      const start = Number(from || 0); const end = Math.min(b.length - 1, to ? Number(to) : Infinity, start + 1024 * 1024);
+      return { status: 206, body: b.subarray(start, end + 1), contentType, headers: [{ name: 'Accept-Ranges', value: 'bytes' }, { name: 'Content-Range', value: `bytes ${start}-${end}/${b.length}` }] };
+    };
+    const routes = async (u, request) => {
+      if (/\/photos\/assets\/by-file\//.test(u.pathname)) return { status: 200, body: JSON.stringify({ asset: { id: 9, file_uuid: uuid, filename: 'trip.mp4', media_type: 'video', mime: 'video/mp4', extension: 'mp4', derivative_status: 'ready', preview_url: '/api/fs/photos/assets/9/preview', thumbnail_url: null }, faces: [] }) };
+      if (/\/assets\/9\/preview$/.test(u.pathname)) return serve(bytes.preview, request, 'video/webm');
+      if (u.pathname === `/api/fs/files/${uuid}`) { await sleep(400); return serve(bytes.original, request, 'video/mp4'); }
+      return undefined;
+    };
+    const run = async (name, { playing, seek }) => {
+      const cdp = await open({ routes }, { list });
+      try {
+        await openFile(cdp, 'trip.mp4');
+        const video = `(${topCard}).querySelector('video')`;
+        if (!(await waitFor(cdp, `${video}?.src.includes('/preview') && ${video}.readyState >= 2`, 15000))) return { ok: false, why: 'no preview' };
+        await evaluate(cdp, `${video}.currentTime = 5`);
+        if (playing) await K(cdp);
+        await sleep(1200);
+        await evaluate(cdp, watchVideos);
+        await click(cdp, `(${topCard}).querySelector('button[aria-haspopup="menu"]')`);
+        await sleep(200);
+        await click(cdp, `(${topCard}).querySelector('[role="menuitem"]')`);
+        if (seek) await evaluate(cdp, `${video}.currentTime = ${seek}`);
+        const swapped = await waitFor(cdp, `window.__shown.at(-1).src === 'original'`, 12000);
+        await sleep(1000);
+        const keys = await evaluate(cdp, `!!document.activeElement?.closest('[data-media-player]')`);
+        await shot(cdp, `video-original-${name}`);
+        const log = await evaluate(cdp, 'window.__shown');
+        const at = log.findIndex((x) => x.src === 'original');
+        const near = log.slice(Math.max(1, at - 30), at + 30);
+        const median = (xs) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+        const across = (of, xs = near) => { const [b, a] = ['preview', 'original'].map((src) => xs.filter((x) => x.src === src).map(of)); return a.length && b.length ? Math.round(median(a) - median(b)) : null; };
+        // How far the film's clock moved at the swap against the wall's (ms), and
+        // the same of the frames presented (rough: software drawing drops frames).
+        const jump = across((x) => x.time * 1000 - (playing ? x.t : 0));
+        const frames = playing ? across((x) => x.frame.media * 1000 - x.frame.at, near.filter((x) => x.frame)) : null;
+        const stills = near.filter((x) => x.frame).map((x) => x.frame.media * 1000);
+        const back = Math.round(Math.min(0, ...stills.slice(1).map((m, i) => m - stills[i])));
+        const quiet = playing ? Math.min(...near.map((x) => x.sound)) : null;
+        const detail = { swapped, at: at > 0 ? Number(log[at].time.toFixed(2)) : null, paints: near.length, jump, frames, back, quiet: quiet === null ? null : Number(quiet.toFixed(2)), faded: near.filter((x) => x.faded).length, covered: log.filter((x) => x.covered).length, stopped: near.filter((x) => x.paused === playing).length, keys, errors: cdp.errors() };
+        return { ok: swapped && jump !== null && Math.abs(jump) <= 60 && back >= -50 && (quiet === null || quiet >= 0.7) && !detail.faded && !detail.covered && !detail.stopped && keys && !detail.errors.length, ...detail };
+      } finally { cdp.close(); }
+    };
+    const [playing, paused, moved] = await Promise.all([run('playing', { playing: true }), run('paused', { playing: false }), run('moved', { playing: true, seek: 14 })]);
+    return { ok: playing.ok && paused.ok && moved.ok && moved.at >= 14, detail: { playing, paused, moved } };
+  },
+
+
   // After stepping to the next photo (and the slide finishing), `i` still scrolls the page to the info.
   'info-after-step': async () => {
     const h = harness();

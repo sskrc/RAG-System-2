@@ -8,6 +8,8 @@
 .gestureSurface {
   position: absolute;
   inset: 0;
+  /* The two videos are stacked by z-index; that order stays in here. */
+  isolation: isolate;
   overflow: hidden;
   /* `manipulation` disables browser double-tap zoom so our double tap wins. */
   touch-action: manipulation;
@@ -22,38 +24,24 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transition: opacity var(--duration-base) var(--ease-standard);
 }
 
-.originalLoadingVeil {
+/* Where the preview badge was, over a picture that plays on untouched. */
+.originalLoadingBadge {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* Deliberately not a `.status-pane`: `--filled` is chrome and */
-  /* `--on-media` is opaque, and this one has to stay translucent - */
-  /* its whole job is to say "still loading" while the frame that IS */
-  /* already there reads through it. `--on-media-dim` is the token for */
-  /* that wash, fixed in every theme because the picture behind it is. */
-  background: var(--on-media-dim);
-  backdrop-filter: blur(2px);
-  pointer-events: none;
-  z-index: 2;
-}
-
-.originalLoadingStack {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-5);
-  color: var(--on-media-text);
-}
-
-.originalLoadingCaption {
-  font-size: var(--text-2);
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  gap: var(--space-3);
+  border-radius: var(--radius-pill);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-none);
   letter-spacing: 0.02em;
-  color: var(--on-media-text-muted);
+  pointer-events: none;
+}
+
+.originalLoadingSpinner {
+  display: flex;
 }
 
 .speedBoostBadge {
@@ -213,11 +201,19 @@
 }
 
 .sourceVideoActive {
-  opacity: 1;
+  z-index: 1;
   pointer-events: auto;
 }
 
-.sourceVideoInactive {
+/* The original while it joins the preview: drawn, but under it. An invisible */
+/* video may not have its frame ready when it is shown. */
+.sourceVideoJoining {
+  z-index: 0;
+  pointer-events: none;
+}
+
+.sourceVideoRetired {
+  z-index: 0;
   opacity: 0;
   pointer-events: none;
 }

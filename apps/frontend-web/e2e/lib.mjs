@@ -224,7 +224,7 @@ export async function mockApi(cdp, { inodesByParent = {}, shell = {}, user = {},
     let mm;
     if ((mm = p.match(/^\/api\/fs\/metadata\/(\d+)\/children\/events$/))) {
       const list = (inodesByParent[mm[1]] || []).map(strip);
-      return fulfil(200, list.map((n) => `data: ${JSON.stringify(n)}\n\n`).join('') + 'event: end\ndata: {}\n\n', 'text/event-stream');
+      return fulfil(200, list.map((n) => `data: ${JSON.stringify(n)}\n\n`).join('') + 'event: listed\ndata: {}\n\nevent: end\ndata: {}\n\n', 'text/event-stream');
     }
     if ((mm = p.match(/^\/api\/fs\/metadata\/(\d+)\/children$/))) return json((inodesByParent[mm[1]] || []).map(strip));
     if ((mm = p.match(/^\/api\/fs\/metadata\/uuid\/([^/]+)$/))) { const n = all().find((x) => x.file_uuid === mm[1]); if (n) return json(strip(n)); }
