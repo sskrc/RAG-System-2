@@ -44,7 +44,7 @@ GitHub Issue #42「コンテキスト圧縮機能が欲しい」。調査は `ch
   を 1 回 (6 分 19 秒、成功)。途中で古いバイナリが 1 度起動して表を理由に拒んだ (23:38) が、新しいビルド (23:44) は起動し、
   `/api/health` は 200、journal に error・panic は無い (写真のプレビューの既知の失敗を除く)。
 - demo・lan はまだ古いバイナリ。入れ直すときに、先に同じ表を作る (作ってから古いバイナリを起動すると拒む)。
-  残りは `chat-context-compaction-remaining-2026-12-13.md` (plan、open)。
+  残りは `chat-context-compaction-remaining-2026-12-13.md` (plan、done)。
 - 会話での確かめは user-actions の U59。
 
 ## 見直しで直したこと (2026-12-13、同じ日の 2 回目)
