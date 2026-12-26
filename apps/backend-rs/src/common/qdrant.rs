@@ -357,19 +357,6 @@ impl Qdrant {
         }
     }
 
-    /// How many points the filter selects, approximately: what a "zero or
-    /// not" question needs.
-    pub async fn count(&self, collection: &str, filter: Value) -> Result<u64, String> {
-        let payload = self
-            .read(
-                self.request(reqwest::Method::POST, &format!("collections/{collection}/points/count"), REQUEST_TIMEOUT)
-                    .json(&json!({ "filter": filter, "exact": false })),
-                "count",
-            )
-            .await?;
-        payload.pointer("/result/count").and_then(Value::as_u64).ok_or_else(|| "Qdrant count returned an unexpected response".to_string())
-    }
-
     /// Make `points` the whole set stored in the RAG collection for
     /// `file_uuid`: upsert them, then delete the file's points that are not
     /// among them (PA-37).
@@ -415,13 +402,6 @@ impl Qdrant {
 
     pub async fn delete_file_points(&self, file_uuid: &str) -> Result<(), String> {
         self.delete_by_filter(self.rag_collection(), file_filter(file_uuid)).await
-    }
-
-    /// Does the RAG collection hold any vector for this file? The reconcile
-    /// worker tells "never indexed" from "indexed before the state was
-    /// recorded" with it.
-    pub async fn has_vectors_for(&self, file_uuid: &str) -> Result<bool, String> {
-        Ok(self.count(self.rag_collection(), file_filter(file_uuid)).await? > 0)
     }
 
     /// The answer of a 2xx (a 409 is "already there", also fine), or why not.

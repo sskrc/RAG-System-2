@@ -10,7 +10,10 @@
 //! mtime each file had when its index task finished, so "never indexed" and
 //! "indexed, then written again" are both a SQL join away — no call to Qdrant
 //! and no walk of the tree. Anything the join returns is queued for indexing,
-//! a bounded number at a time.
+//! a bounded number at a time. A file with no recorded state is indexed again
+//! even when the vector store holds vectors for it: nothing says which content
+//! they were made from, and counting them as current would let text the owner
+//! has since overwritten be found (sync-index-fixes-2026-12-26.md S1).
 //!
 //! It also sweeps the other way: the vectors of a file that has no name any
 //! more. The delete is the event path's too, but an event handled after its
@@ -59,7 +62,7 @@ pub async fn start_rag_reconcile_worker(
         interval_secs = PASS_INTERVAL.as_secs(),
         "RAG reconcile worker started"
     );
-    // Qdrant is asked whether a file already has vectors: no token.
+    // Qdrant is asked which files it holds vectors for: no token.
     let qdrant = app.qdrant.clone();
     // Dropped events bring the next pass forward. It waits out the settle
     // period after the last drop: the pass leaves younger files alone, and
@@ -84,14 +87,9 @@ pub async fn start_rag_reconcile_worker(
             last_sweep = Some(Instant::now());
         }
         let served = crate::workers::rag_index_state::served_rag_stages(&settings_store.current(), &settings_store.offered());
-        let outcome = reconcile_pass(metadata.as_ref(), &system, &task_queue, &qdrant, served).await;
-        if outcome.queued > 0 || outcome.adopted > 0 || outcome.in_flight > 0 {
-            tracing::info!(
-                queued = outcome.queued,
-                adopted = outcome.adopted,
-                in_flight = outcome.in_flight,
-                "RAG reconcile pass finished"
-            );
+        let outcome = reconcile_pass(metadata.as_ref(), &system, &task_queue, served).await;
+        if outcome.queued > 0 || outcome.in_flight > 0 {
+            tracing::info!(queued = outcome.queued, in_flight = outcome.in_flight, "RAG reconcile pass finished");
         }
         wait().await;
     }
@@ -101,9 +99,6 @@ pub async fn start_rag_reconcile_worker(
 struct PassOutcome {
     /// Files handed to the index queue.
     queued: usize,
-    /// Files that turned out to be indexed already, and were recorded as such
-    /// instead of being re-indexed.
-    adopted: usize,
     /// Files whose index task is already queued or running. Left alone: the
     /// pass used to re-queue these every 30 minutes for as long as the
     /// backlog lasted, which ran the vision model up to 4 times per photo
@@ -116,7 +111,6 @@ async fn reconcile_pass(
     metadata: &TreeStore,
     system: &Arc<SystemStore>,
     task_queue: &Arc<TaskQueue>,
-    qdrant: &crate::common::qdrant::Qdrant,
     served: Vec<crate::stores::task_kind::Stage>,
 ) -> PassOutcome {
     let cutoff_ns = match SystemTime::now()
@@ -145,18 +139,7 @@ async fn reconcile_pass(
     };
 
     let mut outcome = PassOutcome::default();
-    for (ino, had_state) in stale {
-        // No state row means "we have no idea", not "never indexed" — which is
-        // what every file looks like the first time this runs on a deployment
-        // that was indexing long before the table existed. Re-indexing all of
-        // them would re-run whisper and every frame caption across the whole
-        // corpus, so ask the vector store first and adopt what is already
-        // there. A row that exists but disagrees with the file is a genuine
-        // re-index: the content changed after we indexed it.
-        if !had_state && adopt_if_already_indexed(metadata, system, qdrant, ino).await {
-            outcome.adopted += 1;
-            continue;
-        }
+    for ino in stale {
         match enqueue_index(metadata, task_queue, &active, ino).await {
             EnqueueResult::Queued => outcome.queued += 1,
             EnqueueResult::InFlight => outcome.in_flight += 1,
@@ -170,38 +153,6 @@ enum EnqueueResult {
     Queued,
     InFlight,
     Skipped,
-}
-
-/// If the vector store already holds this file, record that and skip it.
-///
-/// Returns false when it is genuinely unindexed — and also when Qdrant cannot
-/// be reached, in which case the file is left to `enqueue_index`; a task that
-/// waits in a durable queue is the right answer while the vector store is
-/// down, and the task itself will retry.
-async fn adopt_if_already_indexed(
-    metadata: &TreeStore,
-    system: &SystemStore,
-    qdrant: &crate::common::qdrant::Qdrant,
-    ino: u64,
-) -> bool {
-    let Ok(Some(inode)) = metadata.get_inode(ino) else {
-        return false;
-    };
-    let file_uuid = &inode.file_uuid;
-    match qdrant.has_vectors_for(file_uuid).await {
-        Ok(true) => {
-            if let Err(error) = system.record_rag_index_state(file_uuid, "ok", inode.content_version, None, &[]) {
-                tracing::warn!(uuid = file_uuid, %error, "RAG reconcile could not record adopted index state");
-                return false;
-            }
-            true
-        }
-        Ok(false) => false,
-        Err(error) => {
-            tracing::warn!(uuid = file_uuid, %error, "RAG reconcile could not ask Qdrant whether a file is indexed");
-            false
-        }
-    }
 }
 
 /// Queue a `rag_delete` for each file the RAG collection holds vectors for
@@ -364,6 +315,34 @@ mod tests {
         assert!(queue.claim_one_for_tests(TaskKind::RagIndex.queue(), "w").is_none());
     }
 
+    /// sync-index-fixes-2026-12-26.md S1: vectors with no recorded
+    /// state say nothing about which content they were made from. The file is
+    /// indexed again, and until then it does not count as current.
+    #[tokio::test]
+    async fn vectors_of_an_unknown_version_are_not_taken_for_the_current_content() {
+        use crate::services::task_queue::TaskQueue;
+        use crate::stores::task_kind::TaskKind;
+        use crate::stores::task_queue_store::TaskQueueStore;
+        let (store, system) = stores();
+        let system = Arc::new(system);
+        let long_ago = SystemTime::now() - Duration::from_secs(3600);
+        add_file(&store, 30, "rewritten.txt", 5, long_ago);
+        store
+            .update_inode(30, &crate::common::metadata::InodeUpdate::content_written(Some(5), long_ago))
+            .unwrap();
+        let queue = Arc::new(TaskQueue::new(
+            Arc::new(TaskQueueStore::new_in_memory().unwrap()),
+            Arc::new(crate::services::task_queue::NoOutcomes),
+        ));
+
+        let outcome = super::reconcile_pass(&store, &system, &queue, Vec::new()).await;
+
+        let inode = store.get_inode(30).unwrap().unwrap();
+        assert!(!system.rag_index_is_current(&inode), "nothing says what the vectors were made from");
+        assert_eq!(outcome.queued, 1);
+        assert_eq!(queue.claim_one_for_tests(TaskKind::RagIndex.queue(), "w").unwrap().id, TaskKind::RagIndex.file_task_id("blob-30"));
+    }
+
     /// deleted-file-state-kept-2026-10-18.md: the sweep deletes the vectors
     /// of the files that have no name, and only those.
     #[tokio::test]
@@ -429,19 +408,19 @@ mod tests {
         let stale = system.list_rag_stale_inos(cutoff, 100, &[]).unwrap();
         assert_eq!(
             stale,
-            vec![(10, false), (12, true)],
+            vec![10, 12],
             "expected the unindexed file (no state) and the rewritten one (stale state)"
         );
 
         // Once it is recorded as current, the rewritten file drops out.
         system.record_rag_index_state("blob-12", "ok", 1, None, &[]).unwrap();
-        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![(10, false)]);
+        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![10]);
 
         // Deleting the state makes it eligible again (what rag_delete does).
         system.clear_rag_index_state("blob-11").unwrap();
         assert_eq!(
             system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(),
-            vec![(10, false), (11, false)]
+            vec![10, 11]
         );
     }
 
@@ -452,7 +431,7 @@ mod tests {
         add_file(&store, 20, "just-written.txt", 3, now);
         add_file(&store, 21, "settled.txt", 3, now - Duration::from_secs(3600));
         let cutoff = ns(now - Duration::from_secs(600));
-        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![(21, false)]);
+        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![21]);
     }
 
     #[test]
@@ -484,6 +463,6 @@ mod tests {
         store.save_inode(Arc::new(dir)).unwrap();
         store.link_child(ROOT_INODE, "a-dir", 31).unwrap();
         let cutoff = ns(SystemTime::now());
-        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![(30, false)]);
+        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![30]);
     }
 }

@@ -62,34 +62,20 @@ pub fn served_rag_stages(settings: &Settings, offered: &Offered) -> Vec<Stage> {
 /// What an index ack records: `skipped` (AI processing was off and nothing
 /// was indexed) records nothing, so the file is found again once it is on
 /// (PA-36); `partial` (a stage failed) is recorded as such and retried later
-/// (PA-95); `ok` as indexed.
+/// (PA-95); `ok` as indexed. Both name the content version the worker read;
+/// an ack that names none (the file was gone when the worker looked) records
+/// nothing, as the file's current one would be a guess, and the file, if it is
+/// there after all, is found again (sync-index-fixes-2026-12-26.md S1).
 pub fn record_index_ack(system: &SystemStore, uuid: &str, ack: Ack) {
-    match ack.status {
-        AckStatus::Skipped => {}
-        AckStatus::Partial => record(system, uuid, "partial", ack.indexed_version, ack.frames, &ack.unserved),
-        AckStatus::Ok => record(system, uuid, "ok", ack.indexed_version, ack.frames, &ack.unserved),
-    }
-}
-
-/// Stamp the file's content version against `status`, so the reconcile
-/// worker can tell "indexed, and still current" from "indexed, then written
-/// again". `indexed` is the version the worker read; without one, the
-/// file's current one is used. `frames` is where the moments of a video's
-/// frame captions came from, as the run that read `indexed` made them;
-/// `unserved` the stages it was asked for but had no row to run on.
-pub fn record(
-    system: &SystemStore,
-    uuid: &str,
-    status: &str,
-    indexed: Option<u64>,
-    frames: Option<crate::common::video_frames::FrameSource>,
-    unserved: &[Stage],
-) {
-    let recorded = match indexed {
-        Some(version) => system.record_rag_index_state(uuid, status, version, frames, unserved),
-        None => system.record_rag_index_state_current(uuid, status),
+    let status = match ack.status {
+        AckStatus::Skipped => return,
+        AckStatus::Partial => "partial",
+        AckStatus::Ok => "ok",
     };
-    if let Err(error) = recorded {
+    let Some(version) = ack.indexed_version else {
+        return;
+    };
+    if let Err(error) = system.record_rag_index_state(uuid, status, version, ack.frames, &ack.unserved) {
         tracing::error!(uuid, %error, "failed to record the RAG index state");
     }
 }
@@ -150,7 +136,11 @@ impl TaskOutcomes for RagIndexOutcomes {
             return;
         };
         if task.kind == Some(TaskKind::RagIndex) {
-            record(self.system.as_ref(), &uuid, "failed", None, None, &[]);
+            // Against the content the file has now: the reconcile looks at it
+            // again once it is written.
+            if let Err(error) = self.system.record_rag_index_failure(&uuid) {
+                tracing::error!(uuid, %error, "failed to record the RAG index state");
+            }
         }
         let error = task.last_error.as_deref().unwrap_or("the task failed");
         self.ops.content_failure(job, Some(&uuid), "queue", &uuid, error);

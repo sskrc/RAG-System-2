@@ -302,6 +302,12 @@ mod tests {
         assert_eq!(recorded("blob-c").as_deref(), Some("ok"));
         state.metadata.remove_inode(12).unwrap();
         assert_eq!(recorded("blob-c"), None, "the state goes with the file");
+        // An end that does not say what was read is not a success on the content the file has now
+        // (sync-index-fixes-2026-12-26.md S1).
+        for status in [AckStatus::Ok, AckStatus::Partial] {
+            record_index_ack(state.system.as_ref(), "blob-a", Ack { indexed_version: None, ..ack(status) });
+        }
+        assert_eq!(recorded("blob-a"), None);
     }
 
     /// SR-35: a file the index worker dies on is claimed at most

@@ -286,20 +286,20 @@ impl SystemStore {
         )?;
         Ok(())
     }
-    /// [`Self::record_rag_index_state`] against the content version the
-    /// file has now (a task that ended without saying what it read). What
-    /// the index holds of its frames, and the stages it lacked, are left as
-    /// they were.
-    pub fn record_rag_index_state_current(&self, blob_id: &str, status: &str) -> Result<(), BoxError> {
+    /// The queue gave up on the file: `failed` against the content version it
+    /// has now. Only a failure is recorded without the version a worker read;
+    /// what the index holds is not answered with after it. What it holds of the
+    /// file's frames, and the stages it lacked, are left as they were.
+    pub fn record_rag_index_failure(&self, blob_id: &str) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
             "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_version)
-             SELECT ?1, ?2, ?3, content_version FROM inodes WHERE uuid = ?1
+             SELECT ?1, 'failed', ?2, content_version FROM inodes WHERE uuid = ?1
              ON CONFLICT(blob_id) DO UPDATE SET
                  status = excluded.status,
                  indexed_at = excluded.indexed_at,
                  indexed_version = excluded.indexed_version",
-            params![blob_id, status, crate::common::util::unix_now_secs_i64()],
+            params![blob_id, crate::common::util::unix_now_secs_i64()],
         )?;
         Ok(())
     }
@@ -497,7 +497,7 @@ impl SystemStore {
         modified_before_ns: i64,
         limit: usize,
         served: &[Stage],
-    ) -> Result<Vec<(u64, bool)>, BoxError> {
+    ) -> Result<Vec<u64>, BoxError> {
         let conn = self.reader();
         // kind 0 = FileKind::File (see kind_to_int). A row whose recorded
         // content version is still the file's is current, whether it succeeded or failed for
@@ -514,7 +514,7 @@ impl SystemStore {
             .collect::<String>();
         let retry_partial_before = crate::common::util::unix_now_secs_i64() - PARTIAL_RETRY_AFTER_SECS;
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT i.ino, r.blob_id IS NOT NULL AS had_state
+            "SELECT i.ino
                FROM inodes i
                LEFT JOIN rag_index_state r ON r.blob_id = i.uuid
               WHERE i.kind = 0
@@ -526,14 +526,8 @@ impl SystemStore {
               ORDER BY i.ino
               LIMIT ?2"
         ))?;
-        let rows = stmt.query_map(params![modified_before_ns, limit as i64, retry_partial_before], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? != 0))
-        })?;
-        Ok(rows
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .map(|(ino, had_state)| (ino as u64, had_state))
-            .collect())
+        let rows = stmt.query_map(params![modified_before_ns, limit as i64, retry_partial_before], |row| Ok(row.get::<_, i64>(0)? as u64))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
     pub fn get_system_param(&self, key: &str) -> Result<Option<String>, BoxError> {
         let conn = self.reader();
@@ -828,7 +822,7 @@ mod tests {
         inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "a.jpg").unwrap();
         let stale = |system: &SystemStore| {
-            system.list_rag_stale_inos(i64::MAX, 10, &[]).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
+            system.list_rag_stale_inos(i64::MAX, 10, &[]).unwrap()
         };
 
         system.record_rag_index_state("blob-10", "ok", 0, None, &[]).unwrap();
@@ -856,7 +850,7 @@ mod tests {
         inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "v.mp4").unwrap();
         let stale = |system: &SystemStore| {
-            system.list_rag_stale_inos(i64::MAX, 10, &[]).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
+            system.list_rag_stale_inos(i64::MAX, 10, &[]).unwrap()
         };
         let superseded = |system: &SystemStore| system.get_rag_index_state("blob-10").unwrap().unwrap().frames_superseded;
 
@@ -888,7 +882,7 @@ mod tests {
         inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "a.jpg").unwrap();
         let stale = |system: &SystemStore, served: &[Stage]| {
-            system.list_rag_stale_inos(i64::MAX, 10, served).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
+            system.list_rag_stale_inos(i64::MAX, 10, served).unwrap()
         };
 
         system.record_rag_index_state("blob-10", "ok", 0, None, &[Stage::Caption, Stage::Ocr]).unwrap();
