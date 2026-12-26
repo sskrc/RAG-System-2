@@ -76,16 +76,16 @@ impl GroupAdminResolver {
             return None;
         }
         Some(self.group_names.iter().any(|name| {
-            users::get_group_by_name(name).is_some() || users::get_group_by_name(&name.to_ascii_lowercase()).is_some()
+            uzers::get_group_by_name(name).is_some() || uzers::get_group_by_name(&name.to_ascii_lowercase()).is_some()
         }))
     }
 
     fn lookup(&self, uid: u32) -> bool {
-        let Some(user) = users::get_user_by_uid(uid) else {
+        let Some(user) = uzers::get_user_by_uid(uid) else {
             return false;
         };
         let primary_gid = user.primary_group_id();
-        let Some(groups) = users::get_user_groups(user.name(), primary_gid) else {
+        let Some(groups) = uzers::get_user_groups(user.name(), primary_gid) else {
             return false;
         };
         let groups: Vec<(u32, String)> = groups
@@ -111,21 +111,18 @@ fn admin_by_groups(groups: &[(u32, String)], admin_groups: &[String], listed: im
 
 /// Re-check one membership against the group's own entry.
 ///
-/// `users` 0.11 appends `root` to every listing it returns
-/// (RUSTSEC-2025-0040, no fixed release), so a deployment that names `root`
-/// in `FS_OIDC_ADMIN_ROLES` would otherwise hand admin to every account. The
-/// listing is still how we discover candidate groups — it is the only call
-/// that understands NSS/SSSD name resolution — but a hit is confirmed by
-/// looking the group up by gid and checking the member list, which the bug
-/// does not touch. Cheap: it runs only for groups already named as admin.
+/// The listing of a user's groups starts from the primary gid it is given, so
+/// a number that happens to match is in it without a membership (SC-32). A hit
+/// is confirmed by looking the group up by gid and checking its member list.
+/// Cheap: it runs only for groups already named as admin.
 fn confirm_membership(gid: u32, primary_gid: u32, username: &std::ffi::OsStr) -> bool {
     gid == primary_gid || listed_member(gid, username)
 }
 
 /// Whether the entry of group `gid` lists `username` as a member.
 fn listed_member(gid: u32, username: &std::ffi::OsStr) -> bool {
-    use users::os::unix::GroupExt;
-    let Some(group) = users::get_group_by_gid(gid) else {
+    use uzers::os::unix::GroupExt;
+    let Some(group) = uzers::get_group_by_gid(gid) else {
         return false;
     };
     group
@@ -135,10 +132,9 @@ fn listed_member(gid: u32, username: &std::ffi::OsStr) -> bool {
 }
 
 /// Whether `uid` belongs to group `gid` (its primary group, or a member of
-/// the group's entry). Confirmed the same way as an admin group, because of
-/// the `users` bug above.
+/// the group's entry). Confirmed the same way as an admin group.
 pub fn uid_is_member_of(uid: u32, gid: u32) -> bool {
-    let Some(user) = users::get_user_by_uid(uid) else {
+    let Some(user) = uzers::get_user_by_uid(uid) else {
         return false;
     };
     confirm_membership(gid, user.primary_group_id(), user.name())

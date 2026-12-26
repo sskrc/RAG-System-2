@@ -839,14 +839,14 @@ pub(super) fn build_presented_file(path: &str, inode: &Inode, note: &str) -> Val
 /// when the name service does not know it), and the blob uuid is left out
 /// like everywhere else the model looks (doc-code-mismatches-2026-10-06.md).
 pub(super) fn summarize_file(inode: &Inode, path: &str) -> String {
-    let owner = users::get_user_by_uid(inode.owner_uid)
+    let owner = uzers::get_user_by_uid(inode.owner_uid)
         .map(|user| user.name().to_string_lossy().into_owned())
         .unwrap_or_else(|| inode.owner_uid.to_string());
-    let group = users::get_group_by_gid(inode.owner_gid)
+    let group = uzers::get_group_by_gid(inode.owner_gid)
         .map(|group| group.name().to_string_lossy().into_owned())
         .unwrap_or_else(|| inode.owner_gid.to_string());
     let kind = format!("{:?}", inode.kind).to_lowercase();
-    let modified = chrono::DateTime::<chrono::Local>::from(inode.mtime).format("%Y-%m-%d %H:%M:%S");
+    let modified = crate::common::util::timestamp_of(inode.mtime).to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d %H:%M:%S");
     format!(
         "path: {path}\nname: {}\nkind: {kind}\nsize: {} bytes\nmodified: {modified}\nowner: {owner}\ngroup: {group}\n",
         inode.name, inode.size,

@@ -119,7 +119,7 @@ fn user_provisioned(username: &str) -> bool {
 }
 
 fn username_of(uid: u32) -> Option<String> {
-    users::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned())
+    uzers::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned())
 }
 
 pub async fn get_status(super::util::AuthUid(uid): super::util::AuthUid) -> impl IntoResponse {
@@ -234,7 +234,7 @@ pub async fn enable(
 fn account_name_of_uid(uid: u32) -> Option<String> {
     account_name_of_uid_from(
         uid,
-        |uid| users::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned()),
+        |uid| uzers::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned()),
         crate::common::directory_accounts::directory_uid_for_name,
     )
 }
@@ -640,7 +640,7 @@ impl SmbForget {
 /// Whether NSS has no account of this name now (asked again just before an
 /// entry is removed for that).
 fn name_is_unresolved(name: &str) -> bool {
-    users::get_user_by_name(name).is_none()
+    uzers::get_user_by_name(name).is_none()
 }
 
 impl Passdb {
@@ -857,14 +857,14 @@ mod passdb_tests {
         if !["pdbedit", "smbpasswd", "tdbdump", "tdbrestore"].into_iter().all(on_path) {
             return None;
         }
-        let user = users::get_user_by_uid(users::get_current_uid())?;
+        let user = uzers::get_user_by_uid(uzers::get_current_uid())?;
         let name = user.name().to_string_lossy().into_owned();
         // Long enough not to match a part of the tdb's own keys.
         if name.len() < 4 {
             return None;
         }
         let gone: String = "zq".repeat(name.len()).chars().take(name.len()).collect();
-        if users::get_user_by_name(&gone).is_some() {
+        if uzers::get_user_by_name(&gone).is_some() {
             return None;
         }
         let dir = std::env::temp_dir().join(format!("rag-passdb-test-{}", uuid::Uuid::new_v4()));
@@ -982,7 +982,7 @@ mod passdb_tests {
             return;
         }
         // Any user NSS knows by name and uid.
-        let Some(user) = users::get_user_by_uid(users::get_current_uid()) else {
+        let Some(user) = uzers::get_user_by_uid(uzers::get_current_uid()) else {
             return;
         };
         let name = user.name().to_string_lossy().into_owned();

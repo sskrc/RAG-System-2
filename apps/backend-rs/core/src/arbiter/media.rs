@@ -808,7 +808,7 @@ mod tests {
     async fn a_slot_is_not_asked_of_a_listener_that_is_not_the_backend() {
         let table: &'static LeaseTable = Box::leak(Box::new(LeaseTable::new(test_gate(1))));
         let base = fake_backend(table, Duration::from_millis(10), true);
-        let me = users::get_effective_uid();
+        let me = uzers::get_effective_uid();
         let squatted = RemoteGate { listener_owner: Some(me + 1), ..RemoteGate::new(base.clone(), crate::http::Clients::new(Some("full")).unwrap().backend) };
         match squatted.borrow(MediaJobClass::Index).await {
             BorrowOutcome::Unreachable(reason) => assert!(reason.contains("not sending"), "{reason}"),

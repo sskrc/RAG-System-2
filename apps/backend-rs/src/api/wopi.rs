@@ -71,9 +71,7 @@ pub struct CheckFileInfoResponse {
 
 /// An inode's mtime as WOPI's `LastModifiedTime` (ISO 8601, UTC, ms).
 fn wopi_timestamp(mtime: std::time::SystemTime) -> String {
-    chrono::DateTime::<chrono::Utc>::from(mtime)
-        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string()
+    crate::common::util::timestamp_of(mtime).strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
 }
 
 /// The `LastModifiedTime` Collabora last saw, if it sent one. Collabora
@@ -88,8 +86,8 @@ fn wopi_timestamp_header(headers: &axum::http::HeaderMap) -> Option<&str> {
 /// Whether a PutFile made against `seen` would overwrite a newer version.
 fn wopi_conflicts(seen: Option<&str>, current: std::time::SystemTime) -> bool {
     let Some(seen) = seen else { return false };
-    let seen = chrono::DateTime::parse_from_rfc3339(seen).map(|t| t.timestamp_millis());
-    let current = chrono::DateTime::<chrono::Utc>::from(current).timestamp_millis();
+    let seen = seen.parse::<jiff::Timestamp>().map(|t| t.as_millisecond());
+    let current = crate::common::util::timestamp_of(current).as_millisecond();
     seen.ok() != Some(current)
 }
 
@@ -331,7 +329,7 @@ async fn own_file_info(state: &Arc<ApiState>, identifier: &str, access_token: Op
         Err(error) => return AppError::internal(error.to_string()).into_response(),
     };
     let writable = document.writable();
-    let name = users::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned()).unwrap_or_else(|| format!("User {uid}"));
+    let name = uzers::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned()).unwrap_or_else(|| format!("User {uid}"));
     let response = CheckFileInfoResponse {
         base_file_name: document.name.clone(),
         owner_id: uid.to_string(),
@@ -611,7 +609,7 @@ async fn chat_file_info(state: &Arc<ApiState>, identifier: &str, access_token: O
     } else {
         (
             target.owner.to_string(),
-            users::get_user_by_uid(target.owner)
+            uzers::get_user_by_uid(target.owner)
                 .map(|u| u.name().to_string_lossy().into_owned())
                 .unwrap_or_else(|| format!("User {}", target.owner)),
         )
@@ -769,7 +767,7 @@ pub async fn check_file_info(
     let (user_id, user_friendly_name) = match target.uid {
         Some(uid) => (
             uid.to_string(),
-            users::get_user_by_uid(uid)
+            uzers::get_user_by_uid(uid)
                 .map(|u| u.name().to_string_lossy().into_owned())
                 .unwrap_or_else(|| format!("User {}", uid)),
         ),

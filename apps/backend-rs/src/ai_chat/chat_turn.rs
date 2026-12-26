@@ -813,7 +813,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let notes: Vec<String> = [selected_note, files_note, canvas_note].into_iter().flatten().collect();
     // When the message was sent, in the user's zone: at the head of the message, outside the
     // label of the user's words (chat-design-memory-schedule-2026-11-23.md T1).
-    let mut head_notes = vec![super::sent_at::sent_at_note(chrono::Utc::now(), super::sent_at::time_zone(request.time_zone.as_deref()), language)];
+    let mut head_notes = vec![super::sent_at::sent_at_note(jiff::Timestamp::now(), super::sent_at::time_zone(request.time_zone.as_deref()).as_ref(), language)];
     // A run of a schedule says so: nobody is at the screen (chat-design-memory-schedule-2026-11-23.md S1).
     if let Some(title) = request.scheduled.as_deref() {
         let unattended = Approval::of(&request, settings.ai_chat_full_access_enabled, skips, &[]).unattended.is_some();

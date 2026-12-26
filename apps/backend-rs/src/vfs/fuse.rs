@@ -191,7 +191,7 @@ impl Filesystem for FuseDispatcher {
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
-    fn getattr(&mut self, req: &Request, ino: u64, reply: ReplyAttr) {
+    fn getattr(&mut self, req: &Request, ino: u64, _fh: Option<u64>, reply: ReplyAttr) {
         let caller = Caller::from(req);
         self.queue_read(move |vfs| vfs.getattr(&caller, ino, reply));
     }

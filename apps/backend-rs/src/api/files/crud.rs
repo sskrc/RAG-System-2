@@ -70,7 +70,7 @@ pub async fn update_acl(
         let principal = if key == "*" || key.parse::<u32>().is_ok() {
             key
         } else {
-            match users::get_user_by_name(&key) {
+            match uzers::get_user_by_name(&key) {
                 Some(user) => user.uid().to_string(),
                 None => return AppError::bad_request(format!("User '{}' not found", key)).into_response(),
             }

@@ -28,7 +28,7 @@ pub fn pending_operation(
             "summary": summary,
             "warning": warning,
         },
-        "created_at": chrono::Utc::now().timestamp(),
+        "created_at": jiff::Timestamp::now().as_second(),
     })
 }
 

@@ -224,7 +224,7 @@ mod tests {
     fn the_kernels_table_names_the_owner_of_a_listener_here() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let me = users::get_effective_uid();
+        let me = uzers::get_effective_uid();
         assert_eq!(require_listener_owner(&url, me), Ok(()));
         let error = require_listener_owner(&url, me + 1).unwrap_err();
         assert!(error.contains(&format!("uid {me}")), "{error}");

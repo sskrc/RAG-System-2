@@ -59,11 +59,11 @@ regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 url = "2.5.8"
 tracing = { version = "0.1", features = ["attributes"] }
-chrono = "0.4"
+jiff = "1"
 parking_lot = "0.12"
 hex = "0.4.3"
 libc = "0.2"
-users = "0.11"
+uzers = { version = "0.12", default-features = false }
 sha1 = "0.10"
 rust-mcp-sdk = { version = "0.10.0", default-features = false, features = ["client", "server", "stdio", "sse", "streamable-http"] }
 

@@ -404,13 +404,11 @@ pub(super) fn href_for_segments(segments: &[String], is_dir: bool) -> String {
     }
 }
 pub(super) fn http_date(time: SystemTime) -> String {
-    let dt: DateTime<Utc> = time.into();
-    dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
+    crate::common::util::timestamp_of(time).strftime("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
 fn iso_date(time: SystemTime) -> String {
-    let dt: DateTime<Utc> = time.into();
-    dt.to_rfc3339()
+    crate::common::util::timestamp_of(time).to_string()
 }
 
 pub(super) fn etag(inode: &Inode) -> String {

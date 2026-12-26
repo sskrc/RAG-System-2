@@ -12,7 +12,6 @@ use axum::{
     http::{header, HeaderMap, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, Utc};
 use roxmltree::{Document, Node};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};

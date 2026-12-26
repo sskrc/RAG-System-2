@@ -503,7 +503,7 @@ fn unit_points(ctx: &IngestionContext<'_>, units: &[IndexUnit], embeddings: &[Ve
         acl_principals,
         ..
     } = *ctx;
-    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    let now = jiff::Timestamp::now().as_millisecond() as f64 / 1000.0;
     let mut points = Vec::new();
     for (index, (unit, vector)) in units.iter().zip(embeddings.iter()).enumerate() {
         let payload = unit_point_payload(

@@ -149,7 +149,7 @@ struct CollabIdentity {
 impl CollabIdentity {
     /// The account name, as `/user/info` gives it to the client.
     fn of(uid: u32) -> Self {
-        let name = users::get_user_by_uid(uid)
+        let name = uzers::get_user_by_uid(uid)
             .map(|user| user.name().to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("UID {uid}"));
         Self { uid, name }

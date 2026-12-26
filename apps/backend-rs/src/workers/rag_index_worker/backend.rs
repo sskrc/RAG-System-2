@@ -721,7 +721,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let me = users::get_effective_uid();
+        let me = uzers::get_effective_uid();
         let client = || BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(Some("the-full-token")).unwrap().backend);
 
         let squatted = client().requiring_listener_owner(me + 1);

@@ -288,7 +288,7 @@ pub(crate) fn resolve(euid: u32, user: &str) -> io::Result<Identity> {
     if euid != 0 {
         return Ok(Identity::Keep);
     }
-    let account = users::get_user_by_name(user).ok_or_else(|| {
+    let account = uzers::get_user_by_name(user).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             format!("the converter user {user} does not exist (the setup makes it); converters are not run as root"),
@@ -301,7 +301,7 @@ pub(crate) fn resolve(euid: u32, user: &str) -> io::Result<Identity> {
             format!("the converter user {user} is root's uid or group"),
         ));
     }
-    let mut groups: Vec<u32> = users::get_user_groups(user, gid)
+    let mut groups: Vec<u32> = uzers::get_user_groups(user, gid)
         .unwrap_or_default()
         .iter()
         .map(|group| group.gid())

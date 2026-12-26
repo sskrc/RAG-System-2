@@ -153,9 +153,9 @@ pub fn path_to_file_uri(path: &str) -> Option<String> {
 /// chat-product-split-2026-11-07.md).
 pub fn expand_user_path(path: &str) -> std::path::PathBuf {
     let home = || {
-        use users::os::unix::UserExt;
+        use uzers::os::unix::UserExt;
         // SAFETY: no arguments.
-        users::get_user_by_uid(unsafe { libc::geteuid() }).map(|user| user.home_dir().to_path_buf())
+        uzers::get_user_by_uid(unsafe { libc::geteuid() }).map(|user| user.home_dir().to_path_buf())
     };
     if path == "~" {
         if let Some(home) = home() {

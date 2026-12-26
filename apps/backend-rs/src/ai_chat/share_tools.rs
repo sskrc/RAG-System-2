@@ -193,8 +193,8 @@ fn address(path: &str) -> String {
 }
 
 fn expiry_words(expires_at: Option<u64>) -> String {
-    match expires_at.and_then(|at| chrono::DateTime::<chrono::Utc>::from_timestamp(at as i64, 0)) {
-        Some(at) => format!("{} まで", at.to_rfc3339()),
+    match expires_at.and_then(|at| jiff::Timestamp::from_second(at as i64).ok()) {
+        Some(at) => format!("{at} まで"),
         None => "期限なし".to_string(),
     }
 }

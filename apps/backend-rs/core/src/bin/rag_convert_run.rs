@@ -21,7 +21,7 @@ fn clients() -> Vec<u32> {
     names
         .iter()
         .filter(|name| !name.is_empty())
-        .filter_map(|name| match users::get_user_by_name(name) {
+        .filter_map(|name| match uzers::get_user_by_name(name) {
             Some(user) => Some(user.uid()),
             None => {
                 tracing::warn!(user = %name, "a client of the converter broker that does not exist");

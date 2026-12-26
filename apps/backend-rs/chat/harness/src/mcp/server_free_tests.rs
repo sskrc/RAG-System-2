@@ -556,7 +556,7 @@ mod stdio_env_tests {
         if unsafe { libc::geteuid() } != 0 {
             return;
         }
-        let user = users::get_user_by_name("games").or_else(|| users::get_user_by_name("lp")).expect("a spare user");
+        let user = uzers::get_user_by_name("games").or_else(|| uzers::get_user_by_name("lp")).expect("a spare user");
         let (uid, gid) = (user.uid(), user.primary_group_id());
         let pid_file = std::env::temp_dir().join(format!("ai-chat-sd64-{}", uuid::Uuid::new_v4()));
         // As the user: a process in a session of its own, left behind.

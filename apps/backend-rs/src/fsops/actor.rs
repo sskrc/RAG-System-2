@@ -125,7 +125,7 @@ impl OpCtx {
 /// `uid`'s primary group by NSS, or `uid` itself for an account NSS does not
 /// know (the no-auth operator, a uid of a removed account).
 pub fn primary_gid(uid: u32) -> u32 {
-    users::get_user_by_uid(uid).map(|user| user.primary_group_id()).unwrap_or(uid)
+    uzers::get_user_by_uid(uid).map(|user| user.primary_group_id()).unwrap_or(uid)
 }
 
 #[cfg(test)]

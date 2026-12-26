@@ -9,7 +9,14 @@
 //! EXIF capture times carry no zone; they are treated as UTC both ways so the
 //! round trip is exact.
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use jiff::civil::{Date, DateTime};
+use jiff::tz::Offset;
+use jiff::Timestamp;
+
+/// The seconds of a time that names no zone, taken as UTC.
+fn utc_seconds(time: DateTime) -> Option<i64> {
+    Offset::UTC.to_timestamp(time).ok().map(|at| at.as_second())
+}
 
 /// Parse a capture time in any of the shapes that reach us: normalised
 /// "YYYY-MM-DDTHH:MM:SS[.fff][Z|±hh:mm]", EXIF "YYYY:MM:DD HH:MM:SS", or a
@@ -19,8 +26,8 @@ pub fn capture_epoch(text: &str) -> Option<i64> {
     if trimmed.is_empty() {
         return None;
     }
-    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
-        return Some(dt.timestamp());
+    if let Ok(at) = trimmed.parse::<Timestamp>() {
+        return Some(at.as_second());
     }
     let normalized = trimmed.replace(' ', "T");
     for format in [
@@ -30,15 +37,15 @@ pub fn capture_epoch(text: &str) -> Option<i64> {
         "%Y:%m:%dT%H:%M:%S",
         "%Y-%m-%dT%H:%M",
     ] {
-        if let Ok(dt) = NaiveDateTime::parse_from_str(&normalized, format) {
-            return Some(dt.and_utc().timestamp());
+        if let Ok(time) = DateTime::strptime(format, &normalized) {
+            return utc_seconds(time);
         }
     }
-    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed.trim_end_matches('Z'), "%Y-%m-%dT%H:%M:%S%.f") {
-        return Some(dt.and_utc().timestamp());
+    if let Ok(time) = DateTime::strptime("%Y-%m-%dT%H:%M:%S%.f", trimmed.trim_end_matches('Z')) {
+        return utc_seconds(time);
     }
-    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
-        return date.and_hms_opt(0, 0, 0).map(|dt| dt.and_utc().timestamp());
+    if let Ok(date) = Date::strptime("%Y-%m-%d", trimmed) {
+        return utc_seconds(date.at(0, 0, 0, 0));
     }
     None
 }
@@ -47,19 +54,16 @@ pub fn capture_epoch(text: &str) -> Option<i64> {
 /// that day; anything more precise is used as-is.
 pub fn capture_epoch_upper_bound(text: &str) -> Option<i64> {
     let trimmed = text.trim();
-    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
-        return date
-            .and_hms_opt(23, 59, 59)
-            .map(|dt| dt.and_utc().timestamp());
+    if let Ok(date) = Date::strptime("%Y-%m-%d", trimmed) {
+        return utc_seconds(date.at(23, 59, 59, 0));
     }
     capture_epoch(trimmed)
 }
 
 /// Text form of a stored capture time ("2026-07-13T12:34:56", no zone).
 pub fn capture_text(epoch: i64) -> String {
-    Utc.timestamp_opt(epoch, 0)
-        .single()
-        .map(|dt| dt.format("%Y-%m-%dT%H:%M:%S").to_string())
+    Timestamp::from_second(epoch)
+        .map(|at| at.strftime("%Y-%m-%dT%H:%M:%S").to_string())
         .unwrap_or_default()
 }
 

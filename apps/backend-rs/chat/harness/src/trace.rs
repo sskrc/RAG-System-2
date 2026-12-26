@@ -19,8 +19,8 @@ pub async fn log_chat_trace(trace: &TraceLog, event: &str, fields: impl FnOnce()
     payload.insert(
         "ts".to_string(),
         Value::String(
-            chrono::Utc::now()
-                .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+            jiff::Timestamp::now()
+                .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
                 .to_string(),
         ),
     );

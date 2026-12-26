@@ -28,8 +28,9 @@ use crate::stores::ai_chat_store::{MessageRole, MessageStatus, ScheduleRefused, 
 use ai_host_contract::chat_api::{ChatSchedule, ChatScheduleInput};
 use ai_host_contract::contract::{HostApproval, HostPhase, HostToolCall, HostToolOutcome, HostToolSpec};
 use ai_host_contract::schema::object_schema;
-use chrono::{DateTime, Datelike, Duration as Span, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
-use chrono_tz::Tz;
+use jiff::civil::{Date, DateTime, Time};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ToSpan};
 
 /// How often the due schedules are looked for.
 const LOOK_EVERY: Duration = Duration::from_secs(20);
@@ -37,44 +38,33 @@ const LOOK_EVERY: Duration = Duration::from_secs(20);
 /// What a schedule repeats on, as it is checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Repeat {
-    Once { at: NaiveDateTime },
-    Daily { time: NaiveTime },
+    Once { at: DateTime },
+    Daily { time: Time },
     /// Bit 0 Monday … bit 6 Sunday.
-    Weekly { time: NaiveTime, days: u8 },
+    Weekly { time: Time, days: u8 },
     Hourly { every: u32 },
 }
 
-/// `local` in `zone`: a time the clocks skip is taken an hour later; one they
-/// pass twice, the first time.
-fn at_local(zone: Tz, local: NaiveDateTime) -> Option<DateTime<Utc>> {
-    match zone.from_local_datetime(&local) {
-        LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => Some(at.with_timezone(&Utc)),
-        LocalResult::None => match zone.from_local_datetime(&(local + Span::hours(1))) {
-            LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => Some(at.with_timezone(&Utc)),
-            LocalResult::None => None,
-        },
-    }
+/// `local` in `zone`, in unix seconds: a time the clocks skip is taken as much
+/// later as they skip; one they pass twice, the first time.
+fn at_local(zone: &TimeZone, local: DateTime) -> Option<i64> {
+    zone.to_ambiguous_timestamp(local).compatible().ok().map(|at| at.as_second())
 }
 
 /// When a schedule runs next after `after` (unix seconds, not itself), in
 /// `zone`; `anchor` is where an hourly one counts from. None: never again.
-pub(crate) fn next_run(repeat: Repeat, zone: Tz, after: i64, anchor: i64) -> Option<i64> {
-    let after_at = DateTime::<Utc>::from_timestamp(after, 0)?;
-    let on_day = |day: NaiveDate, time: NaiveTime| at_local(zone, day.and_time(time)).map(|at| at.timestamp());
+pub(crate) fn next_run(repeat: Repeat, zone: &TimeZone, after: i64, anchor: i64) -> Option<i64> {
+    let today = zone.to_datetime(Timestamp::from_second(after).ok()?).date();
+    let day_ahead = |ahead: i32| today.checked_add(ahead.days()).ok();
+    let on_day = |day: Date, time: Time| at_local(zone, day.to_datetime(time));
     match repeat {
-        Repeat::Once { at } => at_local(zone, at).map(|at| at.timestamp()).filter(|at| *at > after),
-        Repeat::Daily { time } => {
-            let today = after_at.with_timezone(&zone).date_naive();
-            (0..3).filter_map(|ahead| on_day(today + Span::days(ahead), time)).find(|at| *at > after)
-        }
-        Repeat::Weekly { time, days } => {
-            let today = after_at.with_timezone(&zone).date_naive();
-            (0..9)
-                .map(|ahead| today + Span::days(ahead))
-                .filter(|day| days & (1 << day.weekday().num_days_from_monday()) != 0)
-                .filter_map(|day| on_day(day, time))
-                .find(|at| *at > after)
-        }
+        Repeat::Once { at } => at_local(zone, at).filter(|at| *at > after),
+        Repeat::Daily { time } => (0..3).filter_map(day_ahead).filter_map(|day| on_day(day, time)).find(|at| *at > after),
+        Repeat::Weekly { time, days } => (0..9)
+            .filter_map(day_ahead)
+            .filter(|day| days & (1 << day.weekday().to_monday_zero_offset()) != 0)
+            .filter_map(|day| on_day(day, time))
+            .find(|at| *at > after),
         Repeat::Hourly { every } => {
             let step = i64::from(every) * 3600;
             if after < anchor {
@@ -85,13 +75,13 @@ pub(crate) fn next_run(repeat: Repeat, zone: Tz, after: i64, anchor: i64) -> Opt
     }
 }
 
-fn time_of(text: &str) -> Option<NaiveTime> {
-    NaiveTime::parse_from_str(text.trim(), "%H:%M").ok()
+fn time_of(text: &str) -> Option<Time> {
+    Time::strptime("%H:%M", text.trim()).ok()
 }
 
-fn local_of(text: &str) -> Option<NaiveDateTime> {
+fn local_of(text: &str) -> Option<DateTime> {
     let text = text.trim();
-    NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M").or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M")).ok()
+    DateTime::strptime("%Y-%m-%dT%H:%M", text).or_else(|_| DateTime::strptime("%Y-%m-%d %H:%M", text)).ok()
 }
 
 /// What is wrong with a schedule as asked, in words the model and the screen
@@ -104,7 +94,7 @@ pub(crate) struct Checked {
     pub title: String,
     pub prompt: String,
     pub repeat: Repeat,
-    pub zone: Tz,
+    pub zone: TimeZone,
     /// The model a run asks: `None` not asked (unchanged; a new one has the
     /// chat's default), `Some(None)` the chat's default, `Some(Some(id))` that one.
     pub model_id: Option<Option<String>>,
@@ -204,7 +194,7 @@ fn repeat_of(row: &ScheduleRow) -> Option<Repeat> {
 fn fields_of(checked: &Checked, row: &mut ScheduleRow) {
     row.title = checked.title.clone();
     row.prompt = checked.prompt.clone();
-    row.time_zone = checked.zone.name().to_string();
+    row.time_zone = checked.zone.iana_name().unwrap_or("UTC").to_string();
     if let Some(model) = &checked.model_id {
         row.model_id = model.clone();
     }
@@ -212,9 +202,9 @@ fn fields_of(checked: &Checked, row: &mut ScheduleRow) {
         row.writable_places = places.clone();
     }
     (row.repeat, row.at_local, row.time_of_day, row.weekdays, row.every_hours) = match checked.repeat {
-        Repeat::Once { at } => ("once".into(), Some(at.format("%Y-%m-%dT%H:%M").to_string()), None, None, None),
-        Repeat::Daily { time } => ("daily".into(), None, Some(time.format("%H:%M").to_string()), None, None),
-        Repeat::Weekly { time, days } => ("weekly".into(), None, Some(time.format("%H:%M").to_string()), Some(days), None),
+        Repeat::Once { at } => ("once".into(), Some(at.strftime("%Y-%m-%dT%H:%M").to_string()), None, None, None),
+        Repeat::Daily { time } => ("daily".into(), None, Some(time.strftime("%H:%M").to_string()), None, None),
+        Repeat::Weekly { time, days } => ("weekly".into(), None, Some(time.strftime("%H:%M").to_string()), Some(days), None),
         Repeat::Hourly { every } => ("hourly".into(), None, None, None, Some(every)),
     };
 }
@@ -328,7 +318,7 @@ pub(crate) fn create_schedule(state: &ServerChat, uid: u32, input: &ChatSchedule
         model_id: None,
         no_auth: state.app.admins.auth().disabled(),
         enabled: input.enabled.unwrap_or(true),
-        next_run_at: next_run(checked.repeat, checked.zone, now, now),
+        next_run_at: next_run(checked.repeat, &checked.zone, now, now),
         last_run_at: None,
         last_status: None,
         last_error: None,
@@ -366,7 +356,7 @@ pub(crate) fn update_schedule(state: &ServerChat, uid: u32, id: &str, input: &Ch
     let now = crate::common::util::unix_now_secs_i64();
     fields_of(&checked, &mut row);
     row.enabled = input.enabled.unwrap_or(row.enabled);
-    row.next_run_at = next_run(checked.repeat, checked.zone, now, row.created_at);
+    row.next_run_at = next_run(checked.repeat, &checked.zone, now, row.created_at);
     row.updated_at = now;
     store.update_schedule(&row).map_err(store_error)?;
     Ok(row)
@@ -400,7 +390,7 @@ pub async fn run_schedules(state: ServerChat) {
         for row in due {
             let Some(due_at) = row.next_run_at else { continue };
             let next = match (repeat_of(&row), super::sent_at::time_zone(Some(&row.time_zone))) {
-                (Some(repeat), Some(zone)) => next_run(repeat, zone, now, row.created_at),
+                (Some(repeat), Some(zone)) => next_run(repeat, &zone, now, row.created_at),
                 _ => None,
             };
             match state.app.ai_chat_store.take_schedule_run(&row.id, due_at, next, now) {
@@ -690,7 +680,7 @@ pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool
             Ok(rows) => HostToolOutcome::done(
                 rows.iter()
                     .map(|row| {
-                        let next = row.next_run_at.and_then(|at| DateTime::<Utc>::from_timestamp(at, 0)).map(|at| at.to_rfc3339()).unwrap_or_else(|| "なし".into());
+                        let next = row.next_run_at.and_then(|at| Timestamp::from_second(at).ok()).map(|at| at.to_string()).unwrap_or_else(|| "なし".into());
                         format!(
                             "- {} 「{}」 {}・{}・モデル: {}・権限: {}・次: {next}・前回: {}",
                             row.id,
@@ -808,11 +798,11 @@ pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool
 mod tests {
     use super::*;
 
-    fn utc(y: i32, m: u32, d: u32, h: u32, min: u32) -> i64 {
-        Utc.with_ymd_and_hms(y, m, d, h, min, 0).unwrap().timestamp()
+    fn utc(y: i16, m: i8, d: i8, h: i8, min: i8) -> i64 {
+        at_local(&TimeZone::UTC, jiff::civil::date(y, m, d).at(h, min, 0, 0)).unwrap()
     }
-    fn tokyo() -> Tz {
-        "Asia/Tokyo".parse().unwrap()
+    fn tokyo() -> TimeZone {
+        super::super::sent_at::time_zone(Some("Asia/Tokyo")).unwrap()
     }
     fn input(repeat: &str) -> ChatScheduleInput {
         ChatScheduleInput { title: "朝".into(), prompt: "まとめて".into(), repeat: repeat.into(), time_zone: "Asia/Tokyo".into(), ..Default::default() }
@@ -820,29 +810,29 @@ mod tests {
 
     #[test]
     fn the_next_run_is_counted_in_the_zone() {
-        let seven = NaiveTime::from_hms_opt(7, 0, 0).unwrap();
+        let seven = jiff::civil::time(7, 0, 0, 0);
         // 2026-11-23 (Mon) 08:00 in Tokyo is 23:00 UTC the day before.
         let now = utc(2026, 11, 22, 23, 0);
-        assert_eq!(next_run(Repeat::Daily { time: seven }, tokyo(), now, now), Some(utc(2026, 11, 23, 22, 0)), "tomorrow at seven, Tokyo");
-        assert_eq!(next_run(Repeat::Daily { time: seven }, tokyo(), utc(2026, 11, 22, 21, 0), now), Some(utc(2026, 11, 22, 22, 0)), "today, before seven");
+        assert_eq!(next_run(Repeat::Daily { time: seven }, &tokyo(), now, now), Some(utc(2026, 11, 23, 22, 0)), "tomorrow at seven, Tokyo");
+        assert_eq!(next_run(Repeat::Daily { time: seven }, &tokyo(), utc(2026, 11, 22, 21, 0), now), Some(utc(2026, 11, 22, 22, 0)), "today, before seven");
         // Wednesdays and Fridays (bits 2 and 4) from Monday: Wednesday.
-        assert_eq!(next_run(Repeat::Weekly { time: seven, days: 0b10100 }, tokyo(), now, now), Some(utc(2026, 11, 24, 22, 0)));
+        assert_eq!(next_run(Repeat::Weekly { time: seven, days: 0b10100 }, &tokyo(), now, now), Some(utc(2026, 11, 24, 22, 0)));
         let once = Repeat::Once { at: local_of("2026-11-24T07:00").unwrap() };
-        assert_eq!(next_run(once, tokyo(), now, now), Some(utc(2026, 11, 23, 22, 0)));
-        assert_eq!(next_run(once, tokyo(), utc(2026, 11, 24, 0, 0), now), None, "once, past");
-        assert_eq!(next_run(Repeat::Hourly { every: 6 }, tokyo(), now + 3600, now), Some(now + 6 * 3600));
-        assert_eq!(next_run(Repeat::Hourly { every: 6 }, tokyo(), now + 6 * 3600, now), Some(now + 12 * 3600), "not the time itself");
+        assert_eq!(next_run(once, &tokyo(), now, now), Some(utc(2026, 11, 23, 22, 0)));
+        assert_eq!(next_run(once, &tokyo(), utc(2026, 11, 24, 0, 0), now), None, "once, past");
+        assert_eq!(next_run(Repeat::Hourly { every: 6 }, &tokyo(), now + 3600, now), Some(now + 6 * 3600));
+        assert_eq!(next_run(Repeat::Hourly { every: 6 }, &tokyo(), now + 6 * 3600, now), Some(now + 12 * 3600), "not the time itself");
     }
 
     #[test]
     fn summer_time_is_the_zones() {
-        let york: Tz = "America/New_York".parse().unwrap();
-        let half_two = NaiveTime::from_hms_opt(2, 30, 0).unwrap();
+        let york = &super::super::sent_at::time_zone(Some("America/New_York")).unwrap();
+        let half_two = jiff::civil::time(2, 30, 0, 0);
         // 2026-03-08: the clocks skip 02:00–03:00 in New York; 02:30 is taken as 03:30 (EDT, UTC-4).
         let before = utc(2026, 3, 8, 5, 0);
         assert_eq!(next_run(Repeat::Daily { time: half_two }, york, before, before), Some(utc(2026, 3, 8, 7, 30)));
         // In July, 07:00 is UTC-4.
-        let seven = NaiveTime::from_hms_opt(7, 0, 0).unwrap();
+        let seven = jiff::civil::time(7, 0, 0, 0);
         let july = utc(2026, 7, 1, 0, 0);
         assert_eq!(next_run(Repeat::Daily { time: seven }, york, july, july), Some(utc(2026, 7, 1, 11, 0)));
     }

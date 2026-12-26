@@ -871,7 +871,7 @@ pub(crate) async fn get_user_info(
 ) -> impl IntoResponse {
 
     let is_admin = state.is_admin_uid(uid);
-    let username = users::get_user_by_uid(uid)
+    let username = uzers::get_user_by_uid(uid)
         .map(|u| u.name().to_string_lossy().into_owned())
         .unwrap_or_else(|| format!("UID {}", uid));
 

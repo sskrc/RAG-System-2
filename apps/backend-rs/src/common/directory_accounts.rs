@@ -110,7 +110,7 @@ pub fn login_name_is_plain(name: &str) -> bool {
 pub fn directory_uid_for_name(name: &str) -> Result<u32, NameRefusal> {
     directory_uid_for_name_from(name, directory_uid_start(), |asked| {
         use std::os::unix::ffi::OsStrExt;
-        users::get_user_by_name(asked).map(|user| NssName { name: user.name().as_bytes().to_vec(), uid: user.uid() })
+        uzers::get_user_by_name(asked).map(|user| NssName { name: user.name().as_bytes().to_vec(), uid: user.uid() })
     })
 }
 
@@ -156,7 +156,7 @@ pub struct NssDirectory {
 
 impl DirectorySource for NssDirectory {
     fn has_account(&self, uid: u32) -> bool {
-        users::get_user_by_uid(uid).is_some()
+        uzers::get_user_by_uid(uid).is_some()
     }
 
     fn answers(&self) -> Option<bool> {

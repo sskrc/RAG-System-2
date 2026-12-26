@@ -210,6 +210,12 @@ pub fn unix_now_secs_i64() -> i64 {
     i64::try_from(unix_now_secs()).unwrap_or(i64::MAX)
 }
 
+/// `time` as a date is made of it. The times of files fit (they are kept in
+/// nanoseconds of an `i64`); one that does not is the epoch.
+pub fn timestamp_of(time: std::time::SystemTime) -> jiff::Timestamp {
+    jiff::Timestamp::try_from(time).unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+}
+
 /// A whole file that is at most `cap` bytes, or `Err` naming its size. The
 /// length is checked on the open handle before any allocation, and the read
 /// itself stops at `cap + 1`, so a file that is larger than it says -- or

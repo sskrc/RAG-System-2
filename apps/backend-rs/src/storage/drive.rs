@@ -18,7 +18,6 @@ use crate::common::fs_error::FsError;
 use crate::common::inode::FileKind;
 use crate::storage::local_read::LocalRead;
 use crate::storage::sources::SourceEntry;
-use chrono::{DateTime, Utc};
 use parking_lot::Mutex;
 use reqwest::blocking::{Client, RequestBuilder, Response};
 use reqwest::StatusCode;
@@ -374,13 +373,8 @@ fn escape_drive_query(value: &str) -> String {
 
 fn parse_google_time(value: Option<&str>) -> SystemTime {
     value
-        .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-        .map(|time| {
-            let utc = time.with_timezone(&Utc);
-            SystemTime::UNIX_EPOCH
-                + Duration::from_secs(utc.timestamp().max(0) as u64)
-                + Duration::from_nanos(utc.timestamp_subsec_nanos() as u64)
-        })
+        .and_then(|raw| raw.parse::<jiff::Timestamp>().ok())
+        .and_then(|time| SystemTime::try_from(time.max(jiff::Timestamp::UNIX_EPOCH)).ok())
         .unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
