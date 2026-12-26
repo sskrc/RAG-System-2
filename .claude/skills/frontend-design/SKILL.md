@@ -1,9 +1,6 @@
 ---
 name: frontend-design
 description: RAG-System の画面 (apps/frontend-web の TSX・CSS) を新しく作る・直す・見た目を点検するときに使う。DESIGN.md の決まりとトークンに沿って書き、ビルドした画面を撮って、配置・整列・余白・階層・スマートフォンの表示を確かめて直すまでの手順。
-paths:
-  - "apps/frontend-web/src/**/*.tsx"
-  - "apps/frontend-web/src/**/*.css"
 ---
 
 # 画面のデザインと受け入れの確認
@@ -38,8 +35,10 @@ node_modules/.bin/eslint <変えたファイル>
 ビルドはメモリを多く使う。2 つ同時に流さず、ビルドと撮影も重ねない。`OUT` は作業用の一時フォルダにする。
 
 ```sh
-e2e/build.sh HEAD "$OUT/before"      && node e2e/serve.mjs "$OUT/before" 28898 &
-e2e/build.sh WORKTREE "$OUT/after"   && node e2e/serve.mjs "$OUT/after" 28899 &
+e2e/build.sh HEAD "$OUT/before"
+e2e/build.sh WORKTREE "$OUT/after"
+node e2e/serve.mjs "$OUT/before" 28898 &
+node e2e/serve.mjs "$OUT/after" 28899 &
 
 APP=http://127.0.0.1:28898 node e2e/screens.mjs before <場面>...
 APP=http://127.0.0.1:28899 node e2e/screens.mjs after <場面>...                  # 1440x1000。-mobile の場面は 390x844
