@@ -128,9 +128,7 @@ jobs:
         if: steps.assets.outputs.available == 'true'
         # lib の `pub` を `pub(crate)` に絞った写しを組み、rustc の dead_code が見つけたものを出す。
         # テストからしか使わないものも出る (消すか #[cfg(test)] にする)。
-        # 指摘が残っている (code-quality-review-remaining-2026-12-24.md Q7)。全部消したら
-        # `|| [ $? -eq 1 ]` を外して失敗にする (1 = 指摘あり)。写しを組めなかったとき (2) は、いまも失敗にする。
-        run: scripts/dead-pub-scan.sh || [ $? -eq 1 ]
+        run: scripts/dead-pub-scan.sh
         working-directory: .
 
   frontend:
