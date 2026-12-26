@@ -647,6 +647,12 @@
   text-align: center;
 }
 
+/* What the chart draws stays in its box: a class of the chart (`classDef`) is a rule of a stylesheet, and `position: fixed` or `absolute` in it
+   would otherwise put a label over the page. */
+.chat-md .chat-md-mermaid {
+  contain: layout paint;
+}
+
 .chat-md .chat-md-mermaid svg {
   display: inline-block;
 }

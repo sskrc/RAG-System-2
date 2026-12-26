@@ -49,8 +49,19 @@ const XHTML = 'http://www.w3.org/1999/xhtml';
 /** The one `role` mermaid writes: the ones of the graphics ARIA module, on its own (SVG) elements. */
 const GRAPHICS_ROLE = /^graphics-(?:document|symbol|object)(?: document)?$/;
 
-/** `position: fixed` and `sticky` in a `style` of a label: a box that is on the screen where the chart is not. */
-const PINNED = /position\s*:\s*(?:fixed|sticky)/i;
+/**
+ * Whether a label's `style` may pin its box to the screen (`position: fixed` or `sticky`), where the chart is not. The value is read the way the
+ * browser reads it, not as text: a comment (one between `position:` and `fixed`) is the same declaration. An escape (`posi\74ion`) or a `var()` is
+ * nothing mermaid writes for a position, and is taken for one. The chart's box holds what a stylesheet could still pin
+ * (`contain`, ChatMarkdown.skin.css).
+ */
+const pinsToTheScreen = (style: string): boolean => {
+    if (style.includes('\\')) return true;
+    const probe = document.createElement('div');
+    // Names and keywords of CSS are the same in any case; not every parser takes a name in capitals.
+    probe.style.cssText = style.toLowerCase();
+    return !['', 'static', 'relative', 'absolute'].includes(probe.style.position.toLowerCase());
+};
 
 let purifier: Purifier | null = null;
 
@@ -63,7 +74,7 @@ const mermaidPurifier = (): Purifier => {
         if (CHATS_OWN_MARKER.test(name)) data.keepAttr = false;
         // A role is the chart's own on an SVG element; on a label's HTML it is a claim to be a dialog or a button.
         if (name === 'role' && (node.namespaceURI === XHTML || !GRAPHICS_ROLE.test(data.attrValue.trim()))) data.keepAttr = false;
-        if (name === 'style' && PINNED.test(data.attrValue)) data.keepAttr = false;
+        if (name === 'style' && pinsToTheScreen(data.attrValue)) data.keepAttr = false;
     });
     instance.addHook('afterSanitizeAttributes', (node) => {
         // The HTML of a label has no use for an id (the page's `#spoof`, `#body`), and a name of the chat's own is not for it to wear. The ids inside the SVG are

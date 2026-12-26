@@ -551,6 +551,11 @@
   text-align: center;
 }
 
+/* What the chart draws stays in its box: a `position: fixed` of a class of the chart is held here, not on the page. */
+.growi-md-mermaid {
+  contain: layout paint;
+}
+
 .growi-md-mermaid svg {
   display: inline-block;
 }

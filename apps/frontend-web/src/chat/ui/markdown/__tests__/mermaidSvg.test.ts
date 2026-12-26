@@ -111,7 +111,16 @@ describe('sanitizeMermaidSvg', () => {
     it('draws no box pinned to the screen from a label (`position: fixed` and `sticky`), and keeps the rest of its style', () => {
         const out = sanitizeMermaidSvg(label(`<div xmlns="http://www.w3.org/1999/xhtml" style="position: fixed; inset: 0; z-index: 99999; background: red">cover</div><div xmlns="http://www.w3.org/1999/xhtml" style="POSITION:sticky;top:0">s</div><div xmlns="http://www.w3.org/1999/xhtml" style="display: inline-block; white-space: nowrap;">ok</div>`));
         expect(out).not.toMatch(/position\s*:\s*(fixed|sticky)/i);
-        expect(parse(out).querySelectorAll('foreignObject div')[2]?.getAttribute('style')).toContain('white-space: nowrap');
+        expect(parse(out).querySelectorAll('div')[2]?.getAttribute('style')).toContain('white-space: nowrap');
+    });
+
+    it('reads a pinned position as the browser does, not as text', () => {
+        for (const style of ['position:/**/fixed;top:0', 'position/**/:/* a */ sticky', 'posi\\74ion:fixed', 'position:f\\69xed', 'position:fixed!important', 'position:var(--p,fixed)']) {
+            const out = sanitizeMermaidSvg(label(`<div xmlns="http://www.w3.org/1999/xhtml" style="${style}">cover</div>`));
+            expect(parse(out).querySelector('div')?.hasAttribute('style'), style).toBe(false);
+        }
+        const kept = sanitizeMermaidSvg(label('<div xmlns="http://www.w3.org/1999/xhtml" style="position: relative; color: red">x</div>'));
+        expect(parse(kept).querySelector('div')?.getAttribute('style')).toContain('relative');
     });
 });
 
