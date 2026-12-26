@@ -99,6 +99,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U90 | dev の画面で: (a) 同名のファイルを 3 つ続けて置き「このファイルをスキップ」と「残りを中止」の違い・Esc (b) 変換の 2 件目が断られたあと設定を変えて再開 (c) 会話の検索・定期実行のモデルの一覧を、通信を切って開いたときの表示と「もう一度読む」 (d) 失敗した転送の理由をスマホで開いてコピー (e) 共有ページの一括削除で失敗分だけが選ばれたまま残るか (f) アルバムの削除の確認文 (g) ログの「もっと前の記録」と、過去の行を読んでいる間に新しい行が来ても位置が飛ばないか (h) ダッシュボードの取得時刻と、バックエンドを止めたときの表示 (i) アイコンの変更に失敗したときの表示とフォームの入力 (j) ファイルの検索欄が、読み上げで範囲まで分かるか | `web-operations-you-can-trust-2026-12-24.md` (prs)・`feature-review-2026-12-24.md` | |
 | U91 | dev で、カメラで撮った動画をプレビュー版で再生中に「オリジナルを読み込む」を選び、絵と音が途切れず続くか。iPhone (Safari) でも同じか (替わったあと止まったり無音になったりしないか)。吹き替え中に替えても吹き替えだけが聞こえるか | `video-original-handoff-2026-12-24.md` (prs) | |
 | U93 | モバイルの同期を実機 (iPhone と Android) で: (a) 同期が始まり、記録が残ること (裏の同期と分けるロックが実機でも動くこと) (b) 大きな動画を送っている途中で取り消すと、すぐ止まること (c) ギャラリーの画面で、ほかのサイトへのリンクが外のブラウザで開き、ログアウトとセッション切れのあとにアプリのログイン画面へ移ること (d) 手動のアップロードで、なぞって続けて選べること | `project-review-fixes-2026-12-26.md` (prs) | |
+| U94 | dev の画面で: (a) 3D のモデル・PSD・ノートブックのプレビューを開き、矢印で次々に送っても前のファイルが出ないこと (b) チャットの長い回答が、表やコードも含めて崩れずに流れること (c) 写真の一覧を速く送っても、タイルが抜けないこと (d) 大きなアップロードの途中で画面の操作が重くないこと (e) チャットから Office の文書を開いて編集・保存できること | `project-review-fixes-2026-12-26.md` (prs) | |
 
 ## GitHub と秘密
 
@@ -106,6 +107,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | --- | --- | --- | --- |
 | U11 | Actions の秘密 `AI_ROUTER_ASSETS_TOKEN` (`sskrc/ai-router` の Contents: Read-only) を置き、課金を戻して CI を一度通す | `ai-router-switch-remaining-2026-11-07.md` (5b-4) | |
 | U92 | Actions の秘密 `WEB_ASSETS_TOKEN` (`sskrc/WebVensim` の Contents: Read-only) を置く。無いと CI の画面の段が、非公開の Release を取れずに止まる | `project-review-fixes-2026-12-26.md` (prs) | |
+| U95 | dev のほかの、すでに入れたコンテナで、使わなくなった apt-fast の PPA を消す: コンテナの root で `rm -f /etc/apt/sources.list.d/apt-fast.sources /etc/apt/keyrings/apt-fast.gpg`。新しく入れるコンテナには入らない | `project-review-fixes-2026-12-26.md` (prs) | |
 | U12 | 使わなくなった秘密 `UI_KIT_ASSETS_TOKEN` を消す | `cleanup-and-dev-redeploy-leftovers-2026-11-15.md`・`ai-chat-leftovers-2026-11-20.md` | |
 
 ## 頼まれたときに回すもの

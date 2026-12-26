@@ -74,6 +74,7 @@ DB の形は変えていない。
 - **読まなくなった画面**: チャットのターンは 10 秒で待つのをやめる。画面は入り直す。
 
 試験: `cargo test --workspace --lib` (CPU の少ない機械と同じ、枠 2 つの設定)。Chromium と root が要る試験は飛ばした。
+dev で、ワーカーの字幕の経路が本物の動画 10 本に答えること (前は 404) も見た。
 
 ## インストーラと CI (`setup/`・`.github/`・`scripts/`)
 
@@ -88,7 +89,8 @@ DB の形は変えていない。
 - **CI**: 非公開のクレートのビルドの出力をキャッシュに書かない。フォークの PR は、秘密の要る段を飛ばす。
   内部のアドレスと利用者の名前の検査 (`check-private-info.py`) を足した。ImageMagick の OpenEXR の部品を入れる。
 
-試験: `scripts/tests`、shellcheck、Caddy 2.8.4 の validate。LXD は偽の `lxc` で試しただけで、本物のセットアップは流していない。
+試験: `scripts/tests`、shellcheck、Caddy 2.8.4 の validate。dev のコンテナに新しいインストーラで入れ直した。構成が変わらないのでコンテナは止まらず、
+8 分で終わり、全サービスが動いた。コンテナを新しく作る流れと、GPU の構成が変わって止める流れは、偽の `lxc` で試しただけ。
 
 ## 使われないコードと重複 (`apps/backend-rs`)
 
