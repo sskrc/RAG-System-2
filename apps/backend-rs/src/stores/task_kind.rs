@@ -210,27 +210,6 @@ pub struct PhotoIndexPayload {
     pub modified_at: Option<i64>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Stage, TaskKind};
-
-    #[test]
-    fn every_kind_reads_back_and_has_its_own_queue() {
-        let mut queues = std::collections::HashSet::new();
-        for kind in TaskKind::ALL {
-            assert_eq!(TaskKind::parse(kind.as_str()), Some(kind));
-            assert_eq!(kind.queue(), format!("tasks:{}", kind.as_str()));
-            assert!(queues.insert(kind.queue()), "{kind} shares a queue");
-        }
-        for stage in Stage::RAG.into_iter().chain(Stage::PHOTO) {
-            assert_eq!(Stage::parse(stage.as_str()), Some(stage));
-            // A child's report names its stage the way the queue's rows do.
-            assert_eq!(serde_json::to_value(stage).unwrap(), serde_json::json!(stage.as_str()));
-        }
-        assert_eq!(TaskKind::parse("ollama"), None);
-    }
-}
-
 /// What a child task reported to its parent (a row of `task_results`): what
 /// its stage produced, or why it produced nothing. The queue writes the
 /// failures it decides on its own (out of attempts, a lease that kept
@@ -331,5 +310,26 @@ impl Task {
     pub fn payload<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {
         serde_json::from_value(self.payload.clone())
             .map_err(|error| format!("invalid {} payload: {error}", self.kind))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Stage, TaskKind};
+
+    #[test]
+    fn every_kind_reads_back_and_has_its_own_queue() {
+        let mut queues = std::collections::HashSet::new();
+        for kind in TaskKind::ALL {
+            assert_eq!(TaskKind::parse(kind.as_str()), Some(kind));
+            assert_eq!(kind.queue(), format!("tasks:{}", kind.as_str()));
+            assert!(queues.insert(kind.queue()), "{kind} shares a queue");
+        }
+        for stage in Stage::RAG.into_iter().chain(Stage::PHOTO) {
+            assert_eq!(Stage::parse(stage.as_str()), Some(stage));
+            // A child's report names its stage the way the queue's rows do.
+            assert_eq!(serde_json::to_value(stage).unwrap(), serde_json::json!(stage.as_str()));
+        }
+        assert_eq!(TaskKind::parse("ollama"), None);
     }
 }

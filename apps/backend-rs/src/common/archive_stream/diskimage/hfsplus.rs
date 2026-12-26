@@ -534,7 +534,7 @@ impl<'a, D: Disk> ForkBlocks<'a, D> {
         }
         let mut raw = vec![0u8; blocks * 8];
         runs.read_at(disk, data_at + 8, &mut raw)?;
-        let table = raw.chunks_exact(8).map(|pair| (u64::from(u32::from_le_bytes([pair[0], pair[1], pair[2], pair[3]])), u64::from(u32::from_le_bytes([pair[4], pair[5], pair[6], pair[7]])))).map(|(offset, length)| (data_at + 4 + offset, length)).collect();
+        let table = raw.as_chunks::<8>().0.iter().map(|pair| (u64::from(u32::from_le_bytes([pair[0], pair[1], pair[2], pair[3]])), u64::from(u32::from_le_bytes([pair[4], pair[5], pair[6], pair[7]])))).map(|(offset, length)| (data_at + 4 + offset, length)).collect();
         Ok(Self { disk, runs, table, size, next: 0, block: Vec::new(), at: 0 })
     }
 }

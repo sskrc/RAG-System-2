@@ -238,10 +238,9 @@ impl Format {
             Format::DiscFile(kind)
         } else if let Some(kind) = fsimage::Kind::of_name(name) {
             Format::Fs(kind)
-        } else if let Some(image) = diskimage::Image::of_name(name) {
-            Format::Disk(image)
         } else {
-            return None;
+            let image = diskimage::Image::of_name(name)?;
+            Format::Disk(image)
         })
     }
 
@@ -477,7 +476,7 @@ type Visit<'v> = &'v mut dyn FnMut(&Item, &mut dyn Read) -> Result<Flow, String>
 
 /// A name of big-endian UTF-16 units (Joliet's UCS-2, HFS+'s names); a stray half of a pair is replaced.
 fn utf16_be_name(bytes: &[u8]) -> String {
-    let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
+    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
     String::from_utf16_lossy(&units)
 }
 

@@ -45,7 +45,7 @@ impl<'a> Sparse<'a> {
         file.read_exact(&mut table).map_err(|_| "the band table of this sparse image is cut short".to_string())?;
         let band_bytes = per_band * SECTOR;
         let mut bands = std::collections::HashMap::new();
-        for (slot, number) in table.chunks_exact(4).take(slots as usize).enumerate() {
+        for (slot, number) in table.as_chunks::<4>().0.iter().take(slots as usize).enumerate() {
             let number = u64::from(be32(number, 0));
             let at = header + slot as u64 * band_bytes;
             // Numbers are one more than the band's place in the disk; zero is a slot not used.

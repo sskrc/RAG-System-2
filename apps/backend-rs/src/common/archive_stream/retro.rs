@@ -1135,7 +1135,7 @@ pub(super) fn walk_pak(file: &mut File, visit: Visit) -> Result<(), String> {
     file.seek(SeekFrom::Start(directory)).map_err(super::io_text)?;
     let mut entries = vec![0u8; directory_len as usize];
     read_exact(file, &mut entries)?;
-    for entry in entries.chunks_exact(64) {
+    for entry in entries.as_chunks::<64>().0 {
         let (offset, size) = (u64::from(le32(entry, 56)), u64::from(le32(entry, 60)));
         if offset + size > length {
             return Err("a PACK entry runs past the end of the file".to_string());

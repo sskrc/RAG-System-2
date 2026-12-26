@@ -94,7 +94,7 @@ impl<'a> Cso<'a> {
         let mut raw = vec![0u8; ((count + 1) * 4) as usize];
         file.seek(SeekFrom::Start(header_size)).map_err(io)?;
         file.read_exact(&mut raw).map_err(io)?;
-        let index = raw.chunks_exact(4).map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]])).collect();
+        let index = raw.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]])).collect();
         Ok(Self { file, index, shift, block, length, at: 0, kept: Vec::new(), budget, cut: cut.clone() })
     }
 
@@ -234,7 +234,7 @@ fn mds_text(bytes: &[u8]) -> Result<String, String> {
                 if let (Some(name_at), Some(wide)) = (number(bytes, footer, 4), number(bytes, footer + 4, 4)) {
                     let rest = bytes.get(name_at as usize..).unwrap_or(&[]);
                     file_name = Some(if wide != 0 {
-                        let units: Vec<u16> = rest.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
+                        let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
                         String::from_utf16_lossy(&units)
                     } else {
                         String::from_utf8_lossy(rest.split(|byte| *byte == 0).next().unwrap_or(&[])).into_owned()

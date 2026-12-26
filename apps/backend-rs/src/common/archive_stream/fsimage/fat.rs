@@ -194,7 +194,7 @@ fn fat_entries(bytes: &[u8]) -> Vec<Entry> {
     let mut out = Vec::new();
     let mut long: Vec<(u8, Vec<u16>)> = Vec::new();
     let mut checksum = 0u8;
-    for record in bytes.chunks_exact(32) {
+    for record in bytes.as_chunks::<32>().0 {
         match record[0] {
             0x00 => break,
             0xe5 => {
@@ -207,7 +207,7 @@ fn fat_entries(bytes: &[u8]) -> Vec<Entry> {
         if attributes & 0x3f == 0x0f {
             let mut units = Vec::with_capacity(13);
             for range in [1..11, 14..26, 28..32] {
-                units.extend(record[range].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])));
+                units.extend(record[range].as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])));
             }
             if record[0] & 0x40 != 0 {
                 long.clear();
@@ -257,7 +257,7 @@ fn fat_entries(bytes: &[u8]) -> Vec<Entry> {
 
 fn exfat_entries(bytes: &[u8]) -> Vec<Entry> {
     let mut out = Vec::new();
-    let records: Vec<&[u8]> = bytes.chunks_exact(32).collect();
+    let records: Vec<&[u8]> = bytes.as_chunks::<32>().0.iter().map(|entry| entry.as_slice()).collect();
     let mut index = 0;
     while index < records.len() {
         let record = records[index];
@@ -281,7 +281,7 @@ fn exfat_entries(bytes: &[u8]) -> Vec<Entry> {
                     size = le(follower, 8, 8).min(le(follower, 24, 8));
                     cluster = le(follower, 20, 4);
                 }
-                0xc1 => name_units.extend(follower[2..32].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]]))),
+                0xc1 => name_units.extend(follower[2..32].as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]]))),
                 _ => {}
             }
         }
@@ -319,10 +319,10 @@ pub(super) fn walk<D: Read + Seek>(file: &mut D, only: Option<&str>, visit: Visi
             let mut all = image.chain(cluster, image.cluster_bytes, true)?;
             // Its length is not known from here: read clusters until an end entry.
             let mut next = cluster + 1;
-            let mut ended = all.chunks_exact(32).any(|record| record[0] == 0);
+            let mut ended = all.as_chunks::<32>().0.iter().any(|record| record[0] == 0);
             while !ended && (all.len() as u64) < TABLE_MAX {
                 let more = image.chain(next, image.cluster_bytes, true)?;
-                ended = more.chunks_exact(32).any(|record| record[0] == 0);
+                ended = more.as_chunks::<32>().0.iter().any(|record| record[0] == 0);
                 all.extend(more);
                 next += 1;
             }

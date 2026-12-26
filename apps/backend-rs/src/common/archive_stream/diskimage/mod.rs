@@ -299,7 +299,7 @@ fn gpt_partitions(disk: &mut impl Disk, total: u64, out: &mut Vec<Volume>) {
         if end <= start || start >= total {
             continue;
         }
-        let units: Vec<u16> = entry[56..size.min(128)].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
+        let units: Vec<u16> = entry[56..size.min(128)].as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
         let name = String::from_utf16_lossy(&units);
         out.push(Volume { start, len: end.min(total) - start, label: if name.is_empty() { format!("partition {}", out.len() + 1) } else { name } });
     }

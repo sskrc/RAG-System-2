@@ -88,9 +88,9 @@ impl<'a> Ole<'a> {
             ole.fat.extend((0..data.len() / 4).map(|at| le32(&data, at * 4)));
         }
         let directory = ole.chain_bytes(le32(&head, 48), DIRECTORY_MAX as u64)?;
-        for raw in directory.chunks_exact(128) {
+        for raw in directory.as_chunks::<128>().0 {
             let name_len = usize::from(u16::from_le_bytes([raw[64], raw[65]])).min(64);
-            let name = raw[..name_len.saturating_sub(2)].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+            let name = raw[..name_len.saturating_sub(2)].as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
             let size = if shift == 9 { u64::from(le32(raw, 120)) } else { u64::from(le32(raw, 120)) | u64::from(le32(raw, 124)) << 32 };
             ole.entries.push(DirEntry { name, kind: raw[66], left: le32(raw, 68), right: le32(raw, 72), child: le32(raw, 76), start: le32(raw, 116), size });
         }
@@ -98,7 +98,7 @@ impl<'a> Ole<'a> {
             return Err("this compound file has no root entry".to_string());
         }
         let mini = ole.chain_bytes(le32(&head, 60), STREAM_MAX)?;
-        ole.mini_fat = mini.chunks_exact(4).map(|word| le32(word, 0)).collect();
+        ole.mini_fat = mini.as_chunks::<4>().0.iter().map(|word| le32(word, 0)).collect();
         Ok(ole)
     }
 
@@ -349,7 +349,7 @@ impl Database {
         let widths: Vec<usize> = columns.iter().map(|(_, kind)| if kind & 0x0800 != 0 { self.string_width() } else if kind & 0xff == 2 { 2 } else { 4 }).collect();
         let row: usize = widths.iter().sum();
         let bytes = ole.stream(*stream)?;
-        let rows = if row == 0 { 0 } else { (bytes.len() / row).min(ROWS_MAX) };
+        let rows = bytes.len().checked_div(row).unwrap_or(0).min(ROWS_MAX);
         let mut out = vec![HashMap::new(); rows];
         let mut start = 0;
         for ((column, kind), width) in columns.iter().zip(&widths) {

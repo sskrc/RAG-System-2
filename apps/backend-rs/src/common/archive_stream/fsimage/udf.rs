@@ -175,7 +175,7 @@ fn identifier(bytes: &[u8]) -> String {
     match bytes.first() {
         Some(8) => bytes[1..].iter().map(|byte| char::from(*byte)).collect(),
         Some(16) => {
-            let units: Vec<u16> = bytes[1..].chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
+            let units: Vec<u16> = bytes[1..].as_chunks::<2>().0.iter().map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
             String::from_utf16_lossy(&units)
         }
         _ => String::from_utf8_lossy(bytes).into_owned(),

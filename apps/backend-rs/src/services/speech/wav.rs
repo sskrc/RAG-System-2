@@ -130,7 +130,7 @@ pub fn head(bytes: &[u8]) -> Result<Option<StreamHead>, &'static str> {
 pub fn seconds(wav: &[u8]) -> Option<f64> {
     let (format, samples) = parse(wav).ok()?;
     let per_second = f64::from(format.rate()) * f64::from(format.channels()) * f64::from(format.bits().div_ceil(8));
-    (per_second > 0.0).then(|| samples.len() as f64 / per_second)
+    (per_second > 0.0).then_some(samples.len() as f64 / per_second)
 }
 
 #[cfg(test)]

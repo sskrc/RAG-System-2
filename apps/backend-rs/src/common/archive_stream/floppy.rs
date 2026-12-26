@@ -564,7 +564,7 @@ fn cpc(bytes: &[u8]) -> Result<Vec<Entry>, String> {
 /// Whether 2048 bytes are a CP/M directory, and how many of its 64 records are files.
 fn cpm_directory_check(directory: &[u8]) -> (bool, usize) {
     let mut live = 0;
-    for record in directory.chunks_exact(32) {
+    for record in directory.as_chunks::<32>().0 {
         match record[0] {
             0xe5 => {}
             0..=15 => {
@@ -588,7 +588,7 @@ fn cpm_files(logical: &[u8]) -> Result<Vec<Entry>, String> {
     let wide = blocks >= 256;
     // The extents of each file, by (user, name).
     let mut files: BTreeMap<(u8, String), Vec<Extent>> = BTreeMap::new();
-    for record in logical[..2048].chunks_exact(32) {
+    for record in logical[..2048].as_chunks::<32>().0 {
         if record[0] > 15 {
             continue;
         }
@@ -597,7 +597,7 @@ fn cpm_files(logical: &[u8]) -> Result<Vec<Entry>, String> {
         let (name, extension) = (name.trim_end().to_string(), extension.trim_end().to_string());
         let full = if extension.is_empty() { name } else { format!("{name}.{extension}") };
         let extent = usize::from(record[12] & 0x1f) | usize::from(record[14]) << 5;
-        let pointers: Vec<usize> = if wide { record[16..32].chunks_exact(2).map(|pair| usize::from(pair[0]) | usize::from(pair[1]) << 8).collect() } else { record[16..32].iter().map(|byte| usize::from(*byte)).collect() };
+        let pointers: Vec<usize> = if wide { record[16..32].as_chunks::<2>().0.iter().map(|pair| usize::from(pair[0]) | usize::from(pair[1]) << 8).collect() } else { record[16..32].iter().map(|byte| usize::from(*byte)).collect() };
         files.entry((record[0], full)).or_default().push((extent, usize::from(record[15]), pointers));
     }
     let mut entries = Vec::new();

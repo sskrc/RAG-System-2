@@ -237,7 +237,7 @@ fn read_whole(file: &mut File, settings: Settings, resource: Resource, limit: u6
 /// The names of the images from the XML (`<IMAGE INDEX="1"><NAME>..`).
 fn image_names(xml: &[u8]) -> HashMap<usize, String> {
     let mut names = HashMap::new();
-    let units: Vec<u16> = xml.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    let units: Vec<u16> = xml.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
     let text = String::from_utf16_lossy(&units);
     let text = text.trim_start_matches('\u{feff}');
     let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
@@ -307,7 +307,7 @@ fn tree(meta: &[u8], blobs: &HashMap<[u8; 20], Resource>) -> Result<Vec<Entry>, 
             if 102 + name_bytes > length || name_bytes % 2 == 1 {
                 return Err(bad());
             }
-            let name_units: Vec<u16> = meta[record + 102..record + 102 + name_bytes as usize].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+            let name_units: Vec<u16> = meta[record + 102..record + 102 + name_bytes as usize].as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
             let name = String::from_utf16_lossy(&name_units).replace('/', "_");
             let _ = short_bytes;
             let main_hash: [u8; 20] = meta[record + 64..record + 84].try_into().map_err(|_| bad())?;
@@ -426,7 +426,7 @@ pub(super) fn walk_wim(file: &mut File, only: Option<&str>, budget: u64, cut: &C
     let table = read_whole(file, settings, table_resource, XML_MAX.max(BLOBS_MAX * BLOB_ENTRY as u64), &mut budget, cut)?;
     let mut blobs: HashMap<[u8; 20], Resource> = HashMap::new();
     let mut metadata: Vec<Resource> = Vec::new();
-    let entries: Vec<&[u8]> = table.chunks_exact(BLOB_ENTRY).collect();
+    let entries: Vec<&[u8]> = table.as_chunks::<BLOB_ENTRY>().0.iter().map(|entry| entry.as_slice()).collect();
     // The solid resources of the run of entries being read, in order.
     let mut solids: Vec<(Resource, Settings)> = Vec::new();
     let mut in_run = false;
@@ -494,9 +494,9 @@ pub(super) fn walk_wim(file: &mut File, only: Option<&str>, budget: u64, cut: &C
             }
             let item = Item { name, size: entry.size, is_dir: entry.is_dir, last_modified: entry.modified.clone() };
             let flow = match (only, entry.hash.and_then(|hash| blobs.get(&hash).copied())) {
-                (Some(_), Some(resource)) => match Blob::open(file, settings, resource, &mut budget, cut) {
-                    Ok(mut blob) => visit(&item, &mut blob)?,
-                    Err(error) => return Err(error),
+                (Some(_), Some(resource)) => {
+                    let mut blob = Blob::open(file, settings, resource, &mut budget, cut)?;
+                    visit(&item, &mut blob)?
                 },
                 (Some(_), None) if entry.hash.is_some() => return Err("this file's bytes are in another part of the split WIM".to_string()),
                 _ => visit(&item, &mut std::io::empty())?,

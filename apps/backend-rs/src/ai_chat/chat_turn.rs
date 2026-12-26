@@ -609,7 +609,7 @@ impl Reading<'_> {
         let ours = |id: &str| store.attachment_id_in_session(session, id).ok().filter(|ours| ours != id);
         let rename = |list: Option<&mut Value>| {
             for item in list.and_then(Value::as_array_mut).into_iter().flatten() {
-                if let Some(ours) = item.get("id").and_then(Value::as_str).and_then(&ours) {
+                if let Some(ours) = item.get("id").and_then(Value::as_str).and_then(ours) {
                     item["id"] = Value::String(ours);
                 }
             }

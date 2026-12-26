@@ -66,7 +66,7 @@ fn words(data: &[u8], steps: u32, what: &'static str) -> Result<Vec<u32>, &'stat
     if data.len() != steps as usize * 4 {
         return Err(what);
     }
-    Ok(data.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect())
+    Ok(data.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect())
 }
 
 #[derive(Default)]

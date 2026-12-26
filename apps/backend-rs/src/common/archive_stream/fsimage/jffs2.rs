@@ -184,7 +184,7 @@ pub(super) fn walk(file: &mut File, only: Option<&str>, visit: Visit) -> Result<
         _ => {
             // The first erase block may be empty: look for a valid header from the start.
             let probe = span.read_some(0, 1 << 20)?;
-            let found = probe.chunks_exact(4).find(|word| matches!((word[0], word[1]), (0x85, 0x19) | (0x19, 0x85)));
+            let found = probe.as_chunks::<4>().0.iter().find(|word| matches!((word[0], word[1]), (0x85, 0x19) | (0x19, 0x85)));
             match found.map(|word| word[0]) {
                 Some(0x85) => false,
                 Some(_) => true,
