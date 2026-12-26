@@ -1184,12 +1184,12 @@ stop_sandbox_broker() {{ echo "stop-broker $STATE" >>"{d}/calls"; }}"#
         assert!(compose.contains("  office:\n    external: true\n    name: ragstack_office\n"), "{compose}");
         assert!(script.contains("docker network create --label rag-system.network=office"));
         // The table: what comes in from the bridge, and what is forwarded.
-        let table = run_setup_function("guard_office_table", &["rag-office", "28080", "10.172.186.5,10.172.186.6"]);
+        let table = run_setup_function("guard_office_table", &["rag-office", "28080", "192.0.2.5,192.0.2.6"]);
         for line in [
             "add table inet rag_office_guard\n",
             "delete table inet rag_office_guard\n",
             "    iifname \"rag-office\" ct state new tcp dport 28080 fib daddr type local accept\n    iifname \"rag-office\" ct state new reject\n",
-            "    iifname \"rag-office\" ct state new ip daddr { 10.172.186.5, 10.172.186.6 } tcp dport 28080 accept\n    iifname \"rag-office\" ct state new reject\n",
+            "    iifname \"rag-office\" ct state new ip daddr { 192.0.2.5, 192.0.2.6 } tcp dport 28080 accept\n    iifname \"rag-office\" ct state new reject\n",
         ] {
             assert!(table.contains(line), "{line}\n{table}");
         }

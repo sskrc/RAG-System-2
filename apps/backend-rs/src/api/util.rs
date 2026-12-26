@@ -555,18 +555,18 @@ mod tests {
     /// browser's Host both name this site.
     #[test]
     fn only_this_sites_pages_pass_the_origin_check() {
-        let host = "100.89.33.65:28080";
+        let host = "100.64.0.65:28080";
         let passes = |pairs: &[(&str, &str)]| origin_is_this_site(&headers(pairs));
-        assert!(passes(&[("host", host), ("origin", "http://100.89.33.65:28080")]));
-        assert!(passes(&[("host", host), ("origin", "HTTP://100.89.33.65:28080/")]));
+        assert!(passes(&[("host", host), ("origin", "http://100.64.0.65:28080")]));
+        assert!(passes(&[("host", host), ("origin", "HTTP://100.64.0.65:28080/")]));
         assert!(passes(&[("host", host)]), "no Origin: not a page's request");
         // The scheme is not compared: nothing else can listen on the same
         // host and port, and a proxy's X-Forwarded-Proto may not know it.
         for refused in [
-            "http://100.89.33.65:28081",
-            "http://100.89.33.65",
+            "http://100.64.0.65:28081",
+            "http://100.64.0.65",
             "http://evil.example:28080",
-            "http://100.89.33.65.evil.example:28080",
+            "http://100.64.0.65.evil.example:28080",
             "null",
             "file://",
             "",
@@ -604,9 +604,9 @@ mod tests {
     /// without one passes as it does for the WebSocket.
     #[test]
     fn a_change_must_come_from_this_sites_pages() {
-        let host = "100.89.33.65:28080";
+        let host = "100.64.0.65:28080";
         let passes = |pairs: &[(&str, &str)]| request_is_from_this_site(&headers(pairs));
-        assert!(passes(&[("host", host), ("origin", "http://100.89.33.65:28080")]));
+        assert!(passes(&[("host", host), ("origin", "http://100.64.0.65:28080")]));
         assert!(passes(&[("host", host)]), "no Origin: the mobile app's client, curl");
         assert!(passes(&[
             ("host", "127.0.0.1:8080"),
@@ -614,8 +614,8 @@ mod tests {
             ("sec-fetch-site", "same-origin"),
         ]));
         for (origin, site) in [
-            ("http://100.89.33.65:28081", "same-site"),
-            ("http://files.100.89.33.65.nip.io:28080", "cross-site"),
+            ("http://100.64.0.65:28081", "same-site"),
+            ("http://files.100.64.0.65.nip.io:28080", "cross-site"),
             ("null", "cross-site"),
         ] {
             assert!(
@@ -633,8 +633,8 @@ mod tests {
         proxied.insert("x-forwarded-for", "203.0.113.9".parse().unwrap());
         let direct = axum::http::HeaderMap::new();
         let lo: IpAddr = "127.0.0.1".parse().unwrap();
-        let lan: IpAddr = "192.168.5.4".parse().unwrap();
-        let ts: IpAddr = "100.89.33.65".parse().unwrap();
+        let lan: IpAddr = "172.16.0.4".parse().unwrap();
+        let ts: IpAddr = "100.64.0.65".parse().unwrap();
         let pub_ip: IpAddr = "203.0.113.9".parse().unwrap();
         let mapped: IpAddr = "::ffff:10.1.2.3".parse().unwrap();
 
@@ -711,7 +711,7 @@ mod tests {
     fn only_this_sites_names_are_its_hosts() {
         let public = Some("files.example");
         for host in [
-            "files.example", "FILES.example:28080", "files.example.", "127.0.0.1:28080", "100.89.33.65",
+            "files.example", "FILES.example:28080", "files.example.", "127.0.0.1:28080", "100.64.0.65",
             "[::1]:3000", "localhost:5173", "app.localhost", "nas.lan",
         ] {
             assert!(host_allowed(Some(host), public, &["nas.lan"]), "{host}");

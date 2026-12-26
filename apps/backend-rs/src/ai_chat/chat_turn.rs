@@ -848,10 +848,12 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     // A schedule's run has no browser: its tools act on pages with the owner's logins, and what is
     // asked of them (a click, a navigation once something was read) has no one to answer it
     // (browser-server-chromium-2026-11-29.md K12). Nor does it make or remove schedules: what a run read must not leave a schedule
-    // behind or take the owner's away (schedule-unattended-access-2026-11-28.md).
+    // behind or take the owner's away (schedule-unattended-access-2026-11-28.md). The same of the
+    // memory: a note kept or removed by a run goes with every later turn, and nobody saw it asked for.
     if request.scheduled.is_some() {
         tools.retain(|tool| {
             super::browser_host::BrowserTool::named(&tool.name).is_none()
+                && super::memory::MemoryTool::named(&tool.name).is_none()
                 && !matches!(super::schedules::ScheduleTool::named(&tool.name), Some(super::schedules::ScheduleTool::Create | super::schedules::ScheduleTool::Update | super::schedules::ScheduleTool::Delete))
         });
     }
@@ -893,6 +895,11 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     }
     if history.held_back > 0 {
         body["held_back"] = json!(history.held_back);
+    }
+    // An attached document's words are written into the message, so neither this turn nor the
+    // ones after it show a read by the shape of what they are given: the conversation's flag says it.
+    if !request.attachments.is_empty() || session_id.as_deref().is_some_and(|session| conversation_has_read(&state, session)) {
+        body["has_read"] = json!(true);
     }
 
     // The card the user approved is one this turn may be asked to run (when its
@@ -1095,7 +1102,7 @@ async fn finish(state: &ServerChat, line: &UserLine, uid: u32, tx: &mpsc::Sender
         };
         let _ = tx.send(LoopEvent::Done.into_value()).await;
         if let Some(turn) = turn {
-            let ctx = TurnResult { tool_trace: read.ledger.trace.clone(), ..Default::default() };
+            let ctx = TurnResult { tool_trace: read.ledger.trace.clone(), has_read: !read.ledger.trace.is_empty(), ..Default::default() };
             finish_turn(state, turn, &ctx, &words, "", if read.stopped { MessageStatus::Stopped } else { MessageStatus::Error });
         }
         return;

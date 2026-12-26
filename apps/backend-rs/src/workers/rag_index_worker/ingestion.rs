@@ -70,6 +70,16 @@ pub(super) async fn process_ingestion(
     };
 
     indexed.version = Some(resolved.content_version);
+    // The children read bytes the file no longer has (it was written while
+    // they ran): nothing of theirs is persisted or acked as current, and the
+    // caller spawns them again for the new content (PA-35). Asked of the same
+    // answer the rest of the run goes by: asked apart from it, a write between
+    // the two was recorded as what the children had read
+    // (project-review-fixes-2026-12-26.md).
+    if precomputed.analyzed_version.is_some_and(|analyzed| analyzed != resolved.content_version) {
+        indexed.outdated = true;
+        return false;
+    }
     let force = file.force;
     let already_current = resolved.is_indexed_and_current(&remote_flags.stages);
     let recorded_unserved = resolved.recorded_unserved();
@@ -152,6 +162,7 @@ pub(super) async fn process_ingestion(
         ext: &ext,
         owner_uid,
         acl_principals: &acl_principals,
+        version: resolved.content_version,
         waits_for_room: std::sync::atomic::AtomicBool::new(false),
     };
 
@@ -731,6 +742,8 @@ pub(super) struct IngestionContext<'a> {
     pub(super) ext: &'a str,
     pub(super) owner_uid: u64,
     pub(super) acl_principals: &'a [String],
+    /// The content version this run describes: the one the children read.
+    pub(super) version: u64,
     /// Set when the file could not be embedded because AI-Router has no room
     /// for the embedding model now: the file is given back to the queue and not
     /// failed (`Indexed::waits_for_room`).
@@ -763,6 +776,7 @@ pub(super) async fn build_image_modality(
         file_uuid,
         filename,
         path,
+        version,
         ..
     } = *ctx;
     // No caption or OCR stage reported (none was planned, or the ones that
@@ -811,7 +825,7 @@ pub(super) async fn build_image_modality(
         )),
     )
     .await;
-    let units = build_image_units(backend, file_uuid, filename, Some(path), remote_flags, image).await;
+    let units = build_image_units(backend, file_uuid, filename, Some(path), remote_flags, image, version).await;
     Some(ModalityOutcome { units, stage })
 }
 
@@ -1111,6 +1125,7 @@ pub(super) async fn build_media_modality(
         filename,
         path,
         ext,
+        version,
         ..
     } = *ctx;
     let Some(media_kind) = plan.class.media_kind() else {
@@ -1163,7 +1178,7 @@ pub(super) async fn build_media_modality(
     .await;
     // Nothing to write back when the text came from the store.
     if let (Some(transcription), false) = (words.transcription.as_ref(), words.reused) {
-        if let Err(error) = persist_media_transcription(backend, file_uuid, transcription).await {
+        if let Err(error) = persist_media_transcription(backend, file_uuid, transcription, version).await {
             tracing::error!(filename, %error, "failed to persist media transcription metadata");
         }
     }
@@ -1176,7 +1191,7 @@ pub(super) async fn build_media_modality(
         // Captioned by the caption child while the model was resident — or
         // replayed from the RDB by it, and so already stored (PA-93).
         if let (false, Some(frame_source)) = (frames.reused, frames.frame_source) {
-            if let Err(error) = persist_frame_captions(backend, file_uuid, frame_source, &frames.frame_units).await {
+            if let Err(error) = persist_frame_captions(backend, file_uuid, frame_source, &frames.frame_units, version).await {
                 tracing::error!(filename, %error, "failed to persist video frame captions");
             }
         }
@@ -1387,10 +1402,33 @@ mod window_wait_tests {
             ext: "txt",
             owner_uid: 1000,
             acl_principals: &[],
+            version: 0,
             waits_for_room: std::sync::atomic::AtomicBool::new(false),
         };
         let done = finalize_units(&ctx, &rig.qdrant, units, "text").await;
         (done, ctx.waits_for_room.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// What the children read is of a version the file no longer has: the run
+    /// asks for it to be read again, and leaves nothing of it behind.
+    #[tokio::test]
+    async fn results_of_an_earlier_version_are_not_indexed() {
+        let rig = rig(paced(2_000, 3_600_000)).await;
+        let file = RagFilePayload { uuid: "uuid-1".to_string(), filename: "a.mp3".to_string(), path: "/a.mp3".to_string(), force: false };
+        let task = Task::new(TaskKind::RagIndex, "task-1", &file);
+        // The stand-in's inode names no version, which reads as 0.
+        let of_version = |analyzed: u64| PrecomputedMedia { analyzed_version: Some(analyzed), ..Default::default() };
+
+        let mut indexed = Indexed::default();
+        let done = process_ingestion(&rig.config, &rig.backend, &rig.qdrant, &task, &RemoteFlags::default(), Some(of_version(1)), &mut indexed).await;
+        assert!(!done && indexed.outdated);
+        assert_eq!(upserts(&rig), 0);
+        assert!(!rig.backend_log.lock().iter().any(|line| line.contains("/uuid-1/metadata/") || line.contains("lexical")), "{:?}", rig.backend_log.lock());
+
+        let mut indexed = Indexed::default();
+        let done = process_ingestion(&rig.config, &rig.backend, &rig.qdrant, &task, &RemoteFlags::default(), Some(of_version(0)), &mut indexed).await;
+        assert!(done && !indexed.outdated);
+        assert_eq!(upserts(&rig), 1);
     }
 
     fn upserts(rig: &Rig) -> usize {

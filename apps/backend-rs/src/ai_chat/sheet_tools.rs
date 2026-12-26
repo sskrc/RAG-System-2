@@ -37,7 +37,7 @@
 //! for; the file is put in a folder only when the user says so
 //! (`save_chat_files`).
 
-use super::share_tools::app_card;
+use super::share_tools::{app_card_of, app_operation};
 use super::*;
 use crate::common::tool_policy::AppToolClass as P;
 use crate::services::office_socket::{cells_of_text, OfficeError, OfficeView, Saved};
@@ -334,6 +334,68 @@ impl Edit {
     }
 }
 
+/// How many cells a card lists, and how much of each value.
+const MAX_SHOWN_CELLS: usize = 200;
+const MAX_SHOWN_VALUE_CHARS: usize = 200;
+
+/// The edits as the card says them: each range, and under a range that is
+/// typed into, every cell with what goes into it (the rest of a long list as a
+/// count).
+fn edits_shown(edits: &[Edit]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let (mut shown, mut left_out) = (0usize, 0usize);
+    for edit in edits {
+        let Edit::Write { at, rows } = edit else {
+            lines.push(edit.shown());
+            continue;
+        };
+        let cells = rows.iter().flatten().filter(|cell| **cell != CellInput::Keep).count();
+        lines.push(format!("{} に {cells} セル", edit.area().name()));
+        for (down, row) in rows.iter().enumerate() {
+            for (across, cell) in row.iter().enumerate() {
+                let value = match cell {
+                    CellInput::Keep => continue,
+                    CellInput::Clear => "(空にする)".to_string(),
+                    CellInput::Type(text) => trim_text(text.strip_prefix('\'').unwrap_or(text), MAX_SHOWN_VALUE_CHARS),
+                };
+                if shown == MAX_SHOWN_CELLS {
+                    left_out += 1;
+                    continue;
+                }
+                shown += 1;
+                lines.push(format!("  {}{} ← {value}", column_name(at.0 + across as u32), at.1 as usize + down + 1));
+            }
+        }
+    }
+    if left_out > 0 {
+        lines.push(format!("(ほかに {left_out} セル)"));
+    }
+    lines
+}
+
+/// The SHA-256 of the stored file: what a card pins of it. None when the
+/// stored file cannot be read.
+async fn stored_sha256(state: &ServerChat, inode: &Inode) -> Option<String> {
+    let (files, uuid) = (state.app.files.clone(), inode.file_uuid.clone());
+    tokio::task::spawn_blocking(move || {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        let readable = files.read_uuid(&uuid).ok()?;
+        let mut file = std::fs::File::open(readable.path()).ok()?;
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0u8; 256 * 1024];
+        loop {
+            match file.read(&mut buffer).ok()? {
+                0 => return Some(hex::encode(hasher.finalize())),
+                read => hasher.update(&buffer[..read]),
+            }
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// The errors a formula shows, and what each means: the dev model wrote
 /// `=ROUND(E2*1.1, 0)` into E2 again and again on "an error such as #NAME?"
 /// (12-05). Another `Err:` is told as an error with no meaning.
@@ -611,19 +673,26 @@ pub(super) async fn run_sheet_tool(state: &ServerChat, uid: u32, conversation: S
     if !(call.phase == HostPhase::Execute && call.operation_ref.is_some()) {
         let sheet = call.arguments.get("sheet").and_then(Value::as_str).map(|sheet| format!("シート「{sheet}」の")).unwrap_or_default();
         let mut detail = added.iter().map(|name| format!("シート「{name}」を足す")).collect::<Vec<_>>();
-        detail.extend(edits.iter().map(Edit::shown));
-        return app_card(
-            tool.name(),
-            call,
-            (path.clone(), inode.name.clone()),
-            format!("「{}」の{sheet}セルを直します ({cells} セル)", inode.name),
-            detail.join("\n"),
-            "",
-            vec![path.clone()],
-        );
+        detail.extend(edits_shown(&edits));
+        let sha256 = stored_sha256(state, &inode).await;
+        if let Some(sha256) = &sha256 {
+            detail.push(format!("元のファイルの SHA-256: {sha256}"));
+        }
+        let summary = format!("「{}」の{sheet}セルを直します ({cells} セル)", inode.name);
+        let mut pending = app_operation(tool.name(), call, (path.clone(), inode.name.clone()), &summary, detail.join("\n"), "", vec![path.clone()]);
+        if let (Some(object), Some(sha256)) = (pending.as_object_mut(), sha256) {
+            object.insert("expected_sha256".to_string(), Value::String(sha256));
+        }
+        return app_card_of(tool.name(), call, &summary, pending);
     }
     // One edit of a file at a time: two calls typing into one document would mix their cells.
     let _held = state.chat.sheet_edits.lock(inode.file_uuid.clone()).await;
+    // The cells the card names are those of the file it was made of: one saved since may hold others there.
+    let pinned = call.operation_ref.as_deref().and_then(|reference| serde_json::from_str::<Value>(reference).ok());
+    let pinned = pinned.as_ref().and_then(|pinned| field_str(pinned, "expected_sha256")).map(str::to_string);
+    if pinned != stored_sha256(state, &inode).await {
+        return HostToolOutcome::failed(format!("確認待ちの間に {path} が保存し直されました。何も直していません。sheet_read で今の中身を読んで、直しを作り直してください。"), true);
+    }
     match tokio::time::timeout(CALL_TIMEOUT, edit(state, uid, &path, &inode, &call.arguments, &edits, &added)).await {
         Ok(outcome) => outcome,
         Err(_) => HostToolOutcome::failed("Office の答えが遅く、直し終えられませんでした。どこまで入ったかは sheet_read で確かめてください。", true),
@@ -1043,6 +1112,52 @@ mod tests {
         let mine = run_sheet_tool(&state, 1000, conversation(), SheetTool::Edit, &call("/shared/mine.xlsx", HostPhase::Preview, None)).await;
         assert!(!matches!(mine, HostToolOutcome::Failed { .. }), "{mine:?}");
         assert_eq!(office.0.load(std::sync::atomic::Ordering::SeqCst), 0, "a card opens no view either");
+    }
+
+    /// The card says every cell it types and what goes into it, and pins the
+    /// file it was made of: a click on it after the file was saved anew types nothing.
+    #[tokio::test]
+    async fn a_card_of_an_edit_says_its_cells_and_is_for_the_file_it_read() {
+        use crate::api::test_support::{make_inode, test_chat_with_pool};
+        use crate::common::metadata::ROOT_INODE;
+        let (edits, _) = edits_of(&json!({"cells": [{"at": "B2", "values": [["品目", null, "=SUM(A1,A2)"], [3, ""]]}], "clear": ["F1:F9"]})).unwrap();
+        assert_eq!(edits_shown(&edits), ["F1:F9 を空にする", "B2:D3 に 4 セル", "  B2 ← 品目", "  D2 ← =SUM(A1;A2)", "  B3 ← 3", "  C3 ← (空にする)"]);
+        let (many, _) = edits_of(&json!({"cells": [{"at": "A1", "values": (0..MAX_SHOWN_CELLS + 5).map(|row| json!([row])).collect::<Vec<_>>()}]})).unwrap();
+        let shown = edits_shown(&many);
+        assert_eq!((shown.len(), shown.last().unwrap().as_str()), (MAX_SHOWN_CELLS + 2, "(ほかに 5 セル)"));
+
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let (state, pool) = test_chat_with_pool();
+        let office = Arc::new(CountingOffice(Default::default()));
+        let _ = state.chat.office.set(office.clone());
+        let folder = make_inode(100, ROOT_INODE, "mine", FileKind::Directory, 1000);
+        state.app.metadata.save_inode(Arc::new(folder)).unwrap();
+        state.app.metadata.link_child(ROOT_INODE, "mine", 100).unwrap();
+        let ctx = crate::fsops::OpCtx::user(1000, crate::fsops::Source::Web);
+        let source = pool.join("upload.tmp");
+        std::fs::write(&source, b"PK-one").unwrap();
+        let plan = state.app.files.plan_create(&ctx, 100, "売上.xlsx", false).unwrap();
+        let inode = state.app.files.commit_create(&ctx, &plan, crate::fsops::Origin::Spent(&source)).await.unwrap().inode;
+        let call = |phase, operation_ref: Option<String>| HostToolCall { call_id: "s1".into(), name: "sheet_edit".into(), arguments: json!({"path": "/mine/売上.xlsx", "cells": [{"at": "A1", "values": [["x"]]}]}), phase, operation_ref };
+        let run = |call: HostToolCall| {
+            let state = state.clone();
+            async move { run_sheet_tool(&state, 1000, SheetConversation { session: None, line: None }, SheetTool::Edit, &call).await }
+        };
+        let HostToolOutcome::Preview { card, operation_ref } = run(call(HostPhase::Preview, None)).await else { panic!("a card") };
+        let sha256 = stored_sha256(&state, &inode).await.expect("the stored file");
+        assert!(card.fields.unwrap()["preview"]["arguments"].as_str().unwrap().contains(&sha256));
+
+        // The file is another by the click: refused before a view is opened.
+        let views = || office.0.load(std::sync::atomic::Ordering::SeqCst);
+        let stored = state.app.files.read_uuid(&inode.file_uuid).unwrap().path().to_path_buf();
+        std::fs::write(&stored, b"PK-two").unwrap();
+        let refused = run(call(HostPhase::Execute, operation_ref.clone())).await;
+        assert!(matches!(&refused, HostToolOutcome::Failed { message, .. } if message.contains("保存し直されました")), "{refused:?}");
+        assert_eq!(views(), 0);
+        std::fs::write(&stored, b"PK-one").unwrap();
+        let _ = run(call(HostPhase::Execute, operation_ref)).await;
+        assert_eq!(views(), 1, "the same file: the office is asked");
+        let _ = std::fs::remove_dir_all(pool);
     }
 
     #[test]

@@ -3,12 +3,19 @@
 //! overwrite does to the name it replaces.
 
 use crate::common::fs_error::FsError;
-use crate::common::inode::{FileKind, Inode};
-use crate::common::metadata::{DirEntry, RemoveDirOutcome, UnlinkOutcome, ROOT_INODE};
+use crate::common::inode::{FileKind, Inode, NATIVE_MOUNT};
+use crate::common::metadata::{RemoveDirOutcome, UnlinkOutcome, ROOT_INODE};
 use crate::fsops::effects::Op;
 use crate::fsops::mkdir::join;
 use crate::fsops::{FileOps, OpCtx};
+use crate::storage::tree::KnownChild;
+use std::collections::HashMap;
 use std::sync::Arc;
+
+/// How many files of a folder being deleted go in one transaction: one entry
+/// at a time wrote, and waited for the writer, once per file; a whole folder
+/// at once would hold the writer for as long as the folder is large.
+const DELETE_TOGETHER: usize = 100;
 
 impl FileOps {
     /// Take `target` out of the tree under the name it was reached by
@@ -108,15 +115,14 @@ impl FileOps {
             let Some(frame) = stack.last_mut() else {
                 return Ok(());
             };
+            self.remove_files_ahead(authority, frame)?;
             match frame.entries.next() {
                 Some(entry) => {
                     // What is under the folder now, not what the
                     // authorization saw. An entry gone since the listing is
                     // not ours to refuse.
                     if let Some(child) = self.metadata().get_inode(entry.ino).map_err(FsError::from_store)? {
-                        self.policy().authorize_entry_below(&frame.inode, &child, authority).map_err(|refused| {
-                            FsError::Denied(format!("Not allowed to delete everything in the folder: {refused}"))
-                        })?;
+                        self.policy().authorize_entry_below(&frame.inode, &child, authority).map_err(refused_below)?;
                     }
                     next = Some((frame.inode.id, entry.name, entry.ino));
                 }
@@ -134,6 +140,66 @@ impl FileOps {
         }
     }
 
+    /// The files at the front of what is left of `frame`, a folder of the
+    /// native store, taken out together, up to the next folder. The same as
+    /// one by one: each is looked at as it is now, one that moved since the
+    /// listing is left alone, and one the actor may not take out stops the
+    /// delete with the ones before it gone. A mount's folder is emptied one
+    /// entry at a time, its source first.
+    fn remove_files_ahead(&self, authority: u32, frame: &mut Frame) -> Result<(), FsError> {
+        if frame.inode.mount_id != NATIVE_MOUNT {
+            return Ok(());
+        }
+        loop {
+            // An inode stays the kind it was made.
+            let ahead: Vec<KnownChild> = frame
+                .entries
+                .as_slice()
+                .iter()
+                .take_while(|entry| entry.kind != FileKind::Directory)
+                .take(DELETE_TOGETHER)
+                .cloned()
+                .collect();
+            if ahead.is_empty() {
+                return Ok(());
+            }
+            let inos: Vec<u64> = ahead.iter().map(|entry| entry.ino).collect();
+            // By number: two names of one file here are one inode.
+            let inodes: HashMap<u64, Arc<Inode>> = self
+                .metadata()
+                .get_inodes(&inos)
+                .map_err(FsError::from_store)?
+                .into_iter()
+                .map(|inode| (inode.id, inode))
+                .collect();
+            let mut files: Vec<(&str, &Arc<Inode>)> = Vec::with_capacity(ahead.len());
+            let mut refusal = None;
+            for entry in &ahead {
+                // One gone since the listing is not ours to refuse.
+                if let Some(inode) = inodes.get(&entry.ino) {
+                    if let Err(refused) = self.policy().authorize_entry_below(&frame.inode, inode, authority) {
+                        refusal = Some(refused_below(refused));
+                        break;
+                    }
+                    files.push((entry.name.as_str(), inode));
+                }
+            }
+            if !files.is_empty() {
+                let names: Vec<(&str, u64)> = files.iter().map(|(name, inode)| (*name, inode.id)).collect();
+                let outcomes = self.metadata().unlink_files_if(frame.inode.id, &names).map_err(FsError::from_store)?;
+                for ((name, inode), outcome) in files.iter().zip(outcomes) {
+                    if let UnlinkOutcome::Removed { last_name } = outcome {
+                        self.name_removed(frame.inode.id, name, inode, last_name);
+                    }
+                }
+            }
+            if let Some(refusal) = refusal {
+                return Err(refusal);
+            }
+            frame.entries.by_ref().take(ahead.len()).for_each(drop);
+        }
+    }
+
     /// The name `parent/name` as far as `expected` is concerned: still there
     /// and pointing at it ([`FsError::Changed`] if not), and for a folder its
     /// entries.
@@ -145,7 +211,7 @@ impl FileOps {
         }
         let inode = self.inode(expected)?;
         if inode.kind == FileKind::Directory {
-            let entries = self.metadata().readdir(expected).map_err(FsError::from_store)?;
+            let entries = self.metadata().children_with_source(expected).map_err(FsError::from_store)?;
             Ok(Opened::Folder(inode, entries.into_iter()))
         } else {
             Ok(Opened::Leaf(inode))
@@ -174,6 +240,13 @@ impl FileOps {
                 UnlinkOutcome::NotEmpty => return Err(FsError::NotEmpty),
             }
         };
+        self.name_removed(parent, name, inode, last_name);
+        Ok(())
+    }
+
+    /// What follows once the tree no longer has the name `parent/name` of
+    /// `inode`: its data goes if that was the last one, and the news.
+    fn name_removed(&self, parent: u64, name: &str, inode: &Inode, last_name: bool) {
         if last_name {
             let _ = self.system().delete_pages_for_inode(inode.id);
             // Now, or at the last close of a handle the mount has on it.
@@ -184,8 +257,12 @@ impl FileOps {
         if inode.kind == FileKind::File {
             self.unnamed(inode, parent, name, last_name);
         }
-        Ok(())
     }
+}
+
+/// An entry below the folder being deleted that the actor may not take out.
+fn refused_below(refused: FsError) -> FsError {
+    FsError::Denied(format!("Not allowed to delete everything in the folder: {refused}"))
 }
 
 /// A folder [`FileOps::remove_name`] is emptying: the name it has, and the
@@ -194,14 +271,14 @@ struct Frame {
     parent: u64,
     name: String,
     inode: Arc<Inode>,
-    entries: std::vec::IntoIter<DirEntry>,
+    entries: std::vec::IntoIter<KnownChild>,
 }
 
 enum Opened {
     /// The name is gone already: nothing to do.
     Gone,
     Leaf(Arc<Inode>),
-    Folder(Arc<Inode>, std::vec::IntoIter<DirEntry>),
+    Folder(Arc<Inode>, std::vec::IntoIter<KnownChild>),
 }
 
 /// How an entry below the top one ends: one moved since the listing is not

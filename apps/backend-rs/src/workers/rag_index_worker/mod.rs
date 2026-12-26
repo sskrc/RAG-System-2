@@ -102,6 +102,9 @@ pub(super) struct Indexed {
     /// The embedding got no window (AI-Router has no room for its model) or the
     /// worker is stopping: the task is given back, not failed.
     pub(super) waits_for_room: bool,
+    /// The stage results given to it are of a version the file no longer
+    /// has: nothing was indexed, and the stages run again (PA-35).
+    pub(super) outdated: bool,
 }
 
 fn child_task(parent: &Task, stage: Stage, payload: &RagStagePayload) -> Task {
@@ -148,30 +151,8 @@ async fn coordinate_or_finalize(
     }
 
     let results = backend.child_results(&task.id).await.unwrap_or_default();
-    let mut pre = (!results.is_empty()).then(|| stage_results(results));
-    // The children read bytes the file no longer has (it was written while
-    // they ran): nothing of theirs is persisted or acked as current; phase 1
-    // below spawns them again for the new content (PA-35).
-    if let Some(analyzed) = pre.as_ref().and_then(|pre| pre.analyzed_version) {
-        if let Ok(Some(live)) = backend.resolve_virtual_metadata(&file.uuid).await {
-            if live.content_version != analyzed {
-                tracing::info!(
-                    task_id = task.id,
-                    "RAG index worker: the file changed while its children ran; analysing it again"
-                );
-                pre = None;
-            }
-        }
-    }
-    if let Some(pre) = pre {
-        let partial = !pre.failures.is_empty();
-        if partial {
-            tracing::warn!(
-                task_id = task.id,
-                failures = %pre.failures.join("; "),
-                "RAG index worker finalizing with failed stages; recorded as partial"
-            );
-        }
+    if let Some(pre) = (!results.is_empty()).then(|| stage_results(results)) {
+        let failures = pre.failures.join("; ");
         // What the index now holds of a video's frames, for
         // `rag_index_state.frames`: the captions this run made or replayed.
         let frames = pre.video.as_ref().and_then(|video| video.frame_source);
@@ -189,8 +170,19 @@ async fn coordinate_or_finalize(
         if indexed.waits_for_room {
             return CoordinationOutcome::WaitsForRoom;
         }
-        let status = if partial { AckStatus::Partial } else { AckStatus::Ok };
-        return CoordinationOutcome::finished(success, status, indexed, frames);
+        if !indexed.outdated {
+            let partial = !failures.is_empty();
+            if partial {
+                tracing::warn!(task_id = task.id, %failures, "RAG index worker finalized with failed stages; recorded as partial");
+            }
+            let status = if partial { AckStatus::Partial } else { AckStatus::Ok };
+            return CoordinationOutcome::finished(success, status, indexed, frames);
+        }
+        // Phase 1 below spawns the children again for the new content (PA-35).
+        tracing::info!(
+            task_id = task.id,
+            "RAG index worker: the file changed while its children ran; analysing it again"
+        );
     }
 
     // Phase 1: decide which models this file needs.

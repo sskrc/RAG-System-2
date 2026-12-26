@@ -108,7 +108,7 @@ impl DbPending {
     /// card, one that ran out, and one that is another's.
     pub fn peek(&self, owner: &str, operation_id: &str) -> Option<(Option<String>, Value)> {
         self.db
-            .with(|conn| {
+            .read(|conn| {
                 Ok(conn
                     .query_row("SELECT turn_id, body FROM ai_chat_engine_cards WHERE id = ?1 AND owner = ?2 AND expires_at > ?3", params![operation_id, owner, now_ms()], |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?)))
                     .optional()?)

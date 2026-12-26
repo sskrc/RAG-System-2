@@ -42,6 +42,9 @@ const PICTURE_SCALE: f64 = 2.0;
 const MAX_PICTURE_SIDE: f64 = 8000.0;
 /// The most sheets one export draws.
 const MAX_SHEETS: usize = 60;
+/// The most the sheets' pictures hold together: they are in memory until the file is
+/// made of them, and once more in it.
+const MAX_PICTURES_BYTES: usize = 256 * 1024 * 1024;
 /// The most words a PPTX's sheets are lifted out as: a box past these stays in the picture.
 const LIFT_LIMITS: LiftLimits = LiftLimits { boxes: 3000, chars: 200_000, runs: 400, run_chars: 20_000 };
 /// How long LibreOffice may take to write a DOCX.
@@ -100,8 +103,10 @@ pub(crate) async fn export_design(app: &crate::services::context::AppContext, ui
         return Err("描くものがありません".to_string());
     }
     let mut pictures = Vec::with_capacity(sheets.len().min(MAX_SHEETS));
+    let mut held = 0;
     for sheet in sheets.iter().take(MAX_SHEETS) {
         let png = tab.shot_of_area(sheet.area, scale_for(sheet)).await.map_err(|error| error.to_string())?;
+        held = held_with(held, png.len())?;
         pictures.push(png);
     }
     match format {
@@ -113,6 +118,15 @@ pub(crate) async fn export_design(app: &crate::services::context::AppContext, ui
             extension: "pptx",
         }),
     }
+}
+
+/// What the pictures hold with one more of `more` bytes, held to [`MAX_PICTURES_BYTES`].
+fn held_with(held: usize, more: usize) -> Result<usize, String> {
+    let held = held.saturating_add(more);
+    if held > MAX_PICTURES_BYTES {
+        return Err(format!("デザインの絵が大きすぎて書き出せません (合わせて {} MiB まで)。ページを分けるか、細かい模様や写真を減らしてください", MAX_PICTURES_BYTES / (1024 * 1024)));
+    }
+    Ok(held)
 }
 
 /// The scale a sheet's picture is taken at: [`PICTURE_SCALE`], less when a side would pass
@@ -431,6 +445,15 @@ mod tests {
     fn sheet(width: f64, height: f64, words: &str) -> Sheet {
         let boxes = vec![TextBox { area: [100.0, 50.0, 400.0, 60.0], align: "ctr".to_string(), wrap: false, line: Some(40.0), runs: vec![run(words, 32.0)] }];
         Sheet { area: [0.0, 0.0, width, height], boxes }
+    }
+
+    /// The pictures of an export are held to a total, not only each to its own size.
+    #[test]
+    fn the_pictures_are_held_to_a_total() {
+        assert_eq!(held_with(10, 5), Ok(15));
+        assert_eq!(held_with(MAX_PICTURES_BYTES - 1, 1), Ok(MAX_PICTURES_BYTES));
+        assert!(held_with(MAX_PICTURES_BYTES, 1).unwrap_err().contains("256 MiB"));
+        assert!(held_with(usize::MAX, usize::MAX).is_err());
     }
 
     /// A slide is the first sheet's shape at PowerPoint's width (a tall one at

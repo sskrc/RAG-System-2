@@ -991,136 +991,214 @@ pub fn run_ffmpeg(command: crate::common::converter::Converter, limit: std::time
     }
 }
 
-pub async fn generate_face_thumbnail_data(
+/// The crops of `faces`, which are all of one picture: the photo, or the
+/// video's frame at `frame_ms`. The picture is decoded once for all of them
+/// (it was decoded again for each face: project-review-fixes-2026-12-26.md).
+/// Each crop with its face's id; a face that could not be cut is left out.
+pub async fn generate_face_thumbnails_of_picture(
     read_path: std::path::PathBuf,
     extension: String,
     media_type: String,
-    face: PhotoAssetFace,
-) -> Option<Vec<u8>> {
+    frame_ms: Option<i64>,
+    faces: Vec<PhotoAssetFace>,
+) -> Vec<(i64, Vec<u8>)> {
     let _permit = media::acquire(MediaJobClass::Preview).await;
-    tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
-        use image::{imageops::FilterType, GenericImageView};
+    tokio::task::spawn_blocking(move || {
+        let Some(picture) = decode_picture_of_faces(&read_path, &extension, &media_type, frame_ms) else {
+            return Vec::new();
+        };
+        faces.iter().filter_map(|face| Some((face.id, cut_face(&picture, face)?))).collect()
+    })
+    .await
+    .unwrap_or_default()
+}
 
-        let ext = extension.trim_start_matches('.').to_ascii_lowercase();
-        let is_video = media_type == "video";
-        let needs_imagemagick = crate::common::media_types::ext_info(&ext).is_some_and(|row| row.magick);
+/// The full-size picture the faces are cut from. Blocks.
+fn decode_picture_of_faces(
+    read_path: &std::path::Path,
+    extension: &str,
+    media_type: &str,
+    frame_ms: Option<i64>,
+) -> Option<image::DynamicImage> {
+    let ext = extension.trim_start_matches('.').to_ascii_lowercase();
+    let is_video = media_type == "video";
+    let needs_imagemagick = crate::common::media_types::ext_info(&ext).is_some_and(|row| row.magick);
 
-        let image = if is_video {
-            let seek = face
-                .frame_ms
-                .map(|ms| format!("{:.3}", ms.max(0) as f64 / 1000.0))
-                .unwrap_or_else(|| "1".to_string());
+    let image = if is_video {
+        let seek = frame_ms
+            .map(|ms| format!("{:.3}", ms.max(0) as f64 / 1000.0))
+            .unwrap_or_else(|| "1".to_string());
+        let mut command = crate::common::ffmpeg::ffmpeg();
+        command
+            .args(["-ss", seek.as_str()])
+            .ffmpeg_input(read_path)
+            .args(["-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
+        let output = command.run_blocking(SINGLE_FRAME_LIMIT).ok()?;
+        if !output.status.success() || output.stdout.is_empty() {
+            return None;
+        }
+        crate::common::thumbnail::decode_image(&output.stdout).ok()?
+    } else if let Some(decoder) = crate::common::thumbnail::OwnDecoder::of(&ext) {
+        let png_data = decoder.decode_png(read_path, None).ok()?;
+        crate::common::thumbnail::decode_image(&png_data).ok()?
+    } else if ext == "svg" {
+        // Not ImageMagick, which draws SVG through MVG (PA-154).
+        let png_data =
+            crate::common::thumbnail::render_svg_png(read_path, SVG_UNLIMITED_PREVIEW_EDGE)
+                .ok()?;
+        crate::common::thumbnail::decode_image(&png_data).ok()?
+    } else if needs_imagemagick {
+        // The input names its coder (PA-154).
+        crate::common::imagemagick::coder_for_extension(&ext)?;
+        let source = crate::common::imagemagick::Source::File {
+            path: read_path,
+            extension: &ext,
+            first_frame: reads_first_frame(&ext),
+        };
+        let png = crate::common::imagemagick::run(
+            &source,
+            &["-auto-orient".to_string()],
+            &crate::common::imagemagick::Sink::Stdout("png"),
+            IMAGEMAGICK_PREVIEW_LIMIT,
+            None,
+        );
+        let png_data = if let Ok(output) = png {
+            output.stdout
+        } else if matches!(ext.as_str(), "apng" | "avif") {
             let mut command = crate::common::ffmpeg::ffmpeg();
             command
-                .args(["-ss", seek.as_str()])
-                .ffmpeg_input(&read_path)
-                .args(["-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
+                .args(["-hide_banner", "-loglevel", "error"])
+                .ffmpeg_input(read_path)
+                .args(["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
             let output = command.run_blocking(SINGLE_FRAME_LIMIT).ok()?;
             if !output.status.success() || output.stdout.is_empty() {
                 return None;
             }
-            crate::common::thumbnail::decode_image(&output.stdout).ok()?
-        } else if let Some(decoder) = crate::common::thumbnail::OwnDecoder::of(&ext) {
-            let png_data = decoder.decode_png(&read_path, None).ok()?;
-            crate::common::thumbnail::decode_image(&png_data).ok()?
-        } else if ext == "svg" {
-            // Not ImageMagick, which draws SVG through MVG (PA-154).
-            let png_data =
-                crate::common::thumbnail::render_svg_png(&read_path, SVG_UNLIMITED_PREVIEW_EDGE)
-                    .ok()?;
-            crate::common::thumbnail::decode_image(&png_data).ok()?
-        } else if needs_imagemagick {
-            // The input names its coder (PA-154).
-            crate::common::imagemagick::coder_for_extension(&ext)?;
-            let source = crate::common::imagemagick::Source::File {
-                path: &read_path,
-                extension: &ext,
-                first_frame: reads_first_frame(&ext),
-            };
-            let png = crate::common::imagemagick::run(
-                &source,
-                &["-auto-orient".to_string()],
-                &crate::common::imagemagick::Sink::Stdout("png"),
-                IMAGEMAGICK_PREVIEW_LIMIT,
-                None,
-            );
-            let png_data = if let Ok(output) = png {
-                output.stdout
-            } else if matches!(ext.as_str(), "apng" | "avif") {
-                let mut command = crate::common::ffmpeg::ffmpeg();
-                command
-                    .args(["-hide_banner", "-loglevel", "error"])
-                    .ffmpeg_input(&read_path)
-                    .args(["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
-                let output = command.run_blocking(SINGLE_FRAME_LIMIT).ok()?;
-                if !output.status.success() || output.stdout.is_empty() {
-                    return None;
-                }
-                output.stdout
-            } else {
-                return None;
-            };
-            crate::common::thumbnail::decode_image(&png_data).ok()?
+            output.stdout
         } else {
-            // The user's picture is decoded by the parser helper; the crop is
-            // cut from what it sends, which is reduced past its pixel limit.
-            let decoded = crate::common::parse_helper::image(&read_path, 0).ok()?.image;
-            let orientation = crate::common::exif_orientation::read_orientation_numeric(&read_path);
-            crate::common::exif_orientation::apply_orientation(decoded, orientation)
+            return None;
         };
+        crate::common::thumbnail::decode_image(&png_data).ok()?
+    } else {
+        // The user's picture is decoded by the parser helper; the crop is
+        // cut from what it sends, which is reduced past its pixel limit.
+        let decoded = crate::common::parse_helper::image(read_path, 0).ok()?.image;
+        let orientation = crate::common::exif_orientation::read_orientation_numeric(read_path);
+        crate::common::exif_orientation::apply_orientation(decoded, orientation)
+    };
 
-        let (image_w, image_h) = image.dimensions();
-        if image_w == 0 || image_h == 0 {
-            return None;
-        }
+    Some(image)
+}
 
-        // The box is a fraction of the image the detector saw, never its
-        // pixels: that image is a downscaled copy (the backend caps the JPEG
-        // it ships, and a video frame is scaled on extraction) while the crop
-        // here is cut from the full-size original, so the two scales differ by
-        // whatever the original happened to measure (face-crop-scale-2026-09-21.md).
-        // A row above 1 predates that rule and is in the old pixel space; its
-        // scale was never recorded, so there is nothing to convert it from —
-        // leave it to the next index run.
-        let max_coord = face
-            .bbox_x
-            .max(face.bbox_y)
-            .max(face.bbox_w)
-            .max(face.bbox_h);
-        if !(0.0..=1.5).contains(&max_coord) {
-            return None;
-        }
-        let bbox_x = face.bbox_x * image_w as f64;
-        let bbox_y = face.bbox_y * image_h as f64;
-        let bbox_w = face.bbox_w * image_w as f64;
-        let bbox_h = face.bbox_h * image_h as f64;
-        if bbox_w <= 1.0 || bbox_h <= 1.0 {
-            return None;
-        }
+/// The square around `face`, as its thumbnail.
+fn cut_face(image: &image::DynamicImage, face: &PhotoAssetFace) -> Option<Vec<u8>> {
+    use image::{imageops::FilterType, GenericImageView};
 
-        let center_x = bbox_x + bbox_w / 2.0;
-        let center_y = bbox_y + bbox_h / 2.0;
-        let desired_side = bbox_w.max(bbox_h) * 1.75;
-        let max_side = (image_w as f64).min(image_h as f64);
-        let side = desired_side.clamp(16.0, max_side);
-        let max_x = (image_w as f64 - side).max(0.0);
-        let max_y = (image_h as f64 - side).max(0.0);
-        let crop_x = (center_x - side / 2.0).clamp(0.0, max_x).round() as u32;
-        let crop_y = (center_y - side / 2.0).clamp(0.0, max_y).round() as u32;
-        let crop_side = side
-            .round()
-            .max(1.0)
-            .min((image_w - crop_x).min(image_h - crop_y) as f64) as u32;
-        if crop_side == 0 {
-            return None;
-        }
+    let (image_w, image_h) = image.dimensions();
+    if image_w == 0 || image_h == 0 {
+        return None;
+    }
 
-        let crop = image.crop_imm(crop_x, crop_y, crop_side, crop_side);
-        let avatar = crop.resize_exact(192, 192, FilterType::Lanczos3);
-        crate::common::thumbnail::encode_thumbnail_webp_lossy(&avatar)
-    })
-    .await
-    .unwrap_or(None)
+    // The box is a fraction of the image the detector saw, never its
+    // pixels: that image is a downscaled copy (the backend caps the JPEG
+    // it ships, and a video frame is scaled on extraction) while the crop
+    // here is cut from the full-size original, so the two scales differ by
+    // whatever the original happened to measure (face-crop-scale-2026-09-21.md).
+    // A row above 1 predates that rule and is in the old pixel space; its
+    // scale was never recorded, so there is nothing to convert it from —
+    // leave it to the next index run.
+    let max_coord = face
+        .bbox_x
+        .max(face.bbox_y)
+        .max(face.bbox_w)
+        .max(face.bbox_h);
+    if !(0.0..=1.5).contains(&max_coord) {
+        return None;
+    }
+    let bbox_x = face.bbox_x * image_w as f64;
+    let bbox_y = face.bbox_y * image_h as f64;
+    let bbox_w = face.bbox_w * image_w as f64;
+    let bbox_h = face.bbox_h * image_h as f64;
+    if bbox_w <= 1.0 || bbox_h <= 1.0 {
+        return None;
+    }
+
+    let center_x = bbox_x + bbox_w / 2.0;
+    let center_y = bbox_y + bbox_h / 2.0;
+    let desired_side = bbox_w.max(bbox_h) * 1.75;
+    let max_side = (image_w as f64).min(image_h as f64);
+    let side = desired_side.max(16.0).min(max_side);
+    let max_x = (image_w as f64 - side).max(0.0);
+    let max_y = (image_h as f64 - side).max(0.0);
+    let crop_x = (center_x - side / 2.0).clamp(0.0, max_x).round() as u32;
+    let crop_y = (center_y - side / 2.0).clamp(0.0, max_y).round() as u32;
+    let crop_side = side
+        .round()
+        .max(1.0)
+        .min((image_w - crop_x).min(image_h - crop_y) as f64) as u32;
+    if crop_side == 0 {
+        return None;
+    }
+
+    let crop = image.crop_imm(crop_x, crop_y, crop_side, crop_side);
+    let avatar = crop.resize_exact(192, 192, FilterType::Lanczos3);
+    crate::common::thumbnail::encode_thumbnail_webp_lossy(&avatar)
+}
+
+#[cfg(test)]
+mod face_thumbnail_tests {
+    use super::*;
+    use crate::stores::photo_store::ManualStatus;
+
+    fn face(id: i64, bbox_x: f64, bbox_w: f64) -> PhotoAssetFace {
+        PhotoAssetFace {
+            id,
+            asset_id: 1,
+            frame_ms: None,
+            cluster_id: None,
+            cluster_key: None,
+            effective_cluster_id: None,
+            effective_cluster_key: None,
+            person_id: None,
+            person_name: None,
+            person_is_unnamed: false,
+            detector_face_id: None,
+            bbox_x,
+            bbox_y: 0.4,
+            bbox_w,
+            bbox_h: 0.1,
+            confidence: None,
+            embedding_model: None,
+            manual_cluster_id: None,
+            manual_status: ManualStatus::None,
+            counted: true,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    /// Several faces cut from the one decoded picture are each their own part
+    /// of it, and one that cannot be cut leaves the others.
+    #[test]
+    fn each_face_is_cut_from_the_same_picture() {
+        let picture = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(400, 200, |x, _| {
+            if x < 200 { image::Rgb([220, 0, 0]) } else { image::Rgb([0, 0, 220]) }
+        }));
+        let middle = |face: &PhotoAssetFace| {
+            let webp = cut_face(&picture, face).expect("a crop");
+            let crop = crate::common::thumbnail::decode_image(&webp).unwrap().to_rgb8();
+            assert_eq!(crop.dimensions(), (192, 192));
+            crop.get_pixel(96, 96).0
+        };
+        let (left, right) = (middle(&face(1, 0.1, 0.05)), middle(&face(2, 0.8, 0.05)));
+        assert!(left[0] > 150 && left[2] < 80, "{left:?}");
+        assert!(right[2] > 150 && right[0] < 80, "{right:?}");
+        // A box in pixels, from before the rule: not cut.
+        assert!(cut_face(&picture, &face(3, 120.0, 40.0)).is_none());
+        // A picture smaller than the least crop is cut whole.
+        let small = image::DynamicImage::ImageRgb8(image::RgbImage::new(12, 12));
+        assert!(cut_face(&small, &face(4, 0.1, 0.5)).is_some());
+    }
 }
 
 #[cfg(test)]

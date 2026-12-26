@@ -5,7 +5,7 @@ use crate::services::photo_derivatives::*;
 use crate::services::photo_visibility::*;
 use crate::search::photos::SearchPhotosRequest;
 use crate::stores::photo_store::{
-    GroupsToLeave, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
+    GroupsToLeave, PhotoAlbum, PhotoAsset, PhotoAssetFace,
     PhotoGeocodeMetadata,
     PhotoPerson, PhotoSimilarityGroup,
 };
@@ -29,7 +29,6 @@ use std::time::Duration;
 use tokio::fs::File;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
-use tokio_util::io::ReaderStream;
 
 
 pub mod access;

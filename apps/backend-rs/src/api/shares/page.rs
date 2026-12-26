@@ -504,29 +504,7 @@ pub async fn get_public_share_children(
                     if !crate::services::access::check_visible(&state, &child_arc, owner_uid) {
                         continue;
                     }
-                    let child = inode_for_response(&state, &child_arc, owner_uid);
-                    let is_dir = child.kind == crate::common::inode::FileKind::Directory;
-                    let mime_type = if is_dir {
-                        None
-                    } else {
-                        Some(crate::common::media_types::content_type_for_name(
-                            &name,
-                        ))
-                    };
-
-                    children.push(ShareEntry {
-                        name: name.clone(),
-                        is_dir,
-                        size: child.size,
-                        mtime: child
-                            .mtime
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap()
-                            .as_secs(),
-                        preview_url: (!is_dir).then(|| public_share_preview_url(&token, &child.file_uuid)),
-                        file_uuid: child.file_uuid.clone(),
-                        mime_type,
-                    });
+                    children.push(ShareEntry::of(&token, &name, &inode_for_response(&state, &child_arc, owner_uid)));
                 }
             }
             Ok(children)

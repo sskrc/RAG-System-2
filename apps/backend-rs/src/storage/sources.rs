@@ -138,6 +138,11 @@ impl Sources {
         self.keys_outlive_writes(mount_id)
     }
 
+    /// Whether any mount attached is a remote one ([`Self::is_remote`]).
+    pub fn has_remote(&self) -> bool {
+        self.mounts.read().values().any(|mount| matches!(mount.source, MountSource::Drive(_)))
+    }
+
     /// Whether mount `mount_id` takes a file's content only whole (a Drive):
     /// the mount's create, writes and truncate are refused there
     /// ([`FsError::ReadOnly`]), before anything asks the source.
@@ -182,6 +187,19 @@ impl Sources {
             Place::Native => Ok(None),
             Place::Local { dir, rel } => dir.list(&rel).map(Some).map_err(|error| FsError::from_host(error, &folder.name)),
             Place::Drive { drive, id, .. } => drive.list(&id).map(Some).map_err(|error| error.into_fs(&folder.name)),
+        }
+    }
+
+    /// What the host folder of `folder`, one of a mount, has at `name` now;
+    /// `None` when there is nothing there, for a name the tree would not
+    /// take, and for any other source.
+    pub fn stat_name(&self, folder: &Inode, name: &str) -> Result<Option<SourceEntry>, FsError> {
+        if crate::common::names::validate_component_name(name).is_err() {
+            return Ok(None);
+        }
+        match self.place(folder)? {
+            Place::Local { dir, rel } => dir.stat(&rel.join(name)).map_err(|error| FsError::from_host(error, name)),
+            Place::Native | Place::Drive { .. } => Ok(None),
         }
     }
 

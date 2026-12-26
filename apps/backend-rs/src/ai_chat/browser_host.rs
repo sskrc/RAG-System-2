@@ -847,7 +847,7 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall, page: Option<&Page
         }
         owner_or_full_access = true;
         (
-            format!("ブラウザのページで JavaScript を実行します ({} 字)", expression.chars().count()),
+            format!("ブラウザのページ ({}) で JavaScript を実行します ({} 字)", page_host.unwrap_or_default(), expression.chars().count()),
             "ログインしたページの中で動きます (クッキーや保存された情報を読み、外へ送ることもできるコードです)。内容を読んで、よければ承認してください。",
         )
     } else if tool == BrowserTool::FileUpload {
@@ -1027,7 +1027,7 @@ fn point_of(arguments: &Value) -> Option<(f64, f64)> {
 
 /// The tools that act on the page that is open: their cards are the site's (L6).
 fn acts_on_page(tool: BrowserTool) -> bool {
-    matches!(tool, BrowserTool::Click | BrowserTool::Type | BrowserTool::FillForm | BrowserTool::Press | BrowserTool::Select | BrowserTool::Drag | BrowserTool::FileUpload)
+    matches!(tool, BrowserTool::Click | BrowserTool::Type | BrowserTool::FillForm | BrowserTool::Press | BrowserTool::Select | BrowserTool::Drag | BrowserTool::FileUpload | BrowserTool::Evaluate)
 }
 
 /// The host of an address, lower-cased.
@@ -1227,25 +1227,25 @@ impl OurHost {
             return outcome;
         }
         let HostToolOutcome::Done { mut content, summary, sources, images, data, mut files } = outcome else {
-            for download in &downloads {
-                if let DownloadState::Done(path) = &download.state {
-                    let _ = tokio::fs::remove_file(path).await;
-                }
-            }
             return outcome;
         };
         let mut lines = Vec::new();
         for download in downloads {
             match download.state {
-                DownloadState::Done(path) => {
-                    match self.line.upload_file_path(&download.name, &path).await {
+                // Read as the browser's place opens it, and gone from there with `saved`.
+                DownloadState::Done(saved) => {
+                    let Ok(file) = saved.open() else {
+                        tracing::warn!(uid = self.uid, "a browser's download was not a file of its own to read; it is not taken");
+                        lines.push(format!("- {}: 会話に入れられませんでした (ファイルを開けません)", download.name));
+                        continue;
+                    };
+                    match self.line.upload_open_file(&download.name, file, crate::services::browser::downloads::MAX_DOWNLOAD_BYTES).await {
                         Ok(stored) => {
                             lines.push(format!("- {} ({} bytes) → chat:{} (元: {})", download.name, download.bytes, stored.id, trim_text(&download.url, 200)));
                             files.push(stored.id);
                         }
                         Err(error) => lines.push(format!("- {}: 会話に入れられませんでした ({error})", download.name)),
                     }
-                    let _ = tokio::fs::remove_file(&path).await;
                 }
                 DownloadState::Failed(why) => lines.push(format!("- {}: ダウンロードできませんでした ({why})", download.name)),
                 DownloadState::Going => {}
@@ -1723,6 +1723,10 @@ mod tests {
         let script = pending(&card(BrowserTool::Evaluate, json!({"expression": "document.cookie"})));
         assert!(!ai_harness::approval::owner_only(&script) && ai_harness::approval::owner_or_full_access(&script), "a script on a page with the user's logins is its owner's click or full access (chat-browser-evaluate-full-access-2026-12-12.md): {script}");
         assert!(script["preview"]["arguments"].as_str().unwrap().contains("document.cookie"), "the code is shown");
+        // On which site it runs is said and pinned: the run is refused on another (`on_server`).
+        assert!(script["preview"]["summary"].as_str().unwrap().contains("example.com"), "{script}");
+        assert_eq!((script["target"]["path"].as_str(), script["approval_key"].as_str()), (Some("browser_evaluate@example.com"), Some("browser:browser_evaluate:example.com")));
+        assert!(matches!(card_of(BrowserTool::Evaluate, &call("browser_evaluate", json!({"expression": "1"})), None), HostToolOutcome::Failed { .. }), "no page, no card");
         let point = pending(&card(BrowserTool::Click, json!({"x": 120, "y": 48.5})));
         assert!(point["summary"].as_str().unwrap_or_default().contains("(120, 48.5)") || point.to_string().contains("(120, 48.5)"), "a click by a picture's pixels says where: {point}");
         assert_eq!(point["approval_key"], "browser:browser_click:example.com", "{point}");

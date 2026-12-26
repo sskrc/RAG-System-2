@@ -5,7 +5,7 @@
 use super::*;
 
 /// The long edge of a frame the vision model is asked to describe
-/// (`prepare_indexable_image_bytes` still holds it to the pixel limit).
+/// (`indexable_image_of` still holds it to the pixel limit).
 const CAPTION_FRAME_EDGE: u32 = 1536;
 
 /// The moments the photo index says are worth describing, or `None` when it
@@ -128,10 +128,9 @@ pub(super) async fn build_video_frame_caption_units(
             }
         };
 
-        let (caption_bytes, preprocessing_warning) = match prepare_indexable_image_bytes(
-            &frame_bytes,
-            remote_flags.settings.ai_index_max_image_pixels,
-        ) {
+        let (frame_bytes, prepared) =
+            indexable_image_of(frame_bytes, remote_flags.settings.ai_index_max_image_pixels).await;
+        let (caption_bytes, preprocessing_warning) = match prepared {
             Ok(bytes) => (bytes, None),
             Err(error) => (
                 frame_bytes,

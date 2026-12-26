@@ -61,17 +61,20 @@ pub async fn reindex(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) 
     if let Err(error) = state.qdrant.recreate_collection(state.qdrant.rag_collection(), record.dimension, crate::common::qdrant::RAG_PAYLOAD_INDEXES).await {
         return AppError::new(StatusCode::SERVICE_UNAVAILABLE, error).into_response();
     }
-    let cleared = match state.system.clear_all_rag_index_state() {
+    let (clearing, new_record) = (state.clone(), record.clone());
+    let cleared = tokio::task::spawn_blocking(move || {
+        let cleared = clearing.system.clear_all_rag_index_state().map_err(|error| error.to_string())?;
+        index_router::write_record(&clearing, &new_record)?;
+        // Their words are made again with them.
+        clearing.system.clear_all_rag_lexical().map_err(|error| error.to_string())?;
+        Ok::<_, String>(cleared)
+    })
+    .await
+    .unwrap_or_else(|error| Err(error.to_string()));
+    let cleared = match cleared {
         Ok(cleared) => cleared,
-        Err(error) => return AppError::internal(error.to_string()).into_response(),
+        Err(error) => return AppError::internal(error).into_response(),
     };
-    if let Err(error) = index_router::write_record(&state, &record) {
-        return AppError::internal(error).into_response();
-    }
-    // Their words are made again with them.
-    if let Err(error) = state.system.clear_all_rag_lexical() {
-        return AppError::internal(error.to_string()).into_response();
-    }
     state.catch_ups.rag.request();
     tracing::warn!(model = record.model, dimension = record.dimension, files = cleared, "the RAG index is made again for another embedding model");
     Json(json!({ "model": record.model, "dimension": record.dimension, "files": cleared })).into_response()

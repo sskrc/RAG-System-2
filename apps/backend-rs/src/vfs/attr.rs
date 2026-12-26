@@ -57,11 +57,11 @@ impl VirtualFS {
             }
 
             // A name of an external mount the tree does not know yet may be
-            // one its source made: compared first (段 S13d).
+            // one its source made: asked for first (段 S13d).
             if parent_inode.mount_id != crate::common::inode::NATIVE_MOUNT
                 && matches!(self.metadata.lookup(parent, name_str), Ok(None))
             {
-                self.files.reconcile_before_listing(&parent_inode);
+                self.files.reconcile_name(&parent_inode, name_str);
             }
             if let Ok(Some(child_ino)) = self.metadata.lookup(parent, name_str) {
                 // Before the row (see `pending_size`).

@@ -310,6 +310,37 @@ pub fn not_delivered(error: &McpSdkError) -> bool {
     }
 }
 
+/// The most of one kind (tools, resources, prompts) a server's list is read to,
+/// and the most pages it is asked for: a server that never ends its list, or
+/// gives an endless one, is cut.
+const MAX_LISTED: usize = 1000;
+const MAX_LIST_PAGES: usize = 50;
+
+/// Every page of a list (`nextCursor`), one after another, and the cursor where
+/// it was cut, if it was. `page` asks for the page at a cursor.
+async fn all_pages<T, F, Fut>(server: &str, what: &str, mut page: F) -> Result<(Vec<T>, Option<String>), McpSdkError>
+where
+    F: FnMut(Option<rust_mcp_sdk::schema::PaginatedRequestParams>) -> Fut,
+    Fut: std::future::Future<Output = Result<(Vec<T>, Option<String>), McpSdkError>>,
+{
+    let mut listed = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..MAX_LIST_PAGES {
+        let at = cursor.take().map(|cursor| rust_mcp_sdk::schema::PaginatedRequestParams { cursor: Some(cursor), meta: None });
+        let (items, next) = page(at).await?;
+        listed.extend(items);
+        cursor = next;
+        if cursor.is_none() || listed.len() >= MAX_LISTED {
+            break;
+        }
+    }
+    if cursor.is_some() || listed.len() > MAX_LISTED {
+        listed.truncate(MAX_LISTED);
+        tracing::warn!(server, what, listed = listed.len(), "an MCP server's list is longer than is read; the rest is left out");
+    }
+    Ok((listed, cursor))
+}
+
 /// One request of a call, on the open client.
 pub async fn request(
     client: &rust_mcp_sdk::mcp_client::ClientRuntime,
@@ -366,8 +397,14 @@ pub async fn request(
                     .await?,
             )
         }
-        "resource_list" => McpReply::Resources(client.request_resource_list(None).await?),
-        "prompt_list" => McpReply::Prompts(client.request_prompt_list(None).await?),
+        "resource_list" => {
+            let (resources, next_cursor) = all_pages(&mapping.server, "resources", |at| async move { client.request_resource_list(at).await.map(|list| (list.resources, list.next_cursor)) }).await?;
+            McpReply::Resources(rust_mcp_sdk::schema::ListResourcesResult { meta: None, next_cursor, resources })
+        }
+        "prompt_list" => {
+            let (prompts, next_cursor) = all_pages(&mapping.server, "prompts", |at| async move { client.request_prompt_list(at).await.map(|list| (list.prompts, list.next_cursor)) }).await?;
+            McpReply::Prompts(rust_mcp_sdk::schema::ListPromptsResult { meta: None, next_cursor, prompts })
+        }
         _ => McpReply::Nothing,
     })
 }
@@ -392,8 +429,8 @@ pub async fn list_server(
         "transport": spec.transport,
     });
     if client.server_has_tools().unwrap_or(false) {
-        let list = client.request_tool_list(None).await?;
-        tools.extend(list.tools.into_iter().filter_map(|tool| {
+        let (listed, _) = all_pages(server_name, "tools", |at| async move { client.request_tool_list(at).await.map(|list| (list.tools, list.next_cursor)) }).await?;
+        tools.extend(listed.into_iter().filter_map(|tool| {
             let name = tool.name.trim().to_string();
             if name.is_empty() {
                 return None;
@@ -427,8 +464,8 @@ pub async fn list_server(
         }));
     }
     if spec.expose_resources && client.server_has_resources().unwrap_or(false) {
-        if let Ok(list) = client.request_resource_list(None).await {
-            resources.extend(list.resources.into_iter().map(|res| {
+        if let Ok((listed, _)) = all_pages(server_name, "resources", |at| async move { client.request_resource_list(at).await.map(|list| (list.resources, list.next_cursor)) }).await {
+            resources.extend(listed.into_iter().map(|res| {
                 json!({
                     "name": res.name,
                     "description": res.description,
@@ -437,8 +474,8 @@ pub async fn list_server(
                 })
             }));
         }
-        if let Ok(list) = client.request_resource_template_list(None).await {
-            resource_templates.extend(list.resource_templates.into_iter().map(|res| {
+        if let Ok((listed, _)) = all_pages(server_name, "resource templates", |at| async move { client.request_resource_template_list(at).await.map(|list| (list.resource_templates, list.next_cursor)) }).await {
+            resource_templates.extend(listed.into_iter().map(|res| {
                 json!({
                     "name": res.name,
                     "description": res.description,
@@ -449,8 +486,8 @@ pub async fn list_server(
         tools.extend(resource_tools(server_name, |tool| spec.requires_approval(tool)));
     }
     if spec.expose_prompts && client.server_has_prompts().unwrap_or(false) {
-        if let Ok(list) = client.request_prompt_list(None).await {
-            prompts.extend(list.prompts.into_iter().map(|prompt| {
+        if let Ok((listed, _)) = all_pages(server_name, "prompts", |at| async move { client.request_prompt_list(at).await.map(|list| (list.prompts, list.next_cursor)) }).await {
+            prompts.extend(listed.into_iter().map(|prompt| {
                 json!({
                     "name": prompt.name,
                     "description": prompt.description,
@@ -466,4 +503,39 @@ pub async fn list_server(
         prompts,
         capabilities,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// The pages of a list are read to their end, each at the cursor the one before gave;
+    /// a list with no end is cut, and a page that fails is the list's failure.
+    #[tokio::test]
+    async fn a_list_is_read_page_by_page_and_no_further_than_its_limits() {
+        let asked = Mutex::new(Vec::new());
+        let of = |at: Option<rust_mcp_sdk::schema::PaginatedRequestParams>| {
+            let at = at.and_then(|at| at.cursor);
+            asked.lock().unwrap().push(at.clone());
+            at.map_or(0, |at| at.parse::<usize>().unwrap())
+        };
+        let three = |at| {
+            let page = of(at);
+            async move { Ok((vec![page * 2, page * 2 + 1], (page < 2).then(|| (page + 1).to_string()))) }
+        };
+        assert_eq!(all_pages("s", "tools", three).await.unwrap(), ((0..6).collect::<Vec<_>>(), None));
+        assert_eq!(*asked.lock().unwrap(), [None, Some("1".to_string()), Some("2".to_string())]);
+
+        let endless = |size: usize| move |_at: Option<rust_mcp_sdk::schema::PaginatedRequestParams>| async move { Ok((vec![0u8; size], Some("again".to_string()))) };
+        let (few, cut) = all_pages("s", "tools", endless(1)).await.unwrap();
+        assert_eq!((few.len(), cut.as_deref()), (MAX_LIST_PAGES, Some("again")));
+        assert_eq!(all_pages("s", "tools", endless(MAX_LISTED - 1)).await.unwrap().0.len(), MAX_LISTED);
+
+        let failing = |at| {
+            let page = of(at);
+            async move { if page == 0 { Ok((vec![0u8], Some("1".to_string()))) } else { Err(McpSdkError::Io(std::io::Error::other("gone"))) } }
+        };
+        assert!(all_pages("s", "tools", failing).await.is_err());
+    }
 }

@@ -12,7 +12,7 @@ impl TreeStore {
     pub fn get_inode_by_uuid(&self, uuid: &str) -> Result<Option<Arc<Inode>>, BoxError> {
         let conn = self.reader();
         let ino: Option<i64> = conn
-            .query_row(
+            .cached_row(
                 "SELECT ino FROM inodes WHERE uuid = ?1",
                 params![uuid],
                 |row| row.get(0),
@@ -129,7 +129,7 @@ impl TreeStore {
         if Self::entry_child(&tx, parent, name)?.is_some() {
             return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
-        let mount: i64 = tx.query_row("SELECT mount_id FROM inodes WHERE ino = ?1", params![parent as i64], |row| row.get(0))?;
+        let mount: i64 = tx.cached_row("SELECT mount_id FROM inodes WHERE ino = ?1", params![parent as i64], |row| row.get(0))?;
         let mut inode = (*inode).clone();
         inode.mount_id = mount as u64;
         Self::save_inode_in(&tx, &inode)?;
@@ -149,7 +149,7 @@ impl TreeStore {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let parents = Self::parents_of(&tx, ino)?;
-        tx.execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
+        tx.cached_execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
         let changed = Self::visibility_after_change(&tx, parents)?;
         tx.commit()?;
         drop(conn);

@@ -171,6 +171,8 @@ impl<R: Read + Seek> Parts<R> {
     }
 
     fn bytes(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        // A part a C library would decompress is not read here (`zip_open::check_part_method`).
+        crate::common::zip_open::check_part_method(&mut self.archive, name).map_err(|error| format!("PPTX の部品 {name} を読めませんでした ({error})"))?;
         let entry = match self.archive.by_name(name) {
             Ok(entry) => entry,
             Err(zip::result::ZipError::FileNotFound) => return Ok(None),

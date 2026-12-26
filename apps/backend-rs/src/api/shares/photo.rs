@@ -130,8 +130,8 @@ pub(super) fn face_visible_for_share(
     }
 }
 
-pub(crate) fn resolve_public_photo_face_thumbnail_id(
-    state: &ApiState,
+pub(crate) async fn resolve_public_photo_face_thumbnail_id(
+    state: &Arc<ApiState>,
     root: &SharePhotoScope,
     face_ref_id: i64,
     uid: u32,
@@ -158,15 +158,22 @@ pub(crate) fn resolve_public_photo_face_thumbnail_id(
     // A cluster's representative, as SQL picks it within the share: the
     // scan of 500 clusters and 1,000 faces ran for every unauthenticated
     // request (security-review-fixes-2026-10-06.md SR-58).
-    state
-        .photo_store
-        .representative_face_in_scope(
-            face_ref_id,
-            Some(uid),
-            crate::services::photo_visibility::asset_visibility_filter(state, uid),
-            &root.as_catalog_scope(),
-        )
-        .map_err(|e| AppError::internal(e.to_string()))
+    // It reads the share's photos, so it waits with the share's other large
+    // reads; a face or a photo of the share is answered above, without it
+    // (project-review-fixes-2026-12-26.md).
+    let (state, root) = (state.clone(), root.clone());
+    share_heavy_read(move || {
+        state
+            .photo_store
+            .representative_face_in_scope(
+                face_ref_id,
+                Some(uid),
+                crate::services::photo_visibility::asset_visibility_filter(&state, uid),
+                &root.as_catalog_scope(),
+            )
+            .map_err(|e| AppError::internal(e.to_string()))
+    })
+    .await
 }
 
 pub(super) fn build_share_person_summaries(

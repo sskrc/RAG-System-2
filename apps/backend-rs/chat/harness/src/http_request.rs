@@ -51,6 +51,10 @@ pub const MAX_HEADER_VALUE_BYTES: usize = 4096;
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// All of a request, redirects included.
 pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
+/// The slowest a file may come in, once [`TOTAL_TIMEOUT`] has gone by: a large
+/// one is let take its time, one that is sent a few bytes at a time does not
+/// hold the turn (project-review-fixes-2026-12-26.md).
+pub const DOWNLOAD_SLOWEST_BYTES_PER_SECOND: u64 = 16 * 1024;
 pub const URL_MAX_CHARS: usize = 4096;
 pub const USER_AGENT: &str = "ai-chat/1";
 
@@ -365,8 +369,9 @@ pub struct Fetched {
 
 /// [`fetch`], keeping a response that is a file with `keeper`. Reaching the
 /// response (its redirects and its head) is held to [`TOTAL_TIMEOUT`]; its
-/// body to [`REQUEST_TIMEOUT`] without a byte, not in all, so a large file
-/// comes in for as long as it keeps coming.
+/// body to [`REQUEST_TIMEOUT`] without a byte and to a pace
+/// ([`download_time`]), not to a time in all, so a large file comes in for as
+/// long as it keeps coming.
 pub async fn fetch_to(egress: &EgressClient, request: &HttpRequest, check: UrlCheck, keeper: Option<&Keeper<'_>>) -> Result<Fetched, String> {
     let reached = tokio::time::timeout(TOTAL_TIMEOUT, follow(egress, request, check))
         .await
@@ -510,6 +515,11 @@ impl Drop for Spool {
     }
 }
 
+/// How long a file of which `size` bytes have come may have taken.
+fn download_time(size: u64) -> Duration {
+    TOTAL_TIMEOUT + Duration::from_secs(size / DOWNLOAD_SLOWEST_BYTES_PER_SECOND)
+}
+
 /// The body of `response` written into a file of the conversation, no larger
 /// than the room its files have left, and a line for the model of what became
 /// of it. `None` when it was not kept (the line says why).
@@ -538,7 +548,11 @@ async fn take_in(
     let mut spool = Spool(Some(path.clone()));
     let mut file = tokio::fs::File::create(&path).await.map_err(|error| format!("書き込む場所を作れませんでした: {error}"))?;
     let mut size: u64 = 0;
+    let started = tokio::time::Instant::now();
     loop {
+        if started.elapsed() > download_time(size) {
+            return Err(format!("本文が遅すぎるので、やめました ({} 秒で {size} バイト)", started.elapsed().as_secs()));
+        }
         let chunk = tokio::time::timeout(REQUEST_TIMEOUT, response.chunk())
             .await
             .map_err(|_| format!("{} 秒のあいだ本文が届かなかったので、やめました", REQUEST_TIMEOUT.as_secs()))?
@@ -1032,6 +1046,25 @@ mod tests {
         // No conversation to keep it in: named only, as before.
         let loose = fetch_to(&egress, &fetch_one("/img/photo", json!({})), any_url, None).await.unwrap();
         assert!(loose.file.is_none() && loose.content.contains("会話のファイルにも置けません"));
+    }
+
+    /// A body sent a byte at a time, never quiet for long, is given up on.
+    #[tokio::test(start_paused = true)]
+    async fn a_file_that_trickles_in_does_not_hold_the_turn() {
+        assert_eq!(download_time(0), TOTAL_TIMEOUT);
+        assert_eq!(download_time(DOWNLOAD_SLOWEST_BYTES_PER_SECOND * 3600), TOTAL_TIMEOUT + Duration::from_secs(3600), "a large one takes its time");
+        let trickle = futures::stream::unfold((), |()| async {
+            tokio::time::sleep(REQUEST_TIMEOUT / 2).await;
+            Some((Ok::<_, std::io::Error>(vec![b'x']), ()))
+        });
+        let response = reqwest::Response::from(axum::http::Response::new(reqwest::Body::wrap_stream(trickle)));
+        let files = crate::testing::MemoryFiles::default().with_room(5000);
+        let file_to = FileTo { session_id: "s1".to_string(), message_id: "m1".to_string() };
+        let url = url::Url::parse("https://example.com/a.bin").unwrap();
+        let (headers, keeper, mut lines) = (HeaderMap::new(), Keeper { files: &files, file_to: &file_to }, Vec::new());
+        let taken = take_in(response, &headers, &url, "application/octet-stream", &keeper, &mut lines);
+        let error = tokio::time::timeout(TOTAL_TIMEOUT * 3, taken).await.expect("it ends by itself").unwrap_err();
+        assert!(error.contains("遅すぎる"), "{error}");
     }
 
     #[test]

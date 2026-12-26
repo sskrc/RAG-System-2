@@ -65,6 +65,7 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod response_types;
 pub mod tasks;
+pub mod tree_events;
 pub mod upload;
 pub mod user_events;
 pub mod util;
@@ -95,6 +96,11 @@ pub struct ApiState {
     /// The other event streams each signed-in user holds open (the explorer's,
     /// a summary's, the jobs', the log's), per kind.
     pub user_streams: open_counts::UserStreams,
+    /// What each signed-in user hears of the tree's changes, for all of their
+    /// screens.
+    pub tree_feeds: tree_events::TreeFeeds,
+    /// The office assistant's requests running now.
+    pub office_requests: office_ai::Requests,
     /// The budgets of the public links' passwords (SD-13).
     pub link_passwords: password_limits::PasswordLimits,
     /// The WebDAV logins' cache, flights and budgets (SR-9, SE-28, SE-74).
@@ -235,6 +241,7 @@ impl ApiState {
     /// assets, the collaborative editor's sessions, the chat's measurements,
     /// and the registries and caches empty.
     pub fn with_keys(app: Arc<crate::services::context::AppContext>, keys: ApiKeys) -> Self {
+        let passdb = smb::Passdb::recording_in(app.system.clone());
         let branding_assets = Arc::new(branding::BrandingAssets::new(app.settings.branding_dir()));
         let google_sign_ins = google_oauth::PendingSignIns::new(app.clients.external.clone());
         Self {
@@ -248,9 +255,11 @@ impl ApiState {
             share_streams: shares::ShareStreams::default(),
             photo_streams: Default::default(),
             user_streams: Default::default(),
+            tree_feeds: Default::default(),
+            office_requests: Default::default(),
             link_passwords: Default::default(),
             webdav_logins: Arc::new(webdav_login::WebdavLogins::from_env()),
-            passdb: Default::default(),
+            passdb,
             oidc_discovery: Default::default(),
             google_sign_ins,
             place_names: Default::default(),
@@ -398,10 +407,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(
             "/api/fs/files/:uuid/rotate",
             post(files::rotate_image_file),
-        )
-        .route(
-            "/api/fs/files/:uuid/subtitles",
-            get(media_meta::get_subtitles),
         )
         .route(
             "/api/fs/photos/albums",
@@ -780,12 +785,13 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         )
         .route(
             "/api/v1/worker/files/:uuid/metadata/transcription",
-            get(media_meta::get_transcription).post(media_meta::post_transcription),
+            post(media_meta::post_transcription),
         )
         .route(
             "/api/v1/worker/files/:uuid/metadata/transcription/fresh",
             get(media_meta::get_fresh_transcription),
         )
+        .route("/api/v1/worker/files/:uuid/subtitles", get(media_meta::get_subtitles))
         .route(
             "/api/v1/worker/files/:uuid/metadata/frame-captions",
             post(media_meta::post_frame_captions),
@@ -1015,6 +1021,81 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
 /// set `private, no-store` themselves where the answer depends on a password
 /// or an expiry (SE-25, SE-27).
 pub(crate) const CACHE_PRIVATE_REVALIDATE: &str = "private, no-cache";
+
+#[cfg(test)]
+mod worker_routes_tests {
+    use std::collections::BTreeSet;
+
+    /// The path with each `:name` and `{name}` as `*`.
+    fn shape(path: &str) -> String {
+        let part = |part: &str| if part.starts_with(':') || part.contains('{') { "*".to_string() } else { part.to_string() };
+        path.split('/').map(part).collect::<Vec<_>>().join("/")
+    }
+
+    /// Every path the index worker asks for is a route of [`super::worker_router`],
+    /// with its method: the worker takes a 404 for "the file has none", so a
+    /// path no route has (the subtitles' was only among the browser's) went
+    /// unnoticed (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn what_the_index_worker_asks_for_has_a_route() {
+        use crate::common::source_scan::{production_lines, rust_sources};
+        let source = include_str!("mod.rs");
+        let router = &source[source.find("fn worker_router(").unwrap()..source.find("fn dav_router(").unwrap()];
+        let path = regex::Regex::new(r#"^\s*"/api/v1/worker/([^"]+)""#).unwrap();
+        let method = regex::Regex::new(r"\b(get|post|delete)\(").unwrap();
+        let mut routes = BTreeSet::new();
+        for route in router.split(".route(").skip(1) {
+            let Some(path) = path.captures(route) else { continue };
+            for method in method.captures_iter(route) {
+                routes.insert((method[1].to_string(), shape(&path[1])));
+            }
+        }
+        // The queue's and the arbiter's paths are constants both sides read.
+        let constant = regex::Regex::new(r"pub const (\w+): &str").unwrap();
+        for (module, protocol) in [
+            ("task_path", include_str!("../services/task_queue/protocol.rs")),
+            ("arbiter_path", include_str!("../../core/src/arbiter/protocol.rs")),
+        ] {
+            for name in constant.captures_iter(protocol) {
+                assert!(router.contains(&format!("{module}::{})", &name[1])), "no route of the workers' for {module}::{}", &name[1]);
+            }
+        }
+
+        let call = regex::Regex::new(r#"\.(get_json|get_json_with_timeout|get_bytes|get_bytes_prefix|download_to_temp|post_json|post_json_value|request)\(\s*(?:reqwest::Method::(\w+),\s*)?(?:&?(?:format!\()?"([^"]+)"|(\w+))"#).unwrap();
+        let (mut asked, mut unknown) = (0, Vec::new());
+        for (rel, file) in rust_sources() {
+            if !rel.starts_with("src/workers/rag_index_worker/") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&file).unwrap();
+            let code = production_lines(&text).into_iter().map(|(_, line)| line).collect::<Vec<_>>().join("\n");
+            for found in call.captures_iter(&code) {
+                // The client's own methods hand the path on, and the queue's
+                // client names a constant (above).
+                let path = match (found.get(3), found.get(4).map(|name| name.as_str())) {
+                    (Some(path), _) if path.as_str().starts_with("{path}") && rel.ends_with("/backend.rs") => continue,
+                    (Some(path), _) => shape(path.as_str()),
+                    (None, Some("path" | "method")) if rel.ends_with("/backend.rs") => continue,
+                    (None, name) => {
+                        unknown.push(format!("{rel}: {} of {name:?}, which this test cannot read", &found[1]));
+                        continue;
+                    }
+                };
+                let method = match (&found[1], found.get(2)) {
+                    ("request", Some(method)) => method.as_str().to_ascii_lowercase(),
+                    (name, _) if name.starts_with("post") => "post".to_string(),
+                    _ => "get".to_string(),
+                };
+                asked += 1;
+                if !routes.contains(&(method.clone(), path.clone())) {
+                    unknown.push(format!("{rel}: {method} {path}"));
+                }
+            }
+        }
+        assert!(unknown.is_empty(), "no route of the workers' for:\n{}", unknown.join("\n"));
+        assert!(asked >= 15, "only {asked} requests of the worker were found: the pattern no longer reads them");
+    }
+}
 
 #[cfg(test)]
 mod fallback_tests {

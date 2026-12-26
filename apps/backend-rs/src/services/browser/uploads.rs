@@ -8,14 +8,14 @@
 //! folder itself (`mkdirat`, `openat` with `O_NOFOLLOW`), never through a path the browser could have
 //! turned into a link to elsewhere.
 
-use std::ffi::CString;
+use super::held;
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+const NAME: &str = "uploads";
 
 /// The place, made and held open.
 pub struct Uploads {
@@ -24,16 +24,15 @@ pub struct Uploads {
 }
 
 impl Uploads {
-    /// Makes the place at `path` anew (what was there is removed). Before the browser runs: nothing
-    /// of the browser's can be in the way while it is made.
-    pub fn make(path: PathBuf) -> io::Result<Arc<Uploads>> {
-        match std::fs::remove_dir_all(&path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-        std::fs::DirBuilder::new().mode(0o755).create(&path)?;
-        let dir = open_at(None, &path, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0)?;
-        Ok(Arc::new(Uploads { dir, path }))
+    /// Makes the place in `home` anew (what was there is removed: `held`, as a browser that ran may
+    /// have put a tree of its own by the name). Before the browser runs: nothing of the browser's can
+    /// be in the way while it is made.
+    pub fn make(home: &Path) -> io::Result<Arc<Uploads>> {
+        let held = held::hold(home)?;
+        held::remove_tree_at(&held, NAME)?;
+        // The browser is another uid, which reads what is put here.
+        let dir = held::make_dir_at(&held, NAME, 0o755)?;
+        Ok(Arc::new(Uploads { dir, path: home.join(NAME) }))
     }
 
     /// Copies `files` (each its name and where its bytes lie) into a new folder of the place, under
@@ -41,9 +40,8 @@ impl Uploads {
     /// read: where it put each, and the folder (removed when it is dropped).
     pub fn put(self: &Arc<Self>, files: &[(String, PathBuf)]) -> io::Result<(Upload, Vec<PathBuf>)> {
         let place = uuid::Uuid::new_v4().simple().to_string();
-        make_dir_at(&self.dir, &place)?;
+        let folder = held::make_dir_at(&self.dir, &place, 0o755)?;
         let mut upload = Upload { uploads: self.clone(), place: place.clone(), names: Vec::new() };
-        let folder = open_at(Some(&self.dir), Path::new(&place), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0)?;
         let mut paths = Vec::new();
         for (name, source) in files {
             let base = super::tab::download_name(name);
@@ -53,7 +51,9 @@ impl Uploads {
                 again += 1;
                 name = format!("{again}-{base}");
             }
-            let mut to = open_at(Some(&folder), Path::new(&name), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW, 0o644)?;
+            let mut to = held::open_at(Some(&folder), &name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW, 0o644)?;
+            // Whatever the umask (the backend's is 0077, which would shut the browser out).
+            to.set_permissions(std::fs::Permissions::from_mode(0o644))?;
             upload.names.push(name.clone());
             io::copy(&mut File::open(source)?, &mut to)?;
             paths.push(self.path.join(&place).join(&name));
@@ -71,70 +71,27 @@ pub struct Upload {
 
 impl Drop for Upload {
     fn drop(&mut self) {
-        if let Ok(folder) = open_at(Some(&self.uploads.dir), Path::new(&self.place), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0) {
+        if let Ok(folder) = held::hold_in(&self.uploads.dir, &self.place) {
             for name in &self.names {
-                let _ = unlink_at(&folder, name, 0);
+                let _ = held::unlink_at(&folder, name, 0);
             }
         }
-        let _ = unlink_at(&self.uploads.dir, &self.place, libc::AT_REMOVEDIR);
+        let _ = held::unlink_at(&self.uploads.dir, &self.place, libc::AT_REMOVEDIR);
     }
-}
-
-fn c_name(name: &Path) -> io::Result<CString> {
-    CString::new(name.as_os_str().as_bytes()).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a name with a NUL byte"))
-}
-
-/// `name` opened in `dir` (or from here, when none) with `flags`.
-fn open_at(dir: Option<&File>, name: &Path, flags: libc::c_int, mode: libc::mode_t) -> io::Result<File> {
-    let name = c_name(name)?;
-    let base = dir.map_or(libc::AT_FDCWD, AsRawFd::as_raw_fd);
-    // SAFETY: a valid directory descriptor (or AT_FDCWD) and a NUL-terminated name.
-    let fd = unsafe { libc::openat(base, name.as_ptr(), flags | libc::O_CLOEXEC, mode as libc::c_uint) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: a descriptor just opened, owned by nobody else.
-    Ok(unsafe { File::from_raw_fd(fd) })
-}
-
-fn make_dir_at(dir: &File, name: &str) -> io::Result<()> {
-    let name = c_name(Path::new(name))?;
-    // SAFETY: a valid directory descriptor and a NUL-terminated name.
-    if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o755) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-fn unlink_at(dir: &File, name: &str, flags: libc::c_int) -> io::Result<()> {
-    let name = c_name(Path::new(name))?;
-    // SAFETY: a valid directory descriptor and a NUL-terminated name.
-    if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), flags) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    fn temp() -> PathBuf {
-        let base = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("claude-tmp");
-        let dir = base.join(format!("rag-uploads-test-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
 
     /// A browser that swaps the place for a link to elsewhere has the files put in the place all the
     /// same (the folder held open), and nothing written where the link points; they go when dropped.
     #[test]
     fn the_files_go_into_the_place_held_open_and_never_through_a_link() {
-        let root = temp();
+        let root = held::temp("uploads");
         let source = root.join("source");
         std::fs::write(&source, "hello").unwrap();
-        let uploads = Uploads::make(root.join("uploads")).unwrap();
+        let uploads = Uploads::make(&root).unwrap();
         let (moved, elsewhere) = (root.join("moved"), root.join("elsewhere"));
         std::fs::create_dir(&elsewhere).unwrap();
         std::fs::rename(root.join("uploads"), &moved).unwrap();

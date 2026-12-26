@@ -64,7 +64,7 @@ pub async fn create_public_share_directory(
         crate::fsops::Actor::ShareVisitor { creator: scope.owner_uid(), token: share.token.clone() },
         crate::fsops::Source::Share,
     );
-    let response = crate::api::files::create_directory_as(
+    let made = crate::api::files::create_directory_as(
         &state,
         &visitor,
         crate::api::files::CreateDirectoryRequest {
@@ -74,12 +74,15 @@ pub async fn create_public_share_directory(
         },
     )
     .await;
-    if !response.status().is_success() {
-        if let Err(error) = state.share_uploads.release(&share.token, 0) {
-            tracing::warn!(source = "API", %error, "could not give back a share's upload allowance");
+    match made {
+        Ok(folder) => Ok((StatusCode::CREATED, Json(ShareEntry::of(&share.token, &folder.name, &folder)))),
+        Err(refused) => {
+            if let Err(error) = state.share_uploads.release(&share.token, 0) {
+                tracing::warn!(source = "API", %error, "could not give back a share's upload allowance");
+            }
+            Err(refused)
         }
     }
-    Ok(response)
 }
 
 pub async fn delete_public_share_path(
@@ -143,6 +146,13 @@ pub async fn rename_public_share_path(
 /// store that cannot take more.
 pub(super) fn share_upload_quota_spent() -> AppError {
     AppError::new(StatusCode::INSUFFICIENT_STORAGE, "This share has taken all the uploads it allows".to_string())
+}
+
+/// The answer to a visitor's upload of `name`: the row the share's listing
+/// has for it. The file's owner, ACL and xattrs are not the visitor's to read
+/// (project-review-fixes-2026-12-26.md).
+fn written_entry(token: &str, name: &str, written: &crate::fsops::Written) -> axum::response::Response {
+    (crate::api::upload::written_status(written), Json(ShareEntry::of(token, name, &written.inode))).into_response()
 }
 
 pub async fn upload_public_share_file(
@@ -236,7 +246,7 @@ pub async fn upload_public_share_file(
         let written = state.files.commit_create(&visitor, &plan, crate::fsops::Origin::Spent(staged.path())).await?;
         staged.discard().await;
         hold.keep();
-        return Ok(crate::api::upload::written_response(Ok(written)));
+        return Ok(written_entry(&share.token, &filename, &written));
     }
 
     Err(AppError::bad_request("No file field found".to_string()))
@@ -344,7 +354,7 @@ pub async fn upload_public_share_finish(
     match written {
         Ok((written, joined)) => {
             crate::api::upload::keep_share_session(&state.share_uploads, &share.token, held, joined);
-            Ok(crate::api::upload::written_response(Ok(written)))
+            Ok(written_entry(&share.token, &payload.filename, &written))
         }
         Err(error) => {
             crate::api::upload::fail_share_session(&temp_dir, &state.share_uploads, &share.token, held).await;

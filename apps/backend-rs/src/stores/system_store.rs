@@ -354,9 +354,47 @@ impl SystemStore {
     }
 
     /// Every file's: the index is made again, its units are made again with it.
+    /// A step at a time, the writer given back between them: each row takes
+    /// its words out of the text index, seconds for a large library
+    /// (project-review-fixes-2026-12-26.md). Only the rows there at the start,
+    /// lowest id first: a row written meanwhile is of the new index, and gets
+    /// an id above the highest, which goes last.
     pub fn clear_all_rag_lexical(&self) -> Result<(), BoxError> {
-        self.writer().execute("DELETE FROM rag_unit_texts", [])?;
-        Ok(())
+        const STEP: i64 = 1000;
+        let Some(last) = self
+            .reader()
+            .query_row("SELECT MAX(id) FROM rag_unit_texts", [], |row| row.get::<_, Option<i64>>(0))?
+        else {
+            return Ok(());
+        };
+        loop {
+            let cleared = self.writer().execute(
+                "DELETE FROM rag_unit_texts WHERE id IN (
+                     SELECT id FROM rag_unit_texts WHERE id <= ?1 ORDER BY id LIMIT ?2)",
+                params![last, STEP],
+            )?;
+            if (cleared as i64) < STEP {
+                return Ok(());
+            }
+        }
+    }
+
+    /// The ones of `uuids` no name leads to (`TreeStore::uuid_is_named` of
+    /// each says no), at most `limit`, in one statement.
+    pub fn nameless_uuids(&self, uuids: &[String], limit: usize) -> Result<Vec<String>, BoxError> {
+        let asked = serde_json::to_string(uuids)?;
+        let conn = self.reader();
+        let mut statement = conn.prepare_cached(
+            "SELECT asked.value FROM json_each(?1) AS asked
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM inodes JOIN dir_entries ON dir_entries.child_ino = inodes.ino
+                   WHERE inodes.uuid = asked.value)
+              ORDER BY asked.key LIMIT ?2",
+        )?;
+        let nameless = statement
+            .query_map(params![asked, limit as i64], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(nameless)
     }
 
     /// The units whose words best match `query` (best first, at most `limit`),
@@ -1019,5 +1057,38 @@ mod tests {
         assert_eq!(fts_rows(&system), 0, "the words went with the units, the units with the inode");
         // A file with no inode has nothing to keep.
         assert!(!system.replace_rag_lexical("blob-gone", &[words(0, "text_chunk", "text", "x y z")], true).unwrap());
+    }
+
+    /// Every unit goes, past the first step of the clearing, with its words
+    /// (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn clearing_the_words_takes_every_step() {
+        let (tree, system) = stores();
+        system.clear_all_rag_lexical().unwrap();
+        tree.create_linked_inode(Arc::new(file(10, "blob-10")), ROOT_INODE, "long.txt").unwrap();
+        let units: Vec<_> = (0..2100).map(|index| words(index, "text_chunk", "text", "acme")).collect();
+        system.replace_rag_lexical("blob-10", &units, true).unwrap();
+        system.clear_all_rag_lexical().unwrap();
+        for table in ["rag_unit_texts", "rag_units_fts"] {
+            let left: i64 = system.reader().query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0)).unwrap();
+            assert_eq!(left, 0, "{table}");
+        }
+    }
+
+    /// Asked of many files at once, a file is nameless as
+    /// `TreeStore::uuid_is_named` says it of one.
+    #[test]
+    fn the_nameless_ones_of_many_files_are_found_at_once() {
+        let (tree, system) = stores();
+        tree.create_linked_inode(Arc::new(file(10, "named")), ROOT_INODE, "a.txt").unwrap();
+        // Unlinked while open: its inode is there, its name is not.
+        tree.save_inode(Arc::new(file(11, "open"))).unwrap();
+        let asked: Vec<String> = ["open", "named", "gone-1", "gone-2"].map(String::from).to_vec();
+        assert_eq!(system.nameless_uuids(&asked, 10).unwrap(), ["open", "gone-1", "gone-2"]);
+        for uuid in &asked {
+            assert_eq!(system.nameless_uuids(std::slice::from_ref(uuid), 1).unwrap().is_empty(), tree.uuid_is_named(uuid), "{uuid}");
+        }
+        assert_eq!(system.nameless_uuids(&asked, 2).unwrap(), ["open", "gone-1"], "at most the limit");
+        assert!(system.nameless_uuids(&[], 10).unwrap().is_empty());
     }
 }

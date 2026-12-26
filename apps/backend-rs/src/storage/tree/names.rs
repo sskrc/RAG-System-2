@@ -115,6 +115,30 @@ impl TreeStore {
         Ok(UnlinkOutcome::Removed { last_name })
     }
 
+    /// [`Self::unlink_child_if`] for several names of one folder in one
+    /// transaction, each its own outcome in the order given. None of them is
+    /// a folder's. A transaction and a new look at who sees the folder for
+    /// every file made a delete of many files slow by the square of them
+    /// (project-review-fixes-2026-12-26.md).
+    pub fn unlink_files_if(&self, parent: u64, files: &[(&str, u64)]) -> Result<Vec<UnlinkOutcome>, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let mut outcomes = Vec::with_capacity(files.len());
+        for (name, expected) in files {
+            if Self::entry_child(&tx, parent, name)? != Some(*expected) {
+                outcomes.push(UnlinkOutcome::NameChanged);
+                continue;
+            }
+            Self::unlink_entry_in(&tx, parent, name)?;
+            outcomes.push(UnlinkOutcome::Removed { last_name: Self::names_of(&tx, *expected)? == 0 });
+        }
+        let changed = Self::visibility_after_change(&tx, [parent])?;
+        tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
+        Ok(outcomes)
+    }
+
     pub fn remove_empty_directory(
         &self,
         parent: u64,

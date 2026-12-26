@@ -120,6 +120,10 @@ async fn a_name_in_a_shared_search_finds_what_the_owners_search_finds() {
     assert_eq!(ids(&shared), ids(&owner), "shared {shared} owner {owner}");
     assert_eq!(ids(&shared), vec![31, 32], "{shared}");
     assert_eq!(shared["resolved_people"][0]["id"], sato.id);
+    // How many each retriever found is over the creator's index: theirs to
+    // read, not the visitor's (project-review-fixes-2026-12-26.md).
+    assert!(owner["search_meta"]["retrievers"]["lexical"].is_u64(), "{owner}");
+    assert_eq!(shared["search_meta"]["retrievers"], serde_json::json!({}), "{shared}");
 }
 
 /// architecture-review-photo-search-entry-2026-10-18.md: a typed name is

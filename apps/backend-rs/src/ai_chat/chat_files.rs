@@ -143,7 +143,7 @@ pub(super) async fn read_text(file: &ChatFile, max_chars: usize) -> Result<Strin
             return Ok(format!("{} は画像です。中身は open_original_file に {} を渡すと見られます。", file.name, file.reference()));
         }
     }
-    read_text_file_blocking(&file.path, max_chars).map_err(ToolError::from)
+    read_text_file(&file.path, max_chars).await.map_err(ToolError::from)
 }
 
 /// What `read_file` says of a recording or a video: its words are not in its

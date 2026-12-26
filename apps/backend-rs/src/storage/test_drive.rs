@@ -37,6 +37,8 @@ pub struct FakeDrive {
     pub lists: AtomicUsize,
     /// What files.get answers with instead, when set (a status).
     pub failing: Mutex<Option<(u16, &'static str)>>,
+    /// What files.list answers with instead, when set (a status).
+    pub refused_lists: Mutex<Option<u16>>,
 }
 
 impl FakeDrive {
@@ -216,6 +218,9 @@ async fn get_file(State(drive): State<Arc<FakeDrive>>, UrlPath(id): UrlPath<Stri
 /// files.list for `'<id>' in parents and trashed = false`, two to a page.
 async fn list(State(drive): State<Arc<FakeDrive>>, Query(query): Query<HashMap<String, String>>) -> Response {
     drive.lists.fetch_add(1, Ordering::SeqCst);
+    if let Some(status) = *drive.refused_lists.lock() {
+        return StatusCode::from_u16(status).unwrap().into_response();
+    }
     let parent = query.get("q").and_then(|q| q.split('\'').nth(1)).unwrap_or_default().to_string();
     let parent = resolve(&parent);
     let mut found: Vec<(String, FakeFile)> = drive

@@ -145,10 +145,7 @@ impl Policy {
         }
         let mut folders = vec![target.clone()];
         while let Some(folder) = folders.pop() {
-            for entry in self.metadata.readdir(folder.id).map_err(FsError::from_store)? {
-                let Some(child) = self.metadata.get_inode(entry.ino).map_err(FsError::from_store)? else {
-                    continue;
-                };
+            for child in self.metadata.get_children_metadata(folder.id).map_err(FsError::from_store)? {
                 self.authorize_entry_below(&folder, &child, uid)?;
                 if child.kind == FileKind::Directory {
                     folders.push((*child).clone());

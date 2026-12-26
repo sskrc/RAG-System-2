@@ -94,28 +94,50 @@ impl Staged {
     /// The chunks `0..count` of a chunked upload's session directory, joined
     /// in order. The session directory becomes the body's, and goes with it.
     pub async fn join_chunks(session: PathBuf, count: u32) -> Result<Self, ReceiveError> {
-        let mut staged = Self { payload: session.join("payload"), dir: Some(session.clone()), size: 0 };
-        // The joined copy is written beside the chunks, so it needs their
-        // size again on the disk.
+        let staged = Self { payload: session.join("payload"), dir: Some(session.clone()), size: 0 };
+        tokio::task::spawn_blocking(move || staged.joined(&session, count))
+            .await
+            .map_err(|error| ReceiveError::Io(error.to_string()))?
+    }
+
+    /// The first chunk becomes the body and the others are added to it, each
+    /// removed once it is in: a body of one chunk is not copied at all, and
+    /// one of many takes a chunk's size more on the disk, not its own again
+    /// (project-review-fixes-2026-12-26.md). A chunk sent again meanwhile is
+    /// another file (`receive_chunk` renames it into place).
+    fn joined(mut self, session: &Path, count: u32) -> Result<Self, ReceiveError> {
+        use std::io::Seek;
         let mut chunks = Vec::with_capacity(count as usize);
-        let mut total = 0u64;
+        let mut largest_added = 0u64;
         for index in 0..count {
             let chunk = session.join(index.to_string());
-            let length = tokio::fs::metadata(&chunk)
-                .await
+            let length = std::fs::metadata(&chunk)
                 .map_err(|_| ReceiveError::Broken(format!("chunk {index} is missing")))?
                 .len();
-            total += length;
+            if index > 0 {
+                largest_added = largest_added.max(length);
+            }
             chunks.push(chunk);
         }
-        DiskFloor::enter(total).map_err(|_| ReceiveError::DiskFull)?;
-        let mut out = tokio::fs::File::create(&staged.payload).await.map_err(io)?;
-        for chunk in &chunks {
-            let mut part = tokio::fs::File::open(chunk).await.map_err(io)?;
-            staged.size += tokio::io::copy(&mut part, &mut out).await.map_err(io)?;
+        DiskFloor::enter(largest_added).map_err(|_| ReceiveError::DiskFull)?;
+        let mut out = match chunks.first() {
+            Some(first) => {
+                std::fs::rename(first, &self.payload).map_err(io)?;
+                std::fs::OpenOptions::new().write(true).open(&self.payload).map_err(io)?
+            }
+            None => std::fs::File::create(&self.payload).map_err(io)?,
+        };
+        // Not opened to append: the kernel copies from file to file only
+        // where the place written is the descriptor's own.
+        out.seek(std::io::SeekFrom::End(0)).map_err(io)?;
+        for chunk in chunks.iter().skip(1) {
+            let mut part = std::fs::File::open(chunk).map_err(io)?;
+            std::io::copy(&mut part, &mut out).map_err(io)?;
+            let _ = std::fs::remove_file(chunk);
         }
-        out.sync_all().await.map_err(io)?;
-        Ok(staged)
+        out.sync_all().map_err(io)?;
+        self.size = out.metadata().map_err(io)?.len();
+        Ok(self)
     }
 
     pub fn path(&self) -> &Path {
@@ -278,9 +300,17 @@ mod tests {
             std::fs::write(session.join(index.to_string()), text).unwrap();
         }
         let joined = Staged::join_chunks(session.clone(), 3).await.unwrap();
-        assert_eq!(std::fs::read(joined.path()).unwrap(), b"abcdef");
+        assert_eq!((std::fs::read(joined.path()).unwrap(), joined.size()), (b"abcdef".to_vec(), 6));
+        let left: Vec<_> = std::fs::read_dir(&session).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(left, vec!["payload"], "each chunk went as it was joined");
         joined.discard().await;
         assert!(!session.exists());
+
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::write(session.join("0"), "whole").unwrap();
+        let single = Staged::join_chunks(session.clone(), 1).await.unwrap();
+        assert_eq!((std::fs::read(single.path()).unwrap(), single.size()), (b"whole".to_vec(), 5));
+        single.discard().await;
 
         std::fs::create_dir_all(&session).unwrap();
         std::fs::write(session.join("0"), "a").unwrap();

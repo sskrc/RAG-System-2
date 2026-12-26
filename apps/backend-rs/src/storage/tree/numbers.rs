@@ -10,7 +10,7 @@ impl TreeStore {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let current: Option<i64> = tx
-            .query_row("SELECT next FROM inode_sequence WHERE id = 1", [], |row| {
+            .cached_row("SELECT next FROM inode_sequence WHERE id = 1", [], |row| {
                 row.get(0)
             })
             .optional()?;
@@ -18,7 +18,7 @@ impl TreeStore {
         // MAX on the INTEGER PRIMARY KEY is a single B-tree descent; it guards
         // against callers that saved inodes with explicit numbers.
         let max_id: Option<i64> = tx
-            .query_row("SELECT MAX(ino) FROM inodes", [], |row| row.get(0))
+            .cached_row("SELECT MAX(ino) FROM inodes", [], |row| row.get(0))
             .optional()?
             .flatten();
         if let Some(max_id) = max_id {
@@ -26,7 +26,7 @@ impl TreeStore {
                 next = max_id as u64 + 1;
             }
         }
-        tx.execute(
+        tx.cached_execute(
             "INSERT INTO inode_sequence (id, next) VALUES (1, ?1)
              ON CONFLICT(id) DO UPDATE SET next = excluded.next",
             params![(next + 1) as i64],
@@ -40,7 +40,7 @@ impl TreeStore {
     /// the primary key, where a count would read every row.
     pub fn highest_inode(&self) -> Result<u64, BoxError> {
         let conn = self.reader();
-        let max: Option<i64> = conn.query_row("SELECT MAX(ino) FROM inodes", [], |row| row.get(0))?;
+        let max: Option<i64> = conn.cached_row("SELECT MAX(ino) FROM inodes", [], |row| row.get(0))?;
         Ok(max.unwrap_or(0) as u64)
     }
 

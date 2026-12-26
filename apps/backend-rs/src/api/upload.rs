@@ -61,23 +61,27 @@ pub async fn upload_file(
             }
             let written = state.files.commit_create(&ctx, &plan, Origin::Spent(staged.path())).await.map_err(AppError::from);
             staged.discard().await;
-            return written_response(written);
+            return written_response(&state, uid, written);
         }
     }
 
     AppError::bad_request("No file field found").into_response()
 }
 
-/// An upload's answer: the file, 200 when it replaced the contents of one
-/// that was there and 201 when it is new.
-pub(crate) fn written_response(written: Result<Written, AppError>) -> axum::response::Response {
+/// An upload's answer to `uid`: the file as any listing shows it to them, so
+/// one they may write but not read comes without its ACL and xattrs
+/// (project-review-fixes-2026-12-26.md).
+fn written_response(state: &super::ApiState, uid: u32, written: Result<Written, AppError>) -> axum::response::Response {
     match written {
-        Ok(written) => {
-            let status = if written.replaced { StatusCode::OK } else { StatusCode::CREATED };
-            (status, Json((*written.inode).clone())).into_response()
-        }
+        Ok(written) => (written_status(&written), Json(super::files::inode_for_viewer(state, &written.inode, uid))).into_response(),
         Err(error) => error.into_response(),
     }
+}
+
+/// 200 when the bytes replaced the contents of a file that was there, 201
+/// when the file is new.
+pub(crate) fn written_status(written: &Written) -> StatusCode {
+    if written.replaced { StatusCode::OK } else { StatusCode::CREATED }
 }
 
 #[derive(serde::Deserialize)]
@@ -494,7 +498,7 @@ pub async fn upload_finish(
     if written.is_err() {
         discard_session(&temp_dir, &owner, &state.share_uploads).await;
     }
-    written_response(written)
+    written_response(&state, uid, written)
 }
 
 /// The client gave the session up (the upload was cancelled, or failed on
@@ -815,6 +819,36 @@ mod overwrite_tests {
         let (status, _) = call(vec!["many/x"; MAX_UPLOAD_DIR_PATHS + 1]).await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(state.metadata.lookup(2, "many").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// Who may write a file but not read it is not told its ACL or its xattrs
+    /// by overwriting it; its owner is, as their listing does
+    /// (project-review-fixes-2026-12-26.md).
+    #[tokio::test]
+    async fn an_overwrite_shows_the_file_as_the_caller_may_see_it() {
+        use crate::api::test_support::make_inode;
+        use crate::common::inode::Permission;
+        let (state, pool) = test_state_with_pool();
+        let mut file = make_inode(2, ROOT_INODE, "drop.txt", FileKind::File, 12000);
+        file.mode = 0o600;
+        file.acl.entries.insert("10000".to_string(), vec![Permission::Write]);
+        file.xattrs.insert("user.note".to_string(), b"bob only".to_vec());
+        let written = |replaced| Ok(Written { inode: Arc::new(file.clone()), replaced });
+        let answer = |uid: u32, replaced: bool| {
+            let response = written_response(&state, uid, written(replaced));
+            async move {
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, serde_json::from_slice::<serde_json::Value>(&body).unwrap())
+            }
+        };
+        let (status, shown) = answer(10000, true).await;
+        assert_eq!((status, shown["name"].as_str()), (StatusCode::OK, Some("drop.txt")));
+        assert_eq!((shown["acl"]["entries"].as_object().unwrap().len(), shown["xattrs"].as_object().unwrap().len()), (0, 0), "{shown}");
+        let (status, shown) = answer(12000, false).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!((shown["acl"]["entries"].as_object().unwrap().len(), shown["xattrs"].as_object().unwrap().len()), (1, 1), "{shown}");
         let _ = std::fs::remove_dir_all(&pool);
     }
 

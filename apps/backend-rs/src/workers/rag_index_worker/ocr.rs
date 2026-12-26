@@ -51,6 +51,7 @@ pub(super) async fn ocr_image_payload(
     payload: &[u8],
     mime: &str,
     device: &str,
+    analyzed_version: u64,
 ) -> OcrOutcome {
     let mut outcome = OcrOutcome::default();
     let started = Instant::now();
@@ -67,7 +68,7 @@ pub(super) async fn ocr_image_payload(
                 if response.provider != "disabled" {
                     if let Err(error) = backend
                         .post_json(
-                            &format!("files/{file_uuid}/metadata/transcription"),
+                            &analysis_path(file_uuid, "transcription", analyzed_version),
                             &value,
                             Duration::from_secs(10),
                         )
@@ -156,6 +157,7 @@ pub(super) async fn process_yomitoku_batch(backend: &BackendClient, tasks: &[Tas
                         &payload.bytes,
                         &payload.mime,
                         &remote_flags.settings.ai_ocr_device,
+                        staged.analyzed_version,
                     )
                     .await;
                     // A failed OCR is retried (the queue's backoff; once out

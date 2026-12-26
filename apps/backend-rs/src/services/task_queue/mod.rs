@@ -1,9 +1,11 @@
 pub mod protocol;
 
+use std::collections::HashSet;
+use std::future::Future;
 use std::sync::Arc;
 
 use crate::stores::task_queue_store::{Claimed, FailedTask, FinishedTask, TaskQueueStore};
-use crate::stores::task_kind::{StageFailure, StageReport, Task};
+use crate::stores::task_kind::{StageFailure, StageReport, Task, TaskKind};
 use protocol::{Ack, ChildResult, ClaimRequest, QueueClient, QueueResult, WaitRequest};
 
 /// What a task's end means beyond the queue, by kind. The queue is generic;
@@ -27,6 +29,13 @@ pub trait TaskOutcomes: Send + Sync {
 /// crashes and forced reboots. A worker's operations are its
 /// [`QueueClient`] implementation's.
 pub struct TaskQueue {
+    parts: Arc<Parts>,
+}
+
+/// What an operation works on. One runs off the async runtime's threads
+/// ([`TaskQueue::run`]) and to its end whether or not its caller still waits,
+/// so the outcomes it records and the wake-up it gives are part of it.
+struct Parts {
     store: Arc<TaskQueueStore>,
     outcomes: Arc<dyn TaskOutcomes>,
     /// Woken whenever a row may have become claimable (enqueue, release,
@@ -40,11 +49,14 @@ pub struct TaskQueue {
 /// [`protocol::MAX_WAIT_SECONDS`]) have passed, looking again whenever
 /// `signal` is woken and every [`CLAIM_RECHECK`] regardless. The waiter is
 /// registered before each look, so a signal between the two is not missed.
-async fn wait_until<T>(
+async fn wait_until<T, F>(
     signal: &tokio::sync::Notify,
     wait_seconds: u64,
-    mut ready: impl FnMut(bool) -> Result<Option<T>, rusqlite::Error>,
-) -> Result<T, rusqlite::Error> {
+    mut ready: impl FnMut(bool) -> F,
+) -> Result<T, rusqlite::Error>
+where
+    F: Future<Output = Result<Option<T>, rusqlite::Error>>,
+{
     let deadline = tokio::time::Instant::now()
         + std::time::Duration::from_secs(wait_seconds.min(protocol::MAX_WAIT_SECONDS));
     loop {
@@ -52,7 +64,7 @@ async fn wait_until<T>(
         tokio::pin!(notified);
         notified.as_mut().enable();
         let last = tokio::time::Instant::now() >= deadline;
-        if let Some(answer) = ready(last)? {
+        if let Some(answer) = ready(last).await? {
             return Ok(answer);
         }
         let recheck = (tokio::time::Instant::now() + CLAIM_RECHECK).min(deadline);
@@ -63,15 +75,36 @@ async fn wait_until<T>(
     }
 }
 
-impl TaskQueue {
-    pub fn new(store: Arc<TaskQueueStore>, outcomes: Arc<dyn TaskOutcomes>) -> Self {
-        Self {
-            store,
-            outcomes,
-            work_available: tokio::sync::Notify::new(),
-        }
-    }
+/// Tasks a claim took, on their way to who asked. The claim runs on its own
+/// thread, so a request given up meanwhile has nobody to hand them to: they go
+/// back to the queue here, without an attempt spent, instead of waiting for
+/// their lease to run out.
+struct HandOver {
+    parts: Arc<Parts>,
+    tasks: Vec<Task>,
+}
 
+impl HandOver {
+    fn take(mut self) -> Vec<Task> {
+        std::mem::take(&mut self.tasks)
+    }
+}
+
+impl Drop for HandOver {
+    fn drop(&mut self) {
+        if self.tasks.is_empty() {
+            return;
+        }
+        for task in &self.tasks {
+            if let Err(error) = self.parts.store.release(&task.id, 0) {
+                tracing::warn!(task_id = task.id, %error, "a claimed task nobody waits for could not be given back");
+            }
+        }
+        self.parts.signal_work();
+    }
+}
+
+impl Parts {
     fn signal_work(&self) {
         self.work_available.notify_waiters();
     }
@@ -88,39 +121,6 @@ impl TaskQueue {
         claimed.tasks
     }
 
-    pub async fn enqueue(&self, task: &Task) -> Result<(), rusqlite::Error> {
-        self.store.enqueue(task)?;
-        self.signal_work();
-        Ok(())
-    }
-
-    #[cfg(test)]
-    /// See [`TaskQueueStore::enqueue_with_outcome`].
-    pub fn enqueue_with_outcome(
-        &self,
-        task: &Task,
-    ) -> Result<crate::stores::task_queue_store::EnqueueOutcome, rusqlite::Error> {
-        let outcome = self.store.enqueue_with_outcome(task)?;
-        self.signal_work();
-        Ok(outcome)
-    }
-
-    /// See [`TaskQueueStore::is_active`].
-    pub fn is_active(&self, task_id: &str) -> Result<bool, rusqlite::Error> {
-        self.store.is_active(task_id)
-    }
-
-    /// See [`TaskQueueStore::peek`].
-    #[cfg(test)]
-    pub fn peek(&self, task_id: &str) -> Result<Option<(String, String, String)>, rusqlite::Error> {
-        self.store.peek(task_id)
-    }
-
-    #[cfg(test)]
-    pub async fn list_pending_tasks(&self) -> Result<Vec<Task>, rusqlite::Error> {
-        self.store.list_active()
-    }
-
     /// Acknowledge a task with what the worker says of it; its kind's
     /// outcomes record that ([`TaskOutcomes::completed`]). `true` means the
     /// task was re-queued once because a newer enqueue arrived while it ran.
@@ -134,26 +134,97 @@ impl TaskQueue {
         }
         Ok(finished.requeued)
     }
+}
 
-    /// [`Self::finish`] for a test that looks at the re-queue.
+impl TaskQueue {
+    pub fn new(store: Arc<TaskQueueStore>, outcomes: Arc<dyn TaskOutcomes>) -> Self {
+        Self {
+            parts: Arc::new(Parts {
+                store,
+                outcomes,
+                work_available: tokio::sync::Notify::new(),
+            }),
+        }
+    }
+
+    /// `work` on a thread that may block: every operation is SQLite, and most
+    /// wait for the shared writer.
+    async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Arc<Parts>) -> Result<T, rusqlite::Error> + Send + 'static,
+    ) -> Result<T, rusqlite::Error> {
+        let parts = Arc::clone(&self.parts);
+        match tokio::task::spawn_blocking(move || work(&parts)).await {
+            Ok(done) => done,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            // The runtime is shutting down.
+            Err(error) => Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error))),
+        }
+    }
+
+    pub async fn enqueue(&self, task: &Task) -> Result<(), rusqlite::Error> {
+        let task = task.clone();
+        self.run(move |parts| {
+            parts.store.enqueue(&task)?;
+            parts.signal_work();
+            Ok(())
+        })
+        .await
+    }
+
+    #[cfg(test)]
+    /// See [`TaskQueueStore::enqueue_with_outcome`].
+    pub fn enqueue_with_outcome(
+        &self,
+        task: &Task,
+    ) -> Result<crate::stores::task_queue_store::EnqueueOutcome, rusqlite::Error> {
+        let outcome = self.parts.store.enqueue_with_outcome(task)?;
+        self.parts.signal_work();
+        Ok(outcome)
+    }
+
+    /// See [`TaskQueueStore::is_active`].
+    #[cfg(test)]
+    pub fn is_active(&self, task_id: &str) -> Result<bool, rusqlite::Error> {
+        self.parts.store.is_active(task_id)
+    }
+
+    /// See [`TaskQueueStore::active_ids`]. Blocks on the database.
+    pub fn active_ids(&self, kind: TaskKind) -> Result<HashSet<String>, rusqlite::Error> {
+        self.parts.store.active_ids(kind)
+    }
+
+    /// See [`TaskQueueStore::peek`].
+    #[cfg(test)]
+    pub fn peek(&self, task_id: &str) -> Result<Option<(String, String, String)>, rusqlite::Error> {
+        self.parts.store.peek(task_id)
+    }
+
+    #[cfg(test)]
+    pub async fn list_pending_tasks(&self) -> Result<Vec<Task>, rusqlite::Error> {
+        self.parts.store.list_active()
+    }
+
+    /// [`Parts::finish`] for a test that looks at the re-queue.
     #[cfg(test)]
     pub fn finish_for_tests(&self, task_id: &str, ack: Ack) -> Result<bool, rusqlite::Error> {
-        self.finish(task_id, ack)
+        self.parts.finish(task_id, ack)
     }
 
     /// The first task of `queue` for `worker`, now.
     #[cfg(test)]
     pub fn claim_one_for_tests(&self, queue: &str, worker: &str) -> Option<Task> {
-        let claimed = self.store.claim(&[queue.to_string()], worker, 60).unwrap();
-        self.handed_out(claimed).into_iter().next()
+        let claimed = self.parts.store.claim(&[queue.to_string()], worker, 60).unwrap();
+        self.parts.handed_out(claimed).into_iter().next()
     }
 
+    /// Blocks on the database, as [`Self::failed_tasks`] does.
     pub fn queue_status(&self) -> Result<crate::stores::task_queue_store::QueueStatus, rusqlite::Error> {
-        self.store.queue_status()
+        self.parts.store.queue_status()
     }
 
     pub fn failed_tasks(&self, queue: &str, limit: usize) -> Result<Vec<crate::stores::task_queue_store::FailedTaskView>, rusqlite::Error> {
-        self.store.failed_tasks(queue, limit)
+        self.parts.store.failed_tasks(queue, limit)
     }
 }
 
@@ -179,9 +250,15 @@ impl QueueClient for TaskQueue {
     /// try again.
     async fn claim(&self, request: &ClaimRequest) -> QueueResult<Vec<Task>> {
         let (lease, limit) = (lease(request.lease_seconds), request.limit.clamp(1, protocol::MAX_CLAIM));
-        wait_until(&self.work_available, request.wait_seconds, |last| {
-            let claimed = self.store.claim_from(&request.queues, &request.worker_id, lease, limit)?;
-            let tasks = self.handed_out(claimed);
+        wait_until(&self.parts.work_available, request.wait_seconds, |last| async move {
+            let (queues, worker) = (request.queues.clone(), request.worker_id.clone());
+            let handed = self
+                .run(move |parts| {
+                    let claimed = parts.store.claim_from(&queues, &worker, lease, limit)?;
+                    Ok(HandOver { parts: Arc::clone(parts), tasks: parts.handed_out(claimed) })
+                })
+                .await?;
+            let tasks = handed.take();
             Ok((!tasks.is_empty() || last).then_some(tasks))
         })
         .await
@@ -193,8 +270,9 @@ impl QueueClient for TaskQueue {
     /// dispatches by queue waits here instead of claiming a task only to
     /// hand it back.
     async fn wait(&self, request: &WaitRequest) -> QueueResult<bool> {
-        wait_until(&self.work_available, request.wait_seconds, |last| {
-            let ready = self.store.has_work(&request.queues)?;
+        wait_until(&self.parts.work_available, request.wait_seconds, |last| async move {
+            let queues = request.queues.clone();
+            let ready = self.run(move |parts| parts.store.has_work(&queues)).await?;
             Ok((ready || last).then_some(ready))
         })
         .await
@@ -202,60 +280,89 @@ impl QueueClient for TaskQueue {
     }
 
     async fn depth(&self, queue: &str) -> QueueResult<protocol::Depth> {
-        self.store
-            .depth(queue)
+        let queue = queue.to_string();
+        self.run(move |parts| parts.store.depth(&queue))
+            .await
             .map(|(pending, oldest_age_seconds)| protocol::Depth { pending, oldest_age_seconds })
             .map_err(queue_error)
     }
 
     async fn complete(&self, id: &str, ack: Ack) -> QueueResult<()> {
-        self.finish(id, ack).map(|_| ()).map_err(queue_error)
+        let id = id.to_string();
+        self.run(move |parts| parts.finish(&id, ack)).await.map(|_| ()).map_err(queue_error)
     }
 
     async fn fail(&self, id: &str, failure: &StageFailure, requeue: bool) -> QueueResult<()> {
-        let failed = self.store.fail(id, failure, requeue).map_err(queue_error)?;
-        self.report_failed(failed.as_slice());
-        // A retry is scheduled with a delay; waking now costs one claim that
-        // finds nothing, which is cheaper than a consumer sleeping past it.
-        self.signal_work();
-        Ok(())
+        let (id, failure) = (id.to_string(), failure.clone());
+        self.run(move |parts| {
+            let failed = parts.store.fail(&id, &failure, requeue)?;
+            parts.report_failed(failed.as_slice());
+            // A retry is scheduled with a delay; waking now costs one claim that
+            // finds nothing, which is cheaper than a consumer sleeping past it.
+            parts.signal_work();
+            Ok(())
+        })
+        .await
+        .map_err(queue_error)
     }
 
     async fn release(&self, ids: &[String], delay_seconds: u64) -> QueueResult<()> {
-        for id in ids {
-            self.store.release(id, delay_seconds).map_err(queue_error)?;
-        }
-        self.signal_work();
-        Ok(())
+        let ids = ids.to_vec();
+        self.run(move |parts| {
+            for id in &ids {
+                parts.store.release(id, delay_seconds)?;
+            }
+            parts.signal_work();
+            Ok(())
+        })
+        .await
+        .map_err(queue_error)
     }
 
     async fn heartbeat(&self, ids: &[String], worker_id: &str, lease_seconds: u64) -> QueueResult<()> {
-        self.store.heartbeat(ids, worker_id, lease(lease_seconds)).map_err(queue_error)
+        let (ids, worker) = (ids.to_vec(), worker_id.to_string());
+        self.run(move |parts| parts.store.heartbeat(&ids, &worker, lease(lease_seconds))).await.map_err(queue_error)
     }
 
     /// Give a restarted worker's tasks back; the ones it kept
     /// dying on are parked and reported (see `TaskQueueStore::reset_worker`).
     async fn reset_worker(&self, worker_id: &str) -> QueueResult<()> {
-        let parked = self.store.reset_worker(worker_id).map_err(queue_error)?;
-        self.report_failed(&parked);
-        self.signal_work();
-        Ok(())
+        let worker = worker_id.to_string();
+        self.run(move |parts| {
+            let parked = parts.store.reset_worker(&worker)?;
+            parts.report_failed(&parked);
+            parts.signal_work();
+            Ok(())
+        })
+        .await
+        .map_err(queue_error)
     }
 
     async fn spawn_children(&self, parent_id: &str, children: &[Task]) -> QueueResult<()> {
-        let spawned = self.store.spawn_children(parent_id, children);
-        self.signal_work();
-        spawned.map_err(queue_error)
+        let (parent_id, children) = (parent_id.to_string(), children.to_vec());
+        self.run(move |parts| {
+            let spawned = parts.store.spawn_children(&parent_id, &children);
+            parts.signal_work();
+            spawned
+        })
+        .await
+        .map_err(queue_error)
     }
 
     async fn complete_child(&self, id: &str, result: &serde_json::Value) -> QueueResult<()> {
-        let completed = self.store.complete_child(id, &StageReport::Done(result.clone()));
-        self.signal_work();
-        completed.map_err(queue_error)
+        let (id, report) = (id.to_string(), StageReport::Done(result.clone()));
+        self.run(move |parts| {
+            let completed = parts.store.complete_child(&id, &report);
+            parts.signal_work();
+            completed
+        })
+        .await
+        .map_err(queue_error)
     }
 
     async fn child_results(&self, parent_id: &str) -> QueueResult<Vec<ChildResult>> {
-        self.store.child_results(parent_id).map_err(queue_error)
+        let parent_id = parent_id.to_string();
+        self.run(move |parts| parts.store.child_results(&parent_id)).await.map_err(queue_error)
     }
 }
 
@@ -267,4 +374,27 @@ pub struct NoOutcomes;
 impl TaskOutcomes for NoOutcomes {
     fn completed(&self, _task: &FinishedTask, _ack: Ack) {}
     fn failed(&self, _task: &FailedTask) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A claim whose caller went away hands its tasks back at once, with no
+    /// attempt spent (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn a_claim_nobody_waits_for_gives_its_tasks_back() {
+        let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
+        let queue = TaskQueue::new(store.clone(), Arc::new(NoOutcomes));
+        let task = Task { id: "a".to_string(), kind: TaskKind::RagIndex, payload: serde_json::json!({"uuid": "a"}) };
+        store.enqueue(&task).unwrap();
+        let handed = |queue: &TaskQueue| {
+            let claimed = store.claim(&[TaskKind::RagIndex.queue().to_string()], "w", 60).unwrap();
+            HandOver { parts: Arc::clone(&queue.parts), tasks: queue.parts.handed_out(claimed) }
+        };
+        drop(handed(&queue));
+        assert_eq!(store.status_and_attempts_for_tests("a"), Some(("pending".to_string(), 0)));
+        assert_eq!(handed(&queue).take().len(), 1);
+        assert_eq!(store.status_and_attempts_for_tests("a"), Some(("running".to_string(), 1)));
+    }
 }

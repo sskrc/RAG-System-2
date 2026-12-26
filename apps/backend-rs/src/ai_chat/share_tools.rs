@@ -137,13 +137,23 @@ pub(super) fn share_tools(state: &ServerChat) -> Vec<HostToolSpec> {
 /// back) and the places it writes (none for what has no place: such a card
 /// waits for its owner in a schedule's run).
 pub(super) fn app_card(name: &str, call: &HostToolCall, target: (String, String), summary: String, detail: String, warning: &str, writes: Vec<String>) -> HostToolOutcome {
-    let mut pending = pending_operation(name, call.arguments.clone(), target.0, target.1, summary.clone(), warning);
+    let pending = app_operation(name, call, target, &summary, detail, warning, writes);
+    app_card_of(name, call, &summary, pending)
+}
+
+/// The operation of [`app_card`], for a tool that pins more on it before it is a card.
+pub(super) fn app_operation(name: &str, call: &HostToolCall, target: (String, String), summary: &str, detail: String, warning: &str, writes: Vec<String>) -> Value {
+    let mut pending = pending_operation(name, call.arguments.clone(), target.0, target.1, summary.to_string(), warning);
     if let Some(object) = pending.as_object_mut() {
         object.insert(ai_harness::approval::WRITES_FIELD.to_string(), json!(writes));
     }
     if let Some(shown) = pending.get_mut("preview").and_then(Value::as_object_mut) {
         shown.insert("arguments".to_string(), Value::String(detail));
     }
+    pending
+}
+
+pub(super) fn app_card_of(name: &str, call: &HostToolCall, summary: &str, pending: Value) -> HostToolOutcome {
     answer_of(name, ToolResult::pending(name, &call.call_id, 0, format!("{summary}。ユーザーの確認待ちです。"), pending))
 }
 
@@ -313,7 +323,8 @@ pub(super) async fn run_share_tool(state: &ServerChat, uid: u32, session: Option
             if ask.allow_write {
                 detail.push("訪問者の書き込み: 許す".to_string());
             }
-            app_card(tool.name(), call, (target.pinned(), shown.clone()), format!("{shown} の共有リンクを作ります"), detail.join("\n"), LINK_WARNING, writes)
+            let warning = if matches!(target, Target::Chat(_)) { CHAT_LINK_WARNING } else { LINK_WARNING };
+            app_card(tool.name(), call, (target.pinned(), shown.clone()), format!("{shown} の共有リンクを作ります"), detail.join("\n"), warning, writes)
         }
         ShareTool::Delete => {
             if approved {
@@ -411,6 +422,9 @@ pub(super) async fn run_share_tool(state: &ServerChat, uid: u32, session: Option
 
 /// The warning of a card that makes a link.
 const LINK_WARNING: &str = "リンクを知っている人は誰でも、ログインせずに開けます。";
+/// The same, of a conversation: a link to one shows it as it is when the link
+/// is opened (chat-share-link-2026-11-22.md).
+const CHAT_LINK_WARNING: &str = "リンクを知っている人は誰でも、ログインせずに開けます。この後に増えるメッセージとファイル (この会話で動く予定の結果も) も見えます。";
 /// The warning of a card that publishes a page.
 const PAGE_WARNING: &str = "公開したページは、URL を知っている人が誰でもログインせずに見られます。";
 
@@ -475,4 +489,24 @@ fn list(state: &ServerChat, uid: u32) -> HostToolOutcome {
         }
     }
     HostToolOutcome::done(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A link to a conversation shows what is said in it later, and its card says so.
+    #[tokio::test]
+    async fn the_card_of_a_conversations_link_says_what_comes_later_is_seen_too() {
+        let state = crate::api::test_support::test_chat();
+        let mut layer = state.settings.stored();
+        layer.allow_sharing = Some(true);
+        state.settings.save(&layer).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
+        let call: HostToolCall = serde_json::from_value(json!({"call_id": "c1", "name": "share_create", "arguments": {"target": "chat"}, "phase": "preview"})).unwrap();
+        let outcome = run_share_tool(&state, 1000, Some(&session.id), ShareTool::Create, &call).await;
+        let HostToolOutcome::Preview { card, .. } = outcome else { panic!("a card") };
+        let warning = card.fields.unwrap()["preview"]["warning"].as_str().unwrap().to_string();
+        assert!(warning.contains("ログインせずに") && warning.contains("この後に増えるメッセージとファイル"), "{warning}");
+    }
 }

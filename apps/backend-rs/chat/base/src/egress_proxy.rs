@@ -237,6 +237,9 @@ impl EgressPolicy {
     }
 }
 
+/// How long the proxy waits after a connection it could not take.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
 /// A running proxy. Dropping it stops the listener and every connection
 /// it carries.
 pub struct EgressProxy {
@@ -265,8 +268,16 @@ impl EgressProxy {
                     _ = accepting.cancelled() => return,
                     accepted = listener.accept() => accepted,
                 };
-                let Ok((mut client, peer)) = accepted else {
-                    continue;
+                let (mut client, peer) = match accepted {
+                    Ok(accepted) => accepted,
+                    // Out of descriptors, `accept` fails again at once: it is waited for, not spun on.
+                    Err(error) => {
+                        tracing::warn!(%error, "the egress proxy could not take a connection");
+                        tokio::select! {
+                            _ = accepting.cancelled() => return,
+                            _ = tokio::time::sleep(ACCEPT_RETRY) => continue,
+                        }
+                    }
                 };
                 // A connection over the limits is turned away at once, before it holds
                 // anything: a task, buffers, a descriptor for the upstream.

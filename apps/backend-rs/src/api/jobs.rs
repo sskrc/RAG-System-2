@@ -193,7 +193,7 @@ pub async fn download(
     let content_type = crate::common::media_types::content_type_for_name(&name);
     (
         [(header::CONTENT_DISPOSITION, disposition), (header::CONTENT_TYPE, content_type.parse().unwrap_or(header::HeaderValue::from_static("application/octet-stream")))],
-        axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file)),
+        axum::body::Body::from_stream(crate::services::zip::file_chunks(file, None)),
     )
         .into_response()
 }

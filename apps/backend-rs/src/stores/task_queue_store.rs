@@ -6,10 +6,11 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::stores::db::Database;
-use crate::stores::task_kind::{ChildResult, Stage, StageFailure, StageReport, Task};
+use crate::stores::task_kind::{ChildResult, Stage, StageFailure, StageReport, Task, TaskKind};
 
 /// A task is retried this many times (lease expiry or explicit requeue)
 /// before it is parked as `failed` for inspection.
@@ -33,6 +34,42 @@ fn report_json(report: &StageReport) -> String {
 const CLAIM_QUERY: &str = "SELECT id, payload, attempts, parent_id IS NOT NULL FROM task_queue
      WHERE status = 'pending' AND queue = ?1 AND available_at <= ?2
      ORDER BY created_at, id LIMIT ?3";
+
+/// The parents a child still has to report to. A parent is stranded when it
+/// waits and is not one of these: the set is made once and every parent is
+/// looked up in it. Asking for each parent whether it has a child read the
+/// pending rows once per parent (`parent_id` has no index), seconds with
+/// thousands of parents waiting (project-review-fixes-2026-12-26.md).
+macro_rules! parents_with_children {
+    () => {
+        "SELECT child.parent_id FROM task_queue child
+          WHERE child.parent_id IS NOT NULL
+            AND child.status IN ('pending', 'running', 'waiting')"
+    };
+}
+
+/// Whether the empty path of a claim has anything to clean up: an expired
+/// lease, or a stranded parent.
+const CLEANUP_DUE_QUERY: &str = concat!(
+    "SELECT EXISTS(SELECT 1 FROM task_queue
+                    WHERE status = 'running' AND lease_expires_at < ?1)
+         OR EXISTS(SELECT 1 FROM task_queue AS parent
+                    WHERE parent.status = 'waiting'
+                      AND parent.id NOT IN (",
+    parents_with_children!(),
+    "))"
+);
+
+/// Puts the stranded parents back to pending: they run again with what they
+/// have.
+const WAKE_STRANDED_PARENTS: &str = concat!(
+    "UPDATE task_queue SET status = 'pending', pending_children = 0, available_at = 0,
+            claimed_by = NULL, lease_expires_at = NULL, updated_at = ?1
+     WHERE status = 'waiting'
+       AND id NOT IN (",
+    parents_with_children!(),
+    ")"
+);
 
 /// What `enqueue_with_outcome` did with the id it was given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -355,6 +392,7 @@ impl TaskQueueStore {
     /// Whether a task with this id is queued or in flight (`pending`, `running`
     /// or `waiting`). The reconcile pass asks this before enqueueing, so a file
     /// whose index task is merely slow is not queued a second time.
+    #[cfg(test)]
     pub fn is_active(&self, task_id: &str) -> Result<bool, rusqlite::Error> {
         let conn = self.reader();
         let status: Option<String> = conn
@@ -368,6 +406,18 @@ impl TaskQueueStore {
             status.as_deref(),
             Some("pending") | Some("running") | Some("waiting")
         ))
+    }
+
+    /// The ids of `kind`'s tasks that are queued or in flight ([`Self::is_active`]
+    /// of each), in one read: a pass over many files asks once.
+    pub fn active_ids(&self, kind: TaskKind) -> Result<HashSet<String>, rusqlite::Error> {
+        let conn = self.reader();
+        let mut statement = conn.prepare_cached(
+            "SELECT id FROM task_queue
+              WHERE status IN ('pending', 'running', 'waiting') AND queue = ?1",
+        )?;
+        let ids = statement.query_map(params![kind.queue()], |row| row.get(0))?;
+        ids.collect()
     }
 
     /// Claim the oldest available task from the given queues (priority = the
@@ -467,30 +517,24 @@ impl TaskQueueStore {
                     .collect::<Result<Vec<_>, _>>()?;
                 ids
             };
-            tx.execute(
-                "UPDATE task_queue SET status = 'failed', updated_at = ?1,
-                        last_error = COALESCE(last_error, 'lease expired repeatedly')
-                 WHERE status = 'running' AND lease_expires_at < ?1 AND attempts >= ?2
-                   AND parent_id IS NULL",
-                params![now, DEFAULT_MAX_ATTEMPTS],
-            )?;
+            let mut reclaimed = 0;
             for id in &expired_parents {
+                if Self::rerun_in_tx(&tx, id, now)? {
+                    reclaimed += 1;
+                    continue;
+                }
+                tx.execute(
+                    "UPDATE task_queue SET status = 'failed', updated_at = ?2,
+                            last_error = COALESCE(last_error, 'lease expired repeatedly')
+                     WHERE id = ?1",
+                    params![id, now],
+                )?;
                 failed.extend(Self::failed_task_in_tx(&tx, id)?);
             }
             // A parent still waiting with no child left to report (the
             // children the old path parked) runs again with what it has.
-            tx.execute(
-                "UPDATE task_queue SET status = 'pending', pending_children = 0, available_at = 0,
-                        claimed_by = NULL, lease_expires_at = NULL, updated_at = ?1
-                 WHERE status = 'waiting'
-                   AND NOT EXISTS (
-                       SELECT 1 FROM task_queue child
-                       WHERE child.parent_id = task_queue.id
-                         AND child.status IN ('pending', 'running', 'waiting')
-                   )",
-                params![now],
-            )?;
-            let reclaimed = tx.execute(
+            tx.execute(WAKE_STRANDED_PARENTS, params![now])?;
+            reclaimed += tx.execute(
                 "UPDATE task_queue SET status = 'pending', claimed_by = NULL,
                         lease_expires_at = NULL, updated_at = ?1
                  WHERE status = 'running' AND lease_expires_at < ?1",
@@ -574,17 +618,7 @@ impl TaskQueueStore {
             }
         }
         drop(due);
-        let mut cleanup = conn.prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM task_queue
-                            WHERE status = 'running' AND lease_expires_at < ?1)
-                 OR EXISTS(SELECT 1 FROM task_queue AS parent
-                            WHERE parent.status = 'waiting'
-                              AND NOT EXISTS (
-                                  SELECT 1 FROM task_queue child
-                                  WHERE child.parent_id = parent.id
-                                    AND child.status IN ('pending', 'running', 'waiting')
-                              ))",
-        )?;
+        let mut cleanup = conn.prepare_cached(CLEANUP_DUE_QUERY)?;
         cleanup.query_row(params![now], |row| row.get::<_, bool>(0))
     }
 
@@ -666,8 +700,9 @@ impl TaskQueueStore {
     /// Park a task that has used up its attempts. A child reports the error
     /// as its result, so its parent finalizes instead of waiting forever
     /// (PA-85); any other task becomes `failed` and drops its children's
-    /// results (PA-97). Used where a task is found out of attempts without
-    /// its worker having said why: a claim, and a worker's restart.
+    /// results (PA-97), or runs again when it was enqueued again meanwhile
+    /// ([`Self::rerun_in_tx`]). Used where a task is found out of attempts
+    /// without its worker having said why: a claim, and a worker's restart.
     fn park_exhausted_in_tx(
         tx: &rusqlite::Transaction<'_>,
         id: &str,
@@ -678,6 +713,9 @@ impl TaskQueueStore {
             let result = report_json(&StageReport::Failed(StageFailure::abandoned(EXHAUSTED_ERROR)));
             return Self::complete_child_in_tx(tx, id, &result, now);
         }
+        if Self::rerun_in_tx(tx, id, now)? {
+            return Ok(());
+        }
         tx.execute(
             "UPDATE task_queue SET status = 'failed', claimed_by = NULL, lease_expires_at = NULL,
                     last_error = ?2, updated_at = ?3
@@ -686,6 +724,26 @@ impl TaskQueueStore {
         )?;
         tx.execute("DELETE FROM task_results WHERE parent_id = ?1", params![id])?;
         Ok(())
+    }
+
+    /// Put a task whose run is over, however it ended, back to `pending` with
+    /// all its attempts when it was enqueued again while it ran (`rerun = 1`,
+    /// see [`Self::enqueue_with_outcome`]): what it ran on is not the content
+    /// the file has now, so neither its result nor its failure is that
+    /// content's. The flag goes with it, so one enqueue is one more run.
+    /// Whether it did. Its children's results go: they are of the old content.
+    fn rerun_in_tx(tx: &rusqlite::Transaction<'_>, id: &str, now: i64) -> Result<bool, rusqlite::Error> {
+        let rerun = tx.execute(
+            "UPDATE task_queue SET status = 'pending', attempts = 0, claimed_by = NULL,
+                    lease_expires_at = NULL, available_at = 0, last_error = NULL,
+                    rerun = 0, pending_children = 0, updated_at = ?2
+             WHERE id = ?1 AND rerun = 1",
+            params![id, now],
+        )? > 0;
+        if rerun {
+            tx.execute("DELETE FROM task_results WHERE parent_id = ?1", params![id])?;
+        }
+        Ok(rerun)
     }
 
     /// Type, serialized task and status of one queued task, without claiming
@@ -720,34 +778,25 @@ impl TaskQueueStore {
         let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
-        let row: Option<(i64, String, String)> = tx
+        let row: Option<(String, String)> = tx
             .query_row(
-                "SELECT rerun, task_type, payload FROM task_queue WHERE id = ?1",
+                "SELECT task_type, payload FROM task_queue WHERE id = ?1",
                 params![task_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let Some((rerun, task_type, payload)) = row else {
+        let Some((task_type, payload)) = row else {
             tx.commit()?;
             return Ok(None);
         };
-        let requeued = if rerun == 1 {
-            tx.execute(
-                "UPDATE task_queue SET status = 'pending', attempts = 0, claimed_by = NULL,
-                        lease_expires_at = NULL, available_at = 0, last_error = NULL,
-                        rerun = 0, pending_children = 0, updated_at = ?2
-                 WHERE id = ?1",
-                params![task_id, now],
-            )?;
-            true
-        } else {
+        let requeued = Self::rerun_in_tx(&tx, task_id, now)?;
+        if !requeued {
             tx.execute("DELETE FROM task_queue WHERE id = ?1", params![task_id])?;
-            false
-        };
-        tx.execute(
-            "DELETE FROM task_results WHERE parent_id = ?1",
-            params![task_id],
-        )?;
+            tx.execute(
+                "DELETE FROM task_results WHERE parent_id = ?1",
+                params![task_id],
+            )?;
+        }
         tx.commit()?;
         Ok(Some(FinishedTask {
             id: task_id.to_string(),
@@ -877,7 +926,11 @@ impl TaskQueueStore {
     /// until it runs out of attempts (or immediately parked when
     /// `requeue = false`).
     /// Returns the task when it is now parked as `failed` (a top-level task
-    /// out of attempts, or one failed without a retry).
+    /// out of attempts, or one failed without a retry). One enqueued again
+    /// while it ran is not parked: it runs on what the file holds now
+    /// ([`Self::rerun_in_tx`]). Parked, it was recorded as the failure of the
+    /// new content too, which then waited for the next edit
+    /// (project-review-fixes-2026-12-26.md).
     pub fn fail(
         &self,
         task_id: &str,
@@ -890,23 +943,29 @@ impl TaskQueueStore {
         // A child task that is out of retries must not be parked as 'failed'
         // (that would leave the parent waiting forever): record the error as
         // its result so the parent finalizes with a warning instead.
-        let child: Option<(Option<String>, i64)> = conn
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let child: Option<(Option<String>, i64)> = tx
             .query_row(
                 "SELECT parent_id, attempts FROM task_queue WHERE id = ?1",
                 params![task_id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        if let Some((Some(_), attempts)) = child {
-            if !requeue || attempts >= DEFAULT_MAX_ATTEMPTS {
-                let tx = crate::stores::db::begin_write(&mut conn)?;
-                let result = report_json(&StageReport::Failed(failure.clone()));
-                Self::complete_child_in_tx(&tx, task_id, &result, now)?;
-                tx.commit()?;
-                return Ok(None);
+        if let Some((parent_id, attempts)) = &child {
+            if !requeue || *attempts >= DEFAULT_MAX_ATTEMPTS {
+                let settled = if parent_id.is_some() {
+                    let result = report_json(&StageReport::Failed(failure.clone()));
+                    Self::complete_child_in_tx(&tx, task_id, &result, now)?;
+                    true
+                } else {
+                    Self::rerun_in_tx(&tx, task_id, now)?
+                };
+                if settled {
+                    tx.commit()?;
+                    return Ok(None);
+                }
             }
         }
-        let tx = crate::stores::db::begin_write(&mut conn)?;
         let conn = &*tx;
         if requeue {
             conn.execute(
@@ -1191,7 +1250,7 @@ impl TaskQueueStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stores::task_kind::{FailureCause, Stage, TaskKind};
+    use crate::stores::task_kind::FailureCause;
     use serde_json::json;
 
     fn done(result: serde_json::Value) -> StageReport {
@@ -1377,6 +1436,80 @@ mod tests {
         assert!(!store.complete(&again.id).unwrap().unwrap().requeued);
         assert!(!store.is_active("rag_index:f2").unwrap());
         assert!(store.peek("rag_index:f2").unwrap().is_none());
+    }
+
+    /// A file written again during the last attempt of its task is indexed as
+    /// it is now, whichever way that attempt ends: the failure is the old
+    /// content's, so nothing is parked and nothing is reported
+    /// (project-review-fixes-2026-12-26.md). It is one more run, not a loop.
+    #[test]
+    fn a_task_enqueued_again_during_its_last_attempt_runs_again() {
+        let queues = ["tasks:rag_index".to_string()];
+        let task = make_task("rag_index:f4", TaskKind::RagIndex);
+        type End = fn(&TaskQueueStore) -> Vec<FailedTask>;
+        let ends: [(&str, End); 4] = [
+            ("a failure without a retry", |store| {
+                store.fail("rag_index:f4", &StageFailure::processing("boom"), false).unwrap().into_iter().collect()
+            }),
+            ("a failure out of attempts", |store| {
+                store.force_attempts_for_tests("rag_index:f4", DEFAULT_MAX_ATTEMPTS, false);
+                store.fail("rag_index:f4", &StageFailure::processing("boom"), true).unwrap().into_iter().collect()
+            }),
+            ("a lease that ran out", |store| {
+                store.force_attempts_for_tests("rag_index:f4", DEFAULT_MAX_ATTEMPTS, true);
+                // Another queue's claim: it only cleans up.
+                store.claim(&["tasks:caption".to_string()], "w2", 60).unwrap().failed
+            }),
+            ("a worker that died", |store| {
+                store.force_attempts_for_tests("rag_index:f4", DEFAULT_MAX_ATTEMPTS, false);
+                store.reset_worker("w1").unwrap()
+            }),
+        ];
+        for (how, end) in ends {
+            let store = TaskQueueStore::new_in_memory().unwrap();
+            store.enqueue(&task).unwrap();
+            store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
+            assert_eq!(store.enqueue_with_outcome(&task).unwrap(), EnqueueOutcome::RerunRequested);
+            assert!(end(&store).is_empty(), "{how}: nothing is parked");
+            assert_eq!(store.status_and_attempts_for_tests("rag_index:f4"), Some(("pending".to_string(), 0)), "{how}");
+            store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
+            let parked = store.fail("rag_index:f4", &StageFailure::processing("boom"), false).unwrap();
+            assert!(parked.is_some(), "{how}: the run on the new content fails for good");
+        }
+    }
+
+    /// The clean-up reads the waiting parents and their children once each,
+    /// and never the children for each parent: with thousands of parents
+    /// waiting that was seconds per look (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn the_clean_up_does_not_look_for_each_parents_children() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        let conn = store.writer();
+        for sql in [CLEANUP_DUE_QUERY, WAKE_STRANDED_PARENTS] {
+            let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            let plan = statement
+                .query_map(params![0i64], |row| row.get::<_, String>(3))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+                .join(" | ");
+            assert!(plan.contains("LIST SUBQUERY") && !plan.contains("CORRELATED"), "{plan}");
+        }
+    }
+
+    /// One read of the ids answers what [`TaskQueueStore::is_active`] does.
+    #[test]
+    fn active_ids_are_the_queued_and_running_ones_of_the_kind() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        for id in ["failed", "running", "queued"] {
+            store.enqueue(&make_task(id, TaskKind::PhotoIndex)).unwrap();
+        }
+        store.enqueue(&make_task("other", TaskKind::RagIndex)).unwrap();
+        store.claim(&["tasks:photo_index".to_string()], "w", 60).unwrap();
+        store.writer().execute("UPDATE task_queue SET status = 'running' WHERE id = 'running'", []).unwrap();
+        store.fail("failed", &StageFailure::processing("boom"), false).unwrap();
+        let active = store.active_ids(TaskKind::PhotoIndex).unwrap();
+        assert_eq!(active, HashSet::from(["running".to_string(), "queued".to_string()]));
     }
 
     #[test]

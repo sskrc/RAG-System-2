@@ -99,7 +99,7 @@ impl AiChatStore {
             params![session_id, now],
         )?;
         if !hidden && role != MessageRole::System {
-            index_message_text(&tx, session_id, &id, content)?;
+            index_new_message_text(&tx, session_id, &id, content)?;
         }
         tx.commit()?;
         Ok((id, seq))
@@ -120,6 +120,17 @@ impl AiChatStore {
         };
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
+        // The row of a turn is made empty, and an empty one is not in the
+        // search index: only one that said something already (a turn going on
+        // after its card) has an entry to replace.
+        let was_empty = tx
+            .query_row(
+                "SELECT content = '' FROM ai_chat_messages WHERE id = ?1",
+                params![message_id],
+                |row| row.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false);
         tx.execute(
             "UPDATE ai_chat_messages SET \
                 content = ?2, thinking = ?3, tool_trace = ?4, sources = ?5, \
@@ -157,7 +168,11 @@ impl AiChatStore {
             )
             .optional()?;
         if let Some(session_id) = visible {
-            index_message_text(&tx, &session_id, message_id, &completion.content)?;
+            if was_empty {
+                index_new_message_text(&tx, &session_id, message_id, &completion.content)?;
+            } else {
+                index_message_text(&tx, &session_id, message_id, &completion.content)?;
+            }
         }
         tx.commit()?;
         Ok(())

@@ -62,20 +62,35 @@ pub(crate) fn photo_event_stream(
     query: PhotoEventsQuery,
     rx: tokio::sync::broadcast::Receiver<FsEvent>,
 ) -> impl Stream<Item = Result<Event, Infallible>> {
-    BroadcastStream::new(rx).filter_map(move |res| {
-        let state = state.clone();
-        let query = query.clone();
-        let event = match res {
-            Ok(FsEvent::PhotoUpdate { event }) => event,
-            Ok(_) => return None,
-            // Fell behind the bus: the view reads everything again (live-sync-photos-2026-12-15.md P1).
-            Err(_) => return Some(Ok(crate::api::util::resync_event())),
-        };
-        if !photo_event_relevant(&state, uid, &query, &event) {
-            return None;
+    let query = Arc::new(query);
+    futures::StreamExt::filter_map(BroadcastStream::new(rx), move |res| {
+        let (state, query) = (state.clone(), query.clone());
+        async move {
+            let event = match res {
+                Ok(FsEvent::PhotoUpdate { event }) => event,
+                Ok(_) => return None,
+                // Fell behind the bus: the view reads everything again (live-sync-photos-2026-12-15.md P1).
+                Err(_) => return Some(Ok(crate::api::util::resync_event())),
+            };
+            // Who hears it is asked of the database, for every open stream
+            // and every event: on a thread that may block, in the stream's
+            // order (project-review-fixes-2026-12-26.md).
+            let heard = tokio::task::spawn_blocking(move || {
+                if !photo_event_relevant(&state, uid, &query, &event) {
+                    return None;
+                }
+                photo_event_as_seen_by(&state, uid, &query, event)
+            })
+            .await;
+            let event = match heard {
+                Ok(event) => event?,
+                Err(error) => {
+                    tracing::error!(%error, "a photo event could not be judged for a stream");
+                    return None;
+                }
+            };
+            photo_event_for_client(event).map(Ok::<Event, Infallible>)
         }
-        let event = photo_event_as_seen_by(&state, uid, &query, event)?;
-        photo_event_for_client(event).map(Ok::<Event, Infallible>)
     })
 }
 

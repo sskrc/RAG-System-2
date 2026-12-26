@@ -140,25 +140,28 @@ pub async fn get_session(
             tracing::warn!(%error, "AI chat: a conversation could not be marked seen");
         }
     }
-    session_page(&state, uid, &session_id, &query)
+    match session_page(&state, uid, &session_id, &query) {
+        Ok(page) => (StatusCode::OK, Json(page)).into_response(),
+        Err(refused) => refused,
+    }
 }
 
 /// The conversation `session_id` of `owner_uid` and one page of its messages:
 /// what its owner opens, and what its share link shows
 /// (chat-share-link-2026-11-22.md). Another's conversation and one that never
 /// was answer alike (404).
-pub(crate) fn session_page(state: &ApiState, owner_uid: u32, session_id: &str, query: &SessionPageQuery) -> Response {
+pub(crate) fn session_page(state: &ApiState, owner_uid: u32, session_id: &str, query: &SessionPageQuery) -> Result<SessionDetailResponse, Response> {
     let session = match state.ai_chat_store.get_session(session_id, owner_uid) {
         Ok(Some(session)) => session,
-        Ok(None) => return AppError::not_found("Chat session not found").into_response(),
-        Err(error) => return internal_error(error),
+        Ok(None) => return Err(AppError::not_found("Chat session not found").into_response()),
+        Err(error) => return Err(internal_error(error)),
     };
     let limit = query.limit.unwrap_or(PAGE_MESSAGES).clamp(1, PAGE_MESSAGES);
     let before = query.before.as_deref().filter(|id| !id.is_empty());
     let (messages, has_more) = match state.ai_chat_store.list_visible_page(session_id, before, limit) {
         Ok(Some(page)) => page,
-        Ok(None) => return message_not_found(),
-        Err(error) => return internal_error(error),
+        Ok(None) => return Err(message_not_found()),
+        Err(error) => return Err(internal_error(error)),
     };
     let messages = messages
         .into_iter()
@@ -171,7 +174,7 @@ pub(crate) fn session_page(state: &ApiState, owner_uid: u32, session_id: &str, q
             MessageView::from(message)
         })
         .collect();
-    (StatusCode::OK, Json(SessionDetailResponse { session, messages, has_more })).into_response()
+    Ok(SessionDetailResponse { session, messages, has_more })
 }
 
 /// `audio/webm` for an attachment kept as `video/webm` whose bytes are sound
@@ -197,13 +200,18 @@ pub async fn message_details(
     State(state): State<Arc<ApiState>>,
     Query(query): Query<DetailQuery>,
 ) -> Response {
-    message_details_of(&state, uid, &session_id, &message_id, query.part)
+    details_response(state.ai_chat_store.get_owned_message(&session_id, uid, &message_id), query.part)
 }
 
 /// A folded part of the message `message_id` of the conversation `session_id`
-/// of `owner_uid`.
-pub(crate) fn message_details_of(state: &ApiState, owner_uid: u32, session_id: &str, message_id: &str, part: DetailPart) -> Response {
-    match state.ai_chat_store.get_owned_message(session_id, owner_uid, message_id) {
+/// of `owner_uid`, for a visitor of its share link: of a message the page
+/// shows now, and no other (project-review-fixes-2026-12-26.md).
+pub(crate) fn shown_message_details(state: &ApiState, owner_uid: u32, session_id: &str, message_id: &str, part: DetailPart) -> Response {
+    details_response(state.ai_chat_store.get_shown_message(session_id, owner_uid, message_id), part)
+}
+
+fn details_response(message: crate::stores::ai_chat_store::StoreResult<Option<ChatMessage>>, part: DetailPart) -> Response {
+    match message {
         Ok(Some(message)) => (StatusCode::OK, Json(details_of(message, part))).into_response(),
         Ok(None) => message_not_found(),
         Err(error) => internal_error(error),

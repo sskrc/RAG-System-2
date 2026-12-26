@@ -7,7 +7,7 @@ use std::sync::Arc;
 /// Every setting, secrets included (the OIDC client secret, a Google Drive
 /// client secret and refresh token). Admin only: the regular UI reads the
 /// public rows from `/public/config/shell` instead, and the index worker
-/// calls this with the internal token.
+/// its own view ([`get_worker_config`]).
 pub async fn get_config(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
@@ -20,9 +20,9 @@ pub async fn get_config(
 }
 
 /// What the index worker is given of the settings (`/api/v1/worker/config`):
-/// every setting but the app's own AI-Router token, which the worker, the
-/// least-trusted process that reads the files, does not hold: it asks with
-/// the token of its own (ai-router-finishing-2026-11-01.md).
+/// no secret but the AI-Router token of its own (`Settings::for_index_worker`):
+/// the worker is the least-trusted process that reads the files
+/// (ai-router-finishing-2026-11-01.md, project-review-fixes-2026-12-26.md).
 pub async fn get_worker_config(crate::api::util::AuthUid(uid): crate::api::util::AuthUid, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     if !state.is_admin_uid(uid) {
         return AppError::forbidden("Admin privileges required").into_response();

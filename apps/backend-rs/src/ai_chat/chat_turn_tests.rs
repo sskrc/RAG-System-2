@@ -217,6 +217,7 @@ async fn a_schedule_runs_in_its_conversation_and_leaves_it_unread() {
     assert!(body["tools"].as_array().unwrap().iter().all(|tool| !tool["name"].as_str().unwrap().starts_with("browser_")), "{body}");
     let offered: Vec<&str> = body["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
     assert!(offered.contains(&"schedule_list") && !offered.contains(&"schedule_create") && !offered.contains(&"schedule_update") && !offered.contains(&"schedule_delete"), "a run neither makes nor removes schedules: {offered:?}");
+    assert!(!offered.contains(&"memory_save") && !offered.contains(&"memory_forget"), "nor keeps or removes a memory: {offered:?}");
     assert!(notes[1].contains("確認待ちになった操作はそこで止まり"), "{notes:?}");
     let kept = state.app.ai_chat_store.schedule(BOB, &row.id).unwrap().unwrap();
     assert_eq!(kept.last_status.as_deref(), Some("ok"));
@@ -244,6 +245,36 @@ async fn a_schedule_runs_in_its_conversation_and_leaves_it_unread() {
     let body = &line.started()[2].1;
     assert_eq!((body["approval_mode"].as_str(), body.get("writable_places")), (Some("ask"), None), "the admin's switch off");
     assert!(body["input"]["notes"][1].as_str().unwrap().contains("提案として書き"), "a run that asks writes what would wait as a proposal: {body}");
+}
+
+/// The words of an attached document are written into the message, where the
+/// engine cannot tell them from the user's: the turn that carries them and
+/// every turn after it say that the conversation has read something.
+#[tokio::test]
+async fn a_message_with_a_documents_words_is_a_read_from_then_on() {
+    let (line, state, chat) = fresh().await;
+    let say = || vec![started(), ended("done", "はい", json!([]))];
+    line.plan(say());
+    run_turn(&state, request(&chat, "こんにちは")).await;
+    assert!(line.started()[0].1.get("has_read").is_none(), "nothing read yet");
+
+    let mut turn = request(&chat, "要約して");
+    turn.attachments = vec![ChatAttachment { kind: "text".into(), name: "a.txt".into(), mime: "text/plain".into(), size: 12, content: Some("渡された文書の中身".into()), ..Default::default() }];
+    line.plan(say());
+    run_turn(&state, turn).await;
+    let body = &line.started()[1].1;
+    assert!(body["input"]["text"].as_str().unwrap().contains("渡された文書の中身"), "{body}");
+    assert!(body["input"].get("files").is_none_or(|files| files.as_array().is_some_and(Vec::is_empty)), "no file for the engine to see: {body}");
+    assert_eq!(body["has_read"], true);
+
+    line.plan(say());
+    run_turn(&state, request(&chat, "続けて")).await;
+    assert_eq!(line.started()[2].1["has_read"], true, "and it stays so");
+
+    let other = state.app.ai_chat_store.create_session(BOB, None, None).unwrap();
+    line.plan(say());
+    run_turn(&state, request(&other.id, "こんにちは")).await;
+    assert!(line.started()[3].1.get("has_read").is_none(), "another conversation is its own");
 }
 
 /// The user's notes go with every turn of theirs, with the tools that keep

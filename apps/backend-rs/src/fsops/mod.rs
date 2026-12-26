@@ -67,6 +67,9 @@ pub struct FileOps {
     /// When each folder of an external mount was last compared with its
     /// source.
     compared: parking_lot::Mutex<HashMap<u64, std::time::Instant>>,
+    /// What of a remote mount could not be listed a moment ago
+    /// ([`Self::reconcile_before_listing`]).
+    unanswered: parking_lot::Mutex<HashMap<reconcile::Unanswered, std::time::Instant>>,
     /// When an inode whose last name went is removed: now, or at the last
     /// close of the mount's handles on it.
     lifecycle: lifecycle::InodeLifecycle,
@@ -109,6 +112,7 @@ impl FileOps {
             turns: Default::default(),
             vanished: Default::default(),
             compared: Default::default(),
+            unanswered: Default::default(),
             lifecycle,
             mount_audit,
             #[cfg(test)]
@@ -183,6 +187,7 @@ mod tests {
         "link_child",
         "link_existing_child",
         "unlink_child_if",
+        "unlink_files_if",
         "remove_empty_directory",
         "rename_entry_if",
         "create_mount",

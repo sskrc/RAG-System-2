@@ -111,7 +111,11 @@ async fn shared_page(
         path_match: root.path_match(),
         people: NamedPeople::Custom(&named),
     };
-    Ok(run_page(state, &scope, payload, false).await?)
+    let mut page = run_page(state, &scope, payload, false).await?;
+    // Counted over the creator's index before the share's rule: a visitor is
+    // told what the share holds, not how much else matches (project-review-fixes-2026-12-26.md).
+    page.search_meta.retrievers.clear();
+    Ok(page)
 }
 
 /// `GET /api/v1/worker/photos/assets/by-file/:uuid/caption-frames`

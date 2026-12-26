@@ -397,8 +397,8 @@ mod tests {
       data-host = "wss://127.0.0.1:9980"
     </body></html>"#;
 
-        let rewritten = rewrite_collabora_data_host(html, "ws://100.89.33.65:28080");
-        assert!(rewritten.contains(r#"data-host = "ws://100.89.33.65:28080""#));
+        let rewritten = rewrite_collabora_data_host(html, "ws://100.64.0.65:28080");
+        assert!(rewritten.contains(r#"data-host = "ws://100.64.0.65:28080""#));
         assert!(!rewritten.contains(r#"wss://127.0.0.1:9980"#));
     }
 
@@ -424,7 +424,7 @@ mod tests {
     fn rewrites_wopi_src_to_callback_base() {
         assert_eq!(
             rewrite_wopi_src(
-                "http://100.89.33.65:28080/api/wopi/files/abc-123",
+                "http://100.64.0.65:28080/api/wopi/files/abc-123",
                 "http://host.docker.internal:28080"
             )
             .as_deref(),
@@ -438,7 +438,7 @@ mod tests {
 
     #[test]
     fn extracts_ws_origin_and_rewrites_wopi_src_in_query() {
-        let query = "WOPISrc=http%3A%2F%2F100.89.33.65%3A28080%2Fapi%2Fwopi%2Ffiles%2Fabc&access_token=tok&lang=ja&app_ws_origin=wss%3A%2F%2Fexample.com%3A8443";
+        let query = "WOPISrc=http%3A%2F%2F100.64.0.65%3A28080%2Fapi%2Fwopi%2Ffiles%2Fabc&access_token=tok&lang=ja&app_ws_origin=wss%3A%2F%2Fexample.com%3A8443";
         let (rebuilt, ws_origin) =
             build_upstream_query(Some(query), Some("http://host.docker.internal:28080"));
 
@@ -526,19 +526,19 @@ mod tests {
             );
         }
         // Without X-Forwarded-Host, Host is the request's host.
-        let direct = headers(&[("host", "100.89.33.65:28080")]);
+        let direct = headers(&[("host", "100.64.0.65:28080")]);
         assert_eq!(
-            public_socket_origin(Some("ws://100.89.33.65:28080".to_string()), &direct),
-            "ws://100.89.33.65:28080"
+            public_socket_origin(Some("ws://100.64.0.65:28080".to_string()), &direct),
+            "ws://100.64.0.65:28080"
         );
         assert_eq!(
             public_socket_origin(Some("ws://evil.example:28080".to_string()), &direct),
-            "ws://100.89.33.65:28080"
+            "ws://100.64.0.65:28080"
         );
-        assert_eq!(public_socket_origin(None, &direct), "ws://100.89.33.65:28080");
+        assert_eq!(public_socket_origin(None, &direct), "ws://100.64.0.65:28080");
         // A forwarded host that is not a host and port is not written into the page.
         for odd in ["evil.example\" onload=\"x", "a b", "a/b", "a<b"] {
-            let forged = headers(&[("host", "100.89.33.65:28080"), ("x-forwarded-host", odd)]);
+            let forged = headers(&[("host", "100.64.0.65:28080"), ("x-forwarded-host", odd)]);
             assert_eq!(public_socket_origin(None, &forged), "ws://127.0.0.1:28080", "{odd}");
         }
     }

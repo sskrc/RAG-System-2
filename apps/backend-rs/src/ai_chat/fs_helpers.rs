@@ -14,7 +14,14 @@ pub(super) fn read_tool_max_file_bytes() -> u64 {
 /// than read whole into memory.
 pub(super) const ORIGINAL_IMAGE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result<String, String> {
+/// [`read_text_file_blocking`] off the async runtime's threads: up to
+/// [`read_tool_max_file_bytes`] are read.
+pub(super) async fn read_text_file(path: &FsPath, max_chars: usize) -> Result<String, String> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || read_text_file_blocking(&path, max_chars)).await.map_err(|error| error.to_string())?
+}
+
+fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result<String, String> {
     use std::io::Read;
     let cap = read_tool_max_file_bytes();
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
@@ -970,6 +977,22 @@ pub(super) struct FileSearchResult {
     pub files: Vec<Value>,
     pub scanned_dirs: usize,
     pub truncated: bool,
+    /// It stopped at [`NAME_SEARCH_TIME_BUDGET`].
+    pub timed_out: bool,
+}
+
+/// How long a search of names walks the tree, as long as `grep_files` does.
+const NAME_SEARCH_TIME_BUDGET: Duration = Duration::from_secs(8);
+
+/// What a walk of the tree looks for, and how far it goes.
+#[derive(Debug, Clone)]
+pub(super) struct NameSearch {
+    pub query: String,
+    pub max_results: usize,
+    pub max_scan_dirs: usize,
+    pub max_depth: usize,
+    pub exact_name: bool,
+    pub include_dirs: bool,
 }
 
 fn inode_to_file_value(inode: &Inode, path: String) -> Value {
@@ -1004,7 +1027,7 @@ pub(super) async fn read_file_content(
         .await
         .is_some_and(crate::common::media_types::ExtInfo::is_text);
     if text || inode.name.ends_with(".log") || inode.name.ends_with(".json") {
-        return Ok(read_text_file_blocking(&path, max_chars)?);
+        return Ok(read_text_file(&path, max_chars).await?);
     }
     // A recording read as text is its container bytes; say what it holds
     // and where its words are instead (chat-media-input-2026-09-25.md 段 0).
@@ -1187,29 +1210,42 @@ pub(super) async fn analyze_original_file(
     if super::image_copy::can_copy(&ext) {
         return Ok(analyze_image_at(state, uid, &inode.name, &path, &ext, query, row, language).await?);
     }
-    let text = read_text_file_blocking(&path, max_chars)?;
+    let text = read_text_file(&path, max_chars).await?;
     Ok(OriginalFileContent {
         text,
         llm_images: Vec::new(),
     })
 }
 
-pub(super) async fn search_files_impl(
+/// The files whose name or path matches. The walk reads the database for every
+/// folder, so it runs on a blocking thread, for a bounded time; a turn that is
+/// stopped drops this, and the walk ends at its next folder.
+pub(super) async fn search_files_impl(state: &ServerChat, uid: u32, search: NameSearch) -> Result<FileSearchResult, String> {
+    let left = tokio_util::sync::CancellationToken::new();
+    let _leaves = left.clone().drop_guard();
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || walk_names(&state, uid, &search, NAME_SEARCH_TIME_BUDGET, &left))
+        .await
+        .map_err(|error| format!("search task failed: {error}"))?
+}
+
+fn walk_names(
     state: &ServerChat,
     uid: u32,
-    query: &str,
-    max_results: usize,
-    max_scan_dirs: usize,
-    max_depth: usize,
-    exact_name: bool,
-    include_dirs: bool,
+    search: &NameSearch,
+    budget: Duration,
+    left: &tokio_util::sync::CancellationToken,
 ) -> Result<FileSearchResult, String> {
-    let needle = normalize_file_search_target(query).to_lowercase();
+    let NameSearch { max_results, max_scan_dirs, max_depth, exact_name, include_dirs, .. } = *search;
+    let started = Instant::now();
+    let mut timed_out = false;
+    let needle = normalize_file_search_target(&search.query).to_lowercase();
     if needle.is_empty() {
         return Ok(FileSearchResult {
             files: Vec::new(),
             scanned_dirs: 0,
             truncated: false,
+            timed_out: false,
         });
     }
     let has_wildcards = needle.contains('*')
@@ -1222,6 +1258,13 @@ pub(super) async fn search_files_impl(
     let mut seen_dirs = HashSet::new();
 
     while !queue.is_empty() && results.len() < max_results && scanned_dirs < max_scan_dirs {
+        if left.is_cancelled() {
+            return Err("検索を取り消しました".to_string());
+        }
+        if started.elapsed() >= budget {
+            timed_out = true;
+            break;
+        }
         let Some((ino, path, depth)) = queue.pop_front() else {
             break;
         };
@@ -1285,6 +1328,7 @@ pub(super) async fn search_files_impl(
         files: results,
         scanned_dirs,
         truncated: !queue.is_empty() || scanned_dirs >= max_scan_dirs,
+        timed_out,
     })
 }
 
@@ -2012,5 +2056,32 @@ mod pages_asked_tests {
         for bad in ["0", "6-3", "abc", "3-x"] {
             assert!(pages_asked(Some(bad)).unwrap_err().contains("pages"), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod name_search_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_chat};
+
+    /// The walk finds a name, stops at its time with what it has, and ends when its turn is gone.
+    #[tokio::test]
+    async fn a_search_of_names_is_held_to_its_time_and_ends_with_its_turn() {
+        let state = test_chat();
+        for inode in [make_inode(2, ROOT_INODE, "docs", FileKind::Directory, 1000), make_inode(3, 2, "見積.pdf", FileKind::File, 1000)] {
+            let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
+            state.app.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.app.metadata.link_child(parent, &name, id).unwrap();
+        }
+        let search = NameSearch { query: "見積".into(), max_results: 10, max_scan_dirs: 100, max_depth: 8, exact_name: false, include_dirs: true };
+        let found = search_files_impl(&state, 1000, search.clone()).await.unwrap();
+        assert_eq!(found.files.iter().map(|file| file["path"].as_str().unwrap()).collect::<Vec<_>>(), ["/docs/見積.pdf"]);
+        assert!(!found.timed_out && !found.truncated);
+
+        let left = tokio_util::sync::CancellationToken::new();
+        let late = walk_names(&state, 1000, &search, Duration::ZERO, &left).unwrap();
+        assert!(late.timed_out && late.truncated && late.files.is_empty());
+        left.cancel();
+        assert!(walk_names(&state, 1000, &search, NAME_SEARCH_TIME_BUDGET, &left).is_err());
     }
 }

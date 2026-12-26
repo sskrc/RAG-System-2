@@ -13,9 +13,13 @@ use axum::response::{IntoResponse, Response};
 ///
 /// - one `Range` (`common::http::parse_byte_range`): 206 with the part, 416
 ///   past the end; anything else is the whole file, 200;
-/// - an ETag of the file's modification time and size, unless `base`
+/// - an ETag of the file's modification time (to the nanosecond: two saves
+///   within a second are two versions) and size, unless `base`
 ///   already carries one (WebDAV's, of the inode), and 304 for a request
 ///   without a range whose `If-None-Match` names it;
+/// - a range only of the version `If-Range` names, when it is sent: a
+///   download taken up again after the file changed gets all of the new one,
+///   not its end behind the old one's start (project-review-fixes-2026-12-26.md);
 /// - `head_only`: the same headers and no body.
 ///
 /// `base` is the caller's answer so far (its content type, cache rules,
@@ -36,7 +40,7 @@ pub(crate) async fn serve_ranged(file: tokio::fs::File, request: &HeaderMap, hea
                 .modified()
                 .ok()
                 .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|elapsed| elapsed.as_secs())
+                .map(|elapsed| elapsed.as_nanos())
                 .unwrap_or(0);
             match axum::http::HeaderValue::from_str(&format!("\"{mtime:x}-{size:x}\"")) {
                 Ok(value) => value,
@@ -54,6 +58,9 @@ pub(crate) async fn serve_ranged(file: tokio::fs::File, request: &HeaderMap, hea
     if range.is_none() && request.get(header::IF_NONE_MATCH).is_some_and(|wanted| *wanted == etag) {
         return finish(base.status(StatusCode::NOT_MODIFIED), Body::empty());
     }
+    // A date is no answer to it: a file saved twice within a second has one
+    // for both, and the ETag is what these answers give.
+    let range = range.filter(|_| request.get(header::IF_RANGE).is_none_or(|version| *version == etag));
     match crate::common::http::parse_byte_range(range, size) {
         crate::common::http::ByteRange::NotSatisfiable => finish(
             Response::builder()
@@ -63,7 +70,7 @@ pub(crate) async fn serve_ranged(file: tokio::fs::File, request: &HeaderMap, hea
             Body::empty(),
         ),
         crate::common::http::ByteRange::Full => {
-            let body = if head_only { Body::empty() } else { Body::from_stream(tokio_util::io::ReaderStream::new(file)) };
+            let body = if head_only { Body::empty() } else { Body::from_stream(crate::services::zip::file_chunks(file, Some(size))) };
             finish(base.header(header::CONTENT_LENGTH, size), body)
         }
         crate::common::http::ByteRange::Partial { start, end } => {
@@ -79,7 +86,7 @@ pub(crate) async fn serve_ranged(file: tokio::fs::File, request: &HeaderMap, hea
             if let Err(error) = file.seek(std::io::SeekFrom::Start(start)).await {
                 return AppError::internal(error.to_string()).into_response();
             }
-            finish(base, Body::from_stream(tokio_util::io::ReaderStream::new(file.take(length))))
+            finish(base, Body::from_stream(crate::services::zip::file_chunks(file.take(length), Some(length))))
         }
     }
 }
@@ -98,6 +105,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("f");
         std::fs::write(&path, content).unwrap();
+        // One version, however often it is written here.
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
         let mut headers = HeaderMap::new();
         for (name, value) in request {
             headers.insert(axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(), value.parse().unwrap());
@@ -143,6 +152,51 @@ mod tests {
         // A range is answered, whatever the tag says.
         let (status, _, _) = served(b"0123456789", &[("if-none-match", etag.as_str()), ("range", "bytes=0-0")], false).await;
         assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    }
+
+    /// A range is of the version `If-Range` names: any other, a weak tag or a
+    /// date gets the whole file, even where the range is past its end
+    /// (project-review-fixes-2026-12-26.md).
+    #[tokio::test]
+    async fn a_range_is_only_of_the_version_it_was_begun_on() {
+        let dir = std::env::temp_dir().join(format!("serve-if-range-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("f");
+        let ask = |request: Vec<(&'static str, String)>| {
+            let path = path.clone();
+            async move {
+                let mut headers = HeaderMap::new();
+                for (name, value) in request {
+                    headers.insert(name, value.parse().unwrap());
+                }
+                let file = tokio::fs::File::open(&path).await.unwrap();
+                let response = serve_ranged(file, &headers, false, axum::response::Response::builder()).await;
+                let etag = response.headers()[header::ETAG].to_str().unwrap_or_default().to_string();
+                let status = response.status();
+                (status, etag, axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec())
+            }
+        };
+        let saved_at = |nanos: u32| {
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::new(1_790_000_000, nanos)).unwrap();
+        };
+        std::fs::write(&path, b"old contents").unwrap();
+        saved_at(1_000);
+        let (_, old, _) = ask(vec![]).await;
+        let rest = || ("range", "bytes=4-".to_string());
+        assert_eq!(ask(vec![rest(), ("if-range", old.clone())]).await, (StatusCode::PARTIAL_CONTENT, old.clone(), b"contents".to_vec()));
+
+        // Saved again within the second, as long as before.
+        std::fs::write(&path, b"new contents").unwrap();
+        saved_at(2_000);
+        let (status, new, body) = ask(vec![rest(), ("if-range", old.clone())]).await;
+        assert_eq!((status, body.as_slice()), (StatusCode::OK, &b"new contents"[..]));
+        assert_ne!(new, old);
+        assert_eq!(ask(vec![("if-none-match", old.clone())]).await.0, StatusCode::OK, "no 304 for the old one");
+        for other in [format!("W/{new}"), "Mon, 21 Sep 2026 14:13:20 GMT".to_string()] {
+            assert_eq!(ask(vec![rest(), ("if-range", other)]).await.0, StatusCode::OK);
+        }
+        assert_eq!(ask(vec![("range", "bytes=99-".to_string()), ("if-range", old)]).await.0, StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

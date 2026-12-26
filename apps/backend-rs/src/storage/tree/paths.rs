@@ -23,7 +23,7 @@ impl TreeStore {
     /// hard link is the same row and keeps its name here.
     pub fn uuid_is_named(&self, uuid: &str) -> bool {
         let conn = self.reader();
-        conn.query_row(
+        conn.cached_row(
             "SELECT 1 FROM inodes JOIN dir_entries ON dir_entries.child_ino = inodes.ino WHERE inodes.uuid = ?1 LIMIT 1",
             params![uuid],
             |_| Ok(()),
@@ -41,7 +41,7 @@ impl TreeStore {
         }
         let conn = self.reader();
         Ok(conn
-            .query_row(
+            .cached_row(
                 "SELECT path FROM inode_paths WHERE ino = ?1 ORDER BY path LIMIT 1",
                 params![ino as i64],
                 |row| row.get::<_, String>(0),
@@ -59,14 +59,14 @@ impl TreeStore {
         // `'/'`), so the folder's name is not read as a pattern.
         let dir_path = dir_path.trim_end_matches('/');
         let path: Option<String> = if dir_path.is_empty() {
-            conn.query_row(
+            conn.cached_row(
                 "SELECT path FROM inode_paths WHERE ino = ?1 AND path > '/' ORDER BY path LIMIT 1",
                 params![ino as i64],
                 |row| row.get(0),
             )
             .optional()?
         } else {
-            conn.query_row(
+            conn.cached_row(
                 "SELECT path FROM inode_paths
                  WHERE ino = ?1 AND path >= ?2 || '/' AND path < ?2 || '0'
                  ORDER BY path LIMIT 1",

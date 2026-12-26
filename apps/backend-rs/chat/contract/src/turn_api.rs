@@ -208,6 +208,12 @@ pub struct TurnBody {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<usize>"))]
     pub held_back: usize,
+    /// The conversation read something in a turn before, or this message
+    /// carries what was read (a file's words among the user's): what leaves the
+    /// machine after it is asked about. `messages` alone does not say so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+    pub has_read: bool,
     /// The app's rules (who the assistant is, how its tools are used): among
     /// the turn's own rules, above `instructions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -411,6 +417,7 @@ mod tests {
             memory: Some("[m_1] m".into()),
             summary: Some("s".into()),
             held_back: 2,
+            has_read: true,
             app_prompt: Some(AppRules { identity: Some("x".into()), ..AppRules::default() }),
             end_user: Some("u".into()),
             language: Some(TurnLanguage::En),
@@ -420,7 +427,7 @@ mod tests {
             decision: Some(Decision::answered("op_1", vec![QuestionAnswer { selected: vec!["a".into()], ..QuestionAnswer::default() }])),
         };
         let wire = serde_json::to_value(&full).unwrap();
-        for key in ["model", "messages", "input", "tools", "builtin", "approval_mode", "always_allow", "writable_places", "instructions", "memory", "summary", "held_back", "app_prompt", "end_user", "language", "priority", "thinking", "thinking_level", "decision"] {
+        for key in ["model", "messages", "input", "tools", "builtin", "approval_mode", "always_allow", "writable_places", "instructions", "memory", "summary", "held_back", "has_read", "app_prompt", "end_user", "language", "priority", "thinking", "thinking_level", "decision"] {
             assert!(wire.get(key).is_some(), "{key}");
         }
         assert_eq!(wire["language"], "en");

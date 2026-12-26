@@ -201,7 +201,7 @@ pub async fn get_face_thumbnail(
         Err(error) => return error.into_response(),
     };
     if let Some(gallery) = access.shared() {
-        match crate::api::shares::resolve_public_photo_face_thumbnail_id(&state, &gallery.scope, face_id, access.uid()) {
+        match crate::api::shares::resolve_public_photo_face_thumbnail_id(&state, &gallery.scope, face_id, access.uid()).await {
             Ok(Some(resolved)) => face_id = resolved,
             Ok(None) => return AppError::not_found("Face not found").into_response(),
             Err(error) => return error.into_response(),
@@ -231,7 +231,7 @@ pub async fn get_face_thumbnail(
                 continue;
             }
             if let Ok(file) = open_derivative(path).map(File::from_std) {
-                let stream = ReaderStream::new(file);
+                let stream = crate::services::zip::file_chunks(file, None);
                 return axum::response::Response::builder()
                     .header(header::CONTENT_TYPE, "image/webp")
                     .header(header::CACHE_CONTROL, "private, max-age=86400")

@@ -711,8 +711,8 @@ async fn a_download_is_saved_where_it_can_be_taken() {
     let taken = tab.take_downloads();
     assert_eq!(taken.len(), 1, "{taken:?}");
     assert_eq!(taken[0].name, "data.csv");
-    let tab::DownloadState::Done(path) = &taken[0].state else { panic!("saved: {taken:?}") };
-    assert_eq!(std::fs::read_to_string(path).unwrap(), "a,b\n1,2\n");
+    let tab::DownloadState::Done(saved) = &taken[0].state else { panic!("saved: {taken:?}") };
+    assert_eq!(std::io::read_to_string(saved.open().unwrap()).unwrap(), "a,b\n1,2\n");
     assert!(tab.take_downloads().is_empty(), "taken once");
     // An address that is a file: the page stays, and the file is saved.
     let page = tab.navigate(&format!("{base}/file.csv"), Duration::from_secs(20)).await.unwrap();

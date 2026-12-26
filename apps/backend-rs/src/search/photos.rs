@@ -14,6 +14,7 @@
 //! authority and a vector payload is only a hint.
 
 use crate::common::{embedding_profile, qdrant, rank_fusion};
+use rag_core::blocking::in_place;
 use crate::services::context::AppContext;
 use crate::services::photo_visibility::people_named;
 use crate::stores::photo_store::{AssetGate, MediaFilter, PathMatch, PhotoAsset, PhotoAssetQuery, PhotoPerson};
@@ -460,7 +461,7 @@ pub fn filtered_newest_first(
     page_size: i64,
     offset: i64,
 ) -> Result<(Vec<PhotoAsset>, i64, bool), SearchError> {
-    paged_sql_search(state, scope, base_query(scope, payload), page_size, offset)
+    in_place(|| paged_sql_search(state, scope, base_query(scope, payload), page_size, offset))
 }
 
 /// Every visible asset that matches, in fused-relevance order.
@@ -534,7 +535,7 @@ async fn ranked_assets_with_debug(
                 .collect(),
         });
     }
-    let mut ordered = filter_in_fused_order(state, scope, payload, &ranked, &moments)?;
+    let mut ordered = in_place(|| filter_in_fused_order(state, scope, payload, &ranked, &moments))?;
     attach_transcript_moments(state, &query_text, &mut ordered).await;
     Ok((ordered, meta))
 }

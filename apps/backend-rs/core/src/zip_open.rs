@@ -86,6 +86,31 @@ pub fn open<R: Read + Seek>(mut reader: R) -> Result<zip::ZipArchive<R>, String>
     zip::ZipArchive::new(reader).map_err(|error| error.to_string())
 }
 
+/// Whether an entry of a ZIP with this method is decompressed by Rust code, so by
+/// the process that reads the ZIP; the others (zstd, bzip2, xz...) are decompressed
+/// by a C library, which only the parser helper runs.
+pub fn read_in_process(method: zip::CompressionMethod) -> bool {
+    matches!(method, zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated | zip::CompressionMethod::Deflate64)
+}
+
+/// The method the entry `name` is compressed with; `None` when the archive has no
+/// such entry. Nothing is decompressed.
+pub fn method_of<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, name: &str) -> Result<Option<zip::CompressionMethod>, String> {
+    let Some(index) = archive.index_for_name(name) else { return Ok(None) };
+    let method = archive.by_index_raw(index).map(|entry| entry.compression()).map_err(|error| error.to_string())?;
+    Ok(Some(method))
+}
+
+/// An error for an entry `name` that [`read_in_process`] does not take: asked
+/// before a part of an Office file is read. Office writes its parts stored or
+/// deflated only, so one that is neither is refused, not sent to the helper.
+pub fn check_part_method<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, name: &str) -> Result<(), String> {
+    match method_of(archive, name)? {
+        Some(method) if !read_in_process(method) => Err(format!("compressed with {method:?}, which a part of an Office file is not")),
+        _ => Ok(()),
+    }
+}
+
 /// What one end record leads zip to: how many entries, where it starts
 /// reading them (when it can be told), and the directory size it declares.
 struct Claim {
@@ -271,6 +296,22 @@ mod tests {
         out.extend([0xff; 16]);
         out.extend(0u16.to_le_bytes());
         out
+    }
+
+    /// The method of an entry is told without decompressing it, and a part a C
+    /// library would decompress is refused.
+    #[test]
+    fn a_part_that_a_c_library_decompresses_is_told_and_refused() {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, method) in [("stored", zip::CompressionMethod::Stored), ("deflated", zip::CompressionMethod::Deflated), ("zstd", zip::CompressionMethod::Zstd), ("bzip2", zip::CompressionMethod::Bzip2)] {
+            writer.start_file(name, zip::write::SimpleFileOptions::default().compression_method(method)).unwrap();
+            writer.write_all(b"text").unwrap();
+        }
+        let mut archive = open(writer.finish().unwrap()).unwrap();
+        for (name, taken) in [("stored", true), ("deflated", true), ("zstd", false), ("bzip2", false), ("missing", true)] {
+            assert_eq!(check_part_method(&mut archive, name).is_ok(), taken, "{name}");
+        }
+        assert_eq!(method_of(&mut archive, "missing").unwrap(), None);
     }
 
     #[test]

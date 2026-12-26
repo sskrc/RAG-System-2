@@ -162,7 +162,7 @@ async fn drive(client: &RouterClient, request: &JobRequest, input: Option<InputF
     let mut inputs = Vec::new();
     if let Some(file) = input {
         let opened = tokio::fs::File::open(file.path).await.map_err(|_| JobFault::Disk)?;
-        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(opened));
+        let body = reqwest::Body::wrap_stream(crate::services::zip::file_chunks(opened, None));
         inputs.push(JobInput::input(file.filename, file.content_type, body));
     }
     let mut events = client.job(request, inputs);

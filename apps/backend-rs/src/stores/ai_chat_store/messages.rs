@@ -266,6 +266,26 @@ impl AiChatStore {
         Ok(message)
     }
 
+    /// [`Self::get_owned_message`] of a message the conversation shows now, as
+    /// [`Self::list_visible_page`] picks them: what a visitor of its share
+    /// link may open (project-review-fixes-2026-12-26.md).
+    pub fn get_shown_message(&self, session_id: &str, owner_uid: u32, message_id: &str) -> StoreResult<Option<ChatMessage>> {
+        let conn = self.reader();
+        let message = conn
+            .query_row(
+                &format!(
+                    "SELECT {MESSAGE_COLUMNS} FROM ai_chat_messages \
+                     WHERE id = ?1 AND session_id = ?2 AND hidden = 0 AND role <> 'system' AND {} \
+                       AND session_id IN (SELECT id FROM ai_chat_sessions WHERE owner_uid = ?3)",
+                    on_line!()
+                ),
+                params![message_id, session_id, owner_uid as i64],
+                map_message,
+            )
+            .optional()?;
+        Ok(message)
+    }
+
     /// Hang the attachments of `messages` (rows of `session_id` with a seq
     /// in `seqs`, end excluded) off them.
     fn attach(conn: &Connection, session_id: &str, seqs: (i64, i64), messages: &mut [ChatMessage]) -> StoreResult<()> {

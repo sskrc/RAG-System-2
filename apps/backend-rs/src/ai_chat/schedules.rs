@@ -769,7 +769,10 @@ pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool
                 }
                 // A place it may write that it may not now: only the owner lets it.
                 let widens = after.writable_places.iter().any(|place| !row.writable_places.iter().any(|kept| ai_harness::approval::is_under(place, kept)));
-                return card(tool, call, format!("予定「{}」を直します", row.title), changes.join("\n"), widens);
+                // What a run that writes is told to do, and that it runs at all, are the owner's too: other
+                // words, or a schedule turned on again, would write where the owner let another request write.
+                let owner_only = !after.writable_places.is_empty() && (widens || after.prompt != row.prompt || (after.enabled && !row.enabled));
+                return card(tool, call, format!("予定「{}」を直します", row.title), changes.join("\n"), owner_only);
             }
             match update_schedule(state, uid, &id, &input) {
                 Ok(row) => HostToolOutcome::Done {
@@ -954,6 +957,13 @@ mod tests {
         assert!(!ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "writable_places": ["/メモ/日記"]}))), "narrower");
         assert!(ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "writable_places": ["/写真"]}))), "somewhere new");
         assert!(ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "writable_places": ["/"]}))), "everything");
+        // One that writes: what it is told to do, and turning it on, are the owner's; its time and model are not.
+        assert!(ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "prompt": "別のことをして"}))), "other words");
+        assert!(!ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "prompt": "別のことをして", "writable_places": []}))), "it writes nowhere after it");
+        assert!(!ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "enabled": false}))), "turned off");
+        update_schedule(&state, 1000, &made.id, &ChatScheduleInput { time: Some("08:30".into()), enabled: Some(false), ..input("daily") }).unwrap();
+        assert!(ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "enabled": true}))), "turned on again");
+        assert!(!ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "time": "10:00"}))), "a time alone");
         let same = run_schedule_tool(&state, 1000, ScheduleTool::Update, &call("schedule_update", json!({"id": made.id, "time": "08:30"}), false));
         assert!(matches!(&same, HostToolOutcome::Failed { message, .. } if message.contains("変わる項目")), "{same:?}");
         let unknown = run_schedule_tool(&state, 1000, ScheduleTool::Update, &call("schedule_update", json!({"id": made.id, "model_id": "gone"}), false));

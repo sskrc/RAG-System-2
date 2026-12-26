@@ -247,6 +247,26 @@ impl VirtualFS {
         }
     }
 
+    /// Whether `ino` is in a remote mount (a Drive), whose service answers
+    /// for it. Nothing is read while no such mount is attached.
+    pub(super) fn is_in_remote(&self, ino: u64) -> bool {
+        self.sources.has_remote()
+            && matches!(self.metadata.get_inode(ino), Ok(Some(inode)) if self.sources.is_remote(inode.mount_id))
+    }
+
+    /// Whether opening the folder `ino` to list it waits for a remote mount.
+    pub(super) fn listing_asks_remote(&self, ino: u64) -> bool {
+        self.sources.has_remote()
+            && matches!(self.metadata.get_inode(ino), Ok(Some(folder)) if self.files.listing_asks_remote(&folder))
+    }
+
+    /// Whether looking `name` up in the folder `parent` waits for a remote
+    /// mount: only for a name the tree does not know.
+    pub(super) fn lookup_asks_remote(&self, parent: u64, name: &std::ffi::OsStr) -> bool {
+        self.listing_asks_remote(parent)
+            && name.to_str().is_some_and(|name| matches!(self.metadata.lookup(parent, name), Ok(None)))
+    }
+
     /// Who a request is for and where it came in, for FileOps: the local
     /// account the kernel names, over the mount.
     pub(crate) fn ctx(req: &Caller) -> crate::fsops::OpCtx {
@@ -729,7 +749,7 @@ impl VirtualFS {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::common::audit::AuditLevel;
     use crate::common::inode::{Acl, Permission};
@@ -744,7 +764,7 @@ mod tests {
     /// These used to be left behind: `cargo test` accumulated hundreds of
     /// `test_fs_*` / `test_vfs_prop_*` directories under /tmp, and with the
     /// storage benchmark running inside them they reached 86 GB.
-    struct TempRoot(std::path::PathBuf);
+    pub(crate) struct TempRoot(std::path::PathBuf);
 
     impl TempRoot {
         fn new(prefix: &str) -> Self {
@@ -765,7 +785,7 @@ mod tests {
     }
 
     // Helper to create a dummy VirtualFS for tests
-    fn create_test_vfs() -> (VirtualFS, TempRoot) {
+    pub(crate) fn create_test_vfs() -> (VirtualFS, TempRoot) {
         // The returned TempRoot is what deletes this again; a test that drops
         // it early loses the database underneath the VirtualFS.
         let temp_root = TempRoot::new("test_fs_");

@@ -88,7 +88,7 @@ impl OwnDocuments {
     /// disk's floor, as every copy of a user's bytes is).
     pub async fn working_copy(&self, owner: u32, name: &str, source: &Path) -> Result<OwnDocumentHandle, ReceiveError> {
         let file = tokio::fs::File::open(source).await.map_err(|error| ReceiveError::Io(error.to_string()))?;
-        let staged = Staged::receive(tokio_util::io::ReaderStream::new(file), Cap::default()).await?;
+        let staged = Staged::receive(crate::services::zip::file_chunks(file, None), Cap::default()).await?;
         Ok(self.put(OwnDocument { owner, name: name.to_string(), bytes: parking_lot::Mutex::new(Bytes::Work(staged)), saves: AtomicU64::new(0) }))
     }
 

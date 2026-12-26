@@ -135,7 +135,7 @@ impl TreeStore {
         if inode.file_uuid.is_empty() {
             return Err(format!("inode {} has no uuid", inode.id).into());
         }
-        tx.execute(
+        tx.cached_execute(
             "INSERT INTO inodes
                 (ino, uuid, kind, mode, uid, gid, size, atime_ns, mtime_ns, ctime_ns, crtime_ns,
                  acl_inherit, acl_inherit_owner, symlink_target, content_version, mount_id)
@@ -257,7 +257,7 @@ impl TreeStore {
     ) -> Result<bool, BoxError> {
         use rusqlite::types::Value;
         let exists = tx
-            .query_row("SELECT 1 FROM inodes WHERE ino = ?1", params![ino as i64], |_| Ok(()))
+            .cached_row("SELECT 1 FROM inodes WHERE ino = ?1", params![ino as i64], |_| Ok(()))
             .optional()?
             .is_some();
         if !exists {
@@ -291,13 +291,13 @@ impl TreeStore {
                 assignments.push("content_version = content_version + 1".to_string());
             }
             values.push(integer(ino as i64));
-            tx.execute(
+            tx.cached_execute(
                 &format!("UPDATE inodes SET {} WHERE ino = ?", assignments.join(", ")),
                 params_from_iter(values),
             )?;
         }
         if let Some(acl) = &update.acl {
-            tx.execute("DELETE FROM acls WHERE ino = ?1", params![ino as i64])?;
+            tx.cached_execute("DELETE FROM acls WHERE ino = ?1", params![ino as i64])?;
             let mut insert = tx.prepare_cached(
                 "INSERT OR IGNORE INTO acls (ino, principal, permission) VALUES (?1, ?2, ?3)",
             )?;

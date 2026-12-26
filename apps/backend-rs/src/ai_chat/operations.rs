@@ -40,6 +40,28 @@ pub(super) struct MoveDestination {
     pub(super) path: String,
 }
 
+/// What a card of a move or a deletion acts on, as it was when the card was
+/// made: the item, and for a move the folder and the name it gets. The card
+/// shows paths, and another item can take a path before the click
+/// (project-review-fixes-2026-12-26.md).
+pub(super) const CARD_ITEMS_FIELD: &str = "expected_items";
+
+pub(super) fn card_items(target: &Inode, destination: Option<&MoveDestination>) -> Value {
+    json!({
+        "target": target.file_uuid,
+        "parent": destination.map(|destination| destination.parent.file_uuid.as_str()),
+        "name": destination.map(|destination| destination.name.as_str()),
+    })
+}
+
+/// Refuse a click whose card was made for other items than its paths name now.
+fn assert_card_items(operation: &Value, target: &Inode, destination: Option<&MoveDestination>) -> Result<(), ToolError> {
+    if operation.get(CARD_ITEMS_FIELD) == Some(&card_items(target, destination)) {
+        return Ok(());
+    }
+    Err("確認待ちの間に、対象か移動先のパスが別のものを指すようになったため、実行しませんでした。今の中身を確かめて、必要なら操作を作り直してください。".to_string().into())
+}
+
 /// Reads `destination` / `new_name` the way `move_file` always has: an
 /// existing directory receives the item, any other path is "its parent +
 /// a new name". What changed is that a destination which reads as a folder
@@ -327,8 +349,9 @@ pub(super) async fn execute_create_directory(
 pub(super) async fn execute_move_file(
     state: &ServerChat,
     uid: u32,
-    args: &Value,
+    operation: &Value,
 ) -> Result<Value, ToolError> {
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
     let target = field_str_any(args, &["target", "path", "file"])
         .ok_or_else(|| "target is required".to_string())?;
     let inode_arc = resolve_inode_by_path(state, target, uid).await?;
@@ -346,6 +369,7 @@ pub(super) async fn execute_move_file(
     authorize_unlink(state, &source_parent, &inode_arc, uid, false)?;
     let inode = (*inode_arc).clone();
     let destination = resolve_move_destination(state, uid, &inode, args).await?;
+    assert_card_items(operation, &inode, Some(&destination))?;
     let dest_parent_ino = destination.parent.id;
     let final_name = destination.name;
     // Only if the name still points at the inode that was authorized above;
@@ -372,14 +396,18 @@ pub(super) async fn execute_move_file(
 pub(super) async fn execute_delete_file(
     state: &ServerChat,
     uid: u32,
-    args: &Value,
+    operation: &Value,
 ) -> Result<Value, ToolError> {
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
     let target = field_str_any(args, &["target", "path", "file"])
         .ok_or_else(|| "target is required".to_string())?;
     let inode_arc = resolve_inode_by_path(state, target, uid).await?;
     if inode_arc.id == ROOT_INODE {
         return Err(ToolError::final_error("cannot delete root"));
     }
+    // Before the backup; the delete below goes by the same inode, and is
+    // refused when the name points at another by then (`remove_name`).
+    assert_card_items(operation, &inode_arc, None)?;
     // The parent's Write and sticky bit, and everything below a folder - the
     // same as the Web delete. This used to check only the target's own Write
     // (PA-8).
@@ -528,8 +556,8 @@ pub(super) async fn execute_edit_operation(
                 "created": false,
             }))
         }
-        "move_file" => execute_move_file(state, uid, args).await,
-        "delete_file" => execute_delete_file(state, uid, args).await,
+        "move_file" => execute_move_file(state, uid, operation).await,
+        "delete_file" => execute_delete_file(state, uid, operation).await,
         "create_directory" => execute_create_directory(state, uid, args).await,
         _ => Err(ToolError::final_error(format!("unsupported edit operation kind: {kind}"))),
     }

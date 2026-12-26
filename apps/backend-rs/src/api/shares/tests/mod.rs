@@ -35,6 +35,7 @@ mod share_visitor_audit_tests;
 /// one the request named, takes nothing - and an overwrite leaves the old
 /// file.
 mod public_upload_revalidation_tests;
+mod share_write_answer_tests;
 /// security-review-fixes-2026-10-12.md SE-68: the heavy-read gate counts a share
 /// by the token the share is stored under, not by the way the request spelled
 /// it in the path.

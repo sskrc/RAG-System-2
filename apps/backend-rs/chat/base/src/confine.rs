@@ -361,16 +361,6 @@ fn ending() -> &'static (Mutex<HashSet<String>>, Condvar) {
     ENDING.get_or_init(|| (Mutex::new(HashSet::new()), Condvar::new()))
 }
 
-/// `work`, on a thread the async runtime may block: the runtime's other tasks
-/// move off a worker of a multi-threaded runtime while it runs. Elsewhere (no
-/// runtime, a current-thread one) it just runs.
-fn blocking<R>(work: impl FnOnce() -> R) -> R {
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(work),
-        _ => work(),
-    }
-}
-
 /// The right to run one program as its uid: its uid and gid (the same number: a
 /// group of its own), its home, and the cgroup it joins. The processes are killed
 /// and the cgroup and claim let go when the last lease of the name is dropped.
@@ -418,7 +408,7 @@ impl Lease {
                 break;
             }
             drop(running);
-            blocking(|| {
+            rag_core::blocking::in_place(|| {
                 let _ended = done.wait_while(names, |names| names.contains(&key)).unwrap_or_else(std::sync::PoisonError::into_inner);
             });
             running = locked();
@@ -512,7 +502,7 @@ impl Drop for Lease {
         let (names, done) = ending();
         names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(self.key.clone());
         drop(running);
-        blocking(|| end_program(&ended));
+        rag_core::blocking::in_place(|| end_program(&ended));
         // The claim goes with `ended`, before the name is let go.
         drop(ended);
         names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.key);

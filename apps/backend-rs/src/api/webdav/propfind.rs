@@ -114,7 +114,7 @@ fn collect_propfind_entries(
 
     let next_depth = depth.child_depth();
     // An external mount: what its source changed first (段 S13d).
-    state.files.reconcile_before_listing(&inode);
+    rag_core::blocking::in_place(|| state.files.reconcile_before_listing(&inode));
     for child in state
         .metadata
         .get_children_metadata(inode.id)

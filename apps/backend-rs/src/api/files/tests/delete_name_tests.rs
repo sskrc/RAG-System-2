@@ -168,9 +168,57 @@ async fn a_folder_of_the_callers_own_is_deleted_whole() {
     state.metadata.rename_entry(2, "M", 5, "M").unwrap();
 
     state.files.remove_name(&crate::fsops::OpCtx::user(10002, crate::fsops::Source::Web), 2, "D", d).unwrap();
+    state.files.lifecycle().settle();
 
     for ino in [3, 4, 5, 6, 7] {
         assert!(state.metadata.get_inode(ino).unwrap().is_none(), "ino {ino}");
     }
+    let _ = std::fs::remove_dir_all(&pool);
+}
+
+/// Many files go together, and as they would one by one: a folder between
+/// them, two names of one file, and each file announced. One the caller
+/// cannot see stops the delete there: what comes before it is gone, it and
+/// what comes after it stay (project-review-fixes-2026-12-26.md).
+#[tokio::test]
+async fn many_files_are_deleted_together_up_to_one_that_is_refused() {
+    use crate::api::test_support::make_inode;
+    use crate::common::event::FsEvent;
+    use crate::common::inode::FileKind;
+    let (state, pool) = test_state_with_pool();
+    let d = shared_with_two_folders(&state);
+    for i in 0..225u64 {
+        put(&state, make_inode(1000 + i, d, &format!("f{i:03}"), FileKind::File, 10002));
+    }
+    state.metadata.link_child(d, "f000-again", 1000).unwrap();
+    put(&state, make_inode(2000, d, "f100-folder", FileKind::Directory, 10002));
+    put(&state, make_inode(2001, 2000, "inner", FileKind::File, 10002));
+    let theirs = make_inode(1220, d, "f220", FileKind::File, 10001);
+    state.metadata.save_inode(Arc::new(theirs)).unwrap();
+    let ctx = crate::fsops::OpCtx::user(10002, crate::fsops::Source::Web);
+
+    let refused = state.files.remove_name(&ctx, 2, "D", d).expect_err("one file is not the caller's to see");
+    assert_eq!(AppError::from(refused).status(), StatusCode::FORBIDDEN);
+    state.files.lifecycle().settle();
+    let left: Vec<String> = state.metadata.readdir(d).unwrap().into_iter().map(|entry| entry.name).collect();
+    let after: Vec<String> = (220..225).map(|i| format!("f{i:03}")).chain(["z".to_string()]).collect();
+    assert_eq!(left, after);
+    for gone in [4, 1000, 1219, 2000, 2001] {
+        assert!(state.metadata.get_inode(gone).unwrap().is_none(), "ino {gone}");
+    }
+
+    state.metadata.save_inode(Arc::new(make_inode(1220, d, "f220", FileKind::File, 10002))).unwrap();
+    // (Few are left: the tests' bus holds 16 events.)
+    let mut events = state.event_tx.subscribe();
+    state.files.remove_name(&ctx, 2, "D", d).unwrap();
+    assert_eq!(state.metadata.lookup(2, "D").unwrap(), None);
+    let mut announced = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let FsEvent::FileDeleted { name, file_uuid, .. } = event {
+            assert!(file_uuid.is_some(), "{name} was its last name");
+            announced.push(name);
+        }
+    }
+    assert_eq!(announced, after[..5].to_vec());
     let _ = std::fs::remove_dir_all(&pool);
 }

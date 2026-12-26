@@ -20,7 +20,7 @@ use super::router_job::{Expect, Remote};
 use super::JobRun;
 use ai_contract::engine::separation_stem_max_bytes;
 use ai_contract::engine::OutputShape;
-use crate::common::arbiter::media::{self, MediaJobClass};
+use crate::common::arbiter::media::MediaJobClass;
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::RouterClient;
 
@@ -91,14 +91,14 @@ impl Dubbing {
             let length = (self.duration - start).min(self.segment_seconds);
             run.stage(format!("separating {}/{total}", index + 1));
             let input = run.dir().join(format!("segment-{index:04}.wav"));
-            {
-                // Only the cutting holds a slot of the media gate, not the
-                // engine's work after it.
-                let _permit = tokio::select! {
-                    permit = media::acquire(MediaJobClass::ConvertMedia) => permit,
-                    _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
-                };
-                crate::common::transcription::extract_audio_section_wav(self.source.path(), &input, start, length, MediaJobClass::ConvertMedia).await?;
+            // Only the cutting holds a slot of the media gate, not the engine's
+            // work after it. It takes the slot itself: one held here as well was
+            // the only one conversions may have on a machine of few cores, and
+            // the job waited for itself, with every conversion behind it
+            // (project-review-fixes-2026-12-26.md).
+            tokio::select! {
+                cut = crate::common::transcription::extract_audio_section_wav(self.source.path(), &input, start, length, MediaJobClass::ConvertMedia) => cut?,
+                _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
             }
             let input_bytes = std::fs::metadata(&input).map(|meta| meta.len()).unwrap_or(0);
             let mut request = JobRequest::new(JobKind::Separation);

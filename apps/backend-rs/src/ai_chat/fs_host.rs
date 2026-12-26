@@ -340,23 +340,15 @@ impl FsHost {
             as_usize(call.arguments.get("max_depth"), DEFAULT_MAX_SEARCH_DEPTH).clamp(0, 64);
         let exact_name = as_bool(call.arguments.get("exact_name")).unwrap_or(false);
         let include_dirs = as_bool(call.arguments.get("include_dirs")).unwrap_or(true);
-        let search = search_files_impl(
-            state,
-            uid,
-            &query,
-            max_results,
-            max_scan_dirs,
-            max_depth,
-            exact_name,
-            include_dirs,
-        )
-        .await?;
+        let search = search_files_impl(state, uid, NameSearch { query: query.clone(), max_results, max_scan_dirs, max_depth, exact_name, include_dirs }).await?;
         let items = search.files;
         let mut lines = vec![
             format!("search_files 結果: query={query}"),
             format!("走査ディレクトリ数: {}", search.scanned_dirs),
         ];
-        if search.truncated {
+        if search.timed_out {
+            lines.push("注記: 時間の上限に達したため結果は一部です。".to_string());
+        } else if search.truncated {
             lines.push("注記: 走査上限に達したため結果は一部です。".to_string());
         }
         if items.is_empty() {
@@ -392,6 +384,7 @@ impl FsHost {
             "stats": {
                 "scanned_dirs": search.scanned_dirs,
                 "truncated": search.truncated,
+                "timed_out": search.timed_out,
                 "max_scan_dirs": max_scan_dirs,
                 "max_depth": max_depth,
                 "exact_name": exact_name,
@@ -817,6 +810,9 @@ impl FsHost {
         if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
             preview.insert("destination".to_string(), json!(destination.path));
         }
+        if let Some(object) = pending.as_object_mut() {
+            object.insert(CARD_ITEMS_FIELD.to_string(), card_items(&inode, Some(&destination)));
+        }
         Ok(ToolResult::pending(
             &call.name, &call.id, step, summary, pending,
         ))
@@ -877,7 +873,7 @@ impl FsHost {
         }
         let (_, name) = virtual_parent_and_name(target);
         let summary = format!("{target} を削除します。");
-        let pending = pending_operation(
+        let mut pending = pending_operation(
             "delete_file",
             call.arguments.clone(),
             target.to_string(),
@@ -885,6 +881,9 @@ impl FsHost {
             summary.clone(),
             "削除は確認待ち操作です。",
         );
+        if let Some(object) = pending.as_object_mut() {
+            object.insert(CARD_ITEMS_FIELD.to_string(), card_items(&inode, None));
+        }
         Ok(ToolResult::pending(
             &call.name, &call.id, step, summary, pending,
         ))
@@ -1034,7 +1033,7 @@ pub(super) fn answer_of(name: &str, result: ToolResult) -> HostToolOutcome {
 /// keeps the card, so nothing here is the client's.
 fn operation_ref(pending: &Value) -> String {
     let mut pinned = Map::new();
-    for key in ["operation_id", "kind", "target", "expected_sha256", "expected_absent", "create_plan", "created_at"] {
+    for key in ["operation_id", "kind", "target", "expected_sha256", "expected_absent", CARD_ITEMS_FIELD, "create_plan", "created_at"] {
         if let Some(value) = pending.get(key) {
             pinned.insert(key.to_string(), value.clone());
         }
@@ -1431,6 +1430,62 @@ mod tests {
             HostToolOutcome::Done { data, .. } => assert!(data.unwrap_or_default().get("writes").is_none()),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// The card of a move or a deletion is for the item and the folder it was
+    /// made for, not for whatever their paths name at the click.
+    #[tokio::test]
+    async fn a_card_does_not_run_on_an_item_that_took_the_path() {
+        let state = state_with_bob();
+        let host = host(&state);
+        for folder in ["/bob/a", "/bob/b", "/bob/to"] {
+            let (_, mark) = card_of(&host, "create_directory", json!({"target": folder})).await;
+            click(&host, "create_directory", json!({"target": folder}), &mark).await;
+        }
+        let rename = |from: &'static str, to: &'static str| {
+            let state = state.clone();
+            async move {
+                let inode = resolve_inode_by_path(&state, from, BOB).await.unwrap();
+                state.app.files.rename(&crate::fsops::OpCtx::user(BOB, crate::fsops::Source::Web), &inode, 100, to).unwrap();
+            }
+        };
+        let id = |path: &'static str| {
+            let state = state.clone();
+            async move { resolve_inode_by_path(&state, path, BOB).await.map(|inode| inode.id).ok() }
+        };
+        let refused = |outcome: HostToolOutcome| match outcome {
+            HostToolOutcome::Failed { message, .. } => assert!(message.contains("別のものを指す"), "{message}"),
+            other => panic!("it ran on another item: {other:?}"),
+        };
+        let moving = json!({"target": "/bob/a", "destination": "/bob/to"});
+        let (_, to_move) = card_of(&host, "move_file", moving.clone()).await;
+        let deleting = json!({"target": "/bob/a"});
+        let (_, to_delete) = card_of(&host, "delete_file", deleting.clone()).await;
+
+        // Another folder takes the item's path.
+        rename("/bob/a", "kept").await;
+        rename("/bob/b", "a").await;
+        let other = id("/bob/a").await;
+        refused(click(&host, "move_file", moving.clone(), &to_move).await);
+        refused(click(&host, "delete_file", deleting, &to_delete).await);
+        assert_eq!(id("/bob/a").await, other, "it stays");
+
+        // Another folder takes the destination's.
+        rename("/bob/a", "b").await;
+        rename("/bob/kept", "a").await;
+        rename("/bob/to", "elsewhere").await;
+        rename("/bob/b", "to").await;
+        refused(click(&host, "move_file", moving.clone(), &to_move).await);
+
+        // Everything as the card was made for: it runs.
+        rename("/bob/to", "b").await;
+        rename("/bob/elsewhere", "to").await;
+        assert_eq!(done_data(&click(&host, "move_file", moving.clone(), &to_move).await)["status"], "executed");
+        assert!(id("/bob/to/a").await.is_some());
+
+        // A mark that does not say what it was made for runs nothing.
+        let unsaid = json!({"kind": "delete_file", "operation_id": "x"}).to_string();
+        refused(click(&host, "delete_file", json!({"target": "/bob/b"}), &unsaid).await);
     }
 
     /// A call that finds nothing to approve answers `Done` to `Preview`: no

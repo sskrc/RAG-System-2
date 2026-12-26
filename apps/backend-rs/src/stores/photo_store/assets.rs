@@ -164,25 +164,25 @@ impl PhotoStore {
         Ok(count.max(0) as usize)
     }
 
-    /// What the photo index left on record for an asset: the model of its
-    /// vector and whether faces were looked for. `None` when it is gone.
-    pub fn analysis_on_record(
+    /// What the photo index left on record for every asset, by its id: the
+    /// model of its vector and whether faces were looked for.
+    pub fn analyses_on_record(
         &self,
-        ino: i64,
-    ) -> Result<Option<AnalysisOnRecord>, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(self
-            .reader()
-            .query_row(
-                "SELECT image_embedding_model, faces_analyzed FROM photo_assets WHERE ino = ?1",
-                params![ino],
-                |row| {
-                    Ok(AnalysisOnRecord {
-                        image_embedding_model: row.get(0)?,
-                        faces_analyzed: row.get::<_, i64>(1)? != 0,
-                    })
-                },
-            )
-            .optional()?)
+    ) -> Result<HashMap<i64, AnalysisOnRecord>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare("SELECT ino, image_embedding_model, faces_analyzed FROM photo_assets")?;
+        let records = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    AnalysisOnRecord {
+                        image_embedding_model: row.get(1)?,
+                        faces_analyzed: row.get::<_, i64>(2)? != 0,
+                    },
+                ))
+            })?
+            .collect::<Result<HashMap<_, _>, _>>()?;
+        Ok(records)
     }
 
     pub fn mark_asset_index_queued(
@@ -528,6 +528,30 @@ impl PhotoStore {
         Ok(rows)
     }
 
+    /// The path, extension and media type of every photo `visibility` lets
+    /// through, in path order: what the index settings are counted from.
+    pub fn list_index_catalog_entries(
+        &self,
+        visibility: AssetVisibilityFilter,
+    ) -> Result<Vec<IndexCatalogEntry>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut sql = String::from("SELECT virtual_path, extension, media_type FROM photo_asset_view WHERE 1 = 1");
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        append_asset_visibility_filter(&mut sql, &mut params, visibility);
+        sql.push_str(" ORDER BY virtual_path COLLATE NOCASE ASC, id ASC");
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(params.iter().map(|p| &**p)), |row| {
+                Ok(IndexCatalogEntry {
+                    virtual_path: row.get(0)?,
+                    extension: row.get(1)?,
+                    media_type: row.get(2)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// `(camera_make, camera_model, asset_count)` over the visible catalog.
     ///
     /// Grouped on the raw columns: normalizing them (collapsing whitespace,
@@ -623,6 +647,14 @@ pub struct RemovedPhoto {
     /// `media_metadata`'s, when the file had been read; else empty.
     pub media_type: String,
     pub face_count: i64,
+}
+
+/// A photo as [`PhotoStore::list_index_catalog_entries`] counts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexCatalogEntry {
+    pub virtual_path: String,
+    pub extension: String,
+    pub media_type: String,
 }
 
 /// The SQL form of `services::access::check_visible` for one user, so catalog-wide

@@ -723,3 +723,22 @@ pub struct ShareEntry {
     pub preview_url: Option<String>,
     pub mime_type: Option<String>,
 }
+
+impl ShareEntry {
+    /// `inode`, reached through the share `token` by the name `name` (a file
+    /// may have others outside it): a listing's row, and the answer to a
+    /// visitor's upload or new folder, which says no more than the listing
+    /// does (project-review-fixes-2026-12-26.md).
+    pub(crate) fn of(token: &str, name: &str, inode: &crate::common::inode::Inode) -> Self {
+        let is_dir = inode.kind == crate::common::inode::FileKind::Directory;
+        Self {
+            name: name.to_string(),
+            is_dir,
+            size: inode.size,
+            mtime: inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
+            preview_url: (!is_dir).then(|| public_share_preview_url(token, &inode.file_uuid)),
+            file_uuid: inode.file_uuid.clone(),
+            mime_type: (!is_dir).then(|| crate::common::media_types::content_type_for_name(name)),
+        }
+    }
+}

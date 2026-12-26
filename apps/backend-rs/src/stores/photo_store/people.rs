@@ -430,6 +430,7 @@ impl PhotoStore {
                 params![person_id],
             )?;
         }
+        require_clusters(&tx, &cluster_ids)?;
         replace_person_clusters(&tx, person_id, primary_cluster_id, &cluster_ids, now)?;
         let person =
             load_person(&tx, person_id)?.ok_or_else(|| "created person not found".to_string())?;
@@ -437,6 +438,9 @@ impl PhotoStore {
         Ok(person)
     }
 
+    /// Change a person: all of it, or nothing. The clusters are taken away
+    /// before the new ones are given, so without a transaction a refusal in
+    /// between left the person with none (project-review-fixes-2026-12-26.md).
     pub fn update_person(
         &self,
         person_id: i64,
@@ -445,10 +449,13 @@ impl PhotoStore {
         primary_cluster_id: Option<i64>,
         cluster_ids: Option<Vec<i64>>,
     ) -> Result<Option<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
-        let Some(current) = load_person(&conn, person_id)? else {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let Some(current) = load_person(&tx, person_id)? else {
             return Ok(None);
         };
+        require_clusters(&tx, cluster_ids.as_deref().unwrap_or_default())?;
+        require_clusters(&tx, primary_cluster_id.as_slice())?;
         let has_explicit_name = display_name
             .as_ref()
             .map(|value| !value.trim().is_empty())
@@ -461,7 +468,7 @@ impl PhotoStore {
         let next_primary = primary_cluster_id.or(current.primary_cluster_id);
         let aliases_json = serde_json::to_string(&next_aliases)?;
         let now = unix_now();
-        conn.execute(
+        tx.execute(
             r#"
             UPDATE photo_people
             SET display_name = ?1,
@@ -474,20 +481,22 @@ impl PhotoStore {
         )
         .map_err(name_conflict)?;
         if has_explicit_name {
-            conn.execute(
+            tx.execute(
                 "DELETE FROM photo_unnamed_people WHERE person_id = ?1",
                 params![person_id],
             )?;
         }
         match cluster_ids {
-            Some(cluster_ids) => replace_person_clusters(&conn, person_id, next_primary, &cluster_ids, now)?,
+            Some(cluster_ids) => replace_person_clusters(&tx, person_id, next_primary, &cluster_ids, now)?,
             None => {
                 if let Some(primary) = primary_cluster_id {
-                    set_primary_cluster(&conn, person_id, primary)?;
+                    set_primary_cluster(&tx, person_id, primary)?;
                 }
             }
         }
-        Ok(load_person(&conn, person_id)?)
+        let updated = load_person(&tx, person_id)?;
+        tx.commit()?;
+        Ok(updated)
     }
 
     /// Removes a person that has no cluster left, with its group memberships
@@ -1154,6 +1163,18 @@ pub(super) fn delete_emptied_person_groups(
         )?;
         if deleted > 0 {
             queue.extend(parents);
+        }
+    }
+    Ok(())
+}
+
+/// That every one of `cluster_ids` is there to be given to a person. Asked in
+/// the transaction that gives them: the caller read them some time ago.
+fn require_clusters(conn: &Connection, cluster_ids: &[i64]) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut stmt = conn.prepare("SELECT 1 FROM photo_face_clusters WHERE id = ?1")?;
+    for cluster_id in cluster_ids {
+        if !stmt.exists(params![cluster_id])? {
+            return Err(PhotoStoreError::ClusterGone.into());
         }
     }
     Ok(())

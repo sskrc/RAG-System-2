@@ -294,11 +294,11 @@ pub struct Download {
     pub state: DownloadState,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum DownloadState {
     Going,
-    /// Saved, at this place (the browser's, to be taken in and removed).
-    Done(PathBuf),
+    /// Saved: to be taken in, and gone with the last that holds it.
+    Done(Arc<super::downloads::Saved>),
     /// Not saved: why.
     Failed(String),
 }
@@ -769,24 +769,23 @@ impl Tab {
         self.downloads.lock().push(download);
     }
 
-    /// What a download of this page did: its bytes so far, and its end. One past `limit`
-    /// is to be cancelled (true).
-    pub fn download_went(&self, guid: &str, received: u64, total: u64, state: &str, path: PathBuf, limit: u64) -> Option<bool> {
+    /// What a download of this page did: its bytes so far, and how it ended when it has. Whether it
+    /// is this page's.
+    pub fn download_went(&self, guid: &str, received: u64, end: Option<DownloadState>) -> bool {
         let mut downloads = self.downloads.lock();
-        let download = downloads.iter_mut().find(|download| download.guid == guid)?;
+        let Some(download) = downloads.iter_mut().find(|download| download.guid == guid) else { return false };
         download.bytes = received;
         if matches!(download.state, DownloadState::Going) {
-            if received > limit || total > limit {
-                download.state = DownloadState::Failed(format!("{} MiB を超えるので止めました", limit / (1024 * 1024)));
-                return Some(true);
-            }
-            match state {
-                "completed" => download.state = DownloadState::Done(path),
-                "canceled" => download.state = DownloadState::Failed("止まりました".to_string()),
-                _ => {}
+            if let Some(end) = end {
+                download.state = end;
             }
         }
-        Some(false)
+        true
+    }
+
+    /// Whether `guid` is a download of this page.
+    pub fn has_download(&self, guid: &str) -> bool {
+        self.downloads.lock().iter().any(|download| download.guid == guid)
     }
 
     /// Whether a download of this page is under way.

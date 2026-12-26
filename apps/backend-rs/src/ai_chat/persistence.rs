@@ -452,6 +452,10 @@ pub(super) async fn begin_turn(
     let (user_message_id, user_seq, camera_marker) = match appended {
         Ok((message_id, seq)) => {
             let marker = record_attachments(state, uid, &session_id, &message_id, request, attachment_ids, camera_words).await;
+            // What the message carries is in the conversation from here, however the turn ends.
+            if !request.attachments.is_empty() {
+                mark_conversation_read(state, &session_id);
+            }
             (message_id, seq, marker)
         }
         Err(error) => {
@@ -584,7 +588,6 @@ pub(super) fn finish_turn(
 /// Whether the conversation has read something: the flag the turns set
 /// (`mark_session_read`, from `finish_turn` and from a turn that brings an
 /// attachment). A store that cannot say counts as having read.
-#[cfg(test)]
 pub(super) fn conversation_has_read(state: &ServerChat, session_id: &str) -> bool {
     match state.app.ai_chat_store.session_has_read(session_id) {
         Ok(read) => read,

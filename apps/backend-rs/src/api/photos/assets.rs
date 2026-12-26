@@ -4,6 +4,7 @@
 
 use crate::api::error::AppError;
 use super::*;
+use crate::stores::photo_store::PhotoStore;
 
 /// One photo and its faces, for its owner side or a share's visitor
 /// (`PhotoAccess`).
@@ -13,13 +14,7 @@ pub async fn get_asset(
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> Result<Json<PhotoAssetDetailResponse>, AppError> {
     let asset_id: i64 = access::path_param(&params, "id")?;
-    let asset = state
-        .photo_store
-        .get_asset(asset_id)
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .filter(|asset| access.sees(&state, asset))
-        .ok_or(AppError::not_found("Photo asset not found"))?;
-    asset_detail(&state, &access, asset)
+    asset_detail(state, access, move |store| store.get_asset(asset_id)).await
 }
 
 /// The photo of a file, for its owner side or a share's visitor.
@@ -29,25 +24,36 @@ pub async fn get_asset_by_file_uuid(
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> Result<Json<PhotoAssetDetailResponse>, AppError> {
     let file_uuid: String = access::path_param(&params, "uuid")?;
-    let asset = state
-        .photo_store
-        .get_asset_by_file_uuid(&file_uuid)
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .filter(|asset| access.sees(&state, asset))
-        .ok_or(AppError::not_found("Photo asset not found"))?;
-    asset_detail(&state, &access, asset)
+    asset_detail(state, access, move |store| store.get_asset_by_file_uuid(&file_uuid)).await
 }
 
-fn asset_detail(
-    state: &crate::api::ApiState,
-    access: &PhotoAccess,
-    asset: PhotoAsset,
+/// The photo `find` reads, if `access` is shown it, with its faces.
+async fn asset_detail(
+    state: Arc<crate::api::ApiState>,
+    access: PhotoAccess,
+    find: impl FnOnce(&PhotoStore) -> Result<Option<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> + Send + 'static,
 ) -> Result<Json<PhotoAssetDetailResponse>, AppError> {
-    let faces = state
-        .photo_store
-        .list_asset_faces(asset.id)
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    Ok(Json(PhotoAssetDetailResponse { asset: access.asset_response(asset), faces }))
+    reading(move || {
+        let asset = find(&state.photo_store)
+            .map_err(|e| AppError::internal(e.to_string()))?
+            .filter(|asset| access.sees(&state, asset))
+            .ok_or(AppError::not_found("Photo asset not found"))?;
+        let faces = state
+            .photo_store
+            .list_asset_faces(asset.id)
+            .map_err(|e| AppError::internal(e.to_string()))?;
+        Ok(Json(PhotoAssetDetailResponse { asset: access.asset_response(asset), faces }))
+    })
+    .await
+}
+
+/// `work`, a read of the library, on a thread that may block.
+async fn reading<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?
 }
 
 /// How many photos the gallery shows, and whether similar ones are grouped.
@@ -59,21 +65,24 @@ pub async fn get_summary(
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> Result<Json<PhotoSummaryResponse>, AppError> {
     access.require_gallery()?;
-    let uid = access.uid();
-    let asset_count = state
-        .photo_store
-        .count_assets_for_index_catalog(Some(uid), asset_visibility_filter(&state, uid), &access.catalog_scope())
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    // Counts the whole library, so an admin of the owner side only.
-    let clip_pending = access
-        .owner_admin(&state)
-        .then(|| state.photo_store.count_unpublished_clip().ok())
-        .flatten();
-    Ok(Json(PhotoSummaryResponse {
-        asset_count,
-        similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(&state.settings),
-        clip_pending,
-    }))
+    reading(move || {
+        let uid = access.uid();
+        let asset_count = state
+            .photo_store
+            .count_assets_for_index_catalog(Some(uid), asset_visibility_filter(&state, uid), &access.catalog_scope())
+            .map_err(|e| AppError::internal(e.to_string()))?;
+        // Counts the whole library, so an admin of the owner side only.
+        let clip_pending = access
+            .owner_admin(&state)
+            .then(|| state.photo_store.count_unpublished_clip().ok())
+            .flatten();
+        Ok(Json(PhotoSummaryResponse {
+            asset_count,
+            similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(&state.settings),
+            clip_pending,
+        }))
+    })
+    .await
 }
 
 pub(crate) fn normalize_virtual_path(path: &str) -> String {

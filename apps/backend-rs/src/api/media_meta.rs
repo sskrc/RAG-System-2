@@ -1,17 +1,18 @@
 use crate::api::error::AppError;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
     Json,
 };
+use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
 
 use super::file_access::FileAccess;
 use crate::services::access::check_visible;
 use crate::services::media_metadata::ensure_media_metadata;
-use crate::stores::media_metadata::ImageCaptionRecord;
+use crate::stores::media_metadata::{ContentFingerprint, ImageCaptionRecord, MediaMetadataStore};
 
 fn extract_ocr_payload(raw: Option<&Value>) -> Option<Value> {
     let value = raw.cloned()?;
@@ -57,9 +58,69 @@ fn load_ocr_payload(state: &Arc<super::ApiState>, uuid: &str) -> Option<Value> {
     extract_ocr_payload(Some(&stored))
 }
 
+/// The content version (`inodes.content_version`) what is posted was read
+/// from.
+#[derive(Debug, Deserialize)]
+pub struct AnalyzedVersion {
+    analyzed_version: u64,
+}
+
+type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// Keeps what the index worker read out of the file's version
+/// `analyzed.analyzed_version`, while that is the file's version: 409, and
+/// nothing kept, when the file was written since.
+///
+/// The row is stamped with the version the worker names, never with the one
+/// the file has now, so what is kept says itself what it is of: it used to
+/// take the file's version of that moment, and the text of overwritten
+/// content was reused as the new content's
+/// (project-review-fixes-2026-12-26.md). A write of the file that lands
+/// beside this one is seen by the second look, or its own event clears the
+/// row (`media_metadata_event_worker`).
+async fn keep_analysis(
+    state: Arc<super::ApiState>,
+    uid: u32,
+    uuid: String,
+    analyzed: AnalyzedVersion,
+    keep: impl FnOnce(&MediaMetadataStore, &crate::common::inode::Inode, ContentFingerprint) -> StoreResult<()> + Send + 'static,
+    drop_stale: fn(&MediaMetadataStore, &str, ContentFingerprint) -> StoreResult<bool>,
+) -> axum::response::Response {
+    let work = move || -> Result<(), AppError> {
+        let changed = || AppError::conflict("The file changed after it was analysed");
+        let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+            Ok(Some(inode)) => inode,
+            _ => return Err(AppError::not_found("File not found")),
+        };
+        if !crate::services::access::check_writable(&state, &inode, uid) {
+            return Err(AppError::not_found("Not found"));
+        }
+        let source = ContentFingerprint { version: analyzed.analyzed_version };
+        if ContentFingerprint::of(&inode) != source {
+            return Err(changed());
+        }
+        let store = state.media_metadata_store.as_ref();
+        keep(store, &inode, source).map_err(|error| AppError::internal(error.to_string()))?;
+        match state.metadata.get_inode_by_uuid(&uuid) {
+            Ok(Some(now)) if ContentFingerprint::of(&now) != source => {
+                drop_stale(store, &uuid, ContentFingerprint::of(&now)).map_err(|error| AppError::internal(error.to_string()))?;
+                Err(changed())
+            }
+            Ok(_) => Ok(()),
+            Err(error) => Err(AppError::internal(error.to_string())),
+        }
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(error)) => error.into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
+    }
+}
+
 pub async fn post_transcription(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
+    Query(analyzed): Query<AnalyzedVersion>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<Value>,
 ) -> impl IntoResponse {
@@ -67,39 +128,22 @@ pub async fn post_transcription(
         return AppError::bad_request("Transcription payload must be a JSON object")
             .into_response();
     };
-
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => (*i).clone(),
-        _ => return AppError::not_found("File not found").into_response(),
-    };
-
-    if !crate::services::access::check_writable(&state, &inode, uid) {
-        return AppError::not_found("Not found").into_response();
-    }
-
-    // Stamp the content the text was produced from, so a later reader can
-    // tell whether it still applies. Taken from the inode
-    // now rather than from the worker: the worker transcribed a downloaded
-    // copy and has no view of the live inode. A write that lands *during*
-    // transcription is therefore recorded as if it had been transcribed —
-    // `media_metadata_event_worker` clears that on the next modify event.
-    let source = crate::stores::media_metadata::ContentFingerprint::of(&inode);
-    match state
-        .media_metadata_store
-        .upsert_transcription(&uuid, inode.id, &normalized_payload, source)
-    {
-        Ok(()) => {
-            (StatusCode::NO_CONTENT, "").into_response()
-        }
-        Err(error) => AppError::internal(error.to_string()).into_response(),
-    }
+    keep_analysis(
+        state,
+        uid,
+        uuid,
+        analyzed,
+        move |store, inode, source| store.upsert_transcription(&inode.file_uuid, inode.id, &normalized_payload, source),
+        MediaMetadataStore::delete_stale_transcription,
+    )
+    .await
 }
 
 /// GET .../metadata/transcription/fresh — the stored transcription, but only
 /// when it still matches the file's current content.
 ///
-/// Separate from [`get_transcription`], which is what the UI reads: showing a
-/// transcript that is slightly behind the file is harmless, whereas *reusing*
+/// Separate from [`load_transcription_payload`], which is what the screens are
+/// shown: a transcript slightly behind the file is harmless there, whereas *reusing*
 /// it instead of re-running whisper would silently index text for content that
 /// is gone. 204 means "recompute".
 pub async fn get_fresh_transcription(
@@ -207,29 +251,22 @@ fn check_frame_caption_units(units: &Value) -> Result<(), String> {
 pub async fn post_frame_captions(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
+    Query(analyzed): Query<AnalyzedVersion>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<crate::stores::media_metadata::FrameCaptionsRecord>,
 ) -> impl IntoResponse {
     if let Err(why) = check_frame_caption_units(&payload.units) {
         return AppError::bad_request(why).into_response();
     }
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => (*i).clone(),
-        _ => return AppError::not_found("File not found").into_response(),
-    };
-    if !crate::services::access::check_writable(&state, &inode, uid) {
-        return AppError::not_found("Not found").into_response();
-    }
-    let source = crate::stores::media_metadata::ContentFingerprint::of(&inode);
-    match state
-        .media_metadata_store
-        .upsert_frame_captions(&uuid, &payload, source)
-    {
-        Ok(()) => {
-            (StatusCode::NO_CONTENT, "").into_response()
-        }
-        Err(error) => AppError::internal(error.to_string()).into_response(),
-    }
+    keep_analysis(
+        state,
+        uid,
+        uuid,
+        analyzed,
+        move |store, inode, source| store.upsert_frame_captions(&inode.file_uuid, &payload, source),
+        MediaMetadataStore::delete_stale_frame_captions,
+    )
+    .await
 }
 
 /// GET .../metadata/image-caption/fresh — the stored caption of a still
@@ -286,6 +323,7 @@ pub async fn get_subtitles(
 pub async fn post_image_caption(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
+    Query(analyzed): Query<AnalyzedVersion>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<ImageCaptionRecord>,
 ) -> impl IntoResponse {
@@ -295,25 +333,15 @@ pub async fn post_image_caption(
     if payload.caption_text.trim().is_empty() {
         return AppError::bad_request("Image caption must not be empty").into_response();
     }
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => (*i).clone(),
-        _ => return AppError::not_found("File not found").into_response(),
-    };
-    if !crate::services::access::check_writable(&state, &inode, uid) {
-        return AppError::not_found("Not found").into_response();
-    }
-    // Stamped here, not by the worker: the worker captioned a downloaded copy
-    // and has no view of the live inode (see [`post_transcription`]).
-    let source = crate::stores::media_metadata::ContentFingerprint::of(&inode);
-    match state
-        .media_metadata_store
-        .upsert_image_caption(&uuid, &payload, source)
-    {
-        Ok(()) => {
-            (StatusCode::NO_CONTENT, "").into_response()
-        }
-        Err(error) => AppError::internal(error.to_string()).into_response(),
-    }
+    keep_analysis(
+        state,
+        uid,
+        uuid,
+        analyzed,
+        move |store, inode, source| store.upsert_image_caption(&inode.file_uuid, &payload, source),
+        MediaMetadataStore::delete_stale_image_caption,
+    )
+    .await
 }
 
 /// `GET /files/:uuid/metadata/rich`: what the pipeline extracted from the
@@ -365,17 +393,6 @@ pub async fn get_ocr_metadata(
 ) -> impl IntoResponse {
 
     load_ocr_payload(&state, &uuid)
-        .map(|payload| (StatusCode::OK, Json(payload)).into_response())
-        .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response())
-}
-
-pub async fn get_transcription(
-    _visible: FileAccess,
-    Path(uuid): Path<String>,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-
-    load_transcription_payload(&state, &uuid)
         .map(|payload| (StatusCode::OK, Json(payload)).into_response())
         .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response())
 }
@@ -615,6 +632,42 @@ mod rich_metadata_tests {
         // The bytes changed: the row is of the old ones.
         state.metadata.set_rich_metadata(inode.id, inode.content_version + 1, Some("{}")).unwrap();
         assert_eq!(get(&state, &inode).await, serde_json::json!({ "state": "pending" }));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// What was read out of an earlier version is refused and not kept, a
+    /// version the file has yet to reach included; what is of the file's
+    /// version is kept, and reused.
+    #[tokio::test]
+    async fn an_analysis_is_kept_only_for_the_version_it_is_of() {
+        let (state, pool, inode) = imported("photo.png", b"not really a picture");
+        let uuid = inode.file_uuid.clone();
+        let post = |analyzed_version: u64| {
+            let (state, uuid) = (state.clone(), uuid.clone());
+            async move {
+                let caption = ImageCaptionRecord {
+                    caption_text: "a cat".to_string(),
+                    caption_model: String::new(),
+                    caption_provider: String::new(),
+                    keywords: Vec::new(),
+                };
+                let who = crate::api::util::AuthUid(1000);
+                post_image_caption(who, Path(uuid), Query(AnalyzedVersion { analyzed_version }), State(state), Json(caption))
+                    .await
+                    .into_response()
+                    .status()
+            }
+        };
+        let current = ContentFingerprint::of(&inode);
+        let kept = || state.media_metadata_store.get_fresh_image_caption_by_uuid(&uuid, current).unwrap();
+
+        assert_eq!(post(inode.content_version + 1).await, StatusCode::CONFLICT);
+        assert!(kept().is_none());
+        assert_eq!(post(inode.content_version).await, StatusCode::NO_CONTENT);
+        assert!(kept().is_some());
+        // The refused one leaves the one that is there.
+        assert_eq!(post(inode.content_version + 1).await, StatusCode::CONFLICT);
+        assert!(kept().is_some());
         let _ = std::fs::remove_dir_all(&pool);
     }
 

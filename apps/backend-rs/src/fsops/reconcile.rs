@@ -5,7 +5,8 @@
 //! behind it: a user of the machine or a sync tool in a host folder, a
 //! person or another app on Google Drive. A folder of the mount is compared
 //! with its source when it is listed (the API, WebDAV, the mount's
-//! `readdir`) and by the background walk; a Drive's change feed says which
+//! `readdir`) and by the background walk, and one name of it when it is
+//! looked up and the tree does not know it ([`FileOps::reconcile_name`]); a Drive's change feed says which
 //! folders to compare ([`FileOps::follow_drive_changes`]):
 //!
 //! - a name the source has and the tree does not is a new inode, with a
@@ -29,6 +30,7 @@ use crate::common::metadata::{InodeUpdate, RenameOutcome};
 use crate::fsops::policy::NOBODY_UID;
 use crate::fsops::FileOps;
 use crate::storage::sources::{MountSource, SourceEntry};
+use crate::storage::tree::KnownChild;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -42,8 +44,21 @@ pub const VANISHED_GRACE: Duration = Duration::from_secs(60);
 /// more than once, and the change feed brings in the rest.
 const REMOTE_LISTING_FRESH: Duration = Duration::from_secs(10);
 
+/// How long a remote mount that did not answer, or refused a folder, is not
+/// asked again for a listing: each listing waited for the same failure
+/// (project-review-fixes-2026-12-26.md).
+const REMOTE_FAILURE_KEPT: Duration = Duration::from_secs(10);
+
 /// How many comparison times are kept before the stale ones are dropped.
 const COMPARED_PRUNE_AT: usize = 1024;
+
+/// What did not answer a listing: the whole mount (Drive out of reach, its
+/// sign-in refused), or one folder of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Unanswered {
+    Mount(u64),
+    Folder(u64),
+}
 
 /// An inode whose name the source took away, waiting.
 #[derive(Debug, Clone)]
@@ -75,6 +90,11 @@ impl FileOps {
         }
         let turn = self.content_turn(folder.id);
         let _turn = turn.lock();
+        self.compare_folder(folder)
+    }
+
+    /// [`Self::reconcile_folder`] once the folder's turn is held.
+    fn compare_folder(&self, folder: &Inode) -> Result<Reconciled, FsError> {
         let Some(listed) = self.sources().list_source(folder)? else {
             return Ok(Reconciled::default());
         };
@@ -83,7 +103,12 @@ impl FileOps {
         let store = self.metadata();
         let mut outcome = Reconciled::default();
         let mut kept = HashSet::new();
-        for entry in store.readdir(folder.id).map_err(FsError::from_store)? {
+        for entry in store.children_with_source(folder.id).map_err(FsError::from_store)? {
+            // Most are as they were: nothing more is read of them.
+            if source.get(&entry.name).is_some_and(|found| entry.is_still(found)) {
+                kept.insert(entry.name);
+                continue;
+            }
             let Some(inode) = store.get_inode(entry.ino).map_err(FsError::from_store)? else {
                 continue;
             };
@@ -93,7 +118,7 @@ impl FileOps {
                     .map_err(FsError::from_store)?
                     .is_none_or(|recorded| recorded.key == found.key)
                     .then_some(found),
-                Some(found) if found.kind == inode.kind => Some(found),
+                Some(found) if found.kind == inode.kind && !self.is_another_known(&inode, &entry, found)? => Some(found),
                 _ => None,
             };
             match same {
@@ -136,6 +161,11 @@ impl FileOps {
         }
         compared.insert(folder.id, Instant::now());
         drop(compared);
+        // It answers again.
+        let mut unanswered = self.unanswered.lock();
+        unanswered.remove(&Unanswered::Mount(folder.mount_id));
+        unanswered.remove(&Unanswered::Folder(folder.id));
+        drop(unanswered);
         Ok(outcome)
     }
 
@@ -201,20 +231,94 @@ impl FileOps {
         Ok(Followed::Changes(changes.len()))
     }
 
-    /// [`Self::reconcile_folder`] of `folder` before it is listed or a name
-    /// is looked up in it (the API, WebDAV, the mount). A folder of a remote
-    /// mount compared a moment ago is not asked about again. A failure is
-    /// logged: the listing shows what the tree has.
+    /// Whether a listing of `folder` waits for a remote service (a Drive):
+    /// not for one compared a moment ago, nor while a failure is fresh.
+    pub fn listing_asks_remote(&self, folder: &Inode) -> bool {
+        folder.kind == FileKind::Directory && self.sources().is_remote(folder.mount_id) && !self.answered_recently(folder)
+    }
+
+    fn answered_recently(&self, folder: &Inode) -> bool {
+        if self.compared.lock().get(&folder.id).is_some_and(|at| at.elapsed() < REMOTE_LISTING_FRESH) {
+            return true;
+        }
+        let unanswered = self.unanswered.lock();
+        [Unanswered::Mount(folder.mount_id), Unanswered::Folder(folder.id)]
+            .iter()
+            .any(|what| unanswered.get(what).is_some_and(|at| at.elapsed() < REMOTE_FAILURE_KEPT))
+    }
+
+    /// Bring the one name `name` of `folder` into the tree, when it is an
+    /// external mount's and the tree does not know the name (a lookup, which
+    /// a shell or an editor sends for many names that are nowhere). A host
+    /// folder is asked for that name only; it is compared whole when the
+    /// entry there is one the tree knows by another name, for what became of
+    /// the other name decides which of the two keeps the inode. A remote
+    /// folder is compared as for a listing.
+    pub fn reconcile_name(&self, folder: &Inode, name: &str) {
+        if folder.kind != FileKind::Directory || folder.mount_id == NATIVE_MOUNT {
+            return;
+        }
+        if self.sources().is_remote(folder.mount_id) {
+            return self.reconcile_before_listing(folder);
+        }
+        if let Err(error) = self.bring_name(folder, name) {
+            tracing::debug!(ino = folder.id, %error, "a name of a mount's folder could not be compared with its source");
+        }
+    }
+
+    fn bring_name(&self, folder: &Inode, name: &str) -> Result<(), FsError> {
+        if self.sources().stat_name(folder, name)?.is_none() {
+            return Ok(());
+        }
+        let turn = self.content_turn(folder.id);
+        let _turn = turn.lock();
+        let store = self.metadata();
+        // Made while the turn was waited for (by the API, or a comparison).
+        if store.lookup(folder.id, name).map_err(FsError::from_store)?.is_some() {
+            return Ok(());
+        }
+        let Some(found) = self.sources().stat_name(folder, name)? else {
+            return Ok(());
+        };
+        if store.external_by_key(folder.mount_id, &found.key).map_err(FsError::from_store)?.is_some() {
+            self.compare_folder(folder)?;
+        } else {
+            self.arrive(folder, name, &found)?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::reconcile_folder`] of `folder` before it is listed (the API,
+    /// WebDAV, the mount). A folder of a remote mount compared a moment ago
+    /// is not asked about again, and neither is one that failed a moment
+    /// ago ([`REMOTE_FAILURE_KEPT`]). A failure is logged: the listing shows
+    /// what the tree has.
     pub fn reconcile_before_listing(&self, folder: &Inode) {
         if folder.kind != FileKind::Directory || folder.mount_id == NATIVE_MOUNT {
             return;
         }
-        if self.sources().is_remote(folder.mount_id)
-            && self.compared.lock().get(&folder.id).is_some_and(|at| at.elapsed() < REMOTE_LISTING_FRESH)
-        {
+        let remote = self.sources().is_remote(folder.mount_id);
+        if remote && self.answered_recently(folder) {
             return;
         }
-        if let Err(error) = self.reconcile_folder(folder) {
+        let turn = self.content_turn(folder.id);
+        let _turn = turn.lock();
+        // Another listing may have asked while this one waited for the turn.
+        if remote && self.answered_recently(folder) {
+            return;
+        }
+        if let Err(error) = self.compare_folder(folder) {
+            if remote {
+                let what = match error {
+                    FsError::Unavailable(_) => Unanswered::Mount(folder.mount_id),
+                    _ => Unanswered::Folder(folder.id),
+                };
+                let mut unanswered = self.unanswered.lock();
+                if unanswered.len() >= COMPARED_PRUNE_AT {
+                    unanswered.retain(|_, at| at.elapsed() < REMOTE_FAILURE_KEPT);
+                }
+                unanswered.insert(what, Instant::now());
+            }
             tracing::debug!(ino = folder.id, %error, "a mount's folder could not be compared with its source");
         }
     }
@@ -287,6 +391,28 @@ impl FileOps {
             }
         }
         removed
+    }
+
+    /// Whether what a host now has under the name of `inode` is another
+    /// entry the tree knows, to be named here in its place: a folder moved
+    /// over this one (what is in it goes with it), or a file that has its
+    /// old name still (a hard link). A file moved over this one is not: the
+    /// name keeps its inode, as it does when an editor puts a new file in
+    /// its place, and the moved one's inode goes with its old name.
+    fn is_another_known(&self, inode: &Inode, entry: &KnownChild, found: &SourceEntry) -> Result<bool, FsError> {
+        if entry.key.as_deref() == Some(found.key.as_str()) {
+            return Ok(false);
+        }
+        let store = self.metadata();
+        let Some(ino) = store.external_by_key(inode.mount_id, &found.key).map_err(FsError::from_store)? else {
+            return Ok(false);
+        };
+        let Some(other) = store.get_inode(ino).map_err(FsError::from_store)? else {
+            return Ok(false);
+        };
+        Ok(other.id != inode.id
+            && other.kind == found.kind
+            && (found.kind == FileKind::Directory || (other.parent_id != 0 && self.sources().still_named(&other, &found.key))))
     }
 
     /// Whether the content of `inode` moved since it was recorded; when it
@@ -665,6 +791,60 @@ mod tests {
         assert_eq!(deleted, Some((Some(x_uuid), "/host/d/x".to_string())));
     }
 
+    /// A name looked up is asked for by itself: one the host made comes in,
+    /// one that is nowhere changes nothing, and neither do the other names.
+    #[test]
+    fn a_name_looked_up_is_compared_alone() {
+        let m = mounted();
+        std::fs::write(m.host.join("gone.txt"), "g").unwrap();
+        m.reconcile(m.root);
+        // Made before the other goes: the host may give a new file the number
+        // of one just removed, and it would be that one, renamed.
+        std::fs::write(m.host.join("new.txt"), "n").unwrap();
+        std::fs::write(m.host.join("other.txt"), "o").unwrap();
+        std::fs::remove_file(m.host.join("gone.txt")).unwrap();
+        let root = m.state.metadata.get_inode(m.root).unwrap().unwrap();
+
+        for nowhere in [".git", "HEAD", "..", "a/b", ""] {
+            m.state.files.reconcile_name(&root, nowhere);
+        }
+        assert_eq!((m.at(m.root, "new.txt"), m.at(m.root, "other.txt")), (None, None));
+        assert!(m.at(m.root, "gone.txt").is_some(), "a listing's to find out");
+
+        m.state.files.reconcile_name(&root, "new.txt");
+        let new = m.at(m.root, "new.txt").expect("found by its name");
+        assert_eq!(m.at(m.root, "other.txt"), None, "not asked for");
+        m.state.files.reconcile_name(&root, "new.txt");
+        assert_eq!(m.reconcile(m.root), Reconciled { found: 1, vanished: 1, ..Default::default() });
+        assert_eq!(m.at(m.root, "new.txt"), Some(new));
+        assert_eq!(m.reconcile(m.root), Reconciled::default(), "nothing changed");
+    }
+
+    /// A name looked up whose entry the tree knows by another name: renamed,
+    /// it keeps its inode; set aside as a backup by an editor that then
+    /// wrote the file anew, the file keeps its inode and the backup is new.
+    #[test]
+    fn a_name_looked_up_that_was_another_is_settled_as_a_listing_does() {
+        let m = mounted();
+        std::fs::write(m.host.join("a.txt"), "a").unwrap();
+        std::fs::write(m.host.join("doc.txt"), "one").unwrap();
+        m.reconcile(m.root);
+        let a = m.at(m.root, "a.txt").unwrap();
+        let doc = m.at(m.root, "doc.txt").unwrap();
+        let root = m.state.metadata.get_inode(m.root).unwrap().unwrap();
+
+        std::fs::rename(m.host.join("a.txt"), m.host.join("b.txt")).unwrap();
+        m.state.files.reconcile_name(&root, "b.txt");
+        assert_eq!((m.at(m.root, "b.txt"), m.at(m.root, "a.txt")), (Some(a), None));
+
+        std::fs::rename(m.host.join("doc.txt"), m.host.join("doc.txt~")).unwrap();
+        std::fs::write(m.host.join("doc.txt"), "two!").unwrap();
+        m.state.files.reconcile_name(&root, "doc.txt~");
+        assert_eq!(m.at(m.root, "doc.txt"), Some(doc));
+        let backup = m.at(m.root, "doc.txt~").expect("the backup is there");
+        assert_ne!(backup, doc);
+    }
+
     /// A folder the host deleted goes with everything below it, folders
     /// too, once it has waited.
     #[test]
@@ -726,6 +906,66 @@ mod tests {
         assert_eq!(m.at(sub, "inner"), Some(inner));
         assert_eq!(m.state.metadata.get_path(inner).unwrap().as_deref(), Some("/host/moved/inner"));
         assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 0, "nothing was lost");
+    }
+
+    /// A known name renamed over another known one, two names exchanged, a
+    /// name made a hard link of another, and a folder moved over an empty
+    /// one: each comparison ends with the tree as the host has it, and the
+    /// next one finds nothing.
+    #[test]
+    fn a_known_entry_put_over_another_is_settled() {
+        let m = mounted();
+        let write = |name: &str, content: &str| std::fs::write(m.host.join(name), content).unwrap();
+        let rename = |from: &str, to: &str| std::fs::rename(m.host.join(from), m.host.join(to)).unwrap();
+        for (name, content) in [("a", "a"), ("b", "bb"), ("c", "ccc"), ("d", "dddd")] {
+            write(name, content);
+        }
+        for folder in ["e", "f"] {
+            std::fs::create_dir(m.host.join(folder)).unwrap();
+        }
+        write("e/in", "in");
+        m.reconcile(m.root);
+        let [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map(|name| m.at(m.root, name).unwrap());
+        m.reconcile(e);
+        let inside = m.at(e, "in").unwrap();
+        let size = |ino: u64| m.state.metadata.get_inode(ino).unwrap().unwrap().size;
+
+        // The name after it in the order, and the one before it.
+        rename("a", "b");
+        m.reconcile(m.root);
+        assert_eq!((m.at(m.root, "a"), m.at(m.root, "b"), size(b)), (None, Some(b), 1));
+        rename("d", "c");
+        m.reconcile(m.root);
+        assert_eq!((m.at(m.root, "d"), m.at(m.root, "c"), size(c)), (None, Some(c), 4));
+        assert_eq!(m.reconcile(m.root), Reconciled::default());
+
+        rename("b", "t");
+        rename("c", "b");
+        rename("t", "c");
+        m.reconcile(m.root);
+        assert_eq!((m.at(m.root, "b"), m.at(m.root, "c")), (Some(b), Some(c)));
+        assert_eq!((size(b), size(c)), (4, 1));
+        assert_eq!(m.reconcile(m.root), Reconciled::default());
+
+        std::fs::remove_file(m.host.join("b")).unwrap();
+        std::fs::hard_link(m.host.join("c"), m.host.join("b")).unwrap();
+        m.reconcile(m.root);
+        assert_eq!((m.at(m.root, "b"), m.at(m.root, "c")), (Some(c), Some(c)), "one entry of two names");
+        assert_eq!(m.reconcile(m.root), Reconciled::default());
+
+        rename("e", "f");
+        m.reconcile(m.root);
+        assert_eq!((m.at(m.root, "e"), m.at(m.root, "f"), m.at(e, "in")), (None, Some(e), Some(inside)));
+        assert_eq!(m.reconcile(m.root), Reconciled::default());
+
+        m.state.files.settle_vanished(Duration::ZERO);
+        m.state.files.lifecycle().settle();
+        for gone in [a, b, d] {
+            assert!(m.state.metadata.get_inode(gone).unwrap().is_none(), "{gone} is gone");
+        }
+        for kept in [c, e, inside] {
+            assert!(m.state.metadata.get_inode(kept).unwrap().is_some(), "{kept} is kept");
+        }
     }
 
     /// An entry waiting to be found when the server stopped is not swept as
@@ -908,6 +1148,43 @@ mod tests {
         });
         assert_eq!(deleted, Some((Some(uuid), "/drive/sub/renamed.txt".to_string())));
         assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 0);
+    }
+
+    /// A Drive that does not answer is not asked again by every listing: for
+    /// a while none of the mount's folders is, or only not the one it
+    /// refused. A comparison asked for by itself still asks, and once it is
+    /// answered so do the listings.
+    #[test]
+    fn a_drive_that_failed_is_not_asked_by_every_listing() {
+        use std::sync::atomic::Ordering;
+        let m = drive_mounted();
+        m.fake.put_folder(&m.folder, "sub");
+        m.fake.put_folder(&m.folder, "side");
+        m.follow();
+        let (root, sub, side) = (m.inode(m.root), m.inode(m.at(m.root, "sub").unwrap()), m.inode(m.at(m.root, "side").unwrap()));
+        let files = &m.state.files;
+        let asked = |folder: &Inode| {
+            let before = m.fake.lists.load(Ordering::SeqCst);
+            files.reconcile_before_listing(folder);
+            m.fake.lists.load(Ordering::SeqCst) - before
+        };
+        assert!(!files.listing_asks_remote(&root), "compared a moment ago");
+
+        *m.fake.refused_lists.lock() = Some(403);
+        assert!(files.listing_asks_remote(&sub));
+        assert_eq!((asked(&sub), asked(&sub)), (1, 0), "that folder only");
+        *m.fake.refused_lists.lock() = Some(503);
+        assert_eq!((asked(&side), asked(&side)), (1, 0));
+        assert!(!files.listing_asks_remote(&side));
+
+        *m.fake.refused_lists.lock() = None;
+        files.reconcile_folder(&side).unwrap();
+        files.compared.lock().clear();
+        assert_eq!(asked(&side), 1, "answered since");
+        assert_eq!(asked(&sub), 0, "its own refusal is still fresh");
+        files.reconcile_folder(&sub).unwrap();
+        files.compared.lock().clear();
+        assert_eq!(asked(&sub), 1);
     }
 
     /// Two files of one name in a Drive folder are two inodes; the one the

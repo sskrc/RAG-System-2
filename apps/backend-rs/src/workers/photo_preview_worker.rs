@@ -49,6 +49,28 @@ fn set_derivative_status(photo_store: &PhotoStore, asset: &PhotoAsset, status: &
     }
 }
 
+/// Runs `work` (the database, and stats of the derivatives) on a blocking
+/// thread. `None` when it panicked, which is logged where it did.
+async fn off_the_runtime<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    tokio::task::spawn_blocking(work).await.ok()
+}
+
+/// Records where the asset's preview has got to, and tells the screens
+/// (`reason`) with the row as it is now.
+async fn preview_reached(app: &Arc<AppContext>, asset: &PhotoAsset, status: &'static str, error: Option<String>, reason: AssetChange) {
+    let (app, asset) = (app.clone(), asset.clone());
+    off_the_runtime(move || {
+        // An asset that is waiting already is not written again.
+        if status != derivative_status::PENDING || asset.derivative_status != derivative_status::PENDING {
+            set_derivative_status(&app.photo_store, &asset, status, error.as_deref());
+        }
+        if let Ok(Some(updated)) = app.photo_store.get_asset(asset.id) {
+            emit_asset_changed(&app.event_tx, &updated, reason);
+        }
+    })
+    .await;
+}
+
 /// What the preview worker is asked to do.
 enum PreviewWork {
     Make(PreviewJob),
@@ -73,14 +95,14 @@ async fn generate_for_asset(
     app: Arc<AppContext>,
     job: PreviewJob,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (settings_store, photo_store, storage, files, event_tx) = (
-        app.settings.clone(),
-        app.photo_store.clone(),
-        app.storage.clone(),
-        app.files.clone(),
-        app.event_tx.clone(),
-    );
-    let Some(asset) = photo_store.get_asset(job.asset_id)? else {
+    let (settings_store, photo_store, storage, files) =
+        (app.settings.clone(), app.photo_store.clone(), app.storage.clone(), app.files.clone());
+    let Some(asset) = tokio::task::spawn_blocking({
+        let photo_store = photo_store.clone();
+        move || photo_store.get_asset(job.asset_id)
+    })
+    .await??
+    else {
         return Ok(());
     };
     let preview_enabled = settings_store.current().photo_derivative_generation_enabled;
@@ -127,12 +149,15 @@ async fn generate_for_asset(
     // Most triggers (photo event + index result + index scan) arrive for an
     // asset whose preview already exists. Answer those with a stat, not with
     // two status writes and two broadcasts.
-    if let Some(path) = crate::services::photo_derivatives::fresh_cached_photo_preview(&storage, &files, &asset) {
+    let current = off_the_runtime({
+        let (storage, files, asset) = (storage.clone(), files.clone(), asset.clone());
+        move || crate::services::photo_derivatives::fresh_cached_photo_preview(&storage, &files, &asset)
+    })
+    .await
+    .flatten();
+    if let Some(path) = current {
         if asset.derivative_status != derivative_status::READY {
-            set_derivative_status(&photo_store, &asset, derivative_status::READY, None);
-            if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-                emit_asset_changed(&event_tx, &updated, AssetChange::PreviewReady);
-            }
+            preview_reached(&app, &asset, derivative_status::READY, None, AssetChange::PreviewReady).await;
         }
         tracing::debug!(
             filename = asset.filename,
@@ -142,12 +167,7 @@ async fn generate_for_asset(
         return Ok(());
     }
 
-    if asset.derivative_status != derivative_status::PENDING {
-        set_derivative_status(&photo_store, &asset, derivative_status::PENDING, None);
-    }
-    if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-        emit_asset_changed(&event_tx, &updated, AssetChange::PreviewGenerating);
-    }
+    preview_reached(&app, &asset, derivative_status::PENDING, None, AssetChange::PreviewGenerating).await;
     let cache_generation = app.derivative_runs.generation();
     match crate::services::photo_derivatives::ensure_cached_photo_preview(
         &app.derivative_runs,
@@ -160,10 +180,7 @@ async fn generate_for_asset(
     .await
     {
         Ok(Some(path)) => {
-            set_derivative_status(&photo_store, &asset, derivative_status::READY, None);
-            if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-                emit_asset_changed(&event_tx, &updated, AssetChange::PreviewReady);
-            }
+            preview_reached(&app, &asset, derivative_status::READY, None, AssetChange::PreviewReady).await;
             tracing::info!(
                 filename = asset.filename,
                 path = %path.display(),
@@ -172,15 +189,8 @@ async fn generate_for_asset(
             crate::common::mem::trim_heap_throttled();
         }
         Ok(None) => {
-            set_derivative_status(
-                &photo_store,
-                &asset,
-                derivative_status::ERROR,
-                Some(derivative_status::ORIGINAL_NOT_FOUND),
-            );
-            if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-                emit_asset_changed(&event_tx, &updated, AssetChange::PreviewMissing);
-            }
+            let why = derivative_status::ORIGINAL_NOT_FOUND.to_string();
+            preview_reached(&app, &asset, derivative_status::ERROR, Some(why), AssetChange::PreviewMissing).await;
             tracing::warn!(
                 filename = asset.filename,
                 uuid = asset.file_uuid,
@@ -200,13 +210,10 @@ async fn generate_for_asset(
                     error = %e,
                     "photo preview worker: cache dropped mid-run; left pending for the reconcile pass"
                 );
-                set_derivative_status(&photo_store, &asset, derivative_status::PENDING, None);
+                off_the_runtime(move || set_derivative_status(&photo_store, &asset, derivative_status::PENDING, None)).await;
                 return Ok(());
             }
-            set_derivative_status(&photo_store, &asset, derivative_status::ERROR, Some(&e));
-            if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-                emit_asset_changed(&event_tx, &updated, AssetChange::PreviewError);
-            }
+            preview_reached(&app, &asset, derivative_status::ERROR, Some(e.clone()), AssetChange::PreviewError).await;
             tracing::error!(
                 filename = asset.filename,
                 uuid = asset.file_uuid,
@@ -290,7 +297,11 @@ pub async fn start_photo_preview_worker(
                 // Previews are keyed by uuid. An asset can leave the library
                 // while its file stays (moved out of the photo folders): the
                 // previews go only with the file's last name.
-                if !metadata.uuid_is_named(&file_uuid) {
+                let metadata = metadata.clone();
+                let uuid = file_uuid.clone();
+                // Unanswered counts as named: nothing is removed on a guess.
+                let named = off_the_runtime(move || metadata.uuid_is_named(&uuid)).await.unwrap_or(true);
+                if !named {
                     crate::services::photo_derivatives::remove_cached_photo_previews(&storage, &file_uuid).await;
                 }
             }
@@ -415,9 +426,9 @@ struct ReconcileOutcome {
 /// time.
 async fn reconcile_pass(
     settings_store: &SettingsStore,
-    photo_store: &PhotoStore,
+    photo_store: &Arc<PhotoStore>,
     storage: &Storage,
-    files: &FileOps,
+    files: &Arc<FileOps>,
     work_tx: &mpsc::Sender<PreviewWork>,
     cursor: &mut i64,
 ) -> ReconcileOutcome {
@@ -429,7 +440,23 @@ async fn reconcile_pass(
     }
 
     while outcome.scanned < RECONCILE_SCAN_PER_PASS {
-        let page = match photo_store.list_asset_ids_after(*cursor, 500) {
+        // The page's rows and the stats of its previews: on a blocking thread,
+        // a page at a time.
+        let page = off_the_runtime({
+            let (photo_store, storage, files) = (photo_store.clone(), storage.clone(), files.clone());
+            let after = *cursor;
+            move || -> Result<Vec<(i64, bool)>, String> {
+                let ids = photo_store.list_asset_ids_after(after, 500).map_err(|error| error.to_string())?;
+                let lacks = |id| match photo_store.get_asset(id) {
+                    Ok(Some(asset)) => needs_derivatives(&storage, &files, &asset, preview_enabled, heic_enabled),
+                    _ => false,
+                };
+                Ok(ids.into_iter().map(|id| (id, lacks(id))).collect())
+            }
+        })
+        .await
+        .unwrap_or_else(|| Err("the page's look failed".to_string()));
+        let page = match page {
             Ok(page) => page,
             Err(error) => {
                 tracing::error!(%error, "photo preview reconcile could not list assets");
@@ -440,20 +467,10 @@ async fn reconcile_pass(
             *cursor = 0;
             return outcome;
         }
-        for asset_id in page {
+        for (asset_id, lacks_derivatives) in page {
             *cursor = asset_id;
             outcome.scanned += 1;
-            let asset = match photo_store.get_asset(asset_id) {
-                Ok(Some(asset)) => asset,
-                _ => continue,
-            };
-            if !needs_derivatives(
-                storage,
-                files,
-                &asset,
-                preview_enabled,
-                heic_enabled,
-            ) {
+            if !lacks_derivatives {
                 continue;
             }
             // Backfill is catch-up work: it queues below the upload pipeline

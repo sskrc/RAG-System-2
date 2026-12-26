@@ -8,7 +8,7 @@ impl TreeStore {
     // --- Tree helpers -----------------------------------------------------
 
     pub(super) fn entry_child(conn: &Connection, parent: u64, name: &str) -> rusqlite::Result<Option<u64>> {
-        conn.query_row(
+        conn.cached_row(
             "SELECT child_ino FROM dir_entries WHERE parent_ino = ?1 AND name = ?2",
             params![parent as i64, name],
             |row| row.get::<_, i64>(0).map(|v| v as u64),
@@ -41,7 +41,7 @@ impl TreeStore {
         child: u64,
         root_path: &str,
     ) -> rusqlite::Result<()> {
-        tx.execute(
+        tx.cached_execute(
             "WITH RECURSIVE sub(ino, path) AS (
                  SELECT ?1, ?2
                  UNION ALL
@@ -57,7 +57,7 @@ impl TreeStore {
     /// Delete `path` and every path below it.
     fn delete_subtree_paths(tx: &Transaction<'_>, path: &str) -> rusqlite::Result<()> {
         // '0' is the character after '/', so this range is exactly "path/…".
-        tx.execute(
+        tx.cached_execute(
             "DELETE FROM inode_paths
              WHERE path = ?1 OR (path >= ?1 || '/' AND path < ?1 || '0')",
             params![path],
@@ -66,7 +66,7 @@ impl TreeStore {
     }
 
     fn touch(tx: &Transaction<'_>, ino: u64, now_ns: i64) -> rusqlite::Result<()> {
-        tx.execute(
+        tx.cached_execute(
             "UPDATE inodes SET mtime_ns = ?2, ctime_ns = ?2 WHERE ino = ?1",
             params![ino as i64, now_ns],
         )?;
@@ -76,7 +76,7 @@ impl TreeStore {
     /// `unlink_child`'s writes, inside the caller's transaction: the entry,
     /// the paths below it and the parent's times.
     pub(super) fn unlink_entry_in(tx: &Transaction<'_>, parent: u64, name: &str) -> rusqlite::Result<()> {
-        tx.execute(
+        tx.cached_execute(
             "DELETE FROM dir_entries WHERE parent_ino = ?1 AND name = ?2",
             params![parent as i64, name],
         )?;
@@ -89,7 +89,7 @@ impl TreeStore {
 
     /// How many names point at `ino`.
     pub(super) fn names_of(conn: &Connection, ino: u64) -> rusqlite::Result<i64> {
-        conn.query_row(
+        conn.cached_row(
             "SELECT COUNT(*) FROM dir_entries WHERE child_ino = ?1",
             params![ino as i64],
             |row| row.get(0),
@@ -98,7 +98,7 @@ impl TreeStore {
 
     /// How many entries the directory `ino` holds.
     pub(super) fn entries_of(conn: &Connection, ino: u64) -> rusqlite::Result<i64> {
-        conn.query_row(
+        conn.cached_row(
             "SELECT COUNT(*) FROM dir_entries WHERE parent_ino = ?1",
             params![ino as i64],
             |row| row.get(0),
@@ -107,7 +107,7 @@ impl TreeStore {
 
     pub(super) fn kind_of(conn: &Connection, ino: u64) -> rusqlite::Result<Option<FileKind>> {
         Ok(conn
-            .query_row(
+            .cached_row(
                 "SELECT kind FROM inodes WHERE ino = ?1",
                 params![ino as i64],
                 |row| row.get::<_, i32>(0),
@@ -120,7 +120,7 @@ impl TreeStore {
     /// empty by now): what `remove_inode` removes, without the blob step a
     /// directory has no use for.
     pub(super) fn delete_inode_row(tx: &Transaction<'_>, ino: u64) -> rusqlite::Result<()> {
-        tx.execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
+        tx.cached_execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
         Ok(())
     }
 
@@ -154,7 +154,7 @@ impl TreeStore {
         if Self::kind_of(tx, child)? == Some(FileKind::Directory) {
             let mut below = 0usize;
             for old in &old_paths {
-                let deepest: Option<i64> = tx.query_row(
+                let deepest: Option<i64> = tx.cached_row(
                     "SELECT MAX(length(CAST(p.path AS BLOB)))
                      FROM inode_paths p JOIN inodes i ON i.ino = p.ino
                      WHERE i.kind = 1 AND p.path >= ?1 || '/' AND p.path < ?1 || '0'",
@@ -172,7 +172,7 @@ impl TreeStore {
             }
         }
 
-        tx.execute(
+        tx.cached_execute(
             "UPDATE dir_entries SET parent_ino = ?3, name = ?4
              WHERE parent_ino = ?1 AND name = ?2",
             params![old_parent as i64, old_name, new_parent as i64, new_name],
@@ -180,7 +180,7 @@ impl TreeStore {
 
         if old_paths.len() == 1 && new_paths.len() == 1 {
             // The common case: one prefix rewrite covers the whole subtree.
-            tx.execute(
+            tx.cached_execute(
                 "UPDATE inode_paths
                  SET path = ?2 || substr(path, length(?1) + 1)
                  WHERE path = ?1 OR (path >= ?1 || '/' AND path < ?1 || '0')",
@@ -200,7 +200,7 @@ impl TreeStore {
         if new_parent != old_parent {
             Self::touch(tx, new_parent, now)?;
         }
-        tx.execute(
+        tx.cached_execute(
             "UPDATE inodes SET ctime_ns = ?2 WHERE ino = ?1",
             params![child as i64, now],
         )?;
@@ -214,7 +214,7 @@ impl TreeStore {
         name: &str,
         child: u64,
     ) -> Result<(), BoxError> {
-        tx.execute(
+        tx.cached_execute(
             "INSERT INTO dir_entries (parent_ino, name, child_ino) VALUES (?1, ?2, ?3)",
             params![parent as i64, name, child as i64],
         )?;

@@ -273,7 +273,9 @@ pub enum PendingTake {
     Forbidden,
 }
 
-/// Rewrite one message's row in the search index.
+/// Rewrite one message's row in the search index. The old row is found by
+/// reading the whole index (`message_id` is an unindexed column of it), so a
+/// message that has none goes to [`index_new_message_text`] instead.
 fn index_message_text(
     tx: &rusqlite::Transaction<'_>,
     session_id: &str,
@@ -284,6 +286,16 @@ fn index_message_text(
         "DELETE FROM ai_chat_messages_fts WHERE message_id = ?1",
         params![message_id],
     )?;
+    index_new_message_text(tx, session_id, message_id, text)
+}
+
+/// Add the search index's row of a message that has none.
+fn index_new_message_text(
+    tx: &rusqlite::Transaction<'_>,
+    session_id: &str,
+    message_id: &str,
+    text: &str,
+) -> rusqlite::Result<()> {
     let grams = text_tokens::fts_document(text);
     if !grams.trim().is_empty() {
         tx.execute(

@@ -26,12 +26,20 @@ const LIVE_TURN_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Events a following reader may fall behind by before it is cut off.
 const LIVE_TURN_FOLLOW_CAPACITY: usize = 1024;
 
+/// How long the turn waits for the first reader to take an event. Its channel
+/// and the connection's buffers are full before that, so a reader this late has
+/// stopped reading (a suspended laptop, a line that died unnoticed); it is let
+/// go rather than waited for, and joins again through [`follow_turn`]
+/// (project-review-fixes-2026-12-26.md).
+const FIRST_READER_STALL: Duration = Duration::from_secs(10);
+
 struct LiveTurn {
     events: Vec<Value>,
     bytes: usize,
     overflowed: bool,
-    /// The first reader's channel. Kept to ask whether it is still open.
-    first_reader: mpsc::Sender<Value>,
+    /// The first reader's channel, kept to ask whether it is still open; none
+    /// once it was let go (its stream ends when no sender is left).
+    first_reader: Option<mpsc::Sender<Value>>,
     followers: broadcast::Sender<Value>,
 }
 
@@ -57,7 +65,7 @@ pub(super) fn relay_turn(live: &LiveTurns, session_id: &str, first_reader: mpsc:
         events: Vec::new(),
         bytes: 0,
         overflowed: false,
-        first_reader: first_reader.clone(),
+        first_reader: Some(first_reader.clone()),
         followers,
     }));
     if let Ok(mut turns) = live.0.lock() {
@@ -70,8 +78,11 @@ pub(super) fn relay_turn(live: &LiveTurns, session_id: &str, first_reader: mpsc:
         while let Some(event) = loop_rx.recv().await {
             record(&turn, &event);
             if let Some(reader) = first_reader.as_ref() {
-                if reader.send(event).await.is_err() {
+                if reader.send_timeout(event, FIRST_READER_STALL).await.is_err() {
                     first_reader = None;
+                    if let Ok(mut turn) = turn.lock() {
+                        turn.first_reader = None;
+                    }
                 }
             }
         }
@@ -110,7 +121,7 @@ fn record(turn: &Arc<Mutex<LiveTurn>>, event: &Value) {
 pub(super) fn turn_has_reader(live: &LiveTurns, session_id: &str) -> Option<bool> {
     let turn = live.get(session_id)?;
     let turn = turn.lock().ok()?;
-    Some(!turn.first_reader.is_closed() || turn.followers.receiver_count() > 0)
+    Some(turn.first_reader.as_ref().is_some_and(|reader| !reader.is_closed()) || turn.followers.receiver_count() > 0)
 }
 
 /// What a returning reader gets: everything so far, and the rest as it
@@ -228,6 +239,28 @@ mod tests {
         drop(loop_tx);
     }
 
+    /// A first reader that stopped reading does not hold the turn: its stream
+    /// ends with no `done`, on which the screen joins the turn again.
+    #[tokio::test(start_paused = true)]
+    async fn a_reader_that_stopped_reading_does_not_hold_the_turn() {
+        let turns = LiveTurns::default();
+        let (first_tx, mut first_rx) = mpsc::channel(1);
+        let loop_tx = relay_turn(&turns, "live-d", first_tx);
+        for n in 0..300 {
+            tokio::time::timeout(FIRST_READER_STALL * 2, loop_tx.send(json!({"type": "draft_token", "n": n}))).await.expect("the turn goes on").unwrap();
+        }
+        assert_eq!(first_rx.recv().await.unwrap()["n"], 0, "what it had been given");
+        assert!(first_rx.recv().await.is_none(), "then its stream ends");
+        assert_eq!(turn_has_reader(&turns, "live-d"), Some(false));
+        loop_tx.send(json!({"type": "done"})).await.unwrap();
+        // The clock moves once the relay has nothing left to do.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let (replay, _live) = follow(&turns, "live-d").expect("running");
+        assert_eq!(replay.len(), 301, "it joins from the start");
+        assert!(replay[1]["n"] == 1 && is_done(&replay[300]));
+        drop(loop_tx);
+    }
+
     #[tokio::test]
     async fn a_finished_turn_is_no_longer_followable() {
         let turns = LiveTurns::default();
@@ -255,7 +288,7 @@ mod tests {
             events: Vec::new(),
             bytes: LIVE_TURN_MAX_BYTES - 10,
             overflowed: false,
-            first_reader: first_tx,
+            first_reader: Some(first_tx),
             followers,
         }));
         record(&turn, &json!({"type": "draft_token", "text": "x".repeat(64)}));

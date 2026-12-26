@@ -139,7 +139,7 @@ pub struct HarnessConfig {
 impl HarnessConfig {
     /// What the harness is given: the machine's answers, as fixed ones. A card
     /// waits for `pending_ttl`.
-    pub fn deployment(&self, pending_ttl: Duration, hidden_places: Vec<PathBuf>) -> ai_harness::FixedDeployment {
+    pub fn deployment(&self, pending_ttl: Duration, hidden_places: fn() -> Vec<PathBuf>) -> ai_harness::FixedDeployment {
         let roots = self
             .mcp_roots
             .iter()

@@ -44,6 +44,40 @@ const CONNECTION_PRAGMAS: &str = "PRAGMA foreign_keys = ON;
      PRAGMA synchronous = NORMAL;
      PRAGMA cache_size = -2000;";
 
+/// How many prepared statements a connection keeps. rusqlite's own 16 is
+/// fewer than the statements the mount's requests alone go through, so they
+/// kept pushing each other out and were prepared again
+/// (project-review-fixes-2026-12-26.md).
+const STATEMENT_CACHE: usize = 128;
+
+/// `query_row` and `execute` through the connection's kept statements
+/// ([`STATEMENT_CACHE`]). rusqlite's own prepare the SQL at every call, which
+/// for a lookup by key costs more than running it.
+pub(crate) trait CachedSql {
+    fn cached_row<T, P, F>(&self, sql: &str, params: P, read: F) -> rusqlite::Result<T>
+    where
+        P: rusqlite::Params,
+        F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>;
+
+    fn cached_execute<P: rusqlite::Params>(&self, sql: &str, params: P) -> rusqlite::Result<usize>;
+}
+
+impl CachedSql for Connection {
+    fn cached_row<T, P, F>(&self, sql: &str, params: P, read: F) -> rusqlite::Result<T>
+    where
+        P: rusqlite::Params,
+        F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    {
+        let mut statement = self.prepare_cached(sql)?;
+        statement.query_row(params, read)
+    }
+
+    fn cached_execute<P: rusqlite::Params>(&self, sql: &str, params: P) -> rusqlite::Result<usize> {
+        let mut statement = self.prepare_cached(sql)?;
+        statement.execute(params)
+    }
+}
+
 /// How long the shared writer waits for a *foreign* holder of the SQLite
 /// write lock (another process, an operator's `sqlite3` shell). Writers inside
 /// this process are serialized by the `writer()` mutex and never reach the
@@ -686,6 +720,7 @@ impl Database {
     }
 
     fn configure(conn: &Connection) -> rusqlite::Result<()> {
+        conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
         conn.execute_batch(CONNECTION_PRAGMAS)
     }
 

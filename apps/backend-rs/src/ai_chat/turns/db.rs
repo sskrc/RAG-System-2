@@ -25,6 +25,13 @@ impl Db {
         work(&mut writer)
     }
 
+    /// Run `work`, which only reads, on a read connection: it sees every write
+    /// committed before it, and waits for none that is going on. What reads to
+    /// decide a write goes in [`Self::with`], in one transaction with it.
+    pub fn read<T>(&self, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        work(&self.database.reader())
+    }
+
     /// `work` off the async runtime's threads: the stores' functions take the
     /// database and block on it.
     pub async fn run<T: Send + 'static>(&self, work: impl FnOnce(&Db) -> Result<T> + Send + 'static) -> Result<T> {
@@ -40,7 +47,6 @@ impl Db {
         Self { database: Arc::new(database) }
     }
 }
-
 
 /// A directory the engine keeps its files in: made with mode 0700 and held to it
 /// (what is in it is the engine's alone).
@@ -72,4 +78,26 @@ pub fn test_dir() -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("ai-chat-engine-test-{}", super::util::random_hex(8)));
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A read sees what was just written, and does not wait for the writer.
+    #[test]
+    fn a_read_sees_the_last_write_and_waits_for_none() {
+        let db = Db::open_in_memory();
+        db.with(|conn| Ok(conn.execute_batch("CREATE TABLE seen (n INTEGER); INSERT INTO seen VALUES (1);")?)).unwrap();
+        let count = |db: &Db| db.read(|conn| Ok(conn.query_row("SELECT count(*) FROM seen", [], |row| row.get::<_, i64>(0))?)).unwrap();
+        assert_eq!(count(&db), 1);
+        let (told, tell) = std::sync::mpsc::channel();
+        db.with(|_writer| {
+            let db = db.clone();
+            std::thread::spawn(move || told.send(count(&db)));
+            assert_eq!(tell.recv_timeout(std::time::Duration::from_secs(10)), Ok(1), "a read beside the held writer");
+            Ok(())
+        })
+        .unwrap();
+    }
 }

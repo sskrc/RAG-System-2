@@ -12,9 +12,17 @@ pub async fn get_index_settings(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    match build_index_settings_response(&state, uid) {
+    index_settings_answer(move || build_index_settings_response(&state, uid)).await
+}
+
+/// The settings as `work` answers them, off the async runtime's threads and
+/// in the heavy-read gate: they count every photo of the library.
+async fn index_settings_answer(
+    work: impl FnOnce() -> Result<PhotoIndexSettingsResponse, Box<dyn std::error::Error + Send + Sync>> + Send + 'static,
+) -> axum::response::Response {
+    match crate::api::shares::share_heavy_read(move || work().map_err(|e| AppError::internal(e.to_string()))).await {
         Ok(response) => (StatusCode::OK, Json(response)).into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -26,10 +34,19 @@ pub async fn patch_index_settings(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let current = match state.photo_store.get_user_index_settings(uid) {
-        Ok(settings) => settings,
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
-    };
+    index_settings_answer(move || {
+        save_index_settings(&state, uid, payload)?;
+        build_index_settings_response(&state, uid)
+    })
+    .await
+}
+
+fn save_index_settings(
+    state: &crate::api::ApiState,
+    uid: u32,
+    payload: PatchPhotoIndexSettingsRequest,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let current = state.photo_store.get_user_index_settings(uid)?;
     let mode = payload.mode.unwrap_or(current.mode);
     let directory_paths = payload
         .directories
@@ -68,17 +85,10 @@ pub async fn patch_index_settings(
                 .collect::<Vec<(String, bool)>>()
         });
 
-    if let Err(e) = state
+    state
         .photo_store
-        .save_user_index_settings(uid, mode, directories, extensions)
-    {
-        return AppError::internal(e.to_string()).into_response();
-    }
-
-    match build_index_settings_response(&state, uid) {
-        Ok(response) => (StatusCode::OK, Json(response)).into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
+        .save_user_index_settings(uid, mode, directories, extensions)?;
+    Ok(())
 }
 
 pub(crate) fn directory_ancestors(path: &str) -> Vec<String> {
@@ -141,11 +151,7 @@ pub(crate) fn build_index_settings_response(
     // (index_uid = None) rather than the user's indexed subset.
     let assets = state
         .photo_store
-        .list_assets_for_index_catalog_visible(
-            None,
-            asset_visibility_filter(state, uid),
-            &CatalogScope::Everything,
-        )?;
+        .list_index_catalog_entries(asset_visibility_filter(state, uid))?;
 
     let mut directory_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut extension_counts: BTreeMap<String, (String, usize)> = BTreeMap::new();

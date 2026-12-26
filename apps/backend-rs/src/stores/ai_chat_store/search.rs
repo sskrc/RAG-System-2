@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// The messages the search should know and does not.
+const UNINDEXED_MESSAGES: &str = "SELECT m.session_id, m.id, m.content FROM ai_chat_messages m \
+     WHERE m.hidden = 0 AND m.role IN ('user', 'assistant') AND m.content != '' \
+       AND m.id NOT IN (SELECT message_id FROM ai_chat_messages_fts WHERE message_id IS NOT NULL)";
+
 impl AiChatStore {
     // ---------------------------------------------------------------
     // Search across conversations
@@ -80,16 +85,14 @@ impl AiChatStore {
 
     /// Index the messages the search does not know yet. Run at start: it is
     /// how conversations written before the index existed become findable,
-    /// and a no-op afterwards.
+    /// and a no-op afterwards. The indexed ids are read once: the index has no
+    /// lookup by message, and asking it for each message read all of it each
+    /// time (project-review-fixes-2026-12-26.md).
     pub fn backfill_search_index(&self) -> StoreResult<usize> {
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
         let missing = {
-            let mut stmt = tx.prepare(
-                "SELECT m.session_id, m.id, m.content FROM ai_chat_messages m \
-                 WHERE m.hidden = 0 AND m.role IN ('user', 'assistant') AND m.content != '' \
-                   AND NOT EXISTS (SELECT 1 FROM ai_chat_messages_fts f WHERE f.message_id = m.id)",
-            )?;
+            let mut stmt = tx.prepare(UNINDEXED_MESSAGES)?;
             let rows = stmt
                 .query_map([], |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
@@ -98,9 +101,56 @@ impl AiChatStore {
             rows
         };
         for (session_id, message_id, content) in &missing {
-            index_message_text(&tx, session_id, message_id, content)?;
+            index_new_message_text(&tx, session_id, message_id, content)?;
         }
         tx.commit()?;
         Ok(missing.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A turn's row has one entry in the search index, of what it says last:
+    /// made empty it has none, and one finished again (a turn going on after
+    /// its card) replaces its own (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn a_finished_message_has_one_entry_of_what_it_says_last() {
+        let store = AiChatStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let session = store.create_session(1000, None, None).unwrap().id;
+        let (id, _) = store
+            .append_message(&session, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+            .unwrap();
+        let entries = || -> i64 {
+            store.reader().query_row("SELECT COUNT(*) FROM ai_chat_messages_fts", [], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(entries(), 0);
+        for (said, found, not_found) in [("東京タワーの話", "東京", "大阪"), ("大阪城の話", "大阪", "東京")] {
+            store
+                .finish_message(&id, &MessageCompletion { content: said.to_string(), ..Default::default() })
+                .unwrap();
+            assert_eq!(entries(), 1);
+            assert_eq!(store.search_messages(1000, found, 10).unwrap().len(), 1);
+            assert!(store.search_messages(1000, not_found, 10).unwrap().is_empty());
+            assert_eq!(store.backfill_search_index().unwrap(), 0, "the search knows it");
+        }
+    }
+
+    /// The backfill, run at every start, reads the index once and not once
+    /// for each message (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn the_backfill_reads_the_index_once() {
+        let store = AiChatStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let conn = store.reader();
+        let plan = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {UNINDEXED_MESSAGES}"))
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join(" | ");
+        assert!(plan.contains("LIST SUBQUERY") && !plan.contains("CORRELATED"), "{plan}");
     }
 }

@@ -39,6 +39,21 @@ const REPLY_MAX_BYTES: usize = 64 * 1024 * 1024;
 /// How long a reply may take: a deck's outline is minutes on a slow row.
 const REPLY_LIMIT: Duration = Duration::from_secs(600);
 
+/// How many of the assistant's requests run at once, from every document open:
+/// each holds its body and the answer in memory and a place in AI-Router's line
+/// for up to [`REPLY_LIMIT`]. coolwsd asks one at a time for a document.
+const REQUESTS_AT_ONCE: usize = 8;
+
+/// The places of the requests running now; one past them is refused (429),
+/// not queued behind work of minutes (project-review-fixes-2026-12-26.md).
+pub struct Requests(tokio::sync::Semaphore);
+
+impl Default for Requests {
+    fn default() -> Self {
+        Self(tokio::sync::Semaphore::new(REQUESTS_AT_ONCE))
+    }
+}
+
 /// This server's key for the assistant (`AI_OFFICE_KEY`): none, and nothing is answered.
 fn server_key() -> Option<String> {
     crate::common::env::env_optional_string("AI_OFFICE_KEY").map(|key| key.trim().to_string()).filter(|key| key.len() >= 16)
@@ -103,6 +118,10 @@ async fn forward(state: &ApiState, headers: &HeaderMap, body: Body, path: &str) 
     if !carries(headers, &key) {
         return refused(StatusCode::UNAUTHORIZED, "not this server's office assistant key");
     }
+    // Held until the answer has been read.
+    let Ok(_place) = state.office_requests.0.try_acquire() else {
+        return refused(StatusCode::TOO_MANY_REQUESTS, "the office assistant is answering as many requests as it takes at once; try again shortly");
+    };
     let Ok(body) = axum::body::to_bytes(body, BODY_MAX_BYTES).await else {
         return refused(StatusCode::PAYLOAD_TOO_LARGE, "the body is larger than the assistant's requests are");
     };
@@ -201,6 +220,28 @@ mod tests {
         assert_eq!(choose_row("", Some("unsaid"), Some(&capabilities)).as_deref(), Some("unsaid"), "not known not to");
         assert_eq!(choose_row("", Some("down-tools"), Some(&capabilities)).as_deref(), Some("tooled"), "the chat's is down");
         assert_eq!(choose_row("", None, None), None);
+    }
+
+    /// One request past the places is told to come back, before its body is
+    /// read; a place is free again once its request ended
+    /// (project-review-fixes-2026-12-26.md).
+    #[tokio::test]
+    async fn a_request_past_the_places_is_refused_at_once() {
+        const KEY: &str = "0123456789abcdef0123456789abcdef";
+        crate::common::env::set_for_test("AI_OFFICE_KEY", Some(KEY));
+        let state = crate::api::test_support::test_state();
+        let ask = |key: &'static str| {
+            let state = state.clone();
+            async move { chat_completions(State(state), bearer(key), Body::from("not json")).await.status() }
+        };
+        let running = state.office_requests.0.try_acquire_many(REQUESTS_AT_ONCE as u32).unwrap();
+        assert_eq!(ask(KEY).await, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(ask("another-key-of-the-same-length!!").await, StatusCode::UNAUTHORIZED, "the key first");
+        drop(running);
+        for _ in 0..=REQUESTS_AT_ONCE {
+            assert_eq!(ask(KEY).await, StatusCode::BAD_REQUEST, "it had a place, and gave it back");
+        }
+        crate::common::env::set_for_test("AI_OFFICE_KEY", None);
     }
 
     /// Only the server's key passes: not another, not a prefix of it, not none.

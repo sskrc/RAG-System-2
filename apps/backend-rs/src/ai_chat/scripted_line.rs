@@ -275,6 +275,13 @@ impl Line for ScriptedLine {
         self.upload_file(name, &bytes).await
     }
 
+    async fn upload_open_file(&self, name: &str, file: std::fs::File, most: u64) -> Result<FileRecord> {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        file.take(most).read_to_end(&mut bytes).map_err(|error| Error::Unreadable(error.to_string()))?;
+        self.upload_file(name, &bytes).await
+    }
+
     async fn upload_file(&self, name: &str, bytes: &[u8]) -> Result<FileRecord> {
         let mut script = self.script.lock();
         script.next_file += 1;

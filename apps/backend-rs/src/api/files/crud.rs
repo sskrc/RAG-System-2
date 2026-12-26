@@ -9,29 +9,27 @@ pub async fn create_directory(
     Json(payload): Json<CreateDirectoryRequest>,
 ) -> axum::response::Response {
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
-    create_directory_as(&state, &ctx, payload).await
+    match create_directory_as(&state, &ctx, payload).await {
+        // As any listing shows it to this caller (SR-53): a folder may be
+        // made where its maker does not read.
+        Ok(folder) => (StatusCode::CREATED, Json(inode_for_viewer(&state, &folder, uid))).into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
-/// [`create_directory`] for `ctx` (a share's visitor makes folders with the
-/// creator's rights).
+/// The folder [`create_directory`] makes, for `ctx` (a share's visitor makes
+/// folders with the creator's rights). What the caller is shown of it is the
+/// caller's route's to say.
 pub(crate) async fn create_directory_as(
     state: &Arc<crate::api::ApiState>,
     ctx: &crate::fsops::OpCtx,
     payload: CreateDirectoryRequest,
-) -> axum::response::Response {
-    let uid = ctx.actor.authority();
-    if let Err(message) = crate::common::names::validate_component_name(&payload.name) {
-        return AppError::bad_request(message).into_response();
-    }
+) -> Result<Arc<Inode>, AppError> {
+    crate::common::names::validate_component_name(&payload.name).map_err(AppError::bad_request)?;
     if payload.overwrite.unwrap_or(false) {
-        if let Err(error) = clear_name_for_folder(state, ctx, payload.parent_id, &payload.name).await {
-            return error.into_response();
-        }
+        clear_name_for_folder(state, ctx, payload.parent_id, &payload.name).await?;
     }
-    match state.files.mkdir(ctx, payload.parent_id, &payload.name, None) {
-        Ok(folder) => (StatusCode::CREATED, Json(inode_for_response(state, &folder, uid))).into_response(),
-        Err(error) => AppError::from(error).into_response(),
-    }
+    Ok(state.files.mkdir(ctx, payload.parent_id, &payload.name, None)?)
 }
 
 /// Overwriting with a folder deletes what holds the name, contents and all
@@ -288,7 +286,7 @@ pub async fn batch_copy_files(
             .copy(&ctx, ino, dest_parent_ino, crate::fsops::CopyName::Free, crate::fsops::CopyDepth::Tree)
             .await
         {
-            Ok(inode) => copied.push(inode_for_response(&state, &inode, uid)),
+            Ok(inode) => copied.push(inode_for_viewer(&state, &inode, uid)),
             Err(FsError::NoSpace) => {
                 full = true;
                 skipped.push(ino);

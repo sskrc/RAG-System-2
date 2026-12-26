@@ -225,7 +225,7 @@ impl Engine {
         let files = Files::open(db.clone(), config.files.clone())?;
         let clients = rag_core::http::ChatClients::new().map_err(super::error::Error::Invalid)?;
         let liveness = Liveness::new(app.liveness.clone());
-        let turns = Turns::new(clients, &config, liveness, Vec::new(), Some(Arc::new(FsPictures)), Some(Arc::new(FsDesigns(app.clone()))));
+        let turns = Turns::new(clients, &config, liveness, rag_core::converter_sandbox::hidden_dirs, Some(Arc::new(FsPictures)), Some(Arc::new(FsDesigns(app.clone()))));
         tracing::info!(media = turns.confines_children, "what the converters of this machine run for the chat's tools");
         Ok(Self { turns, db, files, settings, heard: Arc::default(), stop: tokio_util::sync::CancellationToken::new() })
     }
@@ -387,6 +387,8 @@ pub trait Line: Send + Sync {
     /// A message the user sent while the turn `id` answers, for its loop.
     async fn steer(&self, id: &str, message_id: &str, text: &str) -> Result<SteerTaken>;
     async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord>;
+    /// The file `file`, open already, up to `most` bytes of it (a longer one is an error).
+    async fn upload_open_file(&self, name: &str, file: std::fs::File, most: u64) -> Result<FileRecord>;
     async fn upload_file(&self, name: &str, bytes: &[u8]) -> Result<FileRecord>;
     /// The bytes of a file of this conversation, up to `max_bytes`.
     async fn file_content(&self, id: &str, max_bytes: usize) -> Result<Vec<u8>>;
@@ -459,6 +461,13 @@ impl ChatLine {
     /// type is read off its bytes. The same bytes of the same user are one file.
     pub async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord> {
         self.0.upload_file_path(name, path).await
+    }
+
+    /// [`Self::upload_file_path`] for a file open already: one whose name is another
+    /// user's to change (a download of the browser's) is read through its descriptor,
+    /// up to `most` bytes (a longer one is an error).
+    pub async fn upload_open_file(&self, name: &str, file: std::fs::File, most: u64) -> Result<FileRecord> {
+        self.0.upload_open_file(name, file, most).await
     }
 
     /// Put `bytes` in the engine's store as the user's file `name`.
@@ -566,15 +575,22 @@ impl Line for EngineLine {
     }
 
     async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord> {
-        let mut file = tokio::fs::File::open(path).await.map_err(|_| Error::Unreadable("the file could not be opened".to_string()))?;
+        let file = tokio::fs::File::open(path).await.map_err(|_| Error::Unreadable("the file could not be opened".to_string()))?;
+        self.upload_open_file(name, file.into_std().await, u64::MAX).await
+    }
+
+    async fn upload_open_file(&self, name: &str, file: std::fs::File, most: u64) -> Result<FileRecord> {
+        let mut file = tokio::fs::File::from_std(file);
         self.receive(name, |spool| async move {
             let mut spool = spool;
             let mut buffer = vec![0u8; 1 << 20];
+            let mut left = most;
             loop {
                 let read = file.read(&mut buffer).await.map_err(|error| FileError::Failed(error.to_string()))?;
                 if read == 0 {
                     return Ok(spool);
                 }
+                left = left.checked_sub(read as u64).ok_or(FileError::TooLarge)?;
                 spool.write(&buffer[..read]).await?;
             }
         })

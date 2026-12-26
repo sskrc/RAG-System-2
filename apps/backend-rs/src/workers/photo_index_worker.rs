@@ -384,6 +384,10 @@ async fn generate_face_thumbnails(
     let read_path = readable.path().to_path_buf();
     let is_heic = crate::services::photo_derivatives::is_heic_asset(asset);
 
+    // The missing crops, by the picture they are cut from: a video's faces by
+    // their frame, a photo's all from the photo.
+    let is_video = asset.media_type == "video";
+    let mut missing: std::collections::BTreeMap<Option<i64>, Vec<_>> = Default::default();
     for face in faces {
         let crop_paths = storage.get_photo_face_thumbnail_paths(&asset.file_uuid, face.id);
         if crop_paths.is_empty() {
@@ -394,35 +398,36 @@ async fn generate_face_thumbnails(
                 && (!is_heic
                     || crate::common::thumbnail::heic_primary_cache_marker_path(path).exists())
         });
-        if already_cached {
-            continue;
+        if !already_cached {
+            missing.entry(face.frame_ms.filter(|_| is_video)).or_default().push(face);
         }
+    }
 
-        let Some(data) = crate::services::photo_derivatives::generate_face_thumbnail_data(
+    for (frame_ms, faces) in missing {
+        let crops = crate::services::photo_derivatives::generate_face_thumbnails_of_picture(
             read_path.clone(),
             asset.extension.clone(),
             asset.media_type.clone(),
-            face,
+            frame_ms,
+            faces,
         )
-        .await
-        else {
-            continue;
-        };
-
-        for path in &crop_paths {
-            if let Some(parent) = path.parent() {
-                let _ = tokio::fs::create_dir_all(parent).await;
-            }
-            // The floor's room for the crop, as for a thumbnail: out of it, the
-            // crop is left for a later pass (open-docs-cleanup-2026-11-24.md).
-            let room = path.parent().map(|parent| crate::services::photo_derivatives::derivative_room(parent, data.len() as u64));
-            if let Some(Err(error)) = &room {
-                tracing::warn!(uuid = asset.file_uuid, %error, "face crop: no room for it");
-                continue;
-            }
-            if tokio::fs::write(path, &data).await.is_ok() && is_heic {
-                let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
-                let _ = tokio::fs::write(marker, b"").await;
+        .await;
+        for (face_id, data) in crops {
+            for path in &storage.get_photo_face_thumbnail_paths(&asset.file_uuid, face_id) {
+                if let Some(parent) = path.parent() {
+                    let _ = tokio::fs::create_dir_all(parent).await;
+                }
+                // The floor's room for the crop, as for a thumbnail: out of it, the
+                // crop is left for a later pass (open-docs-cleanup-2026-11-24.md).
+                let room = path.parent().map(|parent| crate::services::photo_derivatives::derivative_room(parent, data.len() as u64));
+                if let Some(Err(error)) = &room {
+                    tracing::warn!(uuid = asset.file_uuid, %error, "face crop: no room for it");
+                    continue;
+                }
+                if tokio::fs::write(path, &data).await.is_ok() && is_heic {
+                    let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
+                    let _ = tokio::fs::write(marker, b"").await;
+                }
             }
         }
     }

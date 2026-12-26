@@ -173,14 +173,15 @@ pub enum Full {
 
 impl Turns {
     /// `hidden`: the places the stdio MCP servers do not see (what the backend
-    /// hides from the converters). `pictures`: what makes the copy of a picture a
+    /// hides from the converters), asked at every start of a server: the storage's
+    /// places change while the backend runs. `pictures`: what makes the copy of a picture a
     /// model is shown, when the machine has it. `designs`: what draws a design for
     /// the model, when the app has a browser.
     pub fn new(
         clients: ChatClients,
         config: &Config,
         liveness: self::liveness::Liveness,
-        hidden: Vec<PathBuf>,
+        hidden: fn() -> Vec<PathBuf>,
         pictures: Option<Arc<dyn ai_harness::ImageCopies>>,
         designs: Option<Arc<engine::FsDesigns>>,
     ) -> Arc<Self> {
@@ -204,14 +205,14 @@ impl Turns {
     /// programs are taken to be confined is the test's to say.
     #[cfg(test)]
     pub fn for_tests(clients: ChatClients, config: &Config, liveness: self::liveness::Liveness, pictures: Option<Arc<dyn ai_harness::ImageCopies>>, confines_children: bool) -> Arc<Self> {
-        Self::made(clients, config, liveness, Vec::new(), pictures, None, confines_children)
+        Self::made(clients, config, liveness, Vec::new, pictures, None, confines_children)
     }
 
     fn made(
         clients: ChatClients,
         config: &Config,
         liveness: self::liveness::Liveness,
-        hidden: Vec<PathBuf>,
+        hidden: fn() -> Vec<PathBuf>,
         pictures: Option<Arc<dyn ai_harness::ImageCopies>>,
         designs: Option<Arc<engine::FsDesigns>>,
         confines_children: bool,

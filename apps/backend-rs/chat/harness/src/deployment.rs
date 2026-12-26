@@ -159,7 +159,8 @@ pub struct FixedDeployment {
     pub trace: TraceSettings,
     pub pending_ttl: Duration,
     pub environment_names: Vec<String>,
-    pub hidden_places: Vec<std::path::PathBuf>,
+    /// Asked at every start of a server: the places change while the app runs.
+    pub hidden_places: fn() -> Vec<std::path::PathBuf>,
 }
 
 impl Default for FixedDeployment {
@@ -180,7 +181,7 @@ impl Default for FixedDeployment {
             trace: TraceSettings::default(),
             pending_ttl: Duration::from_secs(6 * 60 * 60),
             environment_names: Vec::new(),
-            hidden_places: Vec::new(),
+            hidden_places: Vec::new,
         }
     }
 }
@@ -232,6 +233,6 @@ impl Deployment for FixedDeployment {
         self.environment_names.clone()
     }
     fn hidden_places(&self) -> Vec<std::path::PathBuf> {
-        self.hidden_places.clone()
+        (self.hidden_places)()
     }
 }

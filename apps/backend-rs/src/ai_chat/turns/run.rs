@@ -327,9 +327,11 @@ impl Run {
         };
         let text = with_notes(&body.input.notes, text);
         let earlier = super::request::earlier(&body);
-        // A summary of the turns before carries what their tools read (SC-51,
-        // chat-context-compaction-2026-12-13.md).
-        let has_read = !given.is_empty()
+        // The conversation's own flag (`TurnBody::has_read`) says what `earlier` does not: words
+        // of a file written into a message, a turn left out. A summary of the turns before
+        // carries what their tools read (SC-51, chat-context-compaction-2026-12-13.md).
+        let has_read = body.has_read
+            || !given.is_empty()
             || body.summary.is_some()
             || earlier.iter().any(|message| message.get("role").and_then(Value::as_str) == Some("tool"))
             || followup.as_ref().is_some_and(|followup| followup.reads);

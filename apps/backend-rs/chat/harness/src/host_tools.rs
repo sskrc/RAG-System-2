@@ -457,7 +457,7 @@ impl HostEntry {
             // Where the card writes and whether only its owner runs it are the
             // app's to say, in its fields, as an own card's are
             // (`ApprovalPolicy::holds`).
-            for field in [WRITES_FIELD, OWNER_ONLY_FIELD] {
+            for field in [WRITES_FIELD, OWNER_ONLY_FIELD, OWNER_OR_FULL_ACCESS_FIELD] {
                 if let Some(value) = card.fields.as_ref().and_then(|fields| fields.get(field)) {
                     object.insert(field.to_string(), value.clone());
                 }
@@ -1217,6 +1217,25 @@ mod tests {
         let card = ApprovalCard { title: "t".into(), summary: "s".into(), preview: None, approval_key: Some("save".into()), kind: None, fields: None };
         let call = ToolCall { id: "c1".into(), name: "save_note".into(), arguments: json!({}) };
         assert_eq!(save.pending_operation(&call, card, None, &["test/row"])["approval_key"], "host:notes:save", "the app's action is the same on every row");
+    }
+
+    /// What the app says of who may run its card is on the operation the
+    /// policy judges: "always allow" does not run one kept for its owner or
+    /// full access.
+    #[test]
+    fn who_may_run_an_apps_card_reaches_the_policy() {
+        let host = Arc::new(NoteHost::default());
+        let save = HostEntry { host: host.clone(), spec: host.tools().into_iter().find(|spec| spec.name == "save_note").unwrap() };
+        let call = ToolCall { id: "c1".into(), name: "save_note".into(), arguments: json!({}) };
+        let pending = |fields: Value| {
+            let card = ApprovalCard { title: "t".into(), summary: "s".into(), preview: None, approval_key: Some("save".into()), kind: None, fields: Some(fields) };
+            save.pending_operation(&call, card, None, &["test/row"])
+        };
+        let policy = |full_access: bool| ApprovalPolicy { full_access, auto_kinds: ["host:notes:save".to_string()].into(), unattended: None, places: None };
+        assert!(!policy(false).holds(&pending(json!({}))));
+        let kept = pending(json!({OWNER_OR_FULL_ACCESS_FIELD: true}));
+        assert!(policy(false).holds(&kept) && !policy(true).holds(&kept), "{kept}");
+        assert!(policy(true).holds(&pending(json!({OWNER_ONLY_FIELD: true}))));
     }
 
     /// An app that does not answer what was asked, that fails, or that does not

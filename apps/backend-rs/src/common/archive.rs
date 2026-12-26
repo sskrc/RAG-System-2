@@ -514,12 +514,6 @@ impl ArchiveEntrySink {
     }
 }
 
-/// Whether the entry of a ZIP with this method is decompressed by Rust code
-/// (so by the backend's own process); the others go to the parser helper.
-fn read_in_process(method: zip::CompressionMethod) -> bool {
-    matches!(method, zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated | zip::CompressionMethod::Deflate64)
-}
-
 /// Find `target_path` in the archive at `physical_path` and send it to `sink`.
 pub fn extract_archive_entry(
     physical_path: &std::path::Path,
@@ -533,8 +527,8 @@ pub fn extract_archive_entry(
         // An entry that a C library decompresses (zstd, bzip2, xz...) is
         // decompressed in the parser helper; the stored, deflate and deflate64
         // entries are read here, by Rust code (open-research-priority-fixes-2026-10-26.md).
-        let method = archive.index_for_name(target_path).and_then(|index| archive.by_index_raw(index).ok().map(|entry| entry.compression()));
-        if method.is_some_and(|method| !read_in_process(method)) {
+        let method = crate::common::zip_open::method_of(&mut archive, target_path)?;
+        if method.is_some_and(|method| !crate::common::zip_open::read_in_process(method)) {
             let bytes = crate::common::parse_helper::zip_entry(physical_path, target_path, sink.limit)?;
             let declared = bytes.len() as u64;
             return sink.send(std::io::Cursor::new(bytes), Some(declared));

@@ -21,7 +21,7 @@ use crate::common::inode::{Acl, FileKind, Inode, Permission};
 use crate::common::metadata::{
     DirEntry, RemoveDirOutcome, RenameOutcome, ReplacedName, UnlinkOutcome, ROOT_INODE,
 };
-use crate::stores::db::Database;
+use crate::stores::db::{CachedSql, Database};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -253,6 +253,27 @@ pub struct ExternalEntry {
     pub mount_id: u64,
     pub key: String,
     pub version: String,
+}
+
+/// An entry of an external mount's folder with what its source last said of
+/// it (none before the first comparison).
+#[derive(Debug, Clone, PartialEq)]
+pub struct KnownChild {
+    pub name: String,
+    pub ino: u64,
+    pub kind: FileKind,
+    pub key: Option<String>,
+    pub version: Option<String>,
+}
+
+impl KnownChild {
+    /// Whether `found`, what the source has under the name now, is what was
+    /// recorded: the same entry with the same content.
+    pub fn is_still(&self, found: &crate::storage::sources::SourceEntry) -> bool {
+        self.kind == found.kind
+            && self.key.as_deref() == Some(found.key.as_str())
+            && self.version.as_deref() == Some(found.version.as_str())
+    }
 }
 
 #[cfg(test)]

@@ -249,20 +249,21 @@ pub fn group_members_visible(state: &AppContext, members: &[i64], uid: u32) -> b
     if requested.is_empty() {
         return true;
     }
-    match state.photo_store.list_people() {
-        Ok(people) => {
-            let requested_people = people
-                .into_iter()
-                .filter(|person| requested.contains(&person.id))
-                .collect::<Vec<_>>();
-            let visible = visible_people(state, requested_people, uid)
-                .into_iter()
-                .map(|person| person.id)
-                .collect::<HashSet<_>>();
-            requested == visible
-        }
-        Err(_) => false,
+    // Only the ones asked about: reading everyone ran four queries a person
+    // (project-review-fixes-2026-12-26.md). One that is missing, or cannot be
+    // read, is not visible.
+    let people = requested
+        .iter()
+        .filter_map(|id| state.photo_store.get_person(*id).ok().flatten())
+        .collect::<Vec<_>>();
+    if people.len() < requested.len() {
+        return false;
     }
+    let visible = visible_people(state, people, uid)
+        .into_iter()
+        .map(|person| person.id)
+        .collect::<HashSet<_>>();
+    requested == visible
 }
 
 /// Whether `uid` may change `group` (its name, members, parents, or delete

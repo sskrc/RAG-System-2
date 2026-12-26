@@ -6,7 +6,7 @@
 //! (architecture-review-photo-reconcile-2026-10-18.md). A startup scan of its
 //! own walked the tree again, decided its own deletions and announced less
 //! of them. The answer is [`freshness`], a function of values: what the walk
-//! read ([`AnalysisFacts::read`]) is passed in.
+//! read ([`AnalysisFactsOfAll`]) is passed in.
 
 use crate::common::settings::Settings;
 use crate::common::inode::Inode;
@@ -18,6 +18,7 @@ use crate::workers::photo_index_worker::{
 use crate::stores::task_kind::{PhotoIndexPayload, TaskKind};
 use crate::stores::task_kind::Task;
 use crate::services::task_queue::TaskQueue;
+use std::collections::{HashMap, HashSet};
 
 /// What the photo index would do with an asset of `media_type` under
 /// `settings` (the ones in effect, `SettingsStore::in_effect`): nothing while
@@ -77,15 +78,35 @@ pub(crate) enum Recorded {
     Unreadable,
 }
 
-impl AnalysisFacts {
-    pub(crate) fn read(photo_store: &PhotoStore, task_queue: &TaskQueue, asset: &PhotoAsset, clip_model: Option<String>) -> Self {
-        let record = match photo_store.analysis_on_record(asset.id) {
-            Ok(Some(record)) => Recorded::Known(record),
-            Ok(None) => Recorded::Missing,
-            Err(_) => Recorded::Unreadable,
-        };
-        let task_active = task_queue.is_active(&TaskKind::PhotoIndex.file_task_id(&asset.file_uuid)).unwrap_or(false);
-        Self { record, task_active, clip_model }
+/// The [`AnalysisFacts`] of every photo, read at once for a walk: asked for
+/// each photo they were two statements a photo
+/// (project-review-fixes-2026-12-26.md).
+pub(crate) struct AnalysisFactsOfAll {
+    /// `None`: they could not be read.
+    records: Option<HashMap<i64, AnalysisOnRecord>>,
+    active_tasks: HashSet<String>,
+    clip_model: Option<String>,
+}
+
+impl AnalysisFactsOfAll {
+    pub(crate) fn read(photo_store: &PhotoStore, task_queue: &TaskQueue, clip_model: Option<String>) -> Self {
+        Self {
+            records: photo_store.analyses_on_record().ok(),
+            active_tasks: task_queue.active_ids(TaskKind::PhotoIndex).unwrap_or_default(),
+            clip_model,
+        }
+    }
+
+    pub(crate) fn of(&self, asset: &PhotoAsset) -> AnalysisFacts {
+        AnalysisFacts {
+            record: match self.records.as_ref().map(|records| records.get(&asset.id)) {
+                Some(Some(record)) => Recorded::Known(record.clone()),
+                Some(None) => Recorded::Missing,
+                None => Recorded::Unreadable,
+            },
+            task_active: self.active_tasks.contains(&TaskKind::PhotoIndex.file_task_id(&asset.file_uuid)),
+            clip_model: self.clip_model.clone(),
+        }
     }
 }
 

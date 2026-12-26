@@ -180,7 +180,7 @@ impl TreeStore {
         ino: u64,
         principals: &BTreeSet<String>,
     ) -> rusqlite::Result<()> {
-        tx.execute(
+        tx.cached_execute(
             "DELETE FROM inode_visibility WHERE ino = ?1",
             params![ino as i64],
         )?;
@@ -227,7 +227,7 @@ impl TreeStore {
     pub fn is_visible_via_descendants(&self, ino: u64, uid: u32) -> Result<bool, BoxError> {
         let conn = self.reader();
         let hit: Option<i64> = conn
-            .query_row(
+            .cached_row(
                 "SELECT 1 FROM inode_visibility
                  WHERE ino = ?1 AND principal IN (SELECT value FROM json_each(?2)) LIMIT 1",
                 params![ino as i64, crate::common::acl::Subject::of(uid).names_json()],

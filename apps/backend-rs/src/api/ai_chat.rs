@@ -404,7 +404,16 @@ pub async fn delete_session(
     Path(session_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    match state.ai_chat_store.delete_session(&session_id, uid) {
+    // Off the async threads: a long conversation's rows and their search
+    // words go in one write (project-review-fixes-2026-12-26.md).
+    let deleted = {
+        let (store, session_id) = (state.ai_chat_store.clone(), session_id.clone());
+        match tokio::task::spawn_blocking(move || store.delete_session(&session_id, uid)).await {
+            Ok(deleted) => deleted,
+            Err(error) => return internal_error(error),
+        }
+    };
+    match deleted {
         Ok(true) => {
             remove_conversation_files(&state, uid, &session_id).await;
             StatusCode::NO_CONTENT.into_response()
@@ -697,9 +706,10 @@ pub async fn attachment_office(
     Path((session, attachment_id)): Path<(String, String)>,
     State(state): State<Arc<ApiState>>,
     login: Option<axum::Extension<crate::services::sessions::SessionBinding>>,
+    no_auth: NoAuthExtension,
 ) -> axum::response::Response {
-    let login = login.as_ref().map(|axum::Extension(binding)| binding);
-    crate::api::wopi::issue_chat_file_token(&state, uid, &session, &attachment_id, None, login)
+    let asked = crate::api::wopi::AskedAs { session: login.as_ref().map(|axum::Extension(binding)| binding), no_auth: no_auth.is_some() };
+    crate::api::wopi::issue_chat_file_token(&state, uid, &session, &attachment_id, None, asked)
 }
 
 /// What the screen sends to save a file of a conversation in a folder.
@@ -901,7 +911,19 @@ fn prune_sessions(state: &Arc<ApiState>, uid: u32) {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0)
             - crate::ai_chat::chat_empty_session_ttl_secs();
-        match store.delete_empty_sessions(uid, cutoff) {
+        // Several conversations go in one write: off the async threads.
+        let swept = tokio::task::spawn_blocking(move || {
+            (store.delete_empty_sessions(uid, cutoff), store.prune_sessions(uid, crate::ai_chat::chat_max_sessions_per_user()))
+        })
+        .await;
+        let (emptied, pruned) = match swept {
+            Ok(swept) => swept,
+            Err(error) => {
+                tracing::warn!(%error, "AI chat: the conversations were not swept");
+                return;
+            }
+        };
+        match emptied {
             Ok(ids) => {
                 for id in ids {
                     remove_conversation_files(&state, uid, &id).await;
@@ -909,7 +931,7 @@ fn prune_sessions(state: &Arc<ApiState>, uid: u32) {
             }
             Err(error) => tracing::warn!(%error, "AI chat: sweeping empty sessions failed"),
         }
-        match store.prune_sessions(uid, crate::ai_chat::chat_max_sessions_per_user()) {
+        match pruned {
             Ok(ids) if ids.is_empty() => {}
             Ok(ids) => {
                 tracing::info!(uid, pruned = ids.len(), "AI chat: pruned the oldest conversations");

@@ -16,7 +16,7 @@ impl TreeStore {
     /// a file.
     pub fn mark_writing(&self, ino: u64) -> Result<(), BoxError> {
         let conn = self.writer();
-        conn.execute(
+        conn.cached_execute(
             "INSERT OR IGNORE INTO system_kv (key, value) VALUES (?1, '')",
             params![format!("{WRITING_MARK}{ino}")],
         )?;
@@ -26,7 +26,7 @@ impl TreeStore {
     /// The mount's writes to `ino` are all on the row ([`Self::mark_writing`]).
     pub fn unmark_writing(&self, ino: u64) -> Result<(), BoxError> {
         let conn = self.writer();
-        conn.execute("DELETE FROM system_kv WHERE key = ?1", params![format!("{WRITING_MARK}{ino}")])?;
+        conn.cached_execute("DELETE FROM system_kv WHERE key = ?1", params![format!("{WRITING_MARK}{ino}")])?;
         Ok(())
     }
 
@@ -49,7 +49,7 @@ impl TreeStore {
     pub fn get_content_writer(&self, ino: u64) -> Result<Option<u32>, BoxError> {
         let conn = self.reader();
         let writer: Option<Option<i64>> = conn
-            .query_row(
+            .cached_row(
                 "SELECT content_writer_uid FROM inodes WHERE ino = ?1",
                 params![ino as i64],
                 |row| row.get(0),
@@ -64,7 +64,7 @@ impl TreeStore {
         if self.get_content_writer(ino)? == Some(uid) {
             return Ok(());
         }
-        self.writer().execute(
+        self.writer().cached_execute(
             "UPDATE inodes SET content_writer_uid = ?1 WHERE ino = ?2",
             params![i64::from(uid), ino as i64],
         )?;
@@ -76,7 +76,7 @@ impl TreeStore {
     pub fn get_rich_metadata(&self, ino: u64) -> Result<Option<RichMetadataRow>, BoxError> {
         let conn = self.reader();
         Ok(conn
-            .query_row(
+            .cached_row(
                 "SELECT source_version, json FROM inode_rich_metadata WHERE ino = ?1",
                 params![ino as i64],
                 |row| {
@@ -92,7 +92,7 @@ impl TreeStore {
     /// Record what was extracted from the bytes of `ino` at `source_version`
     /// (`None`: it found nothing).
     pub fn set_rich_metadata(&self, ino: u64, source_version: u64, json: Option<&str>) -> Result<(), BoxError> {
-        self.writer().execute(
+        self.writer().cached_execute(
             "INSERT INTO inode_rich_metadata (ino, source_version, json) VALUES (?1, ?2, ?3)
              ON CONFLICT(ino) DO UPDATE SET source_version = excluded.source_version, json = excluded.json",
             params![ino as i64, source_version as i64, json],

@@ -286,7 +286,7 @@ mod tests {
         under("chat");
 
         let backend = backend_that_takes_anything().await;
-        let ocr = ocr_image_payload(&backend, flags.router.as_ref().unwrap(), &flags.turn.as_ref().unwrap().options(), "u1", "a.png", b"png", "image/png", "auto").await;
+        let ocr = ocr_image_payload(&backend, flags.router.as_ref().unwrap(), &flags.turn.as_ref().unwrap().options(), "u1", "a.png", b"png", "image/png", "auto", 1).await;
         assert!(ocr.failure.is_none(), "{:?}", ocr.warnings);
         assert_eq!(ocr.text, "a page of words");
         under("ocr");

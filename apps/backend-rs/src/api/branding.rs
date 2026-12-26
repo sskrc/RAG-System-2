@@ -256,13 +256,19 @@ async fn get_branding_asset(
 pub(crate) async fn upload_branding_favicon(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
-    mut multipart: Multipart,
-) -> impl IntoResponse {
+    multipart: Multipart,
+) -> axum::response::Response {
     if !state.is_admin_uid(uid) {
         return AppError::forbidden("Admin privileges required")
             .into_response();
     }
 
+    receive_favicon(&state.branding_assets, multipart).await
+}
+
+/// The favicon of a form's `file` field, made into the branding assets: the
+/// settings' upload and the first-run wizard's.
+pub(crate) async fn receive_favicon(assets: &BrandingAssets, mut multipart: Multipart) -> axum::response::Response {
     let mut image_bytes: Option<Vec<u8>> = None;
     loop {
         let next_field = match multipart.next_field().await {
@@ -299,7 +305,7 @@ pub(crate) async fn upload_branding_favicon(
         return AppError::bad_request("No file field found").into_response();
     };
 
-    match state.branding_assets.update_from_source(bytes).await {
+    match assets.update_from_source(bytes).await {
         Ok(result) => axum::response::Json(serde_json::json!({
             "updated_at_ms": result.updated_at_ms
         }))

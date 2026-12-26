@@ -13,10 +13,10 @@ use axum::{
 use axum_extra::extract::cookie::{Cookie, Key, PrivateCookieJar, SameSite};
 use openidconnect::{
     core::{
-        CoreAuthenticationFlow, CoreGenderClaim, CoreIdToken, CoreJweContentEncryptionAlgorithm,
+        CoreAuthenticationFlow, CoreClient, CoreGenderClaim, CoreIdToken, CoreJweContentEncryptionAlgorithm,
         CoreJwsSigningAlgorithm,
     },
-    AdditionalClaims, AuthorizationCode, ClientId, ClientSecret, CsrfToken, IdToken, IssuerUrl,
+    AdditionalClaims, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet, EndpointSet, IdToken, IssuerUrl,
     LogoutRequest, Nonce, PkceCodeChallenge, PkceCodeVerifier, PostLogoutRedirectUrl,
     ProviderMetadataWithLogout, RedirectUrl, Scope, TokenResponse,
 };
@@ -521,39 +521,35 @@ pub struct LoginQuery {
     pub return_to: Option<String>,
 }
 
-pub async fn login_handler(
-    State(state): State<AuthState>,
-    jar: PrivateCookieJar,
-    Query(query): Query<LoginQuery>,
-) -> Result<(PrivateCookieJar, Redirect), AppError> {
-    // Check if auth is actually enabled
-    // Discovery and Client setup
-    let issuer_url = oidc_param(&state, |settings| settings.oidc_issuer_url.as_str(), "Missing issuer URL",
-    )?;
-    let issuer_url = IssuerUrl::new(issuer_url)
+/// The client of the sign-in, for its start and its callback: the provider as
+/// its discovery document describes it, and this server's own credentials.
+async fn sign_in_client(
+    state: &AuthState,
+) -> Result<CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>, AppError> {
+    let issuer_url = IssuerUrl::new(oidc_param(state, |settings| settings.oidc_issuer_url.as_str(), "Missing issuer URL")?)
         .map_err(|e| AppError::internal(e.to_string()))?;
-    let client_id = ClientId::new(oidc_param(&state, |settings| settings.oidc_client_id.as_str(), "Missing client ID",
-    )?);
-    let client_secret = ClientSecret::new(oidc_param(&state, |settings| settings.oidc_client_secret.as_str(), "Missing client secret",
-    )?);
-    let redirect_url = RedirectUrl::new(oidc_param(&state, |settings| settings.oidc_redirect_url.as_str(), "Missing redirect URL",
-    )?)
-    .map_err(|e| AppError::internal(e.to_string()))?;
-
-    let oidc_http_client = &state.api_state.clients.identity;
-    let provider_metadata = state.api_state.oidc_discovery.discover(issuer_url, oidc_http_client)
+    let client_id = ClientId::new(oidc_param(state, |settings| settings.oidc_client_id.as_str(), "Missing client ID")?);
+    let client_secret = ClientSecret::new(oidc_param(state, |settings| settings.oidc_client_secret.as_str(), "Missing client secret")?);
+    let redirect_url = RedirectUrl::new(oidc_param(state, |settings| settings.oidc_redirect_url.as_str(), "Missing redirect URL")?)
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    let provider_metadata = state
+        .api_state
+        .oidc_discovery
+        .discover(issuer_url, &state.api_state.clients.identity)
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "OIDC provider metadata discovery failed");
             AppError::internal(err)
         })?;
+    Ok(CoreClient::from_provider_metadata(provider_metadata, client_id, Some(client_secret)).set_redirect_uri(redirect_url))
+}
 
-    let client = openidconnect::core::CoreClient::from_provider_metadata(
-        provider_metadata,
-        client_id,
-        Some(client_secret),
-    )
-    .set_redirect_uri(redirect_url);
+pub async fn login_handler(
+    State(state): State<AuthState>,
+    jar: PrivateCookieJar,
+    Query(query): Query<LoginQuery>,
+) -> Result<(PrivateCookieJar, Redirect), AppError> {
+    let client = sign_in_client(&state).await?;
 
     // PKCE (S256). We are a confidential client, so this is defence in depth
     // against an intercepted authorization code rather than a requirement:
@@ -683,33 +679,7 @@ pub async fn callback_handler(
         return Err(AppError::bad_request("CSRF token mismatch".to_string()));
     }
 
-    // Discovery and Client setup
-    let issuer_url = oidc_param(&state, |settings| settings.oidc_issuer_url.as_str(), "Missing issuer URL",
-    )?;
-    let issuer_url = IssuerUrl::new(issuer_url)
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    let client_id = ClientId::new(oidc_param(&state, |settings| settings.oidc_client_id.as_str(), "Missing client ID",
-    )?);
-    let client_secret = ClientSecret::new(oidc_param(&state, |settings| settings.oidc_client_secret.as_str(), "Missing client secret",
-    )?);
-    let redirect_url = RedirectUrl::new(oidc_param(&state, |settings| settings.oidc_redirect_url.as_str(), "Missing redirect URL",
-    )?)
-    .map_err(|e| AppError::internal(e.to_string()))?;
-
-    let oidc_http_client = &state.api_state.clients.identity;
-    let provider_metadata = state.api_state.oidc_discovery.discover(issuer_url, oidc_http_client)
-        .await
-        .map_err(|err| {
-            tracing::error!(error = %err, "OIDC provider metadata discovery failed");
-            AppError::internal(err)
-        })?;
-
-    let client = openidconnect::core::CoreClient::from_provider_metadata(
-        provider_metadata,
-        client_id,
-        Some(client_secret),
-    )
-    .set_redirect_uri(redirect_url);
+    let client = sign_in_client(&state).await?;
 
     // Exchange the code with a token
     let token_request = client
@@ -720,7 +690,7 @@ pub async fn callback_handler(
         .set_pkce_verifier(PkceCodeVerifier::new(pkce_cookie.value().to_string()));
 
     let token_response = token_request
-        .request_async(oidc_http_client)
+        .request_async(&state.api_state.clients.identity)
         .await
         .map_err(|e| {
             let err = format!("OIDC Token exchange failed: {:?}", e);
@@ -1227,7 +1197,7 @@ mod tests {
             assert!(cookie_secure_from(Some(https), false), "{https}");
             assert!(cookie_secure_from(Some(https), true), "{https}");
         }
-        for http in ["http://100.89.33.65:28080", "httpsx", ""] {
+        for http in ["http://100.64.0.65:28080", "httpsx", ""] {
             assert!(!cookie_secure_from(Some(http), false), "{http}");
             assert!(cookie_secure_from(Some(http), true), "{http}");
         }

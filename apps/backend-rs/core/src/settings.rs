@@ -846,11 +846,11 @@ impl Settings {
         self.ai_router_worker_token.trim()
     }
 
-    /// The settings as the index worker is given them (`/api/v1/worker/config`): the app's own AI-Router
-    /// token is left out, since the worker is the least-trusted process that reads the files and asks with
-    /// the token of its own.
+    /// The settings as the index worker is given them (`/api/v1/worker/config`): every secret row is taken
+    /// out ([`Self::redacted`]) but the AI-Router token of its own. The worker is the least-trusted process
+    /// that reads the files, and asks for nothing the other secrets open (project-review-fixes-2026-12-26.md).
     pub fn for_index_worker(&self) -> Self {
-        Self { ai_router_token: String::new(), ..self.clone() }
+        Self { ai_router_worker_token: self.ai_router_worker_token.clone(), ..self.redacted() }
     }
 
     /// These, with each AI switch off where AI-Router's answer does not offer
@@ -1231,13 +1231,13 @@ mod tests {
             assert_eq!(with(wrong).iter().map(|error| error.field.as_str()).collect::<Vec<_>>(), ["ai_router_url"], "{wrong}");
         }
         // An `http://` address of another machine sends the token in the clear: refused unless the operator says so (RS-10).
-        for plain in ["http://192.168.5.4:8700", "http://ai.example.com", "HTTP://10.0.0.1/", "http://[fd00::1]:8700"] {
+        for plain in ["http://172.16.0.4:8700", "http://ai.example.com", "HTTP://10.0.0.1/", "http://[fd00::1]:8700"] {
             let errors = with(plain);
             assert_eq!(errors.iter().map(|error| (error.field.as_str(), &error.invalid)).collect::<Vec<_>>(), [("ai_router_url", &Invalid::PlaintextOffMachine)], "{plain}");
             let allowed = Settings { ai_router_url: plain.to_string(), ai_router_allow_plaintext: true, ..Settings::default() };
             assert_eq!(allowed.validate(), [], "{plain} with the word");
         }
-        for fine in ["http://127.0.0.1:8700", "http://localhost:8700", "http://[::1]:8700", "https://ai.example.com", "https://192.168.5.4:8700"] {
+        for fine in ["http://127.0.0.1:8700", "http://localhost:8700", "http://[::1]:8700", "https://ai.example.com", "https://172.16.0.4:8700"] {
             assert_eq!(with(fine), [], "{fine}");
         }
         assert!(!Settings::default().ai_router_allow_plaintext, "refused unless said");
@@ -1254,6 +1254,33 @@ mod tests {
         assert!(configured.configured_secrets().contains(&"ai_router_token"));
         assert_eq!(Settings::default().ai_router_token, "");
         assert_eq!(Settings::default().ai_router_url, "", "no router unless one is named");
+    }
+
+    /// The index worker is given its own AI-Router token and nothing of the other secret rows. Every
+    /// [`Kind::Secret`] row is filled here, so a new one is held to it as well.
+    #[test]
+    fn the_index_worker_is_given_no_secret_but_its_own_token() {
+        const MARK: &str = "kept-from-the-worker";
+        let mut rows: HashMap<String, String> = SETTINGS
+            .iter()
+            .filter(|setting| setting.is(Kind::Secret) && setting.key != "backends")
+            .map(|setting| (setting.key.to_string(), format!("\"{MARK}-{}\"", setting.key)))
+            .collect();
+        let drive = serde_json::json!([{
+            "name": "drive", "backend_type": "gdrive", "google_client_id": "id",
+            "google_client_secret": format!("{MARK}-client"), "google_refresh_token": format!("{MARK}-refresh"),
+        }]);
+        rows.insert("backends".to_string(), drive.to_string());
+        let settings = SettingsLayer::from_rows(&rows).resolve();
+        assert_eq!(settings.configured_secrets().len(), SETTINGS.iter().filter(|setting| setting.is(Kind::Secret)).count(), "every secret row is filled");
+
+        let given = settings.for_index_worker();
+        assert_eq!(given.worker_router_token(), format!("{MARK}-ai_router_worker_token"));
+        assert_eq!(given.configured_secrets(), ["ai_router_worker_token"]);
+        let sent = serde_json::to_string(&given).unwrap();
+        assert_eq!(sent.matches(MARK).count(), 1, "{sent}");
+        // What the worker reads it as.
+        assert_eq!(serde_json::from_str::<Settings>(&sent).unwrap(), given);
     }
 
     /// The public shell configuration is the public rows, and no secret is

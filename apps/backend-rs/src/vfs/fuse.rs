@@ -13,9 +13,16 @@ const READ_THREADS: usize = 4;
 /// turns at the one SQLite writer anyway; more threads would mostly wait
 /// there.
 const WRITE_THREADS: usize = 4;
-/// Requests queued for each set of threads. When one is full the receive
-/// loop waits, and the kernel holds the rest.
-const REQUEST_QUEUE: usize = 256;
+/// Threads for requests a remote mount (a Google Drive) answers: each may
+/// wait for the network, a download as long as the file takes.
+const REMOTE_THREADS: usize = 4;
+/// Requests queued to change something. Each write holds its data, up to
+/// 1 MiB: when the queue is full the receive loop waits, and the kernel holds
+/// the rest. The other queues take what comes: their requests hold a few
+/// arguments, and there are no more of them than the kernel has callers
+/// waiting. A full queue of reads used to stop the receive loop, and with it
+/// every write (project-review-fixes-2026-12-26.md).
+const WRITE_QUEUE: usize = 256;
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
@@ -27,9 +34,13 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 ///
 /// Reads and changes have threads of their own. With one set, eight writers
 /// waiting on the SQLite writer filled every thread, and a lookup waited as
-/// long as before. Requests that must not overlap already arrive one at a
-/// time: the kernel sends the name changes of one folder, and the writes and
-/// truncations of one file, under that folder's or file's lock.
+/// long as before. A request a remote mount has to answer is handed on to a
+/// third set ([`FuseDispatcher::queue_by_source`]): four lookups waiting on
+/// a Drive filled the read threads, and nothing native was read. Requests
+/// that must not overlap already arrive one at a time: the kernel sends the
+/// name changes of one folder, and the writes and truncations of one file,
+/// under that folder's or file's lock, and not the next before the reply.
+/// So none is overtaken by going to other threads.
 ///
 /// No `getlk` / `setlk`: fuser does not ask the kernel for
 /// `FUSE_POSIX_LOCKS` or `FUSE_FLOCK_LOCKS`, so the kernel keeps `fcntl` and
@@ -40,16 +51,34 @@ pub struct FuseDispatcher {
     vfs: Arc<VirtualFS>,
     reads: Lane,
     writes: Lane,
+    remote: Lane,
 }
 
 /// Threads taking requests from one queue.
+#[derive(Clone)]
 struct Lane {
-    queue: std::sync::mpsc::SyncSender<Job>,
+    queue: Queue,
+}
+
+#[derive(Clone)]
+enum Queue {
+    /// Whoever submits waits while it is full.
+    Bounded(std::sync::mpsc::SyncSender<Job>),
+    Open(std::sync::mpsc::Sender<Job>),
 }
 
 impl Lane {
-    fn spawn(name: &str, threads: usize) -> Self {
-        let (queue, jobs) = std::sync::mpsc::sync_channel::<Job>(REQUEST_QUEUE);
+    fn spawn(name: &str, threads: usize, limit: Option<usize>) -> Self {
+        let (queue, jobs) = match limit {
+            Some(limit) => {
+                let (queue, jobs) = std::sync::mpsc::sync_channel::<Job>(limit);
+                (Queue::Bounded(queue), jobs)
+            }
+            None => {
+                let (queue, jobs) = std::sync::mpsc::channel::<Job>();
+                (Queue::Open(queue), jobs)
+            }
+        };
         let jobs = Arc::new(parking_lot::Mutex::new(jobs));
         for i in 0..threads {
             let jobs = jobs.clone();
@@ -68,9 +97,12 @@ impl Lane {
     }
 
     fn submit(&self, job: Job) {
-        // Waits while the queue is full; fails only once every thread is
-        // gone, and then the dropped reply answers EIO.
-        let _ = self.queue.send(job);
+        // Fails only once every thread is gone, and then the dropped reply
+        // answers EIO.
+        match &self.queue {
+            Queue::Bounded(queue) => drop(queue.send(job)),
+            Queue::Open(queue) => drop(queue.send(job)),
+        }
     }
 }
 
@@ -86,8 +118,9 @@ impl FuseDispatcher {
     pub fn new(vfs: VirtualFS) -> Self {
         Self {
             vfs: Arc::new(vfs),
-            reads: Lane::spawn("read", READ_THREADS),
-            writes: Lane::spawn("write", WRITE_THREADS),
+            reads: Lane::spawn("read", READ_THREADS, None),
+            writes: Lane::spawn("write", WRITE_THREADS, Some(WRITE_QUEUE)),
+            remote: Lane::spawn("remote", REMOTE_THREADS, None),
         }
     }
 
@@ -104,6 +137,26 @@ impl FuseDispatcher {
     /// Queue a request that changes something.
     fn queue_write(&self, job: impl FnOnce(&VirtualFS) + Send + 'static) {
         self.writes.submit(self.job(job));
+    }
+
+    /// Queue a request on `lane`, whose thread hands it on to the remote
+    /// mounts' threads when `asks_remote` says a remote mount has to answer
+    /// it. Asked there and not in the receive loop: it may read the tree.
+    fn queue_by_source(
+        &self,
+        lane: &Lane,
+        asks_remote: impl FnOnce(&VirtualFS) -> bool + Send + 'static,
+        job: impl FnOnce(&VirtualFS) + Send + 'static,
+    ) {
+        let remote = self.remote.clone();
+        let vfs = self.vfs.clone();
+        lane.submit(Box::new(move || {
+            if asks_remote(&vfs) {
+                remote.submit(Box::new(move || job(&vfs)));
+            } else {
+                job(&vfs);
+            }
+        }));
     }
 
     /// Queue a request on a handle by how the handle was opened: closing a
@@ -129,7 +182,12 @@ impl Filesystem for FuseDispatcher {
             0,
         );
         let name = name.to_owned();
-        self.queue_read(move |vfs| vfs.lookup(&caller, parent, &name, reply));
+        let looked_up = name.clone();
+        self.queue_by_source(
+            &self.reads,
+            move |vfs| vfs.lookup_asks_remote(parent, &looked_up),
+            move |vfs| vfs.lookup(&caller, parent, &name, reply),
+        );
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
@@ -175,7 +233,11 @@ impl Filesystem for FuseDispatcher {
     #[instrument(level = "debug", skip(self, req, reply))]
     fn opendir(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
         let caller = Caller::from(req);
-        self.queue_read(move |vfs| vfs.opendir(&caller, ino, flags, reply));
+        self.queue_by_source(
+            &self.reads,
+            move |vfs| vfs.listing_asks_remote(ino),
+            move |vfs| vfs.opendir(&caller, ino, flags, reply),
+        );
     }
 
     fn releasedir(&mut self, req: &Request, ino: u64, fh: u64, flags: i32, reply: ReplyEmpty) {
@@ -195,14 +257,22 @@ impl Filesystem for FuseDispatcher {
     ) {
         let caller = Caller::from(req);
         let name = name.to_owned();
-        self.queue_write(move |vfs| vfs.mkdir(&caller, parent, &name, mode, umask, reply));
+        self.queue_by_source(
+            &self.writes,
+            move |vfs| vfs.is_in_remote(parent),
+            move |vfs| vfs.mkdir(&caller, parent, &name, mode, umask, reply),
+        );
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
     fn rmdir(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEmpty) {
         let caller = Caller::from(req);
         let name = name.to_owned();
-        self.queue_write(move |vfs| vfs.rmdir(&caller, parent, &name, reply));
+        self.queue_by_source(
+            &self.writes,
+            move |vfs| vfs.is_in_remote(parent),
+            move |vfs| vfs.rmdir(&caller, parent, &name, reply),
+        );
     }
 
     fn mknod(
@@ -246,7 +316,13 @@ impl Filesystem for FuseDispatcher {
                 .log_read_action(caller.uid(), caller.gid(), "open", &format!("ino:{}", ino), 0);
         }
         let writing = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
-        self.queue_on_handle(writing, move |vfs| vfs.open(&caller, ino, flags, reply));
+        // A Drive file is opened on a copy, downloaded first when there is
+        // none.
+        self.queue_by_source(
+            if writing { &self.writes } else { &self.reads },
+            move |vfs| vfs.is_in_remote(ino),
+            move |vfs| vfs.open(&caller, ino, flags, reply),
+        );
     }
 
     fn release(
@@ -371,7 +447,11 @@ impl Filesystem for FuseDispatcher {
     fn unlink(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEmpty) {
         let caller = Caller::from(req);
         let name = name.to_owned();
-        self.queue_write(move |vfs| vfs.unlink(&caller, parent, &name, reply));
+        self.queue_by_source(
+            &self.writes,
+            move |vfs| vfs.is_in_remote(parent),
+            move |vfs| vfs.unlink(&caller, parent, &name, reply),
+        );
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
@@ -388,9 +468,11 @@ impl Filesystem for FuseDispatcher {
         let caller = Caller::from(req);
         let name = name.to_owned();
         let newname = newname.to_owned();
-        self.queue_write(move |vfs| {
-            vfs.rename(&caller, parent, &name, newparent, &newname, flags, reply)
-        });
+        self.queue_by_source(
+            &self.writes,
+            move |vfs| vfs.is_in_remote(parent),
+            move |vfs| vfs.rename(&caller, parent, &name, newparent, &newname, flags, reply),
+        );
     }
 
     fn statfs(&mut self, req: &Request, ino: u64, reply: ReplyStatfs) {
@@ -463,5 +545,59 @@ impl Filesystem for FuseDispatcher {
         let caller = Caller::from(req);
         let name = name.to_owned();
         self.queue_write(move |vfs| vfs.removexattr(&caller, ino, &name, reply));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    /// Remote requests that wait for ever hold none of the native ones, and
+    /// more of them than the write queue takes do not stop the submitter.
+    #[test]
+    fn waiting_remote_requests_leave_the_native_ones_running() {
+        let (vfs, _root) = crate::vfs::def::tests::create_test_vfs();
+        let fuse = FuseDispatcher::new(vfs);
+        let gate = Arc::new(parking_lot::RwLock::new(()));
+        let closed = gate.write();
+        let (answered, answers) = channel();
+        for _ in 0..WRITE_QUEUE + 64 {
+            let (gate, answered) = (gate.clone(), answered.clone());
+            fuse.queue_by_source(&fuse.reads, |_| true, move |_| {
+                drop(gate.read());
+                answered.send("remote").unwrap();
+            });
+        }
+        for lane in [&fuse.reads, &fuse.writes] {
+            let answered = answered.clone();
+            fuse.queue_by_source(lane, |_| false, move |_| answered.send("native").unwrap());
+        }
+        for _ in 0..2 {
+            assert_eq!(answers.recv_timeout(Duration::from_secs(30)), Ok("native"));
+        }
+        drop(closed);
+        for _ in 0..WRITE_QUEUE + 64 {
+            assert_eq!(answers.recv_timeout(Duration::from_secs(30)), Ok("remote"));
+        }
+    }
+
+    /// Reads waiting on the disk may be more than any queue's limit without
+    /// stopping the receive loop, and so the writes.
+    #[test]
+    fn waiting_reads_do_not_stop_the_receive_loop() {
+        let (vfs, _root) = crate::vfs::def::tests::create_test_vfs();
+        let fuse = FuseDispatcher::new(vfs);
+        let gate = Arc::new(parking_lot::RwLock::new(()));
+        let closed = gate.write();
+        for _ in 0..WRITE_QUEUE * 2 {
+            let gate = gate.clone();
+            fuse.queue_read(move |_| drop(gate.read()));
+        }
+        let (answered, answers) = channel();
+        fuse.queue_write(move |_| answered.send(()).unwrap());
+        assert_eq!(answers.recv_timeout(Duration::from_secs(30)), Ok(()));
+        drop(closed);
     }
 }

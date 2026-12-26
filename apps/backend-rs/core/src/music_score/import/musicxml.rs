@@ -195,6 +195,8 @@ fn entry(
     name: &str,
     limit: usize,
 ) -> Result<Option<Vec<u8>>, Vec<Problem>> {
+    crate::zip_open::check_part_method(archive, name)
+        .map_err(|error| refused(format!("{name} in the .mxl cannot be read: {error}")))?;
     let file = match archive.by_name(name) {
         Ok(file) => file,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),

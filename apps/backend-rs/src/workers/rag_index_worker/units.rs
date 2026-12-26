@@ -91,6 +91,27 @@ pub(super) fn prepare_indexable_image_bytes(bytes: &[u8], max_pixels: u64) -> Re
     Ok(cursor.into_inner())
 }
 
+/// [`prepare_indexable_image_bytes`] on a blocking thread: a large photo
+/// takes seconds to decode and write again. The original comes back with it.
+pub(super) async fn indexable_image_of(bytes: Vec<u8>, max_pixels: u64) -> (Vec<u8>, Result<Vec<u8>, String>) {
+    let prepared = tokio::task::spawn_blocking(move || {
+        let prepared = prepare_indexable_image_bytes(&bytes, max_pixels);
+        (bytes, prepared)
+    })
+    .await;
+    match prepared {
+        Ok(prepared) => prepared,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
+}
+
+/// The backend's address for keeping what was read out of the file's version
+/// `analyzed_version`. The backend keeps it only while that is the file's
+/// version, and answers 409 otherwise (project-review-fixes-2026-12-26.md).
+pub(super) fn analysis_path(file_uuid: &str, what: &str, analyzed_version: u64) -> String {
+    format!("files/{file_uuid}/metadata/{what}?analyzed_version={analyzed_version}")
+}
+
 /// The most of a document's original the index reads; a larger one is
 /// indexed by its name (security-review-2026-10-06.md SR-30).
 pub(super) const MAX_DOCUMENT_FETCH_BYTES: usize = 256 * 1024 * 1024;
@@ -484,7 +505,8 @@ pub(super) async fn fetch_image_payload(
         content_type.clone()
     };
     let mut prepared_bytes_warning = None;
-    match prepare_indexable_image_bytes(&image_bytes, max_pixels) {
+    let (image_bytes, prepared) = indexable_image_of(image_bytes, max_pixels).await;
+    match prepared {
         Ok(bytes) => {
             indexable_bytes = bytes;
             indexable_mime = "image/png".to_string();
@@ -557,6 +579,7 @@ pub(super) async fn build_image_units(
     path: Option<&str>,
     remote_flags: &RemoteFlags,
     image: PrecomputedImage,
+    analyzed_version: u64,
 ) -> Vec<IndexUnit> {
     let mut units = vec![build_path_only_unit(filename, path, "image")];
     let PrecomputedImage { caption, ocr } = image;
@@ -646,6 +669,7 @@ pub(super) async fn build_image_units(
                 &caption_model,
                 "ollama",
                 &keywords,
+                analyzed_version,
             )
             .await
             {
@@ -950,6 +974,7 @@ pub(super) async fn persist_frame_captions(
     file_uuid: &str,
     frame_source: FrameSource,
     units: &[IndexUnit],
+    analyzed_version: u64,
 ) -> Result<(), String> {
     if units.is_empty() {
         return Ok(());
@@ -958,7 +983,7 @@ pub(super) async fn persist_frame_captions(
         .map_err(|error| error.to_string())?;
     backend
         .post_json(
-            &format!("files/{file_uuid}/metadata/frame-captions"),
+            &analysis_path(file_uuid, "frame-captions", analyzed_version),
             &payload,
             Duration::from_secs(10),
         )
@@ -1022,6 +1047,7 @@ pub(super) async fn persist_image_caption(
     caption_model: &str,
     caption_provider: &str,
     keywords: &[String],
+    analyzed_version: u64,
 ) -> Result<(), String> {
     if caption_text.trim().is_empty() {
         return Ok(());
@@ -1034,7 +1060,7 @@ pub(super) async fn persist_image_caption(
     });
     backend
         .post_json(
-            &format!("files/{file_uuid}/metadata/image-caption"),
+            &analysis_path(file_uuid, "image-caption", analyzed_version),
             &payload,
             Duration::from_secs(10),
         )
@@ -1103,11 +1129,12 @@ pub(super) async fn persist_media_transcription(
     backend: &BackendClient,
     file_uuid: &str,
     transcription: &TranscriptionResult,
+    analyzed_version: u64,
 ) -> Result<(), String> {
     let payload = build_media_transcription_payload(transcription);
     backend
         .post_json(
-            &format!("files/{file_uuid}/metadata/transcription"),
+            &analysis_path(file_uuid, "transcription", analyzed_version),
             &payload,
             Duration::from_secs(10),
         )

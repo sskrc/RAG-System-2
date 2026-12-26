@@ -221,51 +221,9 @@ async fn get_branding_asset(
 
 async fn handle_favicon_upload(
     State(state): State<Arc<SetupState>>,
-    mut multipart: Multipart,
-) -> impl IntoResponse {
-    let mut image_bytes: Option<Vec<u8>> = None;
-    loop {
-        let next_field = match multipart.next_field().await {
-            Ok(field) => field,
-            Err(e) => {
-                return AppError::bad_request(format!("Failed to read favicon upload: {}", e))
-                    .into_response()
-            }
-        };
-        let Some(mut field) = next_field else {
-            break;
-        };
-
-        if field.name().unwrap_or("") != "file" {
-            continue;
-        }
-
-        let mut bytes = Vec::new();
-        loop {
-            match field.chunk().await {
-                Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
-                Ok(None) => break,
-                Err(e) => {
-                    return AppError::bad_request(format!("Failed to read favicon upload: {}", e))
-                        .into_response()
-                }
-            }
-        }
-        image_bytes = Some(bytes);
-        break;
-    }
-
-    let Some(bytes) = image_bytes else {
-        return AppError::bad_request("No file field found").into_response();
-    };
-
-    match state.branding_assets.update_from_source(bytes).await {
-        Ok(result) => axum::response::Json(serde_json::json!({
-            "updated_at_ms": result.updated_at_ms
-        }))
-        .into_response(),
-        Err(message) => AppError::bad_request(message).into_response(),
-    }
+    multipart: Multipart,
+) -> axum::response::Response {
+    crate::api::branding::receive_favicon(&state.branding_assets, multipart).await
 }
 
 /// What the wizard starts from: the configured settings, the secrets taken

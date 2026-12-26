@@ -13,7 +13,6 @@ use axum::{
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tokio_util::io::ReaderStream;
 
 /// WOPI file identifiers for public shares: `share_<share token>` for a file
 /// share, `share_<share token>_<file uuid>` for a file inside a folder share.
@@ -47,6 +46,9 @@ pub struct ShareWopiTokenQuery {
 }
 /// `sub` claim used in tokens issued for shares (which have no host uid).
 const SHARE_TOKEN_SUBJECT: &str = "share";
+/// `OwnerId` as a share's visitor is told it: the one who shared the file is
+/// not theirs to know by uid.
+const SHARE_OWNER_ID: &str = "owner";
 const DEFAULT_WOPI_TOKEN_TTL_SECS: usize = 8 * 60 * 60;
 
 #[derive(Serialize, Deserialize)]
@@ -104,10 +106,15 @@ struct WopiClaims {
     /// The hash of the login session the token was asked for in. The token is
     /// good only while that session is: it outlived a logout by up to its
     /// whole lifetime (security-review-2026-10-07.md SC-27). Absent for a
-    /// share's token and for one asked for without a session (the no-auth
-    /// mode).
+    /// share's token and for one asked for without a session (`no_auth`, or
+    /// the chat's tools' own view, `ai`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sid: Option<String>,
+    /// Asked for as the operator of the no-auth mode, with no sign-in behind
+    /// it: good only while authentication is off, as the streams opened
+    /// without one are (SE-30, project-review-fixes-2026-12-26.md).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    no_auth: bool,
     /// For a file of a conversation (`chat_<id>`): the conversation, and the
     /// share link it was opened through. `sub` is the conversation's owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -194,11 +201,20 @@ fn unix_timestamp_secs() -> usize {
         .as_secs() as usize
 }
 
+/// What let the one asking for a token in, which the token is held to.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AskedAs<'a> {
+    /// Their login session.
+    pub session: Option<&'a crate::services::sessions::SessionBinding>,
+    /// No sign-in: the operator, while authentication is off.
+    pub no_auth: bool,
+}
+
 fn issue_token(
     state: &ApiState,
     subject: String,
     identifier: String,
-    session: Option<&crate::services::sessions::SessionBinding>,
+    asked: AskedAs<'_>,
     chat: Option<ChatFileClaim>,
 ) -> Result<WopiTokenResponse, String> {
     let expires_at = unix_timestamp_secs() + wopi_token_ttl_secs();
@@ -206,7 +222,8 @@ fn issue_token(
         sub: subject,
         uuid: identifier,
         exp: expires_at,
-        sid: session.map(|binding| binding.id_hash.clone()),
+        sid: asked.session.map(|binding| binding.id_hash.clone()),
+        no_auth: asked.no_auth,
         chat,
         ai: false,
     };
@@ -255,6 +272,7 @@ impl crate::ai_chat::OfficeDocuments for OfficeViews {
                 uuid: identifier,
                 exp: unix_timestamp_secs() + wopi_token_ttl_secs(),
                 sid: None,
+                no_auth: false,
                 chat: None,
                 ai: true,
             };
@@ -338,7 +356,7 @@ async fn own_file_contents(state: &Arc<ApiState>, identifier: &str, access_token
         Err(error) => return error.into_response(),
     };
     match tokio::fs::File::open(document.path()).await {
-        Ok(file) => (StatusCode::OK, [("Content-Type", "application/octet-stream")], Body::from_stream(ReaderStream::new(file))).into_response(),
+        Ok(file) => (StatusCode::OK, [("Content-Type", "application/octet-stream")], Body::from_stream(crate::services::zip::file_chunks(file, None))).into_response(),
         Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
@@ -410,8 +428,8 @@ fn validate_wopi_token(
     token_user(state, &claims)
 }
 
-/// The uid a token was issued to (`sub`), while the login session it was
-/// asked for in still holds (SC-27).
+/// The uid a token was issued to (`sub`), while what it was asked for in
+/// still holds: the login session (SC-27), or authentication being off.
 fn token_user(state: &ApiState, claims: &WopiClaims) -> Result<u32, AppError> {
     let uid = claims.sub.parse::<u32>().map_err(|_| {
         AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token subject".to_string())
@@ -422,6 +440,9 @@ fn token_user(state: &ApiState, claims: &WopiClaims) -> Result<u32, AppError> {
             return Err(AppError::new(StatusCode::UNAUTHORIZED, "The session this token was issued in has ended".to_string()));
         }
     }
+    if claims.no_auth && !state.admins.auth().disabled() {
+        return Err(AppError::new(StatusCode::UNAUTHORIZED, "This token was issued without a sign-in, which is needed now".to_string()));
+    }
     Ok(uid)
 }
 
@@ -430,6 +451,7 @@ pub async fn issue_wopi_token(
     Path(uuid): Path<String>,
     State(state): State<Arc<ApiState>>,
     session: Option<axum::Extension<crate::services::sessions::SessionBinding>>,
+    no_auth: Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>,
 ) -> impl IntoResponse {
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) => inode,
@@ -440,7 +462,8 @@ pub async fn issue_wopi_token(
         return AppError::forbidden("Access denied").into_response();
     }
 
-    match issue_token(&state, uid.to_string(), uuid, session.as_ref().map(|axum::Extension(binding)| binding), None) {
+    let asked = AskedAs { session: session.as_ref().map(|axum::Extension(binding)| binding), no_auth: no_auth.is_some() };
+    match issue_token(&state, uid.to_string(), uuid, asked, None) {
         Ok(response) => AxumJson(response).into_response(),
         Err(e) => AppError::internal(e).into_response(),
     }
@@ -475,7 +498,7 @@ pub async fn issue_share_wopi_token(
         }
         None => format!("{SHARE_IDENTIFIER_PREFIX}{token}"),
     };
-    match issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier, None, None) {
+    match issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier, AskedAs::default(), None) {
         Ok(response) => AxumJson(response).into_response(),
         Err(e) => AppError::internal(e).into_response(),
     }
@@ -483,7 +506,7 @@ pub async fn issue_share_wopi_token(
 
 /// A token for Collabora to read a file of the conversation `session` of
 /// `owner` (chat-attachment-office-2026-11-30.md): the owner's, asked for in
-/// their login session (`login`), or a visitor's of the chat share `share`,
+/// their login session or without a sign-in (`asked`), or a visitor's of the chat share `share`,
 /// who has already passed its password. The file is the conversation's own
 /// record of it (an attachment, or a file a tool made and the turn kept);
 /// another conversation's and an id that never was answer alike, 404.
@@ -493,7 +516,7 @@ pub(crate) fn issue_chat_file_token(
     session: &str,
     attachment_id: &str,
     share: Option<&str>,
-    login: Option<&crate::services::sessions::SessionBinding>,
+    asked: AskedAs<'_>,
 ) -> axum::response::Response {
     let (session, attachment) = match state.ai_chat_store.get_attachment(attachment_id, owner, session.trim()) {
         Ok(Some(found)) => found,
@@ -505,7 +528,7 @@ pub(crate) fn issue_chat_file_token(
         return AppError::bad_request("This file cannot be opened in Office").into_response();
     }
     let chat = ChatFileClaim { session, share: share.map(str::to_string) };
-    match issue_token(state, owner.to_string(), identifier.clone(), login, Some(chat)) {
+    match issue_token(state, owner.to_string(), identifier.clone(), asked, Some(chat)) {
         Ok(token) => AxumJson(ChatFileTokenResponse {
             identifier,
             access_token: token.access_token,
@@ -595,7 +618,7 @@ async fn chat_file_info(state: &Arc<ApiState>, identifier: &str, access_token: O
     };
     let response = CheckFileInfoResponse {
         base_file_name: target.name,
-        owner_id: target.owner.to_string(),
+        owner_id: if target.shared { SHARE_OWNER_ID.to_string() } else { target.owner.to_string() },
         size: meta.len(),
         user_id,
         version: target.id,
@@ -620,7 +643,7 @@ async fn chat_file_contents(state: &Arc<ApiState>, identifier: &str, access_toke
         Ok(file) => (
             StatusCode::OK,
             [("Content-Type", "application/octet-stream")],
-            Body::from_stream(ReaderStream::new(file)),
+            Body::from_stream(crate::services::zip::file_chunks(file, None)),
         )
             .into_response(),
         Err(error) => AppError::internal(error.to_string()).into_response(),
@@ -631,6 +654,9 @@ struct ResolvedTarget {
     /// CAS uuid of the physical file.
     file_uuid: String,
     inode: crate::common::inode::Inode,
+    /// The folder share it was reached through, whose visitor is told the
+    /// name it has there (a file may have others outside it, SE-6).
+    within: Option<crate::api::shares::ShareNode>,
     /// Host uid for regular files; `None` for share viewers.
     uid: Option<u32>,
 }
@@ -662,7 +688,7 @@ async fn resolve_target(
         if !authorised_by_jwt {
             return Err(AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token"));
         }
-        let (file_uuid, inode) = match file_uuid {
+        let (file_uuid, inode, within) = match file_uuid {
             Some(file_uuid) => {
                 let (share, root) = crate::api::shares::load_public_share(state, share_token, None)?;
                 let inode = crate::api::shares::resolve_shared_inode_by_uuid(
@@ -674,13 +700,17 @@ async fn resolve_target(
                 if inode.kind == crate::common::inode::FileKind::Directory {
                     return Err(AppError::bad_request("Item is a directory".to_string()));
                 }
-                (file_uuid.to_string(), (*inode).clone())
+                (file_uuid.to_string(), (*inode).clone(), Some(root))
             }
-            None => crate::api::shares::verify_and_get_inode_uuid(state, share_token, None, None).await?,
+            None => {
+                let (file_uuid, inode) = crate::api::shares::verify_and_get_inode_uuid(state, share_token, None, None).await?;
+                (file_uuid, inode, None)
+            }
         };
         return Ok(ResolvedTarget {
             file_uuid,
             inode,
+            within,
             uid: None,
         });
     }
@@ -697,6 +727,7 @@ async fn resolve_target(
     Ok(ResolvedTarget {
         file_uuid: identifier.to_string(),
         inode: (*inode).clone(),
+        within: None,
         uid: Some(uid),
     })
 }
@@ -748,9 +779,16 @@ pub async fn check_file_info(
     let by_ai = decode_wopi_claims(&state, query.access_token.as_deref(), &identifier).is_ok_and(|claims| claims.ai);
     let user_friendly_name = if by_ai { format!("AI ({user_friendly_name})") } else { user_friendly_name };
 
+    let shown_name = match &target.within {
+        Some(root) => match crate::api::shares::share_shown_name(&state, root, &Arc::new(target.inode.clone())) {
+            Ok(name) => name,
+            Err(error) => return error.into_response(),
+        },
+        None => target.inode.name.clone(),
+    };
     let response = CheckFileInfoResponse {
-        base_file_name: target.inode.name.clone(),
-        owner_id: target.inode.owner_uid.to_string(),
+        base_file_name: shown_name,
+        owner_id: if target.uid.is_some() { target.inode.owner_uid.to_string() } else { SHARE_OWNER_ID.to_string() },
         size: target.inode.size,
         user_id,
         version,
@@ -791,8 +829,7 @@ pub async fn get_file(
 
     match tokio::fs::File::open(&read_path).await {
         Ok(file) => {
-            let stream = ReaderStream::new(file);
-            let body = Body::from_stream(stream);
+            let body = Body::from_stream(crate::services::zip::file_chunks(file, None));
             (
                 StatusCode::OK,
                 [("Content-Type", "application/octet-stream")],
@@ -947,7 +984,7 @@ mod tests {
             })
             .unwrap();
         let jwt_for = |identifier: &str| {
-            issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier.to_string(), None, None)
+            issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier.to_string(), AskedAs::default(), None)
                 .unwrap()
                 .access_token
         };
@@ -989,6 +1026,7 @@ mod tests {
             Path("uuid-2".to_string()),
             State(state.clone()),
             Some(axum::Extension(binding.clone())),
+            None,
         )
         .await
         .into_response();
@@ -1003,8 +1041,86 @@ mod tests {
         crate::services::sessions::end_session(&state, &value);
         assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2").unwrap_err().status(), StatusCode::UNAUTHORIZED);
 
-        let unbound = issue_token(&state, "1000".to_string(), "uuid-2".to_string(), None, None).unwrap().access_token;
+        let unbound = issue_token(&state, "1000".to_string(), "uuid-2".to_string(), AskedAs::default(), None).unwrap().access_token;
         assert_eq!(validate_wopi_token(&state, Some(&unbound), "uuid-2"), Ok(1000));
+    }
+
+    /// A token asked for with authentication off is good while it is off: it
+    /// carries that, and is refused once authentication is on, for a file of
+    /// the tree and for one of a conversation. The chat's tools' own token,
+    /// which has no session either, is not held to it
+    /// (project-review-fixes-2026-12-26.md).
+    #[tokio::test]
+    async fn a_token_asked_for_without_a_sign_in_ends_when_one_is_needed() {
+        let state = test_state();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "mine.docx", FileKind::File, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "mine.docx", 2).unwrap();
+        state.admins.auth().set_disabled(true);
+        let issued = issue_wopi_token(
+            crate::api::util::AuthUid(1000),
+            Path("uuid-2".to_string()),
+            State(state.clone()),
+            None,
+            Some(axum::Extension(state.admins.auth().binding())),
+        )
+        .await
+        .into_response();
+        let token = json(issued).await["access_token"].as_str().unwrap().to_string();
+        let asked = AskedAs { session: None, no_auth: true };
+        let chat = ChatFileClaim { session: "s1".to_string(), share: None };
+        let of_chat = issue_token(&state, "1000".to_string(), "chat_a1".to_string(), asked, Some(chat)).unwrap().access_token;
+        let tools = sign_claims(&state, &WopiClaims { sub: "1000".to_string(), uuid: "uuid-2".to_string(), exp: unix_timestamp_secs() + 60, sid: None, no_auth: false, chat: None, ai: true }).unwrap();
+        let chat_user = || token_user(&state, &decode_wopi_claims(&state, Some(&of_chat), "chat_a1").unwrap());
+
+        assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2"), Ok(1000));
+        assert_eq!(chat_user(), Ok(1000));
+        state.admins.auth().set_disabled(false);
+        assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2").unwrap_err().status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(chat_user().unwrap_err().status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(validate_wopi_token(&state, Some(&tools), "uuid-2"), Ok(1000));
+    }
+
+    /// A share's visitor is told the file's name in the share, not another
+    /// one a hard link gives it outside, and no uid of its owner
+    /// (project-review-fixes-2026-12-26.md).
+    #[tokio::test]
+    async fn a_visitor_is_told_the_name_in_the_share_and_no_owner() {
+        let state = test_state();
+        for (id, parent, name, kind) in [
+            (2u64, ROOT_INODE, "shared", FileKind::Directory),
+            (3, ROOT_INODE, "a private name.docx", FileKind::File),
+        ] {
+            state.metadata.save_inode(Arc::new(make_inode(id, parent, name, kind, 1000))).unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+        state.metadata.link_child(2, "report.docx", 3).unwrap();
+        let token = "0123456789abcdef0123456789abcde1";
+        state
+            .system
+            .create_share(crate::common::metadata::Share {
+                token: token.to_string(),
+                target: crate::common::metadata::ShareTarget::Tree(2),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: false,
+            })
+            .unwrap();
+        let identifier = format!("share_{token}_uuid-3");
+        let jwt = issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier.clone(), AskedAs::default(), None).unwrap().access_token;
+        let query = Query(WopiQuery { access_token: Some(jwt) });
+        let info = json(check_file_info(Path(identifier), query, State(state.clone())).await.into_response()).await;
+        assert_eq!((info["BaseFileName"].as_str(), info["OwnerId"].as_str()), (Some("report.docx"), Some(SHARE_OWNER_ID)), "{info}");
+
+        let own = issue_token(&state, "1000".to_string(), "uuid-3".to_string(), AskedAs::default(), None).unwrap().access_token;
+        let query = Query(WopiQuery { access_token: Some(own) });
+        let info = json(check_file_info(Path("uuid-3".to_string()), query, State(state.clone())).await.into_response()).await;
+        assert_eq!(info["OwnerId"], "1000", "its owner's own page");
     }
 
     async fn json(response: axum::response::Response) -> serde_json::Value {
@@ -1034,7 +1150,7 @@ mod tests {
         let identifier = format!("chat_{id}");
         let query = |token: &str| Query(WopiQuery { access_token: Some(token.to_string()) });
 
-        let issued = issue_chat_file_token(&state, 1000, &session, &id, None, None);
+        let issued = issue_chat_file_token(&state, 1000, &session, &id, None, AskedAs::default());
         assert_eq!(issued.status(), StatusCode::OK);
         let issued = json(issued).await;
         assert_eq!(issued["identifier"], identifier);
@@ -1054,11 +1170,11 @@ mod tests {
         assert_eq!(put.status(), StatusCode::FORBIDDEN, "never written");
 
         // Another user, and another conversation of the owner's, find nothing to open.
-        assert_eq!(issue_chat_file_token(&state, 2000, &session, &id, None, None).status(), StatusCode::NOT_FOUND);
-        assert_eq!(issue_chat_file_token(&state, 1000, &other, &id, None, None).status(), StatusCode::NOT_FOUND);
+        assert_eq!(issue_chat_file_token(&state, 2000, &session, &id, None, AskedAs::default()).status(), StatusCode::NOT_FOUND);
+        assert_eq!(issue_chat_file_token(&state, 1000, &other, &id, None, AskedAs::default()).status(), StatusCode::NOT_FOUND);
         // The token names this file only, and a file token of the tree is no chat token.
         assert_eq!(check_file_info(Path("chat_other".to_string()), query(&token), State(state.clone())).await.into_response().status(), StatusCode::FORBIDDEN);
-        let tree = issue_token(&state, "1000".to_string(), identifier.clone(), None, None).unwrap().access_token;
+        let tree = issue_token(&state, "1000".to_string(), identifier.clone(), AskedAs::default(), None).unwrap().access_token;
         assert_eq!(get_file(Path(identifier.clone()), query(&tree), State(state.clone())).await.into_response().status(), StatusCode::UNAUTHORIZED);
         assert_eq!(validate_wopi_token(&state, Some(&token), &identifier).unwrap_err().status(), StatusCode::UNAUTHORIZED);
 
@@ -1076,11 +1192,12 @@ mod tests {
                 allow_photo_mode: false,
             })
             .unwrap();
-        let visitor = json(issue_chat_file_token(&state, 1000, &session, &id, Some("chat-link"), None)).await;
+        let visitor = json(issue_chat_file_token(&state, 1000, &session, &id, Some("chat-link"), AskedAs::default())).await;
         let visitor = visitor["access_token"].as_str().unwrap().to_string();
         let info = json(check_file_info(Path(identifier.clone()), query(&visitor), State(state.clone())).await.into_response()).await;
         assert_eq!(info["UserFriendlyName"], "Guest User");
         assert_eq!(info["ReadOnly"], true);
+        assert_eq!(info["OwnerId"], SHARE_OWNER_ID, "not the owner's uid");
         state.system.delete_share("chat-link").unwrap();
         let gone = get_file(Path(identifier.clone()), query(&visitor), State(state.clone())).await.into_response();
         assert_eq!(gone.status(), StatusCode::NOT_FOUND, "the link is gone");
@@ -1101,7 +1218,7 @@ mod tests {
         let source = dir.join("売上.xlsx");
         std::fs::write(&source, b"before").unwrap();
         let query = |token: &str| Query(WopiQuery { access_token: Some(token.to_string()) });
-        let own_token = |uid: u32, id: &str| sign_claims(&state, &WopiClaims { sub: uid.to_string(), uuid: id.to_string(), exp: unix_timestamp_secs() + 60, sid: None, chat: None, ai: true }).unwrap();
+        let own_token = |uid: u32, id: &str| sign_claims(&state, &WopiClaims { sub: uid.to_string(), uuid: id.to_string(), exp: unix_timestamp_secs() + 60, sid: None, no_auth: false, chat: None, ai: true }).unwrap();
         let put = |body: &'static [u8]| axum::http::Request::post("/").body(Body::from(body)).unwrap();
 
         let read = state.chat.office_documents.reading(1000, "売上.xlsx", &source);
@@ -1123,7 +1240,7 @@ mod tests {
 
         // Another user's token, a token that is not the server's own view, and a document let go find nothing.
         assert_eq!(get_file(Path(copy.id.clone()), query(&own_token(2000, &copy.id)), State(state.clone())).await.into_response().status(), StatusCode::NOT_FOUND);
-        let not_ai = issue_token(&state, "1000".to_string(), copy.id.clone(), None, None).unwrap().access_token;
+        let not_ai = issue_token(&state, "1000".to_string(), copy.id.clone(), AskedAs::default(), None).unwrap().access_token;
         assert_eq!(get_file(Path(copy.id.clone()), query(&not_ai), State(state.clone())).await.into_response().status(), StatusCode::UNAUTHORIZED);
         let id = copy.id.clone();
         drop(copy);
@@ -1163,7 +1280,7 @@ mod tests {
             .save_inode(Arc::new(make_inode(2, ROOT_INODE, "theirs.docx", FileKind::File, 2000)))
             .unwrap();
         state.metadata.link_child(ROOT_INODE, "theirs.docx", 2).unwrap();
-        let token_for = |uid: u32| issue_token(&state, uid.to_string(), "uuid-2".to_string(), None, None).unwrap().access_token;
+        let token_for = |uid: u32| issue_token(&state, uid.to_string(), "uuid-2".to_string(), AskedAs::default(), None).unwrap().access_token;
         let put = |uri: String| {
             let read = Arc::new(AtomicBool::new(false));
             let request = watched_put(&uri, &read);
@@ -1210,7 +1327,7 @@ mod tests {
             .import_file(ROOT_INODE, "mine.docx", &source, 1000, 1000, 0o644, Default::default())
             .unwrap();
         let uuid = file.file_uuid.clone();
-        let token = issue_token(&state, "1000".to_string(), uuid.clone(), None, None).unwrap().access_token;
+        let token = issue_token(&state, "1000".to_string(), uuid.clone(), AskedAs::default(), None).unwrap().access_token;
 
         let request = axum::http::Request::post("/").body(Body::from("new contents")).unwrap();
         let response = put_file(

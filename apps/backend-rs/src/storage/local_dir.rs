@@ -243,13 +243,23 @@ impl LocalDir {
             if crate::common::names::validate_component_name(&name).is_err() {
                 continue;
             }
-            let Ok(handle) = Self::openat(&dir, OsStr::new(&name), libc::O_PATH | libc::O_NOFOLLOW, 0) else {
+            // The entry itself, not what a symlink points at: one call by
+            // the folder's descriptor. Only a symlink is opened, to read
+            // its target.
+            let Ok(mut meta) = entry.metadata() else {
                 continue;
             };
-            let Ok(meta) = handle.metadata() else {
-                continue;
-            };
-            let target = meta.file_type().is_symlink().then(|| Self::symlink_target(&handle)).flatten();
+            let mut target = None;
+            if meta.file_type().is_symlink() {
+                let Ok(handle) = Self::openat(&dir, OsStr::new(&name), libc::O_PATH | libc::O_NOFOLLOW, 0) else {
+                    continue;
+                };
+                let Ok(opened) = handle.metadata() else {
+                    continue;
+                };
+                target = opened.file_type().is_symlink().then(|| Self::symlink_target(&handle)).flatten();
+                meta = opened;
+            }
             if let Some(host) = host_entry(&meta, target) {
                 entries.push((name, host));
             }

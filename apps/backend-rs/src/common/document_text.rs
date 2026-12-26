@@ -147,6 +147,11 @@ fn zip_xml_text<R: std::io::Read + std::io::Seek>(reader: R, ext: &str) -> Docum
             warnings.push(format!("stopped at {name}: the parts read reached {ZIP_XML_TOTAL_MAX_BYTES} bytes"));
             break;
         }
+        // A part a C library would decompress is not read (`zip_open::check_part_method`).
+        if let Err(error) = crate::common::zip_open::check_part_method(&mut archive, &name) {
+            warnings.push(format!("skipped {name}: {error}"));
+            continue;
+        }
         match archive.by_name(&name) {
             Ok(entry) => {
                 // Counted as decompressed, one byte past the limit to tell
@@ -711,6 +716,21 @@ mod tests {
     fn a_part_past_its_limit_is_skipped() {
         let big = padded_xml(ZIP_XML_PART_MAX_BYTES as usize + 1, "never");
         let docx = ooxml(&[("word/document.xml", &big), ("word/header1.xml", b"<h>kept</h>")]);
+        let result = extract_zip_xml_text(&docx, "docx");
+        assert_eq!(result.text, "kept");
+        assert!(result.warnings.iter().any(|warning| warning.contains("skipped word/document.xml")), "{:?}", result.warnings);
+    }
+
+    /// A part compressed with what a C library decompresses is skipped; the others are read.
+    #[test]
+    fn a_part_that_is_neither_stored_nor_deflated_is_skipped() {
+        use std::io::Write;
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, method, text) in [("word/document.xml", zip::CompressionMethod::Zstd, "<a>never</a>"), ("word/header1.xml", zip::CompressionMethod::Stored, "<h>kept</h>")] {
+            writer.start_file(name, zip::write::SimpleFileOptions::default().compression_method(method)).unwrap();
+            writer.write_all(text.as_bytes()).unwrap();
+        }
+        let docx = writer.finish().unwrap().into_inner();
         let result = extract_zip_xml_text(&docx, "docx");
         assert_eq!(result.text, "kept");
         assert!(result.warnings.iter().any(|warning| warning.contains("skipped word/document.xml")), "{:?}", result.warnings);

@@ -8,7 +8,7 @@ use crate::stores::media_metadata::MediaMetadataStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore, RemovedPhoto};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
-use crate::workers::photo_reconcile::{freshness, queue_photo_index, AnalysisFacts};
+use crate::workers::photo_reconcile::{freshness, queue_photo_index, AnalysisFactsOfAll};
 use crate::services::task_queue::TaskQueue;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -400,10 +400,9 @@ impl crate::common::catch_up::TreeRecovery for PhotoRecovery {
         };
         Some(Box::new(PhotoWalk {
             unseen: assets.into_iter().map(|asset| (asset.ino, asset)).collect(),
+            facts: AnalysisFactsOfAll::read(&self.photo_store, &self.task_queue, self.settings_store.clip_model()),
             photo_store: self.photo_store.clone(),
-            task_queue: self.task_queue.clone(),
             settings: Arc::new(self.settings_store.in_effect()),
-            clip_model: self.settings_store.clip_model(),
             queue: self.queue.clone(),
             event_tx: self.event_tx.clone(),
             upserts: Vec::new(),
@@ -423,11 +422,11 @@ impl crate::common::catch_up::TreeRecovery for PhotoRecovery {
 /// more look.
 struct PhotoWalk {
     unseen: HashMap<u64, PhotoAsset>,
+    /// What the photo index has on record, as of the walk's start like the
+    /// assets.
+    facts: AnalysisFactsOfAll,
     photo_store: Arc<PhotoStore>,
-    task_queue: Arc<TaskQueue>,
     settings: Arc<crate::common::settings::Settings>,
-    /// The router's picture embedding's model as of the walk's start.
-    clip_model: Option<String>,
     queue: mpsc::Sender<PhotoWorkItem>,
     event_tx: broadcast::Sender<FsEvent>,
     upserts: Vec<u64>,
@@ -441,7 +440,7 @@ impl crate::common::catch_up::TreeWalk for PhotoWalk {
         if inode.kind == FileKind::File && media_kind_for_name(&inode.name).is_some() {
             self.scanned += 1;
         }
-        if let Some(ino) = photo_needs(&mut self.unseen, &self.settings, &self.photo_store, &self.task_queue, self.clip_model.clone(), inode) {
+        if let Some(ino) = photo_needs(&mut self.unseen, &self.settings, &self.facts, inode) {
             self.upserts.push(ino);
         }
     }
@@ -473,9 +472,7 @@ impl crate::common::catch_up::TreeWalk for PhotoWalk {
 fn photo_needs(
     unseen: &mut HashMap<u64, PhotoAsset>,
     settings: &crate::common::settings::Settings,
-    photo_store: &PhotoStore,
-    task_queue: &TaskQueue,
-    clip_model: Option<String>,
+    facts: &AnalysisFactsOfAll,
     inode: &crate::common::inode::Inode,
 ) -> Option<u64> {
     if inode.kind != FileKind::File || media_kind_for_name(&inode.name).is_none() {
@@ -492,7 +489,7 @@ fn photo_needs(
         {
             Some(inode.id)
         }
-        Some(asset) if freshness(settings, &asset, inode, &AnalysisFacts::read(photo_store, task_queue, &asset, clip_model)) => None,
+        Some(asset) if freshness(settings, &asset, inode, &facts.of(&asset)) => None,
         _ => Some(inode.id),
     }
 }
@@ -523,9 +520,10 @@ fn catch_up_items(
     settings: &crate::common::settings::Settings,
 ) -> Vec<PhotoWorkItem> {
     let mut unseen: HashMap<u64, PhotoAsset> = photo_store.list_all_assets().unwrap().into_iter().map(|asset| (asset.ino, asset)).collect();
+    let facts = AnalysisFactsOfAll::read(photo_store, task_queue, Some(crate::common::photo_embedding::TEST_MODEL.to_string()));
     let upserts = crate::workers::fs_subscriber::files_for_tests(metadata)
         .iter()
-        .filter_map(|inode| photo_needs(&mut unseen, settings, photo_store, task_queue, Some(crate::common::photo_embedding::TEST_MODEL.to_string()), inode))
+        .filter_map(|inode| photo_needs(&mut unseen, settings, &facts, inode))
         .collect();
     photo_walk_items(upserts, unseen, photo_store, true)
 }

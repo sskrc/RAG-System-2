@@ -20,19 +20,22 @@ use tokio_stream::StreamExt;
 /// without its name or uuid. Per-inode events (modify/ACL/attributes) carry no
 /// names and pass when the inode or its parent is visible. Summary and photo
 /// events have their own access-checked streams and are never forwarded here.
-fn fs_event_for_viewer(
-    state: &ApiState,
+/// `seen` keeps the answers for the events judged together (`tree_events`).
+pub(super) fn fs_event_for_viewer(
+    app: &crate::services::context::AppContext,
     uid: u32,
     event: &crate::common::event::FsEvent,
+    seen: &mut std::collections::HashMap<u64, bool>,
 ) -> Option<crate::common::event::FsEvent> {
     use crate::common::event::FsEvent;
-    let visible = |ino: u64| {
-        state
-            .metadata
-            .get_inode(ino)
-            .ok()
-            .flatten()
-            .is_some_and(|inode| crate::services::access::check_visible(state, &inode, uid))
+    let mut visible = |ino: u64| {
+        *seen.entry(ino).or_insert_with(|| {
+            app.metadata
+                .get_inode(ino)
+                .ok()
+                .flatten()
+                .is_some_and(|inode| crate::services::access::check_visible(app, &inode, uid))
+        })
     };
     match event {
         FsEvent::FileCreated { ino, .. }
@@ -72,20 +75,14 @@ pub async fn stream_events(
         Ok(slot) => slot,
         Err(response) => return response,
     };
-    let rx = state.event_tx.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(move |res| {
+    // Judged once for all of the user's screens (`tree_events`).
+    let heard = state.tree_feeds.subscribe(&state.app, uid);
+    let stream = BroadcastStream::new(heard).map(move |res| {
         // Held for as long as the stream is.
         let _held = &slot;
-        // Fell behind the bus: what was missed is not known, so the screen reads its folder again
+        // Fell behind the feed: what was missed is not known, so the screen reads its folder again
         // (live-sync-photos-2026-12-15.md P1).
-        let Ok(event) = res else {
-            return Some(Ok(crate::api::util::resync_event()));
-        };
-        let event = fs_event_for_viewer(&state, uid, &event)?;
-        Event::default()
-            .json_data(event)
-            .ok()
-            .map(Ok::<Event, Infallible>)
+        Ok::<Event, Infallible>(res.unwrap_or_else(|_| crate::api::util::resync_event()))
     });
 
     Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default()).into_response()
@@ -736,8 +733,9 @@ mod visibility_leak_tests {
             parent_ino: 2,
             name: name.into(),
         };
-        assert!(fs_event_for_viewer(&state, 10000, &created(3, "bob-private-plans")).is_none());
-        assert!(fs_event_for_viewer(&state, 10000, &created(4, "readme.txt")).is_some());
+        let seen_by_alice = |event: &FsEvent| fs_event_for_viewer(&state, 10000, event, &mut Default::default());
+        assert!(seen_by_alice(&created(3, "bob-private-plans")).is_none());
+        assert!(seen_by_alice(&created(4, "readme.txt")).is_some());
 
         let deleted = FsEvent::FileDeleted {
             ino: 9,
@@ -747,7 +745,7 @@ mod visibility_leak_tests {
             readers: vec!["12000".into()],
             path: "/bob/bob-salary.xlsx".into(),
         };
-        let seen = serde_json::to_string(&fs_event_for_viewer(&state, 10000, &deleted).unwrap()).unwrap();
+        let seen = serde_json::to_string(&seen_by_alice(&deleted).unwrap()).unwrap();
         assert!(!seen.contains("bob-salary") && !seen.contains("u-9"), "{seen}");
     }
 

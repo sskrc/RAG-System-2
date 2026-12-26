@@ -117,6 +117,9 @@ pub enum PhotoStoreError {
     PersonNameTaken,
     /// The photo is not in the store: deleted since the caller looked.
     AssetGone,
+    /// A face cluster a person was to have is not in the store: merged or
+    /// tidied away since the caller looked. Nothing was changed.
+    ClusterGone,
 }
 
 impl PhotoStoreError {
@@ -131,6 +134,7 @@ impl std::fmt::Display for PhotoStoreError {
         match self {
             Self::PersonNameTaken => write!(f, "a person with that name already exists"),
             Self::AssetGone => write!(f, "photo asset not found"),
+            Self::ClusterGone => write!(f, "face cluster not found"),
         }
     }
 }
@@ -197,7 +201,7 @@ pub struct PhotoIndexResult {
     pub clip_analyzed: Option<bool>,
 }
 
-/// See [`PhotoStore::analysis_on_record`].
+/// See [`PhotoStore::analyses_on_record`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnalysisOnRecord {
     pub image_embedding_model: Option<String>,
@@ -1794,6 +1798,76 @@ mod tests {
         assert!(store.refresh_similarity_for_asset_by_id(ids[1]).unwrap().is_none(), "2000 has no other photo");
     }
 
+    /// The near copies are looked for by when a photo was taken: its capture
+    /// time, else its modification time, else its file's — each through the
+    /// index, and not by reading every photo
+    /// (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn near_copies_are_found_by_each_kind_of_time_through_the_index() {
+        let fx = fixture();
+        let store = &fx.store;
+        const TAKEN: i64 = 1_783_339_200; // 2026-07-06T12:00:00Z
+        let seed = |ino: u64, captured: Option<&str>, modified: Option<i64>| {
+            let mut photo = test_asset_upsert(&format!("time-{ino}"), ino, &format!("time-{ino}.jpg"));
+            photo.captured_at = captured.map(str::to_string);
+            photo.modified_at = modified;
+            fx.seed(photo).unwrap().id
+        };
+        let base = seed(621, Some("2026-07-06T12:00:00Z"), None);
+        let captured = seed(622, Some("2026-07-06T12:59:00Z"), Some(1));
+        let modified = seed(623, None, Some(TAKEN - 60));
+        let by_file = seed(624, None, None);
+        // Captured on another day: when it was written says nothing then.
+        seed(625, Some("2026-07-07T12:00:00Z"), Some(TAKEN));
+        seed(626, None, Some(TAKEN + 7200));
+        {
+            let conn = store.writer();
+            conn.execute("UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'", []).unwrap();
+            conn.execute("UPDATE inodes SET mtime_ns = ?1 WHERE ino = 624", params![TAKEN * 1_000_000_000]).unwrap();
+        }
+        let group = store.refresh_similarity_for_asset_by_id(base).unwrap().expect("near copies");
+        let members = store.get_similarity_group(group).unwrap().unwrap().items.into_iter().map(|item| item.asset.id).collect::<HashSet<_>>();
+        assert_eq!(members, HashSet::from([base, captured, modified, by_file]));
+
+        let conn = store.reader();
+        let plan = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", similarity::NEAR_IN_TIME))
+            .unwrap()
+            .query_map(params![base, 0i64, 1i64, 1000i64, 0i64], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(plan.iter().filter(|step| step.contains("idx_media_metadata_capture")).count(), 3, "{plan:?}");
+        assert!(!plan.iter().any(|step| step.starts_with("SCAN") && !step.contains("near")), "{plan:?}");
+    }
+
+    /// The upkeep writes what changed and nothing else: over groups that are
+    /// as they should be it changes no row (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn similarity_upkeep_leaves_groups_that_are_right_alone() {
+        let fx = fixture();
+        let store = &fx.store;
+        for ino in [631u64, 632] {
+            fx.seed(test_asset_upsert(&format!("still-{ino}"), ino, &format!("still-{ino}.jpg"))).unwrap();
+        }
+        store.writer().execute("UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'", []).unwrap();
+        let mut tried = HashSet::new();
+        assert_eq!(store.maintain_similarity_groups(10, &mut tried).unwrap(), SimilarityUpkeep { pruned: 0, created: 1 });
+        let changes = || -> i64 { store.writer().query_row("SELECT total_changes()", [], |row| row.get(0)).unwrap() };
+        let before = changes();
+        assert_eq!(store.maintain_similarity_groups(10, &mut tried).unwrap(), SimilarityUpkeep::default());
+        assert_eq!(changes(), before, "no row was written");
+
+        // A score that is not the photos' is put right, and is not a prune.
+        let score = |conn: &Connection| -> f64 {
+            conn.query_row("SELECT score FROM photo_similarity_groups", [], |row| row.get(0)).unwrap()
+        };
+        let right = score(&store.reader());
+        store.writer().execute("UPDATE photo_similarity_groups SET score = 0.5", []).unwrap();
+        assert_eq!(store.maintain_similarity_groups(10, &mut tried).unwrap(), SimilarityUpkeep::default());
+        assert_eq!(score(&store.reader()), right);
+    }
+
     #[test]
     fn prune_removes_mirrored_duplicate_similarity_groups() {
         let fx = fixture();
@@ -2253,6 +2327,38 @@ mod tests {
             .unwrap()
             .cluster_ids
             .is_empty());
+    }
+
+    /// An update naming a cluster that is gone changes nothing: the person
+    /// keeps its name and its clusters, and so does whoever had the other
+    /// clusters it named (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn a_refused_person_update_changes_nothing() {
+        let fx = fixture();
+        let store = &fx.store;
+        let mut clusters = Vec::new();
+        for (ino, key) in [(911, "a"), (912, "b"), (913, "c")] {
+            let asset = fx.seed(test_asset_upsert(key, ino, &format!("{key}.jpg"))).unwrap();
+            clusters.push(store.seed_face_for_tests(asset.id, key));
+        }
+        let alice = store.create_person("アリス".to_string(), Vec::new(), clusters[..2].to_vec()).unwrap();
+        let bob = store.create_person("ボブ".to_string(), Vec::new(), vec![clusters[2]]).unwrap();
+        let gone = clusters.iter().max().unwrap() + 1;
+        for (primary, ids) in [(None, Some(vec![clusters[2], gone])), (Some(gone), None)] {
+            let refused = store
+                .update_person(alice.id, Some("別の名前".to_string()), None, primary, ids)
+                .unwrap_err();
+            assert!(PhotoStoreError::is(&*refused, PhotoStoreError::ClusterGone), "{refused}");
+            for before in [&alice, &bob] {
+                let after = store.get_person(before.id).unwrap().unwrap();
+                assert_eq!(after.display_name, before.display_name);
+                assert_eq!(after.cluster_ids, before.cluster_ids);
+                assert_eq!(after.primary_cluster_id, before.primary_cluster_id);
+            }
+        }
+        let refused = store.create_person("キャロル".to_string(), Vec::new(), vec![gone]).unwrap_err();
+        assert!(PhotoStoreError::is(&*refused, PhotoStoreError::ClusterGone), "{refused}");
+        assert_eq!(store.list_people().unwrap().len(), 2);
     }
 
     /// architecture-review-face-clusters-2026-10-18.md: a person's primary

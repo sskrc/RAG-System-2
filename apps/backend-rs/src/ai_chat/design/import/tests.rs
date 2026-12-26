@@ -88,6 +88,23 @@ fn zip_of(parts: &[(String, String)]) -> Vec<u8> {
     writer.finish().unwrap().into_inner()
 }
 
+/// A deck whose parts a C library would decompress is refused before it does.
+#[test]
+fn a_deck_that_is_neither_stored_nor_deflated_is_refused() {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let mut deck = zip::ZipArchive::new(Cursor::new(deck_of(&[("slide1.xml", first_slide(), false)]))).unwrap();
+    for index in 0..deck.len() {
+        let mut part = deck.by_index(index).unwrap();
+        let name = part.name().unwrap().into_owned();
+        let method = if name == "ppt/presentation.xml" { zip::CompressionMethod::Zstd } else { zip::CompressionMethod::Deflated };
+        writer.start_file(name, zip::write::SimpleFileOptions::default().compression_method(method)).unwrap();
+        std::io::copy(&mut part, &mut writer).unwrap();
+    }
+    let packed = writer.finish().unwrap().into_inner();
+    let error = convert_deck(Cursor::new(packed), "Deck", None).err().expect("refused");
+    assert!(error.contains("ppt/presentation.xml"), "{error}");
+}
+
 fn converted(deck: &[u8]) -> Converted {
     convert_deck(Cursor::new(deck.to_vec()), "Deck", None).unwrap()
 }

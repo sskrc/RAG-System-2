@@ -23,6 +23,8 @@
 use crate::storage::tree::TreeStore;
 use crate::stores::system_store::SystemStore;
 use crate::services::task_queue::TaskQueue;
+use crate::stores::task_kind::TaskKind;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -42,6 +44,8 @@ const SETTLE_PERIOD: Duration = Duration::from_secs(10 * 60);
 const SWEEP_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 /// Deletions one sweep queues; the rest wait for the next.
 const MAX_DELETES_PER_SWEEP: usize = 1000;
+/// Files a sweep asks the tree about in one statement.
+const SWEEP_ASKS: usize = 5000;
 
 pub async fn start_rag_reconcile_worker(
     app: Arc<crate::services::context::AppContext>,
@@ -73,14 +77,14 @@ pub async fn start_rag_reconcile_worker(
             continue;
         }
         if last_sweep.is_none_or(|at| at.elapsed() >= SWEEP_INTERVAL) {
-            let deleted = sweep_gone_files(metadata.as_ref(), &task_queue, &qdrant).await;
+            let deleted = sweep_gone_files(&system, &task_queue, &qdrant).await;
             if deleted > 0 {
                 tracing::info!(deleted, "RAG reconcile queued the deletion of vectors whose file is gone");
             }
             last_sweep = Some(Instant::now());
         }
         let served = crate::workers::rag_index_state::served_rag_stages(&settings_store.current(), &settings_store.offered());
-        let outcome = reconcile_pass(metadata.as_ref(), system.as_ref(), &task_queue, &qdrant, &served).await;
+        let outcome = reconcile_pass(metadata.as_ref(), &system, &task_queue, &qdrant, served).await;
         if outcome.queued > 0 || outcome.adopted > 0 || outcome.in_flight > 0 {
             tracing::info!(
                 queued = outcome.queued,
@@ -110,10 +114,10 @@ struct PassOutcome {
 /// One pass.
 async fn reconcile_pass(
     metadata: &TreeStore,
-    system: &SystemStore,
-    task_queue: &TaskQueue,
+    system: &Arc<SystemStore>,
+    task_queue: &Arc<TaskQueue>,
     qdrant: &crate::common::qdrant::Qdrant,
-    served: &[crate::stores::task_kind::Stage],
+    served: Vec<crate::stores::task_kind::Stage>,
 ) -> PassOutcome {
     let cutoff_ns = match SystemTime::now()
         .checked_sub(SETTLE_PERIOD)
@@ -122,8 +126,18 @@ async fn reconcile_pass(
         Some(duration) => duration.as_nanos() as i64,
         None => return PassOutcome::default(),
     };
-    let stale = match system.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS, served) {
-        Ok(stale) => stale,
+    // The files, and the index tasks there are already, read once for the
+    // pass and off the async threads.
+    let (listing, queue) = (system.clone(), task_queue.clone());
+    let listed = tokio::task::spawn_blocking(move || {
+        let stale = listing.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS, &served).map_err(|error| error.to_string())?;
+        let active = queue.active_ids(TaskKind::RagIndex).map_err(|error| error.to_string())?;
+        Ok::<_, String>((stale, active))
+    })
+    .await
+    .unwrap_or_else(|error| Err(error.to_string()));
+    let (stale, active) = match listed {
+        Ok(listed) => listed,
         Err(error) => {
             tracing::error!(%error, "RAG reconcile could not list stale files");
             return PassOutcome::default();
@@ -143,7 +157,7 @@ async fn reconcile_pass(
             outcome.adopted += 1;
             continue;
         }
-        match enqueue_index(metadata, task_queue, ino).await {
+        match enqueue_index(metadata, task_queue, &active, ino).await {
             EnqueueResult::Queued => outcome.queued += 1,
             EnqueueResult::InFlight => outcome.in_flight += 1,
             EnqueueResult::Skipped => {}
@@ -192,7 +206,7 @@ async fn adopt_if_already_indexed(
 
 /// Queue a `rag_delete` for each file the RAG collection holds vectors for
 /// that has no name now. How many were queued.
-async fn sweep_gone_files(metadata: &TreeStore, task_queue: &TaskQueue, qdrant: &crate::common::qdrant::Qdrant) -> usize {
+async fn sweep_gone_files(system: &Arc<SystemStore>, task_queue: &TaskQueue, qdrant: &crate::common::qdrant::Qdrant) -> usize {
     let uuids = match qdrant.rag_file_uuids().await {
         Ok(uuids) => uuids,
         Err(error) => {
@@ -200,8 +214,32 @@ async fn sweep_gone_files(metadata: &TreeStore, task_queue: &TaskQueue, qdrant: 
             return 0;
         }
     };
+    // Thousands of files to a statement: nearly all of them are named, so a
+    // question for each was one for every file of the library
+    // (project-review-fixes-2026-12-26.md).
+    let asking = system.clone();
+    let gone = tokio::task::spawn_blocking(move || {
+        let uuids: Vec<String> = uuids.into_iter().collect();
+        let mut gone = Vec::new();
+        for asked in uuids.chunks(SWEEP_ASKS) {
+            gone.extend(asking.nameless_uuids(asked, MAX_DELETES_PER_SWEEP - gone.len()).map_err(|error| error.to_string())?);
+            if gone.len() >= MAX_DELETES_PER_SWEEP {
+                break;
+            }
+        }
+        Ok::<_, String>(gone)
+    })
+    .await
+    .unwrap_or_else(|error| Err(error.to_string()));
+    let gone = match gone {
+        Ok(gone) => gone,
+        Err(error) => {
+            tracing::warn!(%error, "RAG reconcile could not ask which files are gone");
+            return 0;
+        }
+    };
     let mut queued = 0;
-    for uuid in uuids.iter().filter(|uuid| !metadata.uuid_is_named(uuid)).take(MAX_DELETES_PER_SWEEP) {
+    for uuid in &gone {
         match task_queue.enqueue(&crate::workers::rag_event_worker::rag_delete_task(uuid)).await {
             Ok(_) => queued += 1,
             Err(error) => tracing::error!(uuid, %error, "RAG reconcile failed to enqueue rag_delete"),
@@ -211,9 +249,11 @@ async fn sweep_gone_files(metadata: &TreeStore, task_queue: &TaskQueue, qdrant: 
 }
 
 /// Queue one file the event path would take ([`crate::workers::rag_event_worker::rag_index_task`]).
+/// `active` are the index tasks queued or running as the pass began.
 async fn enqueue_index(
     metadata: &TreeStore,
     task_queue: &TaskQueue,
+    active: &HashSet<String>,
     ino: u64,
 ) -> EnqueueResult {
     let inode = match metadata.get_inode(ino) {
@@ -225,7 +265,7 @@ async fn enqueue_index(
     };
     // A slow backlog is not a missing index: if the file's task is already
     // queued or running, this pass has nothing to add.
-    if task_queue.is_active(&task.id).unwrap_or(false) {
+    if active.contains(&task.id) {
         return EnqueueResult::InFlight;
     }
     let file_uuid = &inode.file_uuid;
@@ -309,13 +349,13 @@ mod tests {
 
         // First pass: nothing queued yet → queued.
         assert!(matches!(
-            super::enqueue_index(&store, &queue, 30).await,
+            super::enqueue_index(&store, &queue, &queue.active_ids(TaskKind::RagIndex).unwrap(), 30).await,
             super::EnqueueResult::Queued
         ));
         assert!(queue.is_active(&rag_index_task_id("blob-30")).unwrap());
         // Second pass while the task is still pending → left alone.
         assert!(matches!(
-            super::enqueue_index(&store, &queue, 30).await,
+            super::enqueue_index(&store, &queue, &queue.active_ids(TaskKind::RagIndex).unwrap(), 30).await,
             super::EnqueueResult::InFlight
         ));
         // The queue still holds exactly one task for the file.
@@ -332,7 +372,8 @@ mod tests {
         use crate::stores::task_kind::{RagDeletePayload, TaskKind};
         use crate::stores::task_queue_store::TaskQueueStore;
         use serde_json::{json, Value};
-        let store = store();
+        let (store, system) = stores();
+        let system = Arc::new(system);
         add_file(&store, 30, "kept.txt", 5, SystemTime::now());
         let qdrant_app = axum::Router::new().fallback(|axum::Json(body): axum::Json<Value>| async move {
             assert_eq!(body["with_payload"], json!(["uuid"]));
@@ -360,7 +401,7 @@ mod tests {
             Arc::new(crate::services::task_queue::NoOutcomes),
         );
 
-        assert_eq!(super::sweep_gone_files(&store, &queue, &qdrant).await, 1);
+        assert_eq!(super::sweep_gone_files(&system, &queue, &qdrant).await, 1);
         let task = queue.claim_one_for_tests(TaskKind::RagDelete.queue(), "w").unwrap();
         assert_eq!(task.payload::<RagDeletePayload>().unwrap().uuid, "gone-1");
         assert!(queue.claim_one_for_tests(TaskKind::RagDelete.queue(), "w").is_none());

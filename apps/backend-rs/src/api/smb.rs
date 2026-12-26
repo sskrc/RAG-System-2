@@ -19,13 +19,14 @@
 use crate::api::error::{AppError, ErrorCode};
 use axum::http::StatusCode;
 use crate::common::env::env_optional_string;
+use crate::common::process;
+use crate::stores::system_store::SystemStore;
 use axum::extract::{Json, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::io::Write as _;
 use std::sync::{Arc, OnceLock};
 
 pub fn smb_enabled() -> bool {
@@ -91,26 +92,11 @@ fn validate_credentials(username: &str, password: &str) -> Result<(), String> {
 }
 
 fn run_smbpasswd(passdb: &Passdb, username: &str, password: &str) -> Result<(), String> {
-    let mut child = passdb
-        .command("smbpasswd")
-        .args(["-s", "-a", username])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("failed to spawn smbpasswd: {e}"))?;
-    {
-        let stdin = child
-            .stdin
-            .as_mut()
-            .ok_or_else(|| "smbpasswd stdin unavailable".to_string())?;
-        stdin
-            .write_all(format!("{password}\n{password}\n").as_bytes())
-            .map_err(|e| format!("failed to write to smbpasswd: {e}"))?;
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("smbpasswd did not exit cleanly: {e}"))?;
+    let mut command = passdb.command("smbpasswd");
+    command.args(["-s", "-a", username]);
+    let input = format!("{password}\n{password}\n").into_bytes();
+    let output = process::run_blocking_with_input_capped(command, input, PASSDB_TOOL_LIMIT, process::DEFAULT_STDOUT_MAX)
+        .map_err(|error| format!("smbpasswd: {error}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
@@ -127,13 +113,9 @@ fn user_provisioned(username: &str) -> bool {
     if validate_credentials(username, "x").is_err() {
         return false;
     }
-    std::process::Command::new("pdbedit")
-        .args(["-u", username])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    let mut command = std::process::Command::new("pdbedit");
+    command.args(["-u", username]).stdin(std::process::Stdio::null());
+    process::run_blocking(command, PASSDB_TOOL_LIMIT).is_ok_and(|output| output.status.success())
 }
 
 fn username_of(uid: u32) -> Option<String> {
@@ -208,7 +190,7 @@ pub async fn enable(
                 }
                 Err(_) => return Err(SmbEnableFailure::InvalidCredentials),
             }
-            passdb.sync_if_changed(&username, &req.password).map_err(SmbEnableFailure::Sync)
+            passdb.sync_if_changed(uid, &username, &req.password).map_err(SmbEnableFailure::Sync)
         })
         .await
         .unwrap_or_else(|e| Err(SmbEnableFailure::Sync(format!("sync task panicked: {e}"))))
@@ -296,12 +278,26 @@ fn account_name_of_uid_from(
 // checks above that look at a uid cannot pick it. Such an entry is removed
 // by its name not resolving, and only while the directory answers (sssd being
 // down makes every name unresolved) (security-review-fixes-2026-10-12.md SE-7).
+//
+// For the same reason a name given to another account shows the new account's
+// uid beside the old one's password. So the uid of the login an entry was
+// written at is kept ([`PASSDB_UIDS_PARAM`]), and an entry whose name has
+// another uid now goes (project-review-fixes-2026-12-26.md).
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 /// How long an entry written to the passdb is kept.
 pub(crate) const PASSDB_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// How long smbpasswd and pdbedit may take. They ask NSS, and wait for the
+/// passdb's lock: one that hung kept a blocking thread, and the login or the
+/// sweep behind it, for ever (project-review-fixes-2026-12-26.md).
+const PASSDB_TOOL_LIMIT: Duration = Duration::from_secs(30);
+
+/// The `system_kv` row that says whose password each entry holds: the uid of
+/// the login it was written at, by name (JSON).
+const PASSDB_UIDS_PARAM: &str = "smb_passdb_uids";
 
 /// What the uid column of `pdbedit -L -w` says for a name NSS cannot resolve:
 /// `(uid_t)-1`.
@@ -317,7 +313,8 @@ pub(crate) struct PassdbEntry {
 }
 
 /// The passdb tools, with the config they are told to read (none: Samba's
-/// own), and what this process pushed into it. One is in the API's state.
+/// own), what this process pushed into it, and where it is kept whose
+/// password each entry is. One is in the API's state.
 #[derive(Clone, Default)]
 pub struct Passdb {
     config: Option<PathBuf>,
@@ -326,6 +323,10 @@ pub struct Passdb {
     /// per-process and random: the map must never become an
     /// offline-crackable digest of user passwords.
     pushed: Arc<Mutex<HashMap<String, [u8; 32]>>>,
+    /// Holds [`PASSDB_UIDS_PARAM`].
+    system: Option<Arc<SystemStore>>,
+    /// Held while that row is read and written again.
+    uids_turn: Arc<Mutex<()>>,
 }
 
 /// `name:uid:LM hash:NT hash:[flags]:LCT-<hex seconds>:` per line. The hashes
@@ -354,13 +355,16 @@ fn unresolved_entries_are_gone(directory: &crate::common::directory_accounts::Di
     directory.answers_now() == Some(true)
 }
 
-/// Which of `entries` to remove, and why: the directory no longer has the
-/// uid (`departed`), the name does not resolve any more and the directory
-/// answers (`unresolved_are_gone`), or it was written more than `max_age`
-/// before `now`. Entries of accounts that are not the directory's are left
+/// Which of `entries` to remove, and why: the name has another uid than the
+/// one its password was written for (`written_for`, by name; whichever kind
+/// of account has it now), the directory no longer has the uid (`departed`),
+/// the name does not resolve any more and the directory answers
+/// (`unresolved_are_gone`), or it was written more than `max_age` before
+/// `now`. Other entries of accounts that are not the directory's are left
 /// alone.
 pub(crate) fn entries_to_remove(
     entries: &[PassdbEntry],
+    written_for: &HashMap<String, u32>,
     now: u64,
     max_age: Duration,
     departed: &[u32],
@@ -369,12 +373,15 @@ pub(crate) fn entries_to_remove(
     entries
         .iter()
         .filter(|entry| {
-            (unresolved_are_gone && entry.uid == UNRESOLVED_UID)
+            is_anothers(entry, written_for)
+                || (unresolved_are_gone && entry.uid == UNRESOLVED_UID)
                 || crate::common::directory_accounts::directory_uid_allowed(entry.uid)
         })
         .filter_map(|entry| {
             if entry.uid == UNRESOLVED_UID {
                 Some((entry.clone(), "its name is not in the directory any more"))
+            } else if is_anothers(entry, written_for) {
+                Some((entry.clone(), ANOTHERS_NAME))
             } else if departed.contains(&entry.uid) {
                 Some((entry.clone(), "its user left the directory"))
             } else if now.saturating_sub(entry.changed_at) > max_age.as_secs() {
@@ -386,11 +393,63 @@ pub(crate) fn entries_to_remove(
         .collect()
 }
 
+const ANOTHERS_NAME: &str = "its name is another account's now";
+
+/// Whether the name of `entry` resolves to another account than the one whose
+/// password it holds. An entry not recorded (an operator's) is not known to.
+fn is_anothers(entry: &PassdbEntry, written_for: &HashMap<String, u32>) -> bool {
+    entry.uid != UNRESOLVED_UID && written_for.get(&entry.name).is_some_and(|uid| *uid != entry.uid)
+}
+
 impl Passdb {
+    /// The passdb of Samba's own config, with whose password each entry holds
+    /// kept in `system`.
+    pub(crate) fn recording_in(system: Arc<SystemStore>) -> Self {
+        Self { system: Some(system), ..Default::default() }
+    }
+
+    /// The uid each entry's password was written for, by name.
+    fn written_for(&self) -> HashMap<String, u32> {
+        let Some(system) = &self.system else {
+            return HashMap::new();
+        };
+        match system.get_system_param(PASSDB_UIDS_PARAM) {
+            Ok(Some(json)) => serde_json::from_str(&json).unwrap_or_default(),
+            Ok(None) => HashMap::new(),
+            Err(error) => {
+                log_smb("WARN", format!("could not read whose the SMB passwords are: {error}"));
+                HashMap::new()
+            }
+        }
+    }
+
+    /// Keep that the entry `name` holds the password of `uid`, or (`None`)
+    /// that there is no such entry any more.
+    fn record_uid(&self, name: &str, uid: Option<u32>) -> Result<(), String> {
+        let Some(system) = &self.system else {
+            return Ok(());
+        };
+        let _turn = self.uids_turn.lock();
+        let mut uids: HashMap<String, u32> = match system.get_system_param(PASSDB_UIDS_PARAM).map_err(|error| error.to_string())? {
+            Some(json) => serde_json::from_str(&json).unwrap_or_default(),
+            None => HashMap::new(),
+        };
+        let before = match uid {
+            Some(uid) => uids.insert(name.to_string(), uid),
+            None => uids.remove(name),
+        };
+        if before == uid {
+            return Ok(());
+        }
+        let json = serde_json::to_string(&uids).map_err(|error| error.to_string())?;
+        system.set_system_param(PASSDB_UIDS_PARAM.to_string(), json).map_err(|error| error.to_string())
+    }
+
     /// Push the (already Authentik-verified) credentials to Samba unless the
     /// exact same pair was already synced by this process. Returns true when
-    /// smbpasswd actually ran. Blocking: call from a blocking context.
-    pub(crate) fn sync_if_changed(&self, username: &str, password: &str) -> Result<bool, String> {
+    /// smbpasswd actually ran. `uid` is the account they were verified for.
+    /// Blocking: call from a blocking context.
+    pub(crate) fn sync_if_changed(&self, uid: u32, username: &str, password: &str) -> Result<bool, String> {
         validate_credentials(username, password)?;
         // The name smbpasswd resolves through NSS again: nothing sssd would split.
         if !crate::common::directory_accounts::login_name_is_plain(username) {
@@ -401,7 +460,15 @@ impl Passdb {
             return Ok(false);
         }
         run_smbpasswd(self, username, password)?;
-        self.pushed.lock().insert(username.to_string(), fingerprint);
+        // After the password, never before: a record of this uid beside the
+        // password of whoever had the name before would keep that one. Not
+        // recorded, it is written again at the next login.
+        match self.record_uid(username, Some(uid)) {
+            Ok(()) => {
+                self.pushed.lock().insert(username.to_string(), fingerprint);
+            }
+            Err(error) => log_smb("WARN", format!("could not record whose the SMB password of '{username}' is: {error}")),
+        }
         log_smb("INFO", format!("synced SMB credentials for user '{username}'"));
         Ok(true)
     }
@@ -424,7 +491,7 @@ impl Passdb {
             );
             return;
         };
-        if let Err(message) = self.sync_if_changed(&username, password) {
+        if let Err(message) = self.sync_if_changed(uid, &username, password) {
             log_smb("WARN", format!("SMB credential sync after WebDAV auth failed for '{username}': {message}"));
         }
     }
@@ -438,14 +505,14 @@ impl Passdb {
         command
     }
 
+    fn pdbedit(&self, args: &[&str]) -> Result<std::process::Output, String> {
+        let mut command = self.command("pdbedit");
+        command.args(args).stdin(std::process::Stdio::null());
+        process::run_blocking(command, PASSDB_TOOL_LIMIT).map_err(|error| format!("pdbedit: {error}"))
+    }
+
     pub(crate) fn list(&self) -> Result<Vec<PassdbEntry>, String> {
-        let output = self
-            .command("pdbedit")
-            .args(["-L", "-w"])
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .output()
-            .map_err(|error| format!("failed to run pdbedit: {error}"))?;
+        let output = self.pdbedit(&["-L", "-w"])?;
         if !output.status.success() {
             return Err(format!(
                 "pdbedit exited with {}: {}",
@@ -460,15 +527,9 @@ impl Passdb {
     /// so the next WebDAV sign-in writes it again instead of finding it cached.
     pub(crate) fn remove(&self, name: &str) -> Result<(), String> {
         validate_credentials(name, "x")?;
-        let output = self
-            .command("pdbedit")
-            .args(["-x", "-u", name])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .output()
-            .map_err(|error| format!("failed to run pdbedit: {error}"))?;
+        let removed = self.pdbedit(&["-x", "-u", name]);
         self.pushed.lock().remove(name);
+        let output = removed?;
         if !output.status.success() {
             // pdbedit's code differs by version and by whether NSS still
             // knows the name (an unknown name answers 255 "does not exist in
@@ -479,15 +540,19 @@ impl Passdb {
                 output.status,
                 String::from_utf8_lossy(&output.stderr).trim()
             );
-            return match self.list() {
-                Ok(entries) if !entries.iter().any(|entry| entry.name == name) => Ok(()),
-                _ => Err(failure),
-            };
+            match self.list() {
+                Ok(entries) if !entries.iter().any(|entry| entry.name == name) => {}
+                _ => return Err(failure),
+            }
+        }
+        if let Err(error) = self.record_uid(name, None) {
+            log_smb("WARN", format!("could not forget whose the SMB password of '{name}' was: {error}"));
         }
         Ok(())
     }
 
-    /// Remove every entry of `uid`, and the entries of users who left the
+    /// Remove every entry of `uid` (its name's now, or the one its password
+    /// was written for), and the entries of users who left the
     /// directory (their uid column is [`UNRESOLVED_UID`], so `uid` cannot
     /// find them; SE-7). Blocking.
     pub(crate) fn forget_uid(&self, uid: u32, directory: &crate::common::directory_accounts::Directory) -> usize {
@@ -499,9 +564,12 @@ impl Passdb {
             }
         };
         let unresolved_are_gone = unresolved_entries_are_gone(directory);
+        let written_for = self.written_for();
         let mut removed = 0;
         for entry in entries.iter().filter(|entry| {
-            entry.uid == uid || (entry.uid == UNRESOLVED_UID && unresolved_are_gone && name_is_unresolved(&entry.name))
+            entry.uid == uid
+                || written_for.get(&entry.name) == Some(&uid)
+                || (entry.uid == UNRESOLVED_UID && unresolved_are_gone && name_is_unresolved(&entry.name))
         }) {
             match self.remove(&entry.name) {
                 Ok(()) => {
@@ -531,9 +599,13 @@ impl Passdb {
         let departed = directory.departed(&uids);
         let unresolved_are_gone = unresolved_entries_are_gone(directory);
         let mut removed = 0;
-        for (entry, why) in entries_to_remove(&entries, now, max_age, &departed, unresolved_are_gone) {
+        for (entry, why) in entries_to_remove(&entries, &self.written_for(), now, max_age, &departed, unresolved_are_gone) {
             if entry.uid == UNRESOLVED_UID && !name_is_unresolved(&entry.name) {
                 // It resolved again between the listing and now.
+                continue;
+            }
+            if self.written_for().get(&entry.name) == Some(&entry.uid) && why == ANOTHERS_NAME {
+                // Its new owner wrote their own password meanwhile.
                 continue;
             }
             match self.remove(&entry.name) {
@@ -621,9 +693,9 @@ mod passdb_tests {
         // `validate_credentials`, so only the plain-name check stops it before
         // `run_smbpasswd`.
         let passdb = Passdb::default();
-        assert_eq!(passdb.sync_if_changed("victim@authentik", "pw"), Err(NOT_A_PLAIN_NAME.to_string()));
+        assert_eq!(passdb.sync_if_changed(20_000, "victim@authentik", "pw"), Err(NOT_A_PLAIN_NAME.to_string()));
         for refused in ["authentik\\victim", "-victim", ""] {
-            assert_eq!(passdb.sync_if_changed(refused, "pw"), Err("invalid username".to_string()), "{refused:?}");
+            assert_eq!(passdb.sync_if_changed(20_000, refused, "pw"), Err("invalid username".to_string()), "{refused:?}");
         }
     }
 
@@ -701,7 +773,7 @@ mod passdb_tests {
             entry("host", 1_000, now - 400 * day),
             entry("service", 63_000, now - 400 * day),
         ];
-        let picked: Vec<(String, &str)> = entries_to_remove(&entries, now, PASSDB_MAX_AGE, &[10_004, 1_000], false)
+        let picked: Vec<(String, &str)> = entries_to_remove(&entries, &HashMap::new(), now, PASSDB_MAX_AGE, &[10_004, 1_000], false)
             .into_iter()
             .map(|(entry, why)| (entry.name, why))
             .collect();
@@ -723,13 +795,51 @@ mod passdb_tests {
         let now = 100_000_000u64;
         let entries = vec![entry("gone", UNRESOLVED_UID, now - 3600), entry("fresh", 10_001, now - 3600), entry("host", 1_000, now - 3600)];
         let picked = |unresolved_are_gone: bool| -> Vec<(String, &str)> {
-            entries_to_remove(&entries, now, PASSDB_MAX_AGE, &[], unresolved_are_gone)
+            entries_to_remove(&entries, &HashMap::new(), now, PASSDB_MAX_AGE, &[], unresolved_are_gone)
                 .into_iter()
                 .map(|(entry, why)| (entry.name, why))
                 .collect()
         };
         assert!(picked(false).is_empty(), "the directory is silent: nothing is picked");
         assert_eq!(picked(true), vec![("gone".to_string(), "its name is not in the directory any more")]);
+    }
+
+    /// A name given to another account shows that account's uid beside the
+    /// password of the one who had it: the entry goes, also when the name is
+    /// a host account's now. One written for the uid the name still has
+    /// stays, and so does one nobody recorded.
+    #[test]
+    fn the_entry_of_a_name_another_account_has_now_is_picked() {
+        let now = 100_000_000u64;
+        let entries = vec![
+            entry("reused", 10_002, now - 3600),
+            entry("local-now", 1_000, now - 3600),
+            entry("same", 10_003, now - 3600),
+            entry("by-hand", 1_001, now - 3600),
+            entry("silent", UNRESOLVED_UID, now - 3600),
+        ];
+        let written_for: HashMap<String, u32> =
+            [("reused", 10_001), ("local-now", 10_004), ("same", 10_003), ("silent", 10_005)].map(|(name, uid)| (name.to_string(), uid)).into();
+        let picked: Vec<(String, &str)> = entries_to_remove(&entries, &written_for, now, PASSDB_MAX_AGE, &[], false)
+            .into_iter()
+            .map(|(entry, why)| (entry.name, why))
+            .collect();
+        assert_eq!(picked, vec![("reused".to_string(), ANOTHERS_NAME), ("local-now".to_string(), ANOTHERS_NAME)]);
+    }
+
+    /// Whose password an entry holds outlives the process, by name, and goes
+    /// with the entry.
+    #[test]
+    fn whose_password_an_entry_holds_is_kept() {
+        let state = crate::api::test_support::test_state();
+        let passdb = Passdb::recording_in(state.system.clone());
+        passdb.record_uid("alice", Some(10_001)).unwrap();
+        passdb.record_uid("bob", Some(10_002)).unwrap();
+        passdb.record_uid("alice", Some(10_003)).unwrap();
+        passdb.record_uid("bob", None).unwrap();
+        let restarted = Passdb::recording_in(state.system.clone());
+        assert_eq!(restarted.written_for(), HashMap::from([("alice".to_string(), 10_003)]));
+        assert!(Passdb::default().written_for().is_empty());
     }
 
     /// A passdb of its own, run with the real tools, that holds one entry for

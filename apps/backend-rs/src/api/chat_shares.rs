@@ -26,6 +26,7 @@ use crate::api::shares::{
 };
 use crate::api::util::AuthUid;
 use crate::common::user_news::UserNewsItem;
+use crate::stores::ai_chat_store::ChatSession;
 use crate::api::ApiState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -35,7 +36,7 @@ use axum::{Json, Router};
 use std::sync::Arc;
 
 /// The conversation `session_id` of the caller (404 for one that is not theirs).
-fn own_session(state: &ApiState, uid: u32, session_id: &str) -> Result<crate::stores::ai_chat_store::ChatSession, AppError> {
+fn own_session(state: &ApiState, uid: u32, session_id: &str) -> Result<ChatSession, AppError> {
     state
         .ai_chat_store
         .get_session(session_id, uid)
@@ -103,8 +104,51 @@ async fn public_chat_session(
     Query(query): Query<SessionPageQuery>,
 ) -> Response {
     match shared_chat(&state, &token, &headers) {
-        Ok(chat) => crate::api::ai_chat_view::session_page(&state, chat.owner, &chat.session_id, &query),
+        Ok(chat) => match crate::api::ai_chat_view::session_page(&state, chat.owner, &chat.session_id, &query) {
+            Ok(mut page) => {
+                page.session = for_visitor(page.session);
+                (StatusCode::OK, Json(page)).into_response()
+            }
+            Err(refused) => refused,
+        },
         Err(error) => error.into_response(),
+    }
+}
+
+/// The conversation's row as a visitor is given it: what the list and the
+/// composer keep for its owner is blank, above all the places its cards write
+/// in without a click, the paths of the owner's folders. Taken apart field by
+/// field, so a new one is placed on purpose (project-review-fixes-2026-12-26.md).
+fn for_visitor(session: ChatSession) -> ChatSession {
+    let ChatSession {
+        id,
+        title,
+        created_at,
+        updated_at,
+        message_count,
+        title_overridden: _,
+        model_id: _,
+        pinned: _,
+        last_prompt_tokens: _,
+        last_context_length: _,
+        preview: _,
+        unread: _,
+        writable_places: _,
+    } = session;
+    ChatSession {
+        id,
+        title,
+        created_at,
+        updated_at,
+        message_count,
+        title_overridden: false,
+        model_id: None,
+        pinned: false,
+        last_prompt_tokens: None,
+        last_context_length: None,
+        preview: None,
+        unread: false,
+        writable_places: Vec::new(),
     }
 }
 
@@ -117,7 +161,7 @@ async fn public_chat_message_details(
     Query(query): Query<DetailQuery>,
 ) -> Response {
     match shared_chat(&state, &token, &headers) {
-        Ok(chat) => crate::api::ai_chat_view::message_details_of(&state, chat.owner, &chat.session_id, &message_id, query.part),
+        Ok(chat) => crate::api::ai_chat_view::shown_message_details(&state, chat.owner, &chat.session_id, &message_id, query.part),
         Err(error) => error.into_response(),
     }
 }
@@ -150,7 +194,7 @@ async fn public_chat_attachment_office(
         Ok(chat) => chat,
         Err(error) => return error.into_response(),
     };
-    crate::api::wopi::issue_chat_file_token(&state, chat.owner, &chat.session_id, &attachment_id, Some(&token), None)
+    crate::api::wopi::issue_chat_file_token(&state, chat.owner, &chat.session_id, &attachment_id, Some(&token), Default::default())
 }
 
 /// What `GET …/chat/events` passes on: the owner's news of the shared
@@ -239,7 +283,7 @@ mod tests {
     use crate::api::test_support::{make_inode, test_state};
     use crate::common::inode::FileKind;
     use crate::common::metadata::ROOT_INODE;
-    use crate::stores::ai_chat_store::{MessageCompletion, MessageRole, MessageStatus};
+    use crate::stores::ai_chat_store::{MessageCompletion, MessageRole, MessageStatus, SessionPatch};
     use serde_json::json;
 
     const ALICE: u32 = 1000;
@@ -329,11 +373,46 @@ mod tests {
         let shown = body(shown).await;
         assert_eq!(shown["title"], "調べもの");
         assert_eq!(shown["messages"].as_array().unwrap().len(), 2);
+        // Its owner's own settings of it are not the visitor's
+        // (project-review-fixes-2026-12-26.md).
+        let patch = SessionPatch { writable_places: Some(vec!["/home/alice/private".to_string()]), model_id: Some(Some("row-1".to_string())), ..Default::default() };
+        state.ai_chat_store.update_session(&session, ALICE, &patch).unwrap().unwrap();
+        let again = public_chat_session(State(state.clone()), Path(open.clone()), HeaderMap::new(), Query(SessionPageQuery::default())).await;
+        let again = body(again).await;
+        assert_eq!((&again["writable_places"], &again["model_id"]), (&json!([]), &serde_json::Value::Null), "{again}");
+        assert!(!again.to_string().contains("/home/alice"), "{again}");
 
         let locked = share_of(&state, &session, ALICE, Some("pw")).await.unwrap();
         assert_ne!(locked, open);
         let refused = public_chat_session(State(state.clone()), Path(locked), HeaderMap::new(), Query(SessionPageQuery::default())).await;
         assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// The folded parts are read of the messages the page shows: not of an
+    /// answer its owner has set aside by editing the question since, nor of
+    /// a hidden one (project-review-fixes-2026-12-26.md).
+    #[tokio::test]
+    async fn the_visitor_opens_the_details_of_shown_messages_only() {
+        let state = test_state();
+        let session = seed(&state);
+        let token = share_of(&state, &session, ALICE, None).await.unwrap();
+        let (hidden, _) = state
+            .ai_chat_store
+            .append_message(&session, ALICE, MessageRole::User, "続けて", None, MessageStatus::Complete, true)
+            .unwrap();
+        let messages = state.ai_chat_store.list_messages(&session).unwrap();
+        let (question, answer) = (messages[0].id.clone(), messages[1].id.clone());
+        let ask = |id: String| {
+            let (state, token) = (state.clone(), token.clone());
+            async move {
+                public_chat_message_details(State(state), Path((token, id)), HeaderMap::new(), Query(DetailQuery { part: crate::api::ai_chat_view::DetailPart::Trace })).await.status()
+            }
+        };
+        assert_eq!(ask(answer.clone()).await, StatusCode::OK);
+        assert_eq!(ask(hidden).await, StatusCode::NOT_FOUND);
+        state.ai_chat_store.append_version(&session, ALICE, &question, "別の聞き方", None).unwrap();
+        assert_eq!(ask(answer.clone()).await, StatusCode::NOT_FOUND, "set aside");
+        assert!(state.ai_chat_store.get_owned_message(&session, ALICE, &answer).unwrap().is_some(), "its owner still has it");
     }
 
     #[tokio::test]

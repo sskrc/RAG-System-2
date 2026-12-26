@@ -715,7 +715,7 @@ impl Files {
     pub fn room_left(&self, holder: &Holder) -> u64 {
         let used = self
             .db
-            .with(|conn| {
+            .read(|conn| {
                 let used_by = |column: &str, key: &str| -> rusqlite::Result<u64> {
                     let used: i64 = conn.query_row(&format!("SELECT COALESCE(SUM(bytes), 0) FROM ai_chat_engine_blobs WHERE {column} = ?1"), [key], |row| row.get(0))?;
                     Ok(used.max(0) as u64)
@@ -986,7 +986,7 @@ impl Files {
     /// was.
     pub fn get_in(&self, holder: &Holder, id: &str) -> Option<FileRecord> {
         self.db
-            .with(|conn| {
+            .read(|conn| {
                 Ok(conn
                     .query_row(
                         &format!("SELECT {COLUMNS} FROM ai_chat_engine_files WHERE id = ?1 AND owner = ?2 AND conversation_id = ?3 AND expires_at > ?4"),
@@ -1017,7 +1017,7 @@ impl Files {
     /// is given an id that is not found. Never another conversation's.
     pub fn newest_in(&self, holder: &Holder, limit: usize) -> Vec<FileRecord> {
         self.db
-            .with(|conn| {
+            .read(|conn| {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT {COLUMNS} FROM ai_chat_engine_files WHERE owner = ?1 AND conversation_id = ?2 AND expires_at > ?3 ORDER BY created_at DESC, id LIMIT ?4"
                 ))?;
@@ -1031,7 +1031,7 @@ impl Files {
     /// makes (`turns::ports::TurnFiles`). Not asked of the API, so it says nothing
     /// to a caller of another holder's ids.
     pub fn is_free(&self, id: &str) -> bool {
-        self.db.with(|conn| Ok(!conn.query_row("SELECT EXISTS(SELECT 1 FROM ai_chat_engine_files WHERE id = ?1)", [id], |row| row.get::<_, bool>(0))?)).unwrap_or(false)
+        self.db.read(|conn| Ok(!conn.query_row("SELECT EXISTS(SELECT 1 FROM ai_chat_engine_files WHERE id = ?1)", [id], |row| row.get::<_, bool>(0))?)).unwrap_or(false)
     }
 
     /// Where the bytes of `record` are, for a caller that reads them.
@@ -1118,7 +1118,7 @@ impl Files {
         let read = self
             .db
             .run(|db| {
-                db.with(|conn| {
+                db.read(|conn| {
                     let held = held_bytes(conn)?;
                     let mut by_token: std::collections::HashMap<String, TokenUse> = std::collections::HashMap::new();
                     let mut bytes = conn.prepare("SELECT token, COALESCE(SUM(bytes), 0) FROM ai_chat_engine_blobs GROUP BY token")?;

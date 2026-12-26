@@ -51,6 +51,9 @@ const MAX_ACTIVE_JOBS_PER_USER: usize = 8;
 const MAX_RUNNING_JOBS_PER_USER: usize = 2;
 const MAX_ACTIVE_JOBS: usize = 64;
 
+/// How often a running job kept for download is measured against what its owner may hold.
+const HELD_LOOK_EVERY: Duration = Duration::from_secs(5);
+
 // What the chat lists and follows of a job is the contract's (its test writes the
 // TypeScript); what the app does with a kind is here.
 pub use ai_contract::user_jobs::{JobKind, JobOutput, JobState, UserJob};
@@ -203,8 +206,9 @@ struct Entry {
     /// The outputs its work did not make after all (one of a pair of songs
     /// the engine failed), by their place: the job completes with the rest.
     forgone: Vec<usize>,
-    /// What the work was admitted to write (its `expected_bytes`): counted
-    /// toward the owner's downloads while it runs.
+    /// What it is counted for toward its owner's downloads: what the work
+    /// was admitted to write (its `expected_bytes`), more once it has written
+    /// more, and what it did write once it is finished.
     expected: u64,
 }
 
@@ -283,6 +287,10 @@ impl Table {
 pub struct JobRun {
     id: String,
     table: Arc<Table>,
+    /// The user's cancel.
+    cancelled: CancellationToken,
+    /// What stops the work: the user's cancel, or the framework's own stop (what the job
+    /// wrote is past what its owner may hold), which is a failure and not a cancel.
     cancel: CancellationToken,
     dir: PathBuf,
     /// Where each output is written, in the order of the job's names.
@@ -292,10 +300,10 @@ pub struct JobRun {
 impl JobRun {
     fn new(id: String, table: Arc<Table>, cancel: CancellationToken, dir: PathBuf, names: &[String]) -> Self {
         let outputs = names.iter().map(|name| dir.join(name)).collect();
-        Self { id, table, cancel, dir, outputs }
+        Self { id, table, cancel: cancel.child_token(), cancelled: cancel, dir, outputs }
     }
 
-    /// The job's cancel: the work stops on it, its tools killed and waited
+    /// What stops the job: the work stops on it, its tools killed and waited
     /// for.
     pub fn cancel(&self) -> &CancellationToken {
         &self.cancel
@@ -368,7 +376,7 @@ impl JobRun {
     /// what it says goes nowhere.
     pub fn detached(output: PathBuf) -> Self {
         let dir = output.parent().map(Path::to_path_buf).unwrap_or_default();
-        Self { id: String::new(), table: Arc::new(Table::new()), cancel: CancellationToken::new(), dir, outputs: vec![output] }
+        Self { outputs: vec![output], ..Self::new(String::new(), Arc::new(Table::new()), CancellationToken::new(), dir, &[]) }
     }
 }
 
@@ -504,7 +512,8 @@ impl UserJobManager {
             };
             let run = JobRun::new(id.clone(), manager.table.clone(), cancel.clone(), dir, &output.names);
             let result = match turn {
-                Some(_turn) => work.run(&run).await,
+                Some(_turn) if output.save => work.run(&run).await,
+                Some(_turn) => manager.run_within_limit(&run, owner_uid, expected, work.run(&run)).await,
                 None => Err("cancelled".to_string()),
             };
             // The work is done with its source and with what it was
@@ -515,13 +524,57 @@ impl UserJobManager {
         Ok(job)
     }
 
+    /// `work`, the work of a job kept for download, stopped when what it
+    /// writes takes its owner past what one user may hold: it was admitted for
+    /// an estimate (`admitted`), and a small source can make a far larger
+    /// output (project-review-fixes-2026-12-26.md).
+    async fn run_within_limit(&self, run: &JobRun, owner_uid: u32, admitted: u64, work: impl std::future::Future<Output = Result<(), String>>) -> Result<(), String> {
+        tokio::pin!(work);
+        let past_limit = async {
+            loop {
+                tokio::time::sleep(HELD_LOOK_EVERY).await;
+                if !self.within_limit(run, owner_uid, admitted, false).await {
+                    return;
+                }
+            }
+        };
+        tokio::select! {
+            result = &mut work => {
+                result?;
+                if self.within_limit(run, owner_uid, admitted, true).await {
+                    return Ok(());
+                }
+            }
+            _ = past_limit => {
+                // The work kills its tools and waits for them before it returns.
+                run.cancel.cancel();
+                let _ = work.await;
+            }
+        }
+        Err(StartError::OutputQuota.to_string())
+    }
+
+    /// Measure what the job wrote and count it for that much. Whether it may
+    /// be kept: it wrote no more than it was admitted for, or its owner still
+    /// holds no more than one user may.
+    async fn within_limit(&self, run: &JobRun, owner_uid: u32, admitted: u64, finished: bool) -> bool {
+        let dir = run.dir.clone();
+        let written = tokio::task::spawn_blocking(move || directory_bytes(&dir)).await.unwrap_or(0);
+        let limit = self.settings.current().user_job_downloads_max_bytes_per_user;
+        let mut entries = self.table.entries.lock();
+        if let Some(entry) = entries.get_mut(&run.id) {
+            entry.expected = if finished { written } else { written.max(admitted) };
+        }
+        limit == 0 || written <= admitted || downloads_held(&entries, owner_uid) <= limit
+    }
+
     /// The end of a job's work: the outputs taken in one by one, kept or
     /// removed, and the job's last state.
     async fn finish(&self, run: &JobRun, owner_uid: u32, kind: JobKind, output: Output, result: Result<(), String>) {
         let remove_dir = || {
             let _ = std::fs::remove_dir_all(run.dir());
         };
-        if run.cancel.is_cancelled() {
+        if run.cancelled.is_cancelled() {
             // Its tools are killed and reaped by now; what they wrote goes.
             remove_dir();
             return;
@@ -673,7 +726,9 @@ impl UserJobManager {
         let mut every = tokio::time::interval(Duration::from_secs(3600));
         loop {
             every.tick().await;
-            self.sweep(now_seconds());
+            // The directories removed can hold gigabytes: off the async workers.
+            let manager = self.clone();
+            let _ = tokio::task::spawn_blocking(move || manager.sweep(now_seconds())).await;
         }
     }
 
@@ -712,7 +767,8 @@ impl UserJobManager {
     #[cfg(test)]
     pub(crate) fn adopt_for_test(&self, job: UserJob, owner_uid: u32, dir: PathBuf) {
         let id = job.id.clone();
-        self.table.entries.lock().insert(id, Entry { job, owner_uid, cancel: CancellationToken::new(), dir, forgone: Vec::new(), expected: 0 });
+        let expected = directory_bytes(&dir);
+        self.table.entries.lock().insert(id, Entry { job, owner_uid, cancel: CancellationToken::new(), dir, forgone: Vec::new(), expected });
     }
 
     #[cfg(test)]
@@ -727,20 +783,17 @@ impl UserJobManager {
     }
 }
 
-/// What `owner_uid`'s jobs hold for download: the room a running one was
-/// admitted for, and the bytes in the directory of a finished one that is
-/// still there (security-leftovers-fixes-2026-10-30.md 46b). A job that is
-/// failed or cancelled removed its directory; one that took its outputs into
-/// a folder holds none. A directory is read where the count is made, under
-/// the table's lock: there are few, and a start that counted an older table
-/// could let two past the limit.
+/// What `owner_uid`'s jobs hold for download: what each running or finished
+/// one is counted for (security-leftovers-fixes-2026-10-30.md 46b). A job that
+/// is failed or cancelled removed its directory; one that took its outputs into
+/// a folder holds none. No directory is read here, under the table's lock:
+/// the job measures its own as it goes and when it ends.
 fn downloads_held(entries: &HashMap<String, Entry>, owner_uid: u32) -> u64 {
     entries
         .values()
         .filter(|entry| entry.owner_uid == owner_uid && !entry.job.save_to_storage)
         .map(|entry| match entry.job.state {
-            JobState::Pending | JobState::Running => entry.expected,
-            JobState::Completed => directory_bytes(&entry.dir),
+            JobState::Pending | JobState::Running | JobState::Completed => entry.expected,
             JobState::Failed | JobState::Cancelled => 0,
         })
         .fold(0, u64::saturating_add)
@@ -1299,13 +1352,16 @@ mod tests {
                 save_to_storage: false,
                 warnings: Vec::new(),
             };
-            manager.adopt_for_test(job, 9, dir.clone());
-            dir
+            manager.adopt_for_test(job, 9, dir);
+            id
         };
         let kept = finished(JobState::Completed, 120);
-        let _failed = finished(JobState::Failed, 4000);
+        let failed = finished(JobState::Failed, 4000);
         assert_eq!(start(9, false).unwrap_err(), StartError::OutputQuota, "120 kept and 100 more is past 150");
-        let _ = std::fs::remove_dir_all(&kept);
+        for id in [kept, failed] {
+            let gone = manager.table.entries.lock().remove(&id).unwrap();
+            let _ = std::fs::remove_dir_all(gone.dir);
+        }
         assert!(start(9, false).is_ok(), "the kept output gone, there is room");
         set_limit(0);
         assert!(start(9, false).is_ok(), "0 is no limit");
@@ -1314,6 +1370,69 @@ mod tests {
             manager.cancel(&id);
         }
         let _ = std::fs::remove_file(&source);
+    }
+
+    /// A job kept for download is held to the limit by what it wrote, not
+    /// only by what it was admitted for: stopped while it runs, refused at its
+    /// end, and neither reads as cancelled.
+    #[tokio::test(start_paused = true)]
+    async fn what_a_job_really_wrote_is_held_to_the_limit() {
+        let (manager, state) = manager();
+        let mut layer = state.settings.stored();
+        layer.user_job_downloads_max_bytes_per_user = Some(150);
+        state.settings.save(&layer).unwrap();
+        let running = |bytes: usize| {
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            let dir = crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("out.webm"), vec![0u8; bytes]).unwrap();
+            let job = UserJob {
+                id: id.clone(),
+                kind: JobKind::Conversion,
+                state: JobState::Running,
+                error: None,
+                progress: 0.0,
+                stage: None,
+                created_at: now_seconds(),
+                source_name: None,
+                outputs: vec![JobOutput { name: "out.webm".to_string(), uuid: None, ready: false }],
+                save_to_storage: false,
+                warnings: Vec::new(),
+            };
+            manager.adopt_for_test(job, 7, dir.clone());
+            JobRun::new(id, manager.table.clone(), CancellationToken::new(), dir, &["out.webm".to_string()])
+        };
+        let held = |run: &JobRun| manager.table.entries.lock()[&run.id].expected;
+        let done = |run: JobRun, result: Result<(), String>| {
+            let manager = manager.clone();
+            async move {
+                manager.finish(&run, 7, JobKind::Conversion, output(false), result).await;
+                (manager.get(&run.id, 7, false).unwrap().state, run.dir.exists())
+            }
+        };
+
+        let small = running(90);
+        assert_eq!(manager.run_within_limit(&small, 7, 100, async { Ok(()) }).await, Ok(()));
+        assert_eq!(held(&small), 90, "a finished one is counted for what it wrote");
+        let small_dir = small.dir.clone();
+        assert_eq!(done(small, Ok(())).await, (JobState::Completed, true));
+
+        let grown = running(4000);
+        let result = manager.run_within_limit(&grown, 7, 10, async { Ok(()) }).await;
+        assert_eq!(result, Err(StartError::OutputQuota.to_string()));
+        assert_eq!(done(grown, result).await, (JobState::Failed, false));
+
+        let growing = running(4000);
+        let stop = growing.cancel().clone();
+        let result = manager
+            .run_within_limit(&growing, 7, 10, async move {
+                stop.cancelled().await;
+                Err("cancelled".to_string())
+            })
+            .await;
+        assert_eq!(result, Err(StartError::OutputQuota.to_string()));
+        assert_eq!(done(growing, result).await, (JobState::Failed, false));
+        let _ = std::fs::remove_dir_all(small_dir);
     }
 
     /// SE-59: a job writes to the data disk, so it is not started when that

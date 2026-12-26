@@ -188,8 +188,19 @@ pub(crate) fn walk_directory(
     Ok(())
 }
 
-/// Chunk size handed from the ZIP writer thread to the HTTP response.
-const ZIP_STREAM_CHUNK: usize = 256 * 1024;
+/// The size of the pieces a body goes out in: what the ZIP writer thread hands
+/// to the HTTP response, and what [`file_chunks`] reads.
+pub const STREAM_CHUNK: usize = 256 * 1024;
+
+/// The bytes of an open file as a body's stream, [`STREAM_CHUNK`] at a time.
+/// `ReaderStream`'s own default is 4 KiB, and each piece of a file is a trip
+/// to the blocking pool: a quarter of a million of them for 1 GiB
+/// (project-review-fixes-2026-12-26.md). `length`, where it is known, keeps a
+/// small file's buffer to its size.
+pub fn file_chunks<R: tokio::io::AsyncRead>(reader: R, length: Option<u64>) -> tokio_util::io::ReaderStream<R> {
+    let capacity = length.map_or(STREAM_CHUNK, |length| length.clamp(1, STREAM_CHUNK as u64) as usize);
+    tokio_util::io::ReaderStream::with_capacity(reader, capacity)
+}
 
 /// Chunks the ZIP writer may run ahead of the client.
 pub const ZIP_STREAM_CHUNKS_IN_FLIGHT: usize = 4;
@@ -214,7 +225,7 @@ impl ChannelWriter {
             return Ok(());
         }
         let chunk = bytes::Bytes::from(std::mem::take(&mut self.buf));
-        self.buf.reserve(ZIP_STREAM_CHUNK);
+        self.buf.reserve(STREAM_CHUNK);
         match self.out.send(chunk) {
             Sent::Taken => Ok(()),
             Sent::Gone => Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "client disconnected")),
@@ -229,7 +240,7 @@ impl ChannelWriter {
 impl Write for ChannelWriter {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         self.buf.extend_from_slice(data);
-        if self.buf.len() >= ZIP_STREAM_CHUNK {
+        if self.buf.len() >= STREAM_CHUNK {
             self.send_buf()?;
         }
         Ok(data.len())
@@ -273,10 +284,51 @@ fn zip_entry_name(path: &str, taken: &mut std::collections::HashSet<String>) -> 
         .expect("an unbounded range")
 }
 
+/// From this size on an entry is written with ZIP64's sizes: the format's own
+/// end at 4 GiB, and an entry that grew past it broke the archive off there.
+/// Below 4 GiB by more than deflate adds to what does not compress.
+const LARGE_ENTRY: u64 = 4 * 1024 * 1024 * 1024 - 64 * 1024 * 1024;
+
+/// Files whose bytes are compressed already: deflating them costs a whole
+/// core and saves next to nothing. A type that is sometimes raw inside (TIFF,
+/// AVI, PDF) is not one.
+const COMPRESSED: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "jxl", "mp4", "m4v", "mov", "mkv", "webm", "mts", "m2ts", "3gp", "mp3", "m4a", "aac",
+    "ogg", "oga", "opus", "flac", "wma", "wmv", "zip", "7z", "rar", "gz", "tgz", "bz2", "xz", "zst", "lz4", "cbz", "epub", "apk", "jar", "docx", "xlsx",
+    "pptx", "odt", "ods", "odp", "woff2",
+];
+
+/// How the file `name` of `size` bytes is written into the archive.
+fn entry_options(name: &str, size: u64) -> SimpleFileOptions {
+    let compressed = crate::common::media_types::extension_lower(name).is_some_and(|extension| COMPRESSED.contains(&extension.as_str()));
+    SimpleFileOptions::default()
+        .compression_method(if compressed { zip::CompressionMethod::Stored } else { zip::CompressionMethod::Deflated })
+        .large_file(size >= LARGE_ENTRY)
+        .unix_permissions(0o644)
+}
+
+/// The note the archive ends with when some of its files could not be read:
+/// its name and its text, one path a line.
+fn missing_note(missing: &[String], language: crate::common::language::Language) -> (&'static str, String) {
+    use crate::common::language::Language;
+    let (name, heading) = match language {
+        Language::Ja => ("入らなかったファイル.txt", "次のファイルは読み出せなかったため、この ZIP に入っていません。"),
+        Language::En => ("files-not-included.txt", "These files could not be read and are not in this ZIP."),
+    };
+    let mut text = format!("{heading}\r\n\r\n");
+    for path in missing {
+        text.extend(path.chars().map(|ch| if ch.is_control() { '_' } else { ch }));
+        text.push_str("\r\n");
+    }
+    (name, text)
+}
+
 /// Write a ZIP of `files` (`(archive path, file uuid)`) into `out` as the
 /// client takes it. Files are copied through a fixed-size buffer and the
 /// archive is emitted incrementally (data-descriptor mode), so memory use is
-/// independent of the total size. Synchronous: run it on a blocking thread.
+/// independent of the total size. A file that cannot be opened is left out,
+/// and the archive says so in a note at its end ([`missing_note`]).
+/// Synchronous: run it on a blocking thread.
 /// A failure after the first byte breaks the stream, unless the client has
 /// already gone or stalled.
 pub fn write_zip(state: &AppContext, files: Vec<(String, String)>, out: crate::common::heavy_read::Outlet) {
@@ -284,23 +336,31 @@ pub fn write_zip(state: &AppContext, files: Vec<(String, String)>, out: crate::c
     let result = (|| -> std::io::Result<()> {
             let mut zip = zip::ZipWriter::new_stream(ChannelWriter {
                 out,
-                buf: Vec::with_capacity(ZIP_STREAM_CHUNK),
+                buf: Vec::with_capacity(STREAM_CHUNK),
             });
-            let options = SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Deflated)
-                .unix_permissions(0o644);
             let mut taken = std::collections::HashSet::new();
+            let mut missing = Vec::new();
             for (path, uuid) in files {
-                let Ok(readable) = state.files.read_uuid(&uuid) else {
-                    continue;
+                let (file, size) = match open_entry(state, &uuid) {
+                    Ok(opened) => opened,
+                    Err(error) => {
+                        tracing::warn!(source = "API", %uuid, %error, "a file was left out of a ZIP download: it could not be read");
+                        missing.push(path);
+                        continue;
+                    }
                 };
-                let physical_path = readable.path().to_path_buf();
-                let Ok(mut file) = std::fs::File::open(&physical_path) else {
-                    continue;
-                };
-                zip.start_file(zip_entry_name(&path, &mut taken), options)
-                    .map_err(std::io::Error::other)?;
-                std::io::copy(&mut file, &mut zip)?;
+                let name = zip_entry_name(&path, &mut taken);
+                let options = entry_options(&name, size);
+                zip.start_file(name, options).map_err(std::io::Error::other)?;
+                // As long as it was when it was opened: one that grows goes in
+                // at the size its entry was made for.
+                std::io::copy(&mut std::io::Read::take(file, size), &mut zip)?;
+            }
+            if !missing.is_empty() {
+                let (name, text) = missing_note(&missing, state.settings.current().default_language);
+                let name = zip_entry_name(name, &mut taken);
+                zip.start_file(name, entry_options("note.txt", text.len() as u64)).map_err(std::io::Error::other)?;
+                zip.write_all(text.as_bytes())?;
             }
             let mut writer = zip.finish().map_err(std::io::Error::other)?;
             writer.flush()
@@ -311,6 +371,14 @@ pub fn write_zip(state: &AppContext, files: Vec<(String, String)>, out: crate::c
             let _ = error_out.send_error(error);
         }
     }
+}
+
+/// The file `uuid` opened, and its size.
+fn open_entry(state: &AppContext, uuid: &str) -> Result<(std::fs::File, u64), String> {
+    let readable = state.files.read_uuid(uuid).map_err(|error| error.to_string())?;
+    let file = std::fs::File::open(readable.path()).map_err(|error| error.to_string())?;
+    let size = file.metadata().map_err(|error| error.to_string())?.len();
+    Ok((file, size))
 }
 
 #[cfg(test)]
@@ -428,7 +496,7 @@ mod zip_stream_tests {
         let (out, mut body) =
             crate::common::heavy_read::outlet(ZIP_STREAM_CHUNKS_IN_FLIGHT, std::time::Duration::from_millis(100));
         let mut writer = ChannelWriter { out, buf: Vec::new() };
-        let chunk = vec![7u8; ZIP_STREAM_CHUNK];
+        let chunk = vec![7u8; STREAM_CHUNK];
         let started = std::time::Instant::now();
         let mut written = 0;
         let error = loop {
@@ -500,13 +568,80 @@ mod zip_stream_tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 
+    /// A body goes out in large pieces, and a small file's buffer is its size.
+    #[tokio::test]
+    async fn a_file_goes_out_in_large_pieces() {
+        use tokio_stream::StreamExt;
+        let data = vec![1u8; STREAM_CHUNK + 10];
+        let pieces: Vec<usize> = file_chunks(&data[..], None).map(|piece| piece.unwrap().len()).collect().await;
+        assert_eq!(pieces, [STREAM_CHUNK, 10]);
+        let small: Vec<bytes::Bytes> = file_chunks(&data[..3], Some(3)).map(|piece| piece.unwrap()).collect().await;
+        assert_eq!(small, [bytes::Bytes::from_static(&[1, 1, 1])]);
+    }
+
+    /// A file that cannot be read is named in the archive instead of missing
+    /// from it without a word, and one that is compressed already is stored
+    /// (project-review-fixes-2026-12-26.md).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_zip_names_what_it_could_not_read_and_stores_what_is_compressed() {
+        use crate::common::inode::Acl;
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let import = |name: &str| {
+            let source = pool.join("upload");
+            std::fs::write(&source, vec![b'a'; 4096]).unwrap();
+            state.files.sources().native().import_file(ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default()).unwrap().file_uuid.clone()
+        };
+        let files = vec![
+            ("d/a.txt".to_string(), import("a.txt")),
+            ("d/gone\n.txt".to_string(), "no-such-file".to_string()),
+            ("d/b.JPG".to_string(), import("b.JPG")),
+        ];
+        let (out, body) = crate::common::heavy_read::outlet(ZIP_STREAM_CHUNKS_IN_FLIGHT, std::time::Duration::from_secs(10));
+        let app = state.app.clone();
+        let writing = tokio::task::spawn_blocking(move || write_zip(&app, files, out));
+        let bytes = axum::body::to_bytes(axum::body::Body::from_stream(body), 1024 * 1024).await.unwrap();
+        writing.await.unwrap();
+        let mut archive = crate::common::zip_open::open(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        assert_eq!(archive.len(), 3);
+        assert_eq!(archive.by_name("d/a.txt").unwrap().compression(), zip::CompressionMethod::Deflated);
+        assert_eq!(archive.by_name("d/b.JPG").unwrap().compression(), zip::CompressionMethod::Stored);
+        let (name, _) = missing_note(&[], state.settings.current().default_language);
+        let mut note = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut note).unwrap();
+        assert!(note.contains("d/gone_.txt\r\n") && !note.contains("a.txt"), "{note}");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// An entry near the format's 4 GiB takes ZIP64's sizes, and reads back
+    /// through a stream that cannot seek (project-review-fixes-2026-12-26.md).
+    #[test]
+    fn a_large_entry_is_written_with_zip64_sizes() {
+        // The one byte that says so: the writer refuses 4 GiB in an entry that does not.
+        assert_eq!(entry_options("a.bin", LARGE_ENTRY), entry_options("a.bin", 0).large_file(true));
+        assert_eq!(entry_options("a.bin", LARGE_ENTRY - 1), entry_options("a.bin", 0));
+        let mut out = Vec::new();
+        let mut zip = zip::ZipWriter::new_stream(&mut out);
+        for name in ["a.bin", "b.mp4"] {
+            zip.start_file(name, entry_options(name, LARGE_ENTRY)).unwrap();
+            zip.write_all(b"some bytes").unwrap();
+        }
+        zip.finish().unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(out)).unwrap();
+        for name in ["a.bin", "b.mp4"] {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut text).unwrap();
+            assert_eq!(text, "some bytes", "{name}");
+        }
+    }
+
     /// A client that went away is a broken pipe, as before.
     #[test]
     fn a_client_that_went_away_ends_the_write() {
         let (out, body) = crate::common::heavy_read::outlet(1, std::time::Duration::from_secs(30));
         drop(body);
         let mut writer = ChannelWriter { out, buf: Vec::new() };
-        let error = writer.write(&vec![1u8; ZIP_STREAM_CHUNK]).unwrap_err();
+        let error = writer.write(&vec![1u8; STREAM_CHUNK]).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
     }
 
