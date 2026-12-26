@@ -91,7 +91,7 @@
 `````markdown
 # 共通の前提
 
-あなたは `/home/riichi/Desktop/RAG-System-2` で作業する。このあとに続く「タスク」に書いた段を実装する。
+あなたは `/home/<利用者名>/Desktop/RAG-System-2` で作業する。このあとに続く「タスク」に書いた段を実装する。
 全体の方針は `docs/AI/plan/done/ai-router-2026-11-01.md`。AI の機能を RAG-System から別のサーバー AI-Router に分ける計画で、タスクはその段の 1 つ。
 
 ## 最初に読むもの
@@ -99,7 +99,7 @@
 - リポジトリ直下の `CLAUDE.md` (作業記録の規約。自動で読み込まれている)。
 - 方針 `docs/AI/plan/done/ai-router-2026-11-01.md` の全部と、元の調査 `docs/AI/research/done/ai-router-current-state-2026-11-01.md`。調査の行番号は 11-01 の時点なので、コードを読み直してから直す。
 - 先に要るタスクの `docs/AI/prs/` の文書 (方針の進捗表からたどる)。方針と実際のコードが違ったら、コードに合わせ、違いを方針の文に書き足す。
-- 記憶の索引 `/home/riichi/.claude/projects/-home-riichi-Desktop-RAG-System-2/memory/MEMORY.md` と、タスクに挙げた記憶のファイル。
+- 記憶の索引 `/home/<利用者名>/.claude/projects/-home-<利用者名>-Desktop-RAG-System-2/memory/MEMORY.md` と、タスクに挙げた記憶のファイル。
 
 ## 作業ツリーの決まり (他のセッションと共有している)
 
@@ -149,7 +149,7 @@
 
 ## dev への反映 (RAG-System のバックエンドを変えたとき)
 
-- push の後、dev (`rag-system-dev`) の release を作り直し、`rag-backend` と `rag-index-worker` を入れ直す。手順は記憶 `dev-env-drift-on-deploy.md`。他のセッションの書きかけがあるときは、`git archive HEAD` → clean-src でビルドする。スキーマが変わっていないかを先に見る。
+- push の後、dev (`example-dev`) の release を作り直し、`rag-backend` と `rag-index-worker` を入れ直す。手順は記憶 `dev-env-drift-on-deploy.md`。他のセッションの書きかけがあるときは、`git archive HEAD` → clean-src でビルドする。スキーマが変わっていないかを先に見る。
 - AI-Router は、R7 で dev に入るまで反映しない。
 - 画面 (Vite) は作業ツリーからそのまま反映される。dev の DB やファイルに試験のデータを書かない。
 
@@ -629,7 +629,7 @@
 2. Caddy: AI-Router の 1 か所だけを外に開く。HTTPS (公開の名前があれば自動の TLS、無ければ前のプロキシで終端。`docs/setup.md` の今の書き方に合わせる)。今の AI ゲートウェイ (`ai_gateway_caddy_block`) は消す。
 3. 最初のトークンを作って、セットアップの終わりに 1 回だけ表示する。
 4. 1 台に両方を入れる既定: RAG-System と AI-Router を同じ機械に入れ、RAG-System の側には自分の AI-Router の URL とトークンを書く (C1 の設定の行が入るまでは、書く場所だけを用意する)。
-5. dev (`rag-system-dev`) に AI-Router を入れる。
+5. dev (`example-dev`) に AI-Router を入れる。
 6. `docs/setup.md` を直す。
 
 ## 確かめ方
@@ -850,7 +850,7 @@ F6 は着手前の測定 (`docs/AI/research/open/chat-ui-package-scope-2026-11-0
 4. 尺度 (`--space-*`・`--text-*`・`--radius-*`・`--z-*`・`--shadow-*` など) は ui-kit が既定の値を持つ (ui-kit の基本の CSS)。アプリは同じ名前を上書きできる。チャットの色は今の `--chat-*` のまま。
 5. 訳は、ui-kit とチャットがそれぞれ自分の束 (ja/en の JSON と `resources` の export) を持つ。アプリは `addResourceBundle` で足す。`AIChat/` が引く `chat.*` 以外の 9 個 (`common`・`preview`・`jobs`・`pathPicker`) は、持ち主の束に移すか、チャットの束に置く。
 
-共通のやること・決まり: 「共通の前提」のブロックに従う。ディスク・メモリを確かめる。pnpm の依存の変更・`node_modules` の作り直しは LXD コンテナ (`rag-system-dev`) の中で (記憶 `frontend-dev-workflow.md`)。権限で詰まったら「途中」として、ユーザーに頼むコマンドを返す。e2e の後始末に広いパターンの `pkill` を使わない。確かめ方はどれも tsc・ESLint・vitest・e2e のチャットの全場面 (と、触った他の場面) の前後の差 0。✅ は検証が通ってから。
+共通のやること・決まり: 「共通の前提」のブロックに従う。ディスク・メモリを確かめる。pnpm の依存の変更・`node_modules` の作り直しは LXD コンテナ (`example-dev`) の中で (記憶 `frontend-dev-workflow.md`)。権限で詰まったら「途中」として、ユーザーに頼むコマンドを返す。e2e の後始末に広いパターンの `pkill` を使わない。確かめ方はどれも tsc・ESLint・vitest・e2e のチャットの全場面 (と、触った他の場面) の前後の差 0。✅ は検証が通ってから。
 
 ### F6a: `AIChat/` の閉包から `lib/api`・`services/` を切る
 

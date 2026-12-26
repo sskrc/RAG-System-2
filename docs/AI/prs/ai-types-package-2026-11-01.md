@@ -64,7 +64,7 @@
 
 ## 確かめたこと
 
-コンテナ `rag-system-dev` の中で lockfile の検査と install、ほかはホストで。
+コンテナ `example-dev` の中で lockfile の検査と install、ほかはホストで。
 
 - **生成**: 旧い 4 ファイルを消して `RAG_WRITE_GENERATED=1` で試験を流し、新しい置き場に 6 ファイル (ai-types) と 3 ファイル (frontend-web) ができた。書かずに流す (`cargo test -p rag-core --lib` と `-p fs --lib`) とどれも通る = 再生成して差が無い。旧い置き場 (`frontend-web/src/types/`) に `arbiter`・`chatTools`・`hostTools`・`userJobs` の `.generated.ts` は無い (番人が見る)。
 - **Rust**: `cargo test -p rag-core --lib` 519 件が通り、前から落ちる `converter_sandbox` の 1 件だけ失敗 (`source_scan.rs` に足した `settle_generated` が、`std::env::var` を production code の外に置く番人 `nothing_outside_startup_calls_std_env_var` に一度落ちたので、`test-support` の印を付けた)。`cargo test -p fs --lib` は 1,631 件が通り、前から落ちる 3 件 (`a_job_reserves_the_disk…`・`pdftotext_and_soffice…`・`a_child_cannot_read_the_workers_environment`) だけ失敗。`cargo test -p ai-harness -p ai-router` 全部通る。`cargo clippy --workspace --all-targets -- -D warnings` は前からの `subtitle_translate.rs` の 1 件だけ。

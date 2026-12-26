@@ -7,9 +7,9 @@ demo はログインなしの公開なので、見本は再配布できるもの
 
 | | 前 | 後 | 流した回 |
 | --- | --- | --- | --- |
-| dev (`rag-system-dev`) | 12-05 02:36 のビルド | `dd5429ff` | `./async-setup.sh --dev rag-dev.toml` 1 回 (6 分 50 秒、終了コード 0) |
-| demo (`rag-system-demo`) | `0096f1a9` (12-02) | `dd5429ff` | `./async-setup.sh rag-demo.toml` 4 回目で通った (5 分 57 秒) |
-| lan (`rag-system-lan`) | 12-02 00:44 のビルド | `dd5429ff` | `./async-setup.sh rag-lan.toml` 3 回目で通った (5 分 52 秒) |
+| dev (`example-dev`) | 12-05 02:36 のビルド | `dd5429ff` | `./async-setup.sh --dev rag-dev.toml` 1 回 (6 分 50 秒、終了コード 0) |
+| demo (`example-demo`) | `0096f1a9` (12-02) | `dd5429ff` | `./async-setup.sh rag-demo.toml` 4 回目で通った (5 分 57 秒) |
+| lan (`example-lan`) | 12-02 00:44 のビルド | `dd5429ff` | `./async-setup.sh rag-lan.toml` 3 回目で通った (5 分 52 秒) |
 
 ## DB
 
@@ -42,7 +42,7 @@ demo はログインなしの公開なので、見本は再配布できるもの
 ## 確かめたこと
 
 - 3 つとも `rag-backend`・`rag-index-worker`・`caddy` が active。demo の `/api/fs/system/version` は `dd5429ff` (dirty なし)、
-  `https://demo.rag-system.reach-world.net/` は 200、`/api/fs/ai/chat/capabilities` の AI-Router は `up`。新しいバイナリの起動後の journal に
+  `https://demo.example.com/` は 200、`/api/fs/ai/chat/capabilities` の AI-Router は `up`。新しいバイナリの起動後の journal に
   スキーマの不一致は無い。lan は 18:21 (インストールの合間) に変換器の cgroup を作れない ERROR が 1 回出たが、18:30 の起動の後は出ていない。
 - dev・lan はログインありなので画面は見ていない。demo の見本を画面で開いてのプレビューの確認はしていない (user-actions の U34・U38)。
 

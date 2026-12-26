@@ -96,7 +96,7 @@ TS パーサ製のコドモッド (scratchpad) で `isMobile ? 狭 : 広` のリ
 
 3 層。**全部、変更前に基準を取ってから**変えている。
 
-1. **実画面** (`http://100.89.33.65:28080`、無認証 dev): 6 タブ × 幅 480 / 800 / 1200 × dark / light +
+1. **実画面** (`http://192.0.2.13:28080`、無認証 dev): 6 タブ × 幅 480 / 800 / 1200 × dark / light +
    プレビューを開いた状態 6 枚 = 42 枚。class か style を持つ全要素の `getComputedStyle` 66 プロパティを
    構造キー (`tag:nth` の経路) で保存し、段ごとに撮り直して比較。ハーネスは Node 22 の
    `WebSocket` で CDP を直接叩く (scratchpad `cdp.cjs` / `snapshot.cjs` / `diffsum.py`)。

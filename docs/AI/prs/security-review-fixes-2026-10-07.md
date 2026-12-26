@@ -205,7 +205,7 @@ SR-48 で入った「ログアウトで全部の写しが止まる」を、セ�
 - **SC-33**: 管理者で `DELETE /api/fs/admin/sessions/<uid>` を呼ぶと、その利用者のブラウザが次の操作でログインに戻ること。
 - **SC-30**: 次のアプリのビルドで、ログアウトの後に「ログイン」を押すと、IdP のパスワードを求められること。
 - **SC-31**: backend.env と Caddyfile に `FS_PROXY_SECRET` が入ること。共有のパスワードを何度か間違えたとき、Caddy を通る別の利用者が 429 にならないこと (送信元が分かれていること)。
-- **SC-6**: dev は無認証の構成なので、次にバックエンドを入れ替えると Host の検査が効く。`http://100.89.33.65:28080` (IP の直書き) で今までどおり開けること。名前で開く運用なら `FS_ALLOWED_HOSTS` に足す。
+- **SC-6**: dev は無認証の構成なので、次にバックエンドを入れ替えると Host の検査が効く。`http://192.0.2.13:28080` (IP の直書き) で今までどおり開けること。名前で開く運用なら `FS_ALLOWED_HOSTS` に足す。
 - **SC-32**: GID の開始値が変わるので、dev の Authentik の LDAP プロバイダの gid_start_number が 2000000 になり、グループの gid が作り直されること (移行は書かない)。管理者グループの一員だけが管理者であること。
 
 ## 段 6: ファイル API・共同編集・ストレージ (2026-10-09)
@@ -250,12 +250,12 @@ fs バックエンドは通常のファイルかを見ず、共同編集は開�
 - SC-43: `a_folder_seen_through_its_contents_has_no_dead_properties`。中の 1 ファイルだけを共有された利用者の PROPFIND に値も名前空間も出ず、COPY の写しに dead property が無い。所有者には出る。検査を外すと PROPFIND と COPY のどちらの節でも落ちることを確かめた。
 - SC-44: `a_uuid_drive_cannot_have_or_did_not_have_is_not_asked_again` (`storage/google_drive_backend.rs`、偽の Drive)。形の外れる uuid は 1 回も Drive に届かず、404 の id は 3 回引いて 1 回、マウントの外の id は 3 回引いて 2 回 (本体と親) だけ問い合わせる。
 - SC-45: `nothing_an_acl_decides_is_cached_by_the_kernel` (`util.rs`) を、`*` に Read のある inode が TTL 0 であることに替えた。`ttl_for` はもうプロセス全体の認証の旗を読まない。
-- SC-77: セットアップの判定を抜き出して値を替えて流した。ループバック 3 種は通り、`100.89.33.65` は止まり、`ALLOW_NO_AUTH_REMOTE=true` なら警告して通り、`127.0.0.1.evil` は止まり、AI ノードと認証ありは見ない。
+- SC-77: セットアップの判定を抜き出して値を替えて流した。ループバック 3 種は通り、`192.0.2.13` は止まり、`ALLOW_NO_AUTH_REMOTE=true` なら警告して通り、`127.0.0.1.evil` は止まり、AI ノードと認証ありは見ない。
 - 段の終わりに CI と同じ検査を通した: `cargo test --lib --locked` (996 件)・`cargo check --bins --locked`・`cargo clippy --all-targets --no-deps --locked -- -D warnings`、`bash -n async-setup.sh`、`check-settings-registry.sh`・`check-proxy-routes.sh`・`check-doc-links.py`。フロントは触っていない。settings_table に 1 行足して 1 行の説明を変えたので、`docs/settings-reference.toml` を作り直した。
 
 ### 次のセットアップで確かめること
 
-- **SC-77: dev の次のセットアップは止まる**。`rag-dev.toml` は `FS_AUTH_ENABLED = false` で `PUBLIC_BIND_ADDRESS` を書いておらず、表の既定 `100.89.33.65` で待ち受けている (LXD の proxy で確かめた)。`rag-dev.toml` の注意 3 は「既定の 127.0.0.1」と書いているが、既定は Tailscale のアドレス。続けるなら `PUBLIC_BIND_ADDRESS = "127.0.0.1"` にするか、Tailscale の全員を管理者にすると認めて `ALLOW_NO_AUTH_REMOTE = true` を書く。
+- **SC-77: dev の次のセットアップは止まる**。`rag-dev.toml` は `FS_AUTH_ENABLED = false` で `PUBLIC_BIND_ADDRESS` を書いておらず、表の既定 `192.0.2.13` で待ち受けている (LXD の proxy で確かめた)。`rag-dev.toml` の注意 3 は「既定の 127.0.0.1」と書いているが、既定は Tailscale のアドレス。続けるなら `PUBLIC_BIND_ADDRESS = "127.0.0.1"` にするか、Tailscale の全員を管理者にすると認めて `ALLOW_NO_AUTH_REMOTE = true` を書く。
 - **SC-45**: dev は無認証なので、次にバックエンドを入れ替えると FUSE の lookup と stat が毎回バックエンドに届く (PA-132 の実測で、500 件の lstat が 26 ms から 120 ms 程度)。マウントを 1 人で使うなら `FS_ATTR_CACHE_PRIVATE = true`。
 - **SC-8**: 普段の大きさの文書の共同編集が、通数の上限 (10 秒に 400 通) で切れないこと。
 - **SC-42**: Windows や macOS の WebDAV クライアントの PROPPATCH が今までどおり通ること。
@@ -476,5 +476,5 @@ dev では、セットアップを流し直す代わりに、セットアップ�
 - **SC-76**: セットアップが実行ごとのトークンで Authentik を構成でき、終わった後に API のトークンが残らないこと (`ak shell` で Token を引く)。古い設定の秘密のファイルに `AUTHENTIK_BOOTSTRAP_TOKEN` が残っていても使われない。
 - **SC-24**: `rag-ollama-guard` が動き、セットアップの後に rag-index で動く索引ワーカーが Ollama に繋がること。
 - **SC-25**: チャットで画像を開くと、縮小したコピーがモデルに渡ること。
-- **SC-72**: 本番の AI の venv は、一覧が変わったので作り直される。Pascal の機械 (192.168.5.4) では `cu126` の一覧が入り、onnxruntime-gpu の CUDA が動くこと (dev には Pascal が無く、入れていない)。
+- **SC-72**: 本番の AI の venv は、一覧が変わったので作り直される。Pascal の機械 (192.0.2.11) では `cu126` の一覧が入り、onnxruntime-gpu の CUDA が動くこと (dev には Pascal が無く、入れていない)。
 - dev には、SC-18・SC-24・SC-25・SC-73・SC-79・SC-80 のユニットとネットワークを、セットアップと同じ中身で手で入れてある。次のセットアップで書き直される。

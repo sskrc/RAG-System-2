@@ -46,7 +46,7 @@
 
 ## 検証
 
-- Rust: `rag-system-dev` で `cargo test --lib` (ai_chat と設定のテスト)。投影は、ID を含む結果を作って、モデルに渡すメッセージを再帰的にたどり、ID のキーも uuid の値も無いことを確かめるテストで固定する。
+- Rust: `example-dev` で `cargo test --lib` (ai_chat と設定のテスト)。投影は、ID を含む結果を作って、モデルに渡すメッセージを再帰的にたどり、ID のキーも uuid の値も無いことを確かめるテストで固定する。
 - フロント: tsc・eslint はホスト、vitest はコンテナ。既定文言の禁止とキーの検査は vitest に入れる。
 - 共有ページ: /api を CDP で模擬し、単体ファイルとフォルダの共有を ja / en で開いて確かめる (共有の dev には書かない)。
 - 9: 設定表と `AppConfig::default()` と TS の既定値を突き合わせる既存のテスト。ai-worker の unittest。

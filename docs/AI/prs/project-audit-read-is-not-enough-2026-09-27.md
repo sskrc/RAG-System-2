@@ -49,5 +49,5 @@ PA-9 の xmlns の二重宣言のテストを書いていて見つけた。
 - 単体テスト 19 本を足した: 公開ページ 4、共有 3 (token の非開示・handle での取り消し・パスワード変更後の Cookie)、公開の開示 2、WebDAV 3、
   FS イベントとディスク使用量 2、写真 SSE 3、`OidcAdminGrants` 2。`cargo test --lib` は 495 件通過。
 - フロントは `tsc -p tsconfig.app.json --noEmit` が通過。
-- rag-system-dev に release ビルドを入れて rag-backend を再起動し、応答することを確かめた。
+- example-dev に release ビルドを入れて rag-backend を再起動し、応答することを確かめた。
 - 実画面での確認はしていない (共有の dev では共有・公開ページを作らない)。共有の一覧で「他のユーザーのリンク」と表示される行は、他人の共有がある環境で見る必要がある。

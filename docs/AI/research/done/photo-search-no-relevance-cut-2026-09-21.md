@@ -11,7 +11,7 @@ retriever が「上位 N 件」を無条件に返すだけで足切りが無い�
 N ≒ 全件になり、融合は**ギャラリー全体を並べ替えているだけ**になる。画面上は
 「同じ写真が同じ枚数出ている」ので、反応が無いように見える。
 
-## 実測 (dev `rag-system-dev`、写真 521 件、2026-09-21)
+## 実測 (dev `example-dev`、写真 521 件、2026-09-21)
 
 `POST /api/v1/internal/photos/search` に `limit=200` で投げた結果:
 
@@ -74,7 +74,7 @@ clip の正解を後ろへ押す。3 本のうち 1 本しか意見を持たな�
 
 ## 使った手順
 
-- backend 直叩き: `lxc exec rag-system-dev -- curl -s -X POST http://127.0.0.1:3000/api/v1/internal/photos/search -d '{"limit":200,"query":"猫"}'`
-- 実画面: Node 22 の global `WebSocket` で最小 CDP クライアントを書き、`http://10.172.186.130:28080/photos` を
+- backend 直叩き: `lxc exec example-dev -- curl -s -X POST http://127.0.0.1:3000/api/v1/internal/photos/search -d '{"limit":200,"query":"猫"}'`
+- 実画面: Node 22 の global `WebSocket` で最小 CDP クライアントを書き、`http://192.0.2.21:28080/photos` を
   headless Chrome で開いて検索タブの `<input>` に React の value setter 経由で入力 → `Page.captureScreenshot`。
   (`dev-live-measurement-recipe` / `z-index-bands-and-containing-blocks` と同じ方式)

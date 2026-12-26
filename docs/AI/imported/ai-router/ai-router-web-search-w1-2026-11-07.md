@@ -97,7 +97,7 @@ pub fn admit_rowless(state, token, headers, ServiceKind, priority: Option<&str>)
 
 ## 残したこと・親が決めること
 
-- **インストーラ (W3)**: SearXNG を入れること、`ai-router.toml` に `[search] searxng_url` を書くこと。今のインストーラは `AI_ROUTER_SEARXNG_URL` を `[harness] searxng_url` に書く (`setup/container/92-ai-router.sh`)。W3 で `[search]` も書くか、`[harness]` をやめるかを決める。`ai-router-deploy.toml.example`・`ai-router-dev.toml` も W3。`[search]` を足しても `check-settings-example.py` は落ちない (インストーラの設定の表を見る道具で、ルーターの TOML の欄は見ない)。
+- **インストーラ (W3)**: SearXNG を入れること、`ai-router.toml` に `[search] searxng_url` を書くこと。今のインストーラは `AI_ROUTER_SEARXNG_URL` を `[harness] searxng_url` に書く (`setup/container/92-ai-router.sh`)。W3 で `[search]` も書くか、`[harness]` をやめるかを決める。`ai-router-deploy.toml.example`・`example-ai-router.toml` も W3。`[search]` を足しても `check-settings-example.py` は落ちない (インストーラの設定の表を見る道具で、ルーターの TOML の欄は見ない)。
 - **アプリのトークンの方針**: インストーラが作る方針の型 (`app`・`index`) に `search` を入れるかは W3・W5 で決める (今はどちらにも無い)。
 - **ハーネスの側の同じ試験**: `a_searxng_answer_is_read_and_tidied` をハーネスの `searxng.rs` にも置くのは、`chat/` を触る段 (C3)。ハーネスは `thumbnail_src` を読んでいない (画像の結果のサムネイルを取りこぼす。範囲外なので直していない)。
 - **`allowed_domains` の `site:`**: 今は結果を絞るだけなので、狭いドメイン (`docs.rs` など) では 3 ページ読んでも数が埋まらないことがある。語に `site:a OR site:b` を足すと SearXNG の多くのエンジンが絞ってくれる。足すかどうかは親が決める (足すなら `search_payload` の 1 か所)。

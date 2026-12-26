@@ -60,7 +60,7 @@ PA-n の直し方はここに書き写さない。監査の計画の段番号 (�
 
 ## 検証
 
-監査の計画の「検証」の節と同じ (Rust は `rag-system-dev` で `cargo test --lib`・release ビルド・再起動。フロントは eslint・tsc はホスト、vitest はコンテナ。画面は /api/* を CDP で模擬する)。この文書に固有のもの:
+監査の計画の「検証」の節と同じ (Rust は `example-dev` で `cargo test --lib`・release ビルド・再起動。フロントは eslint・tsc はホスト、vitest はコンテナ。画面は /api/* を CDP で模擬する)。この文書に固有のもの:
 
 - 共有の dev にはリクエストで書き込まない。書き込みの要る確認 (共有リンクの作成・Collabora での保存・写真の全再索引・ミラー) は、段 E-0 の使い捨ての dev でやる。
 - 計測 (段 C) は、測った条件と数字を prs に残す。数字が問題にならなければ、理由を書いて閉じる (remaining.md から消す)。

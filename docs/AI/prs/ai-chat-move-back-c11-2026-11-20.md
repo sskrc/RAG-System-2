@@ -101,7 +101,7 @@
 比べたのは ai-chat の `deploy/sandbox-broker/ai-chat-sandbox-broker.service` (このリポジトリの写しと全く同じだった)。
 root のユニットで、PID の隔離 (`PrivatePIDs=yes`) を足せるかを見た。**足さなかった**。
 
-- `PrivatePIDs=yes` は `/proc` を新しく積むので、ユニットは**マウントの名前空間**を持つことになる。仲立ちは作業場所 (サイズつきの tmpfs) を自分でマウントし、Docker の daemon がそれを bind する。ユニットの冒頭の注に、マウントの名前空間を持つと daemon から見えない (空のフォルダに見える) ことがあり、`PrivateTmp`・`ProtectSystem` などを付けない理由として書いてある (ai-router-dev の実機の結果)。`PrivatePIDs` も同じ名前空間を作る。
+- `PrivatePIDs=yes` は `/proc` を新しく積むので、ユニットは**マウントの名前空間**を持つことになる。仲立ちは作業場所 (サイズつきの tmpfs) を自分でマウントし、Docker の daemon がそれを bind する。ユニットの冒頭の注に、マウントの名前空間を持つと daemon から見えない (空のフォルダに見える) ことがあり、`PrivateTmp`・`ProtectSystem` などを付けない理由として書いてある (example-ai-router の実機の結果)。`PrivatePIDs` も同じ名前空間を作る。
 - 作業場所のマウントが daemon に伝わる設定 (`MountFlags=shared`) で足りるかは、実機のユニット (systemd 257・root・Docker・gVisor) でないと確かめられない。この作業の環境は一般利用者で、ユニットを起動できない。確かめないまま足すと、`run_code` が「空のフォルダ」で動くか、すべて失敗する。
 - 足せる設定はすでに入っている (`NoNewPrivileges`・`CapabilityBoundingSet` の 3 つ・`RestrictAddressFamilies=AF_UNIX`・`IPAddressDeny=any`・`RestrictNamespaces`・`LockPersonality`・`MemoryDenyWriteExecute`・`RestrictRealtime`・`RestrictSUIDSGID`・`SystemCallArchitectures`・`LimitCORE=0`)。`ProtectKernelModules`・`ProtectKernelLogs`・`ProtectClock` は capability の束がもう `CAP_SYS_MODULE`・`CAP_SYSLOG`・`CAP_SYS_TIME` を持たないので、足しても守りは増えない。`SystemCallFilter` は同じユニットで docker の client が走るので付けられない (注に書いてある)。
 - 仲立ちは SIGTERM を受けて走っている run を止めてから終わる (ユニットの注)。`PrivatePIDs` を付ける場合に要る「ハンドラの無い SIGTERM を捨てる」対策は、すでに要らない形。

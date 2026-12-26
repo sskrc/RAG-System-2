@@ -14,7 +14,7 @@ ui-kit の解体 (U4)・ai-chat と AI-Router の取り込み (v0.3.0 / v0.5.0)�
 | C2 | `GrowiMarkdownPreview` の `variant`: 本番の呼び手は全員 `"light"`。消すなら必須の型の変更 (呼び手と試験が `"dark"` も渡している) になる。消すか残すかを決める | | |
 | C3 | `benchmarks/` のサンプルメディア (`Face.jpg`・`OCR.jpg`・`transcript.mp3`・`upscale.jpg`) が使われていない。AI のベンチマークは AI-Router とともに無くなった。README に「今は使っていない」と書いただけで消していない。消すか残すかを決める (`git ls-files` に出るものだけを消す。記憶 `shared-working-tree-no-stash`) | | |
 
-## dev (`rag-system-dev`) への反映の残り
+## dev (`example-dev`) への反映の残り
 
 dev のバックエンドの release バイナリは、次の変更を**まだ載せていない**。手順は記憶 `dev-env-drift-on-deploy` と前回の [dev-redeploy-2026-11-15.md](../../prs/dev-redeploy-2026-11-15.md): HEAD を `git archive` し、`/var/lib/rag-system/dev/clean-src` に展開して `RAG_BUILD_COMMIT`・`RAG_BUILD_COMMITTED_AT`・`RAG_BUILD_DIRTY=0` を渡して利用者 `rag-dev-build` で `cargo build --release` する (他セッションの書きかけがあるときも HEAD から)。重いコマンドは `flock` + `systemd-run --user --scope -p MemoryMax=9G`。反映後は `GET /api/fs/system/version` の `commit` が HEAD で `dirty: false` であること。
 

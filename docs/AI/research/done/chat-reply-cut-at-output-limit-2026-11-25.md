@@ -26,7 +26,7 @@ dev の会話 `1d9e915e-…` (モデルの行 `bonsai-2.5-27b`)。
 - **上限を決めているのはチャットでも AI-Router でもない。**
   - チャットは `max_tokens` を送らない (`router_call.rs` で消している)。
   - AI-Router の `openai` の行も足さない (既定 16384 を足すのは Anthropic 形式の上流だけ)。
-  - Bonsai は V100 の機械の llama.cpp の router (`100.119.12.1:8110`、行 `bonsai-2-27b` は `router_mode`) から出ている。上限は llama-server の側の設定 (`n_predict` かモデルの preset) になる。
+  - Bonsai は V100 の機械の llama.cpp の router (`192.0.2.14:8110`、行 `bonsai-2-27b` は `router_mode`) から出ている。上限は llama-server の側の設定 (`n_predict` かモデルの preset) になる。
   - 値は確かめていない。その server の `/v1/models` は API キーが要った。
 - **ハーネスは、切れたことを見ていない。**
   - `llm_wire::llm_call::FinishReason::Length` は上流の答えから読めるが、ハーネスはどこでも `finish_reason` を見ていない (試験の 1 か所だけ)。

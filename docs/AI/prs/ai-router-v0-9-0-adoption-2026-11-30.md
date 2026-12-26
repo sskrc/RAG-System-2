@@ -13,7 +13,7 @@
   (向こうの記録の「取り込む側の注意」のとおり。`Voice` に `speaker`・`style`・`speaker_uuid` が増えた)。
 - `api.generated.ts` の `Voice` に 3 つの欄が増えた (`RAG_WRITE_GENERATED=1` で書き直した)。アクセント句の編集を画面で使うのは
   別の話で、ここではしていない。
-- `user-actions-2026-11-24.md` の U17 の「ai-router-dev を v0.8.0 に」は古くなったので直した (ai-router-dev は 11-30 20:44 に
+- `user-actions-2026-11-24.md` の U17 の「example-ai-router を v0.8.0 に」は古くなったので直した (example-ai-router は 11-30 20:44 に
   別のセッションが HEAD に入れ替え済み)。
 
 ## 確かめたこと

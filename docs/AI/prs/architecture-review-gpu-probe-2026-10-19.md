@@ -28,7 +28,7 @@ sysfs はコンテナの中でもホストの全部のデバイスを見せる�
 
 ## 確かめたこと
 
-- `gpu_probe.py` をホストと rag-system-dev (標準入力で流し込み) で流し、RTX 2060 (7.5) が載り、種類は `nvidia`、ファイルは 0644 だった。dev の `/etc/rag-system/gpu.json` はこれで書いた。
+- `gpu_probe.py` をホストと example-dev (標準入力で流し込み) で流し、RTX 2060 (7.5) が載り、種類は `nvidia`、ファイルは 0644 だった。dev の `/etc/rag-system/gpu.json` はこれで書いた。
 - 試験: `gpu_probe.py` (5 件: 渡された描画ノードだけを数え、sysfs だけにあるホストの GPU は数えない、KFD に無い AMD の gfx は null、gfx の名前、GPU の無い機械、ファイルの書き方)、AI ワーカー (105 件。インストーラはファイルから GPU を読み、無ければ止まる。入れない provider は頼まない)、バックエンド (1,582 件。インベントリの読み方、`gpu_probe.py` の docstring の例が読めること、gfx から ROCm の版、compute capability の比べ方)。
 - clippy・shellcheck (`scripts/check-shell.sh`)・束ねたインストーラの `bash -n`・設定の表の検査・settings-reference の一致・文書のリンクの検査が通った。
 - **入れる手順 (コンテナの起動の直後に調べる、それを読む) は、セットアップを通しては流していない。** dev のコンテナに入れるときにまとめて確かめる。

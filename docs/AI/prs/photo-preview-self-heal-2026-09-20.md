@@ -70,7 +70,7 @@ DB は 535 件全部 `derivative_status = ready`。フロントは `ready` を�
 
 - `cargo test --lib` 367 passed (新規 7 本を含む)。`cargo clippy` は触った箇所に新規警告なし
   (`generate_photo_preview_file` の引数 8 個は理由付きで抑止)。フロント `tsc` / `eslint` 通過。
-- dev (`rag-system-dev`) に新バイナリをデプロイ (20:10)。
+- dev (`example-dev`) に新バイナリをデプロイ (20:10)。
 
 | 確認 | 結果 |
 | --- | --- |

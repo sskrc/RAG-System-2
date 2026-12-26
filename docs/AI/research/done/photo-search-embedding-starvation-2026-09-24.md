@@ -13,7 +13,7 @@ WARN fs::api::photos::search_unified: photo search retriever failed retriever="t
   error=... failed to call llama-server embeddings endpoint: error sending request for url (http://127.0.0.1:6900/v1/embeddings)
 ```
 
-## 切り分け (rag-system-dev)
+## 切り分け (example-dev)
 
 - CLIP の `POST /api/ai/photo/encode-text` は即 200。止まっているのは text retriever
   (bge-m3 のクエリ埋め込み)。

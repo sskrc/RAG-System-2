@@ -49,7 +49,7 @@
 
 **直し** (`apps/frontend-web/vite.config.ts`、`optimizeDeps`): `@sskrc/chat-ui`・`@sskrc/ui-kit` を `exclude` に (原本のまま 1 つだけ配る) し、2 つのパッケージの依存のうちアプリが持たないもの (`react-markdown`・`remark-*`・`rehype-*`・`highlight.js/lib/common`・`plantuml-encoder`・`abcjs`) を `include` に `@sskrc/ui-kit > react-markdown` の形で書いた (その依存を、そのパッケージの入れ方で解く)。試験 `src/__tests__/devPrebundle.test.ts` が、2 つが `exclude` にあること、パッケージが依存を増やしたら `include` にも書くことを見る。本番のビルド (rollup) は元から開き、`vite build` も通る。
 
-**確かめたこと**: 直した後、headless Chrome で `/chat` を開くと、コンソールに誤りは無く、入力欄 (`何でもどうぞ`) が出る。`/`・`/settings`・`/photos` も誤り 0 件。ホストの dev (`rag-system-dev`) には触っていない。実機の dev に入れるのは親の指示で (`dev-env-drift-on-deploy`)。
+**確かめたこと**: 直した後、headless Chrome で `/chat` を開くと、コンソールに誤りは無く、入力欄 (`何でもどうぞ`) が出る。`/`・`/settings`・`/photos` も誤り 0 件。ホストの dev (`example-dev`) には触っていない。実機の dev に入れるのは親の指示で (`dev-env-drift-on-deploy`)。
 
 ## 4. `check-code-doc-refs.py` が HEAD で落ちる (調査の気づき)
 

@@ -1,6 +1,6 @@
 # demo を c9a792c0 に上げた (2026-11-25)
 
-demo (`rag-system-demo`) を `1179717c` から `c9a792c0` に上げた。コードは変えていない。間のコミットは 33 件 (出典・Issue #2〜#13 の修正・サムネイルの正方形・会話のファイルを RAG のビューアで開く ほか)。
+demo (`example-demo`) を `1179717c` から `c9a792c0` に上げた。コードは変えていない。間のコミットは 33 件 (出典・Issue #2〜#13 の修正・サムネイルの正方形・会話のファイルを RAG のビューアで開く ほか)。
 
 ## 入れる前に見たこと
 
@@ -19,7 +19,7 @@ demo (`rag-system-demo`) を `1179717c` から `c9a792c0` に上げた。コー�
 
 - `/api/fs/system/version` は `c9a792c0` (dirty なし) を返した。
 - `rag-backend`・`rag-index-worker`・`caddy` は active。起動のログにスキーマの不一致は出ていない。
-- `http://192.168.5.3:28090/` と `https://demo.rag-system.reach-world.net/` は 200。
+- `http://192.0.2.16:28090/` と `https://demo.example.com/` は 200。
 - `/api/fs/ai/chat/capabilities` で AI-Router は `up`。
 - 画面のバンドル (`/var/lib/rag-system/frontend/bundle`) は 12:45 に作り直された。
 - 本物のモデルでのチャットは試していない。demo はログインなしで公開されていて、確かめで作った会話が残るため。

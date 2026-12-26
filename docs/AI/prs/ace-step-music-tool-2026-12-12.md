@@ -37,19 +37,19 @@ AI-Router の側は v0.13.0 で ACE-Step を専用の種類 `ace-step` (family �
 ## 残り
 
 - 実機の ACE-Step で、チャットから曲を作れることを見る (AI-Router の `ace-step-music-gen-remaining-2026-12-12.md` の R1〜R6 と同じ機械)。user-actions の U58。
-  ai-router-dev には `ace-step` の行 (V100 の機械の `:18510`) が既にあり、dev・demo のチャットにこの道具は出ている (下の「dev・demo に入れた」)。
+  example-ai-router には `ace-step` の行 (V100 の機械の `:18510`) が既にあり、dev・demo のチャットにこの道具は出ている (下の「dev・demo に入れた」)。
   曲を実際に作って聴くのは利用者 (GPU を使い、耳で聴く)。
 
 ## dev・demo に入れた (2026-12-12)
 
 | | 前 | 後 | 流した回 |
 | --- | --- | --- | --- |
-| dev (`rag-system-dev`) | 12-11 ごろのビルド | `5bfc598e` | `./async-setup.sh --dev rag-dev.toml` 1 回 (23:17〜23:23、6 分 21 秒、成功) |
-| demo (`rag-system-demo`) | `0fe1a0f6` | `5bfc598e` | `./async-setup.sh rag-demo.toml` 1 回 (23:23〜23:30、6 分 15 秒、成功) |
+| dev (`example-dev`) | 12-11 ごろのビルド | `5bfc598e` | `./async-setup.sh --dev rag-dev.toml` 1 回 (23:17〜23:23、6 分 21 秒、成功) |
+| demo (`example-demo`) | `0fe1a0f6` | `5bfc598e` | `./async-setup.sh rag-demo.toml` 1 回 (23:23〜23:30、6 分 15 秒、成功) |
 
 - どちらも `systemd-run --user` の一時ユニットで流した。`0fe1a0f6` から DB の形の変更は無いので、DB は触っていない。
 - 確かめたこと: どちらも `rag-backend`・`rag-index-worker`・`caddy` が active。dev の `fs` は 23:23 のビルドで、起動後の journal に error・panic は無い。
-  demo の `/api/fs/system/version` は `5bfc598e` (dirty なし)、`https://demo.rag-system.reach-world.net/` は 200、
+  demo の `/api/fs/system/version` は `5bfc598e` (dirty なし)、`https://demo.example.com/` は 200、
   `/api/fs/ai/chat/capabilities` の AI-Router は `up` で、道具に `generate_music`・`generate_music_ace_step`・`cover_music`・`transcribe_music` が出ている
-  (ai-router-dev に `yue2-turbo` の行は無いので `generate_music_turbo` は出ない)。demo の journal の ERROR は見本の写真の解析の失敗 (ファイルごと、12-07 から出ているもの) だけ。
+  (example-ai-router に `yue2-turbo` の行は無いので `generate_music_turbo` は出ない)。demo の journal の ERROR は見本の写真の解析の失敗 (ファイルごと、12-07 から出ているもの) だけ。
 - 曲を作って聴くのはしていない (user-actions の U58)。

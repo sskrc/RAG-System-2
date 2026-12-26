@@ -52,7 +52,7 @@ ai-chat のインストーラ (`setup/container/50-users.sh`・`85-loopback-guar
 
 ## dev で確かめること
 
-1. root で `a_converter_with_the_network_sees_only_the_resolver_file_in_run` を走らせる (rag-system-dev の中)。`open_tree`・`move_mount` が LXD のコンテナで通るか。
+1. root で `a_converter_with_the_network_sees_only_the_resolver_file_in_run` を走らせる (example-dev の中)。`open_tree`・`move_mount` が LXD のコンテナで通るか。
 2. yt-dlp のツールで実際に動画の URL を引けること (名前が引ける・`/run` が空)。
 3. セットアップを流して `/var/lib/rag-system-mcp` (0711)・`nft list table inet rag_loopback_guard` に MCP の 2 行・`systemctl show rag-backend -p Environment`。
 4. stdio の MCP サーバー 1 つを設定して、ツールの一覧と呼び出し・`network = true` が 18411 を通ること・LAN へ出られないこと・落ちたあとの掃除。

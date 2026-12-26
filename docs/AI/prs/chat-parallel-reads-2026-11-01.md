@@ -61,7 +61,7 @@
 ## コミットと dev
 
 - コミット `b0cd6859` (main に push 済み)。`git commit -- <自分のパス>` で入れ、`git show --stat` で他列のファイルが混ざっていないことを確かめた。`traceTimeline.test.ts` は別列が書き換え中だったので、画面の試験は新しいファイル `parallelToolTrace.test.ts` に置いた。
-- dev (rag-system-dev) の release を `b0cd6859` の clean-src (`git archive HEAD`) から作り直し (`fs`・`rag_index_worker`、2 分 31 秒)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `b0cd6859`・`dirty: false`、`/ai/status` が online。スキーマは変えていない (DB の作業なし)。新しい設定は既定値 (読み取り 4・サブエージェント 4) で効く。
+- dev (example-dev) の release を `b0cd6859` の clean-src (`git archive HEAD`) から作り直し (`fs`・`rag_index_worker`、2 分 31 秒)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `b0cd6859`・`dirty: false`、`/ai/status` が online。スキーマは変えていない (DB の作業なし)。新しい設定は既定値 (読み取り 4・サブエージェント 4) で効く。
 
 ## 次に確かめること
 

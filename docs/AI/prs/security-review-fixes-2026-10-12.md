@@ -151,7 +151,7 @@ SE-19・SE-21 は直す前の失敗の確認をメッセージに書いておら
 
 ### テスト
 
-- 段の終わりの検査: コンテナ (rag-system-dev) で `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った。`bash -n async-setup.sh`・`check-settings-registry.sh`・`check-proxy-routes.sh`・`check-doc-links.py` (233 ファイル、壊れたリンク 0) も通った。この段はフロントを触っていないので、lint・`tsc -b` は流していない。
+- 段の終わりの検査: コンテナ (example-dev) で `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った。`bash -n async-setup.sh`・`check-settings-registry.sh`・`check-proxy-routes.sh`・`check-doc-links.py` (233 ファイル、壊れたリンク 0) も通った。この段はフロントを触っていないので、lint・`tsc -b` は流していない。
 - 全件のテスト (`cargo test --lib`・vitest) は、GitHub の CI が使えなくなり所有者が省いてよいと言ったので、段の終わりには流していない。d9e67666 の時点で実装役が `cargo test --lib` を流し、1323 件が通ったと記録している。その後 HEAD までに Rust のコードを変える commit は無い。
 - SE-77 は、`create_share`・`list_shares` の 2 か所だけを元に戻した状態で `an_inode_the_caller_cannot_see_answers_as_one_that_is_not_there` が失敗する (見えない inode の一覧が 404 のはずが 403) のを確かめ、直した後に通る。
 
@@ -225,7 +225,7 @@ SE-6 は、共有の中に名前が複数あるとき、根の下の名前の辞
 
 ### テスト
 
-- 段の終わりの検査: コンテナ (rag-system-dev) で `cargo check --bins --locked` が通った。`cargo clippy --all-targets --no-deps --locked -- -D warnings` は警告 0 で通った (HEAD 90732ffc。cargo は 0.2 秒で Finished を返した。同じソースでの直前の clippy の結果が最新だったためで、検査し直してはいない)。`check-doc-links.py` は 233 ファイル、壊れたリンク 0 だった。
+- 段の終わりの検査: コンテナ (example-dev) で `cargo check --bins --locked` が通った。`cargo clippy --all-targets --no-deps --locked -- -D warnings` は警告 0 で通った (HEAD 90732ffc。cargo は 0.2 秒で Finished を返した。同じソースでの直前の clippy の結果が最新だったためで、検査し直してはいない)。`check-doc-links.py` は 233 ファイル、壊れたリンク 0 だった。
 - この段はフロントと構築のスクリプト・設定を触っていないので、lint・`tsc -b`・`bash -n`・`check-settings-registry.sh`・`check-proxy-routes.sh` は流していない。
 - 全件のテスト (`cargo test --lib`・vitest) は省略した (所有者の指示。GitHub の CI が使えなくなったので、全件は省いてよいと言われている)。各実装役は絞り込んだ試験を流している。SE-2 は `api::` の 395 件、SE-6 は 104 件、SE-36 は `shares::` の 66 件と `api::files::` の 75 件、SE-35 は `public_` の 37 件、SE-68 は 34 件、SE-74 は 25 件が通った。確認役の指摘の後は、同時の試験が全件実行で鍵の重なりから落ちたのを直したので、全件の実行はこの段でも流していない。
 - SE-74 の実機 (認証を有効にした環境) での同時の verify と WebDAV の確かめは流せていない (下)。
@@ -299,7 +299,7 @@ SE-24 は `share_root_path` で「パスが無い」と「根」を分け、`loa
 
 ### テスト
 
-- 段の終わりの検査: コンテナ (rag-system-dev) で、HEAD dc5a6959 に対して `cargo check --bins --locked` が通った。`cargo clippy --all-targets --no-deps --locked -- -D warnings` は警告 0 で通った。
+- 段の終わりの検査: コンテナ (example-dev) で、HEAD dc5a6959 に対して `cargo check --bins --locked` が通った。`cargo clippy --all-targets --no-deps --locked -- -D warnings` は警告 0 で通った。
 - この段はフロントと構築のスクリプト・設定を触っていない (差分は `apps/backend-rs` と `docs/AI` だけ) ので、lint・`tsc -b`・`bash -n`・`check-settings-registry.sh`・`check-proxy-routes.sh` は流していない。
 - 全件のテスト (`cargo test --lib`・vitest) は省略した (所有者の指示。GitHub の CI が使えなくなったので、全件は省いてよいと言われている)。各実装役は絞り込んだ試験を流している。SE-1 は `photo` の 171 件と `ai_chat:: person people` の 234 件、SE-5 は `api::shares`・`api::photos`・`stores::photo_store`・`stores::media_metadata` の 201 件、SE-24 は `share` の 106 件と `api::` の 430 件、SE-37 は `api::photos::` の 59 件、SE-57 は `public_stream_tests`・`photos::events`・`share_` の 97 件、SE-69 は `shares::` の 87 件、SE-55 は `photos::`・`shares::`・`transcription::` の 157 件、SE-56 は `photo_` の 119 件と `task_queue` の 25 件が通った。確認役の指摘の後は、SE-5 と SE-56 の実装役がそれぞれの試験を流している。
 - SE-56 の実装役が `photo_` を全部まとめて流したとき、`stores::photo_store::tests::a_page_of_a_clusters_faces_counts_only_the_faces_the_gate_shows` が 1 回だけ落ちた (left [44] right [41])。単独では通る。この段は `photo_store` の該当の試験に触れておらず、並列で流したときの時間か共有状態の依存と見ている。原因は調べておらず、全件の実行はしていない。
@@ -360,7 +360,7 @@ SE-26 に 2 件の指摘があり、1 件を直し、1 件を退けた。
 
 ### テスト
 
-- 段の終わりの検査: コンテナ (rag-system-dev) で、HEAD 8b21d87f に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。`check-doc-links.py` は 233 ファイル、壊れたリンク 0 だった。
+- 段の終わりの検査: コンテナ (example-dev) で、HEAD 8b21d87f に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。`check-doc-links.py` は 233 ファイル、壊れたリンク 0 だった。
 - この段はフロントと構築のスクリプト・設定を触っていない (差分は `apps/backend-rs` と `docs/AI` だけ) ので、lint・`tsc -b`・`bash -n`・`check-settings-registry.sh`・`check-proxy-routes.sh` は流していない。
 - 全件のテスト (`cargo test --lib`・vitest) は省略した (所有者の指示。GitHub の CI が使えなくなったので、全件は省いてよいと言われている)。各実装役は絞り込んだ試験を流している。SE-26 は `api::` の 440 件、SE-25 は `api::shares`・`api::wopi`・`api::auth_middleware_tests`・`api::tests` の 115 件、SE-27 は `api::pages` の 12 件が通った。8b21d87f の後は `answers_without_a_cache_directive_are_private` が通っている。
 - 実機 (dev に入れ替えた後) での確かめは流せていない (下)。
@@ -442,7 +442,7 @@ SE-40 の GPU を明示する呼び手は、実装役の時点では 3 か所 (f
 
 ### テスト
 
-- 段の終わりの検査 (仕上げ役): コンテナ (rag-system-dev) で、HEAD 81819ec1 に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。ホストで `bash -n async-setup.sh`・`scripts/check-settings-registry.sh`・`scripts/check-proxy-routes.sh` が通り、`apps/ai-worker/tests/test_remote_config_keys.py` の 5 件が通った。
+- 段の終わりの検査 (仕上げ役): コンテナ (example-dev) で、HEAD 81819ec1 に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。ホストで `bash -n async-setup.sh`・`scripts/check-settings-registry.sh`・`scripts/check-proxy-routes.sh` が通り、`apps/ai-worker/tests/test_remote_config_keys.py` の 5 件が通った。
 - `scripts/check-doc-links.py` は、段の終わりに壊れたリンク 1 件を報告した。remaining.md の索引の 41 番が、見出し `127.0.0.1:6900` の slug (`1270016900`) と違う綴り (`127001-6900`) を指していて、81819ec1 で入った段 6 の変更が原因だった。44965b9c で直し、233 ファイル・壊れたリンク 0 になった。
 - この段はフロント (lint・`tsc -b`) を触っていない (差分は `apps/backend-rs`・`apps/ai-worker`・`async-setup.sh`・`docs`) ので流していない。
 - 全件のテスト (`cargo test --lib`・vitest) は省略した (所有者の指示。GitHub の CI が使えなくなったので、全件は省いてよいと言われている)。各実装役は絞り込んだ試験を流している。SE-39・SE-40 は `common::converter`・`converter_sandbox`・`hwaccel`・`ffmpeg_worker`・`image_upscale_worker` を含む `common::`・`workers::` の 489 件、SE-41 は `stdio` の 7 件、SE-42 は `ai_chat` の 236 件、SE-43 は `rag_index_worker` の 61 件、SE-38 は `convert_broker` の 12 件と `async-setup.sh` を読む試験のモジュールの 372 件、SE-29 は `smb::` の 9 件が通った。81819ec1 で足した試験の結果は、仕上げ役は流し直していない。
@@ -457,7 +457,7 @@ SE-40 の GPU を明示する呼び手は、実装役の時点では 3 か所 (f
 - **マウント名前空間を作れない環境 (非 root・`CAP_SYS_ADMIN` なし) では、私有の `/dev` は作れず、groups だけが外れる** (SE-40)。ノードが 0666 のままなら開ける。`mount_namespaces_work` の失敗のログには、GPU のノードも見える旨を足した。
 - **私有の `/dev` に `/dev/pts`・`/dev/ptmx` は入れていない** (SE-41)。変換器と同じで、pty を使う MCP サーバーは動かない。必要になったら devpts の `newinstance` を足す。
 - **`a_stdio_server_does_not_run_as_root` が、並列で流した 1 回だけ、サーバーの fd に 0 1 2 のほかに 3 を見て落ちた** (SE-41)。その後 200 回近く流して再現せず、原因は特定できていない。並列の別の試験が絡む競合の疑いで、直す前のコードでも起きうるかは未確認。
-- **rag-system-dev では `/dev/mqueue` が、コンテナ自身の IPC 名前空間ではなく別の名前空間の mqueue をマウントしている** (SE-39。master:16 の bind)。コンテナの中の `mq_open` で作った queue が `/dev/mqueue` に出ないので、mqueue の残りはファイルで見ても分からず、名前を指定した `mq_open` で確かめる。
+- **example-dev では `/dev/mqueue` が、コンテナ自身の IPC 名前空間ではなく別の名前空間の mqueue をマウントしている** (SE-39。master:16 の bind)。コンテナの中の `mq_open` で作った queue が `/dev/mqueue` に出ないので、mqueue の残りはファイルで見ても分からず、名前を指定した `mq_open` で確かめる。
 - **`AI_EDIT_BACKUP_DIR` と object のプールの下の `ai_backups` には `prepare_private_dir` を掛けていない** (SE-42)。置き場の先が symlink の場合は `create_dir_all` が辿る。運用者の設定か root 所有のプールの下という前提である。`.bak` のモードは、元ファイルの mode を写すものから 0600 に変わった (復元は root の手作業なので影響は無い)。
 - **`.claude/worktrees/agent-aa51d3f19ffef4b31` に古い `safety.rs` の写しが残っている** (SE-42)。作業ツリーの外の残骸で、触っていない。
 - **メディア・埋め込みの HTTP クライアントにも redirect の方針が無い** (SE-43)。`workers/media_jobs.rs` の内部 API クライアント (内部トークンを付ける宛先は自分のバックエンド)・`common/embedding_native.rs` の埋め込みクライアント・`workers/rag_index_worker/whisper.rs` の起動待ち (`reqwest::Client::new()`、トークンは付けない) である。同じ型の抜けなので、段 9 の共通部品 7 を触るときに合わせて見る。
@@ -501,7 +501,7 @@ SE-51 が Caddy の入口、SE-52 が coolwsd の REST の送信元、SE-53 が�
 | --- | --- | --- | --- |
 | SE-51 | 19b1af5b | Collabora への中継を、拒否リスト (`CADDY_BLOCKED_PATHS`、危険な名前 7 つだけを 403) から許可リスト (`CADDY_COLLABORA_ALLOWED`) に替えた。`caddy_proxy_handle` の collabora の枝は、`/browser`・`/hosting`・`/cool` の handle の中に route を作り、(1) `CADDY_COLLABORA_DENIED` (`.` と `..` の段・隠しファイル・`/browser/<ハッシュ>/admin*`) を先に 403、(2) 許可表 1 行ごとに method と `vars_regexp {http.request.uri.path}` の名前つきマッチャ+`reverse_proxy`、(3) 最後に `respond 403`、とする。許可表は 6 行 (`GET,HEAD /hosting/discovery`・`GET /cool/ws`・`GET,POST /cool/clipboard`・`POST /cool/<WOPISrc>/insertfile`・`GET,HEAD /cool/<WOPISrc>/download/<id>`・`GET,HEAD /browser/<hex>/` 以下の静的資材)。版が上がって増えた入口も閉じたままになる。回帰の試験を 2 つ足した。`collabora_is_proxied_to_the_allow_list_only` は script の関数から 3 つの handle を作って構造と表の形を見る。`a_real_caddy_passes_what_the_collabora_client_asks_for_and_nothing_else` は実際の Caddy (2.6 以降。無ければ skip) をスタブの上流の前に立て、アプリの入口 11 件が届き、REST・管理・整理がずれる綴り 48 件が 403 になるのを見る。`scripts/check-proxy-routes.sh` に許可表の検査 (行の形・経路の下にあること・アプリの入口 8 件が通ること・危ない綴り 39 件が通らないこと) を足した | `async-setup.sh`、`common/app_config.rs`、`scripts/check-proxy-routes.sh` |
 | SE-52 | 5e6b4de7 | SE-51 で Caddy 側は閉じたので、残りの coolwsd 側の `net.post_allow` を閉じた。compose の collabora の `extra_params` を `collabora_extra_params` 1 か所に出し、`net.post_allow.host` の添字 0〜7 の全部をループバック (`127.0.0.1/32`、添字 1 だけ `::1/128`) に上書きした。上書きは添字ごとなので、既定の 5 件より多く書き、版が上がって増えた既定も閉じたままにする。アプリはこの REST を呼ばない (WebSocket・insertfile・download・clipboard は `post_allow` の対象でない) ので、coolwsd 側のもう 1 枚の壁になる。dev の同じ像で、直した引数だと convert-to・get-thumbnail・extract-link-targets・render-search-result が 403、`/hosting/discovery` は 200。表計算を headless Chrome で読み取りで開いて、WebSocket・書き出し・画像の挿入が 200 のまま (拒否 0 件)。回帰の試験 `collabora_post_allow_is_loopback_only` は、script から関数を取り出して動かし、添字の連番・値がループバックだけ・8 件以上・ssl の 2 項目・compose がこの関数を通っていることを見る。`check-proxy-routes.sh` にも同じ形の検査を足した (値を `10.0.0.0/8` にした変異と件数を減らした変異で NG になるのを見た) | `async-setup.sh`、`common/app_config.rs`、`scripts/check-proxy-routes.sh`、`docs/architecture.md` |
-| SE-53 | cd67077d、1553a67a | (1) `net.lok_allow` (文書の中身が出させる取得先。イメージの既定は 192.168/16・172.16/12・10/8・ループバック・localhost で、`net.post_allow` の host と WOPI ホストも暗黙に加わる) の添字なしと 0〜7 を `a^` にし、`net.post_allow[@allow]=false` で REST の host が取得先に加わるのを外した。直した後の実効値は `a^` と WOPI ホストだけ。(2) SE-52 の取りこぼしを同じ commit で直した: 添字なしの `net.post_allow.host` は `host[0]` と別の鍵で、既定の `192.168.0.0/16` が残り、docker が 192.168.x のブリッジを作った配備では convert-to・get-thumbnail が 200 を返した (dev で 192.168.201.0/24 のブリッジ越しに、直す前 200・直した後 403)。添字なしの鍵もループバックにした。(3) セットアップが `ragstack_office` を作り (compose は external)、ブリッジ名を知って、ガードの `static.nft` に `rag_office_guard` 表を足した。ブリッジから来る新しい接続は、アプリのポート (`FS_WOPI_CALLBACK_URL` のポート) をこのコンテナ自身のアドレス宛にだけ通し、それ以外の input と forward は reject する。dev の実ブリッジに表を入れ、host-gateway:28080 は届き (HTTP 403)、別のポート・LXD ブリッジ・外 (1.1.1.1:80) は閉じ、Collabora の WebSocket で WOPI の CheckFileInfo と GetFile を通して文書が開くことを見てから表を外した。1553a67a は確認役の指摘 2 件への対応で、docker が引けないとき `rag_office_guard` が `static.nft` から黙って消えうる件を `write_loopback_guard` の `require` で止め、WOPI ホストが別の機械の名前のときの名前解決を `wopi_host_address` と compose の `extra_hosts` で解いた (下の「確認役の指摘」)。回帰の試験は `collabora_external_data_is_closed`、`the_office_network_only_reaches_the_app_port`、1553a67a の `the_office_table_follows_the_wopi_url`・`the_office_network_is_required_where_it_has_been_made`。`logging.rs` の `println` 許可表に、SE-51 の試験が足した `eprintln` 1 件が無く `cargo test --lib` の `source_tree_logs_through_tracing_not_the_console` が落ちていたのも足した | `async-setup.sh`、`common/app_config.rs`、`common/logging.rs`、`scripts/check-proxy-routes.sh`、`docs/architecture.md` |
+| SE-53 | cd67077d、1553a67a | (1) `net.lok_allow` (文書の中身が出させる取得先。イメージの既定は 192.168/16・172.16/12・10/8・ループバック・localhost で、`net.post_allow` の host と WOPI ホストも暗黙に加わる) の添字なしと 0〜7 を `a^` にし、`net.post_allow[@allow]=false` で REST の host が取得先に加わるのを外した。直した後の実効値は `a^` と WOPI ホストだけ。(2) SE-52 の取りこぼしを同じ commit で直した: 添字なしの `net.post_allow.host` は `host[0]` と別の鍵で、既定の `192.168.0.0/16` が残り、docker が 192.168.x のブリッジを作った配備では convert-to・get-thumbnail が 200 を返した (dev で 192.0.2.22/24 のブリッジ越しに、直す前 200・直した後 403)。添字なしの鍵もループバックにした。(3) セットアップが `ragstack_office` を作り (compose は external)、ブリッジ名を知って、ガードの `static.nft` に `rag_office_guard` 表を足した。ブリッジから来る新しい接続は、アプリのポート (`FS_WOPI_CALLBACK_URL` のポート) をこのコンテナ自身のアドレス宛にだけ通し、それ以外の input と forward は reject する。dev の実ブリッジに表を入れ、host-gateway:28080 は届き (HTTP 403)、別のポート・LXD ブリッジ・外 (1.1.1.1:80) は閉じ、Collabora の WebSocket で WOPI の CheckFileInfo と GetFile を通して文書が開くことを見てから表を外した。1553a67a は確認役の指摘 2 件への対応で、docker が引けないとき `rag_office_guard` が `static.nft` から黙って消えうる件を `write_loopback_guard` の `require` で止め、WOPI ホストが別の機械の名前のときの名前解決を `wopi_host_address` と compose の `extra_hosts` で解いた (下の「確認役の指摘」)。回帰の試験は `collabora_external_data_is_closed`、`the_office_network_only_reaches_the_app_port`、1553a67a の `the_office_table_follows_the_wopi_url`・`the_office_network_is_required_where_it_has_been_made`。`logging.rs` の `println` 許可表に、SE-51 の試験が足した `eprintln` 1 件が無く `cargo test --lib` の `source_tree_logs_through_tracing_not_the_console` が落ちていたのも足した | `async-setup.sh`、`common/app_config.rs`、`common/logging.rs`、`scripts/check-proxy-routes.sh`、`docs/architecture.md` |
 
 ### 確認役の指摘
 
@@ -515,7 +515,7 @@ SE-51 が Caddy の入口、SE-52 が coolwsd の REST の送信元、SE-53 が�
 
 ### テスト
 
-- 段の終わりの検査 (仕上げ役): コンテナ (rag-system-dev) で、HEAD 1553a67a に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。ホストで `bash -n async-setup.sh`・`bash -n scripts/check-proxy-routes.sh`・`scripts/check-settings-registry.sh`・`scripts/check-proxy-routes.sh` が通り、`./async-setup.sh settings --toml` の出力が `docs/settings-reference.toml` と一致した。`scripts/check-doc-links.py` は 233 ファイル・壊れたリンク 0 件だった (prs の節を足す前)。
+- 段の終わりの検査 (仕上げ役): コンテナ (example-dev) で、HEAD 1553a67a に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。ホストで `bash -n async-setup.sh`・`bash -n scripts/check-proxy-routes.sh`・`scripts/check-settings-registry.sh`・`scripts/check-proxy-routes.sh` が通り、`./async-setup.sh settings --toml` の出力が `docs/settings-reference.toml` と一致した。`scripts/check-doc-links.py` は 233 ファイル・壊れたリンク 0 件だった (prs の節を足す前)。
 - この段はフロント (lint・`tsc -b`) を触っていない (差分は `apps/backend-rs`・`async-setup.sh`・`scripts/check-proxy-routes.sh`・`docs`) ので流していない。
 - 全件のテスト (`cargo test --lib`・vitest) は省略した (所有者の指示。GitHub の CI が使えなくなったので、全件は省いてよいと言われている)。各実装役は絞り込んだ試験を流している。SE-51 は新しい 2 件 (実際の Caddy 2.6.2 を起動し、skip でないことも確認)、SE-52 は `common::app_config` の 19 件、SE-53 は `common::` の 336 件 (失敗 0・無視 2) と `collabora_`・`the_office_network`・`the_support_services`・`the_setup_table` の 8 件が通った。1553a67a で足した試験の結果は、仕上げ役は流し直していない。
 - SE-51: dev の Collabora (固定の像) の前に、生成した Caddyfile の Caddy 2.6.2 を立て、headless Chrome で表計算を読み取りで開き、書き出し (downloadas) と画像の挿入 (insertgraphic) まで試した。クライアントの要求 207 件 (`WS /cool/ws`・静的資材・`/cool/<WOPISrc>/download/<id>`・`POST /cool/<WOPISrc>/insertfile`) は全部 200 で、許可表に落ちて 403 になったものは 0 件だった。スタブの上流での約 60 件の探りは、許可の想定が上流に届き、拒否の想定が全部 403 になった。
@@ -593,7 +593,7 @@ SE-31 は、承認した task_delegate の子がログアウトで止まらな�
 
 ### テスト
 
-- 段の終わりの検査 (仕上げ役): コンテナ (rag-system-dev) で、HEAD fdfd07a9 に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。あわせて `cargo test --lib --locked ai_chat::` を 2 回流し、2 回とも 241 件が通った (失敗 0)。
+- 段の終わりの検査 (仕上げ役): コンテナ (example-dev) で、HEAD fdfd07a9 に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。あわせて `cargo test --lib --locked ai_chat::` を 2 回流し、2 回とも 241 件が通った (失敗 0)。
 - この段が触ったのは `apps/backend-rs` の Rust と `docs` だけ (`async-setup.sh`・設定・スクリプト・フロントは触っていない) なので、`bash -n`・`check-settings-registry.sh`・`check-proxy-routes.sh`・フロントの lint・`tsc -b` は流していない。
 - 全件のテスト (`cargo test --lib` の全部・vitest) は省略した (所有者の指示。GitHub の CI が使えなくなったので、全件は省いてよいと言われている)。各実装役は絞り込んだ試験を流している。SE-16 は `rag_index_worker`・`ai_chat::rag_search`・`common::qdrant` の 73 件、SE-31 は `ai_chat::` の 220 件、SE-32 は `ai_chat::mcp` の 17 件、SE-33 は 224 件、SE-76 は 226 件、SE-78 は 227 件、SE-67 は 233 件が通った。
 - 実機の確認は流していない。dev の rag-backend と rag-index-worker は再起動もデプロイもしていないので、この段の直しは dev の次のデプロイまで入らない。Qdrant を使う試験と、実際の SearXNG・MCP サーバー・ブラウザを使う確認は、どの件も流していない。
@@ -662,7 +662,7 @@ Ollama の pull (`stream:false`) の本文は状態の 1 件なので、16 MiB �
 
 ### テスト
 
-- 段の終わりの検査 (仕上げ役): コンテナ (rag-system-dev) で、HEAD ae838f66 に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。あわせて `cargo test --lib --locked` を `common::http`・`model_pull`・`rag_index_worker`・`an_endless`・`replies_of_ai`・`startup_benchmarks` の範囲で流し、106 件が通った (失敗 0)。
+- 段の終わりの検査 (仕上げ役): コンテナ (example-dev) で、HEAD ae838f66 に対して `cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。あわせて `cargo test --lib --locked` を `common::http`・`model_pull`・`rag_index_worker`・`an_endless`・`replies_of_ai`・`startup_benchmarks` の範囲で流し、106 件が通った (失敗 0)。
 - `scripts/check-doc-links.py` は 233 ファイルで壊れたリンク 0 件だった。
 - この段が触ったのは `apps/backend-rs` の Rust と `docs` だけ (`async-setup.sh`・設定・スクリプト・フロントは触っていない) なので、`bash -n`・`check-settings-registry.sh`・`check-proxy-routes.sh`・フロントの lint・`tsc -b` は流していない。
 - 全件のテスト (`cargo test --lib` の全部・vitest) は省略した (所有者の指示。GitHub の CI が使えなくなったので、全件は省いてよいと言われている)。各実装役は絞り込んだ試験を流している。SE-60 は `common::`・`ai_chat::` の関連と `api::service_health` を含む 377 件 (元から ignored の 2 件を除く)、SE-61 は 7 件と `ollama` の既存の試験、SE-62 は `rag_index_worker`・`common::http`・`gpu_group`・`transcription`・`embedding_native` の 90 件が通った。
@@ -737,7 +737,7 @@ SE-66 は SE-65 の件数の検査とは別の欠陥である (SE-65 は単一 c
 
 ### テスト
 
-- 段の終わりの検査 (仕上げ役): コンテナ (rag-system-dev) で、`cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。
+- 段の終わりの検査 (仕上げ役): コンテナ (example-dev) で、`cargo check --bins --locked` と `cargo clippy --all-targets --no-deps --locked -- -D warnings` が通った (警告 0)。
 - 同じ検査で `scripts/check-settings-registry.sh` が NG になった。原因はこの段で、SE-63 の試験が `editor_collab.rs` に足した定数 `COPY` (値 `RAG_SE63_COPY`) が、`rag_index_worker/child.rs` の同名の定数 `COPY` (値 `RAG_SR38_UNDUMPABLE_COPY`) と値が食い違い、検査が「同名で値が食い違う定数」として両方を解決せず、env 名を静的に決められない呼び出し (c) が 2 件になったことだった。段 9 の終わり (7a002da3) では (c) は OK である。定数を `SE63_COPY` に改名して名前を一意にし、許可表に `RAG_SE63_COPY` を足した (79467f38)。直した後は (a)(b)(c)(e)(f) とも OK で、`an_update_claiming_more_than_it_holds_is_refused_not_allocated` も通り、clippy も警告なしで通った。
 - `bash -n async-setup.sh`・`scripts/check-proxy-routes.sh` は通った。`scripts/check-doc-links.py` は 233 ファイルで壊れたリンク 0 件だった。
 - フロント: `tsc` (`tsconfig.app.json`・`tsconfig.node.json`、`--noEmit`) は 0 件、`eslint .` は error 0 件 (warning 194 件は `no-explicit-any` などの既存のもの)。`tsc -b` そのものは `node_modules/.tmp` が別の所有者で書けず、型検査と別に `tsBuildInfoFile` を逃がして流した。
@@ -852,7 +852,7 @@ Mermaid・電子書籍・Netron・fit・FBX と USD・ファイル一覧の drop
 - **SE-3: `vite.config.ts` の tsx プレビューの cache まわりを共通化していない**。`app_config.rs` のテストが `vite.config.ts` に `join(process.env.XDG_CACHE_HOME, 'tsx-preview-runtime')` の文字列があることを見ているので、既存のプラグインには触れず、`mermaidFramePlugin` は同じ書き方で独立に持たせた (cache の読み書きの小さな重複が残る)。
 - **SE-8: `TextEditor` が `fileUuid` 付きで `isModel` の拡張子 (`model.pbtxt.gz` など) を開くと、`NetronPreview` が `.gz` の中身でなく `.gz` の元ファイルの bytes を読む**。`assetBaseFileUuid` を別の入口にして避けたので `GzipPreview` では起きないが、将来 `fileUuid` を `GzipPreview` から渡すとこの罠に入る。`siblings.ts` 26 行の `no-explicit-any` の警告は前からある。
 - **SE-49: dragend が届かない場合 (ドラッグ元の行が再描画で DOM から外れる) は、記録が次の dragstart・drop 後・blur まで残る**。その間は payload が記録と一致する drop しか通らないので、別のドラッグの番号は移せないが、記録は厳密に dragend で消えるわけではない。
-- **ビューアの試験の流し方**: `apps/frontend-web/node_modules` が `rag-frontend-dev` 所有で、ホストの vitest と `tsc -b` は書き込めず失敗する。vitest はコンテナ (rag-system-dev) の中で、`.ts` を `worker_threads` で直接読む試験はコンテナの node に type stripping が無いので `typescript.transpileModule` して `data:` URL で読む形にした。
+- **ビューアの試験の流し方**: `apps/frontend-web/node_modules` が `rag-frontend-dev` 所有で、ホストの vitest と `tsc -b` は書き込めず失敗する。vitest はコンテナ (example-dev) の中で、`.ts` を `worker_threads` で直接読む試験はコンテナの node に type stripping が無いので `typescript.transpileModule` して `data:` URL で読む形にした。
 - **SE-3 の実装役は、自分の未コミットの変更を戻すために `git checkout vite.config.ts` を 1 回流した**。共有の作業ツリーの規則 (checkout 禁止) に反する操作で、他の人の変更は無く影響は出なかった。SE-8 のコミットメッセージの本文は、シェルのエスケープでバックスラッシュが二重に出ている (内容は読み取れる。履歴は書き換えない)。
 
 ### 次のセットアップで確かめること
@@ -916,7 +916,7 @@ Rust のバックエンドと `async-setup.sh` は触っていない。変更は
 - SE-11: `vcd.test.ts` の `declared bit width (SE-11)` (5 件) と real・string の 2 件。直す前は書式化 1926 ms・1 フレーム 1192 ms で落ちた。
 - SE-72: `voxParser.test.ts` (4 件。SIZE 4e9 の切り詰め・20000 モデルが 500 ms 以内で divisions 200 に収まること・普通のモデルが従来と同じこと・ボクセル無し)。直す前は `MAX_GRID_DIVISIONS` と `MAX_VOX_SIZE` を一時的に無効な値にして 2 件が落ちるのを見た (divisions 2,599,998)。
 - SE-73: `parse.test.ts` (complement 2000 段 x 5000 範囲が error 付きで 50 ms 以内に返ること・join 5536 段が上限の error になること・32 段は読めて 33 段は拒むこと・兄弟 200 個は切られないこと・実データの 2〜3 段の形が従来と同じ spans を返すこと)。直す前は 3 件が落ちた。
-- 段の終わりの検査 (2026-10-13、HEAD af145b7d): `tsc -b` (コンテナ rag-system-dev。ホストは `node_modules/.tmp` が rag-frontend-dev 所有で書き込めない) がエラー 0 件、`eslint .` (ホスト) がエラー 0 件・警告 194 件 (すべて前からの `no-explicit-any` などで、この段のファイルは警告 0 件)、`scripts/check-doc-links.py` が 233 files・0 broken。段の中の各件の実装役は、Specialized (ic・vcd・sequence・Vox) の vitest をコンテナで流して通した (最後の確認役の指摘の後は Viewers の vitest 948 件)。この段は Rust と構築のスクリプトを触っていないので、cargo・clippy・`bash -n`・`check-settings-registry.sh`・`check-proxy-routes.sh` は流していない。全件のテスト (cargo test --lib・vitest の全部) は省略した (所有者の指示)。
+- 段の終わりの検査 (2026-10-13、HEAD af145b7d): `tsc -b` (コンテナ example-dev。ホストは `node_modules/.tmp` が rag-frontend-dev 所有で書き込めない) がエラー 0 件、`eslint .` (ホスト) がエラー 0 件・警告 194 件 (すべて前からの `no-explicit-any` などで、この段のファイルは警告 0 件)、`scripts/check-doc-links.py` が 233 files・0 broken。段の中の各件の実装役は、Specialized (ic・vcd・sequence・Vox) の vitest をコンテナで流して通した (最後の確認役の指摘の後は Viewers の vitest 948 件)。この段は Rust と構築のスクリプトを触っていないので、cargo・clippy・`bash -n`・`check-settings-registry.sh`・`check-proxy-routes.sh` は流していない。全件のテスト (cargo test --lib・vitest の全部) は省略した (所有者の指示)。
 
 ### 気づいた別の問題
 
@@ -964,7 +964,7 @@ SE-23 は remaining.md の「仕様として確定した制限」に書いた。
 
 GitHub の CI は使えず、全件のテストは所有者の指示で省いた。流したのは軽い検査だけで、結果は次のとおり。
 
-- Rust (コンテナ rag-system-dev): `cargo check --bins` 終了 0・`cargo clippy --all-targets --no-deps -- -D warnings` 終了 0 (警告 0)。この締めでは Rust のソースを触っていないので、clippy は段の途中のビルドの結果が使われ、0.21 秒で終わった。
+- Rust (コンテナ example-dev): `cargo check --bins` 終了 0・`cargo clippy --all-targets --no-deps -- -D warnings` 終了 0 (警告 0)。この締めでは Rust のソースを触っていないので、clippy は段の途中のビルドの結果が使われ、0.21 秒で終わった。
 - フロント: eslint はエラー 0 (警告 194、既存の `no-explicit-any` など)。`tsc -b` はコンテナで終了 0 (ホストは `node_modules/.tmp` が rag-frontend-dev 所有で書き込めない)。
 - 構築: `bash -n` (async-setup.sh と scripts/*.sh) は全部通り、`check-settings-registry.sh` と `check-proxy-routes.sh` は終了 0、`check-doc-links.py` は 233 ファイルで切れたリンク 0。
 - 流していない: `cargo test`・vitest・pytest の全件、dev での実機の確かめ (バックエンドの再起動・デプロイ・`async-setup.sh` の実行はしていない)。

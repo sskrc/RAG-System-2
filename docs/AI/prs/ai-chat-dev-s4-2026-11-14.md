@@ -2,7 +2,7 @@
 
 方針は AI-Router のリポジトリの `chat-product-split-2026-11-07.md` の S4 の行です。前の段は [ai-chat-turns-s3-2026-11-13.md](ai-chat-turns-s3-2026-11-13.md) (つなぎ替え) で、チャットサーバーの dev は ai-chat の `chat-product-split-i2-2026-11-14.md` (作った記録) と `chat-product-split-fx1-2026-11-14.md` (承認した `run_code` の直し) です。
 
-この段はコードを変えていません。`ai-chat-dev` と `rag-system-dev` を HEAD から作り直し、本物のモデルとデータで道具を動かして、見えた事実を並べました。**直していない不具合が 5 つあります** (下の「見つけた不具合」と、調査の文書 [ai-chat-dev-s4-findings-2026-11-14.md](../research/done/ai-chat-dev-s4-findings-2026-11-14.md)。うち 3 つは、利用者がチャットを使うときにすぐ当たる)。秘密 (トークン) は、この文書にもコミットにも書いていません。
+この段はコードを変えていません。`ai-chat-dev` と `example-dev` を HEAD から作り直し、本物のモデルとデータで道具を動かして、見えた事実を並べました。**直していない不具合が 5 つあります** (下の「見つけた不具合」と、調査の文書 [ai-chat-dev-s4-findings-2026-11-14.md](../research/done/ai-chat-dev-s4-findings-2026-11-14.md)。うち 3 つは、利用者がチャットを使うときにすぐ当たる)。秘密 (トークン) は、この文書にもコミットにも書いていません。
 
 ## 先に結論
 
@@ -19,10 +19,10 @@
 
 - ソース: I2 の置き場 `~/ai-chat-dev-2026-11-14-clean` の追跡ファイルを消し、ai-chat の `0083401` の `git archive` を展開して 1 つのコミットにした (`git ls-tree -r` が `0083401` と一致)。設定 (`ai-chat-deploy.toml`・`ai-chat-dev.toml`・秘密のファイル)・`vendor/`・`.assets-cache/` は I2 のまま。
 - `./ai-chat-setup.sh --dev` を流し直した (1 分 12 秒。Rust のビルドは 47 秒)。コンテナは作り直していない (許可はバイナリ・DB・サービス・設定まで)。`chat.db` の形は変わっていないので、トークンは残った。
-- **アプリのトークン `rag-system-dev` は作り直していない** (頼まれた手順との違い)。I2 のトークンが生きていて、方針 (接続 `router`・組み込みの提供元 5 つ・ファイル 1 GiB・`skip_confirmation`・`session_tokens_per_user` 256) が `GET /v1/capabilities` で I2 と同じと確かめられ、`rag-system-dev` の 3 か所の値とも指紋が一致したため。`admin` と外部 API の接続は入っていない。
+- **アプリのトークン `example-dev` は作り直していない** (頼まれた手順との違い)。I2 のトークンが生きていて、方針 (接続 `router`・組み込みの提供元 5 つ・ファイル 1 GiB・`skip_confirmation`・`session_tokens_per_user` 256) が `GET /v1/capabilities` で I2 と同じと確かめられ、`example-dev` の 3 か所の値とも指紋が一致したため。`admin` と外部 API の接続は入っていない。
 - 確かめ: ユニット (`ai-chat`・`caddy`・`ai-chat-loopback-guard`・`ai-chat-sandbox-broker.socket`・`docker`) は active、`systemctl --failed` は空、実行ファイルは 08:20 のもの、`/healthz` 200、管理の口の `/favicon.ico` は 204 (FX1 の直し。前は 401 と WARN)。
 
-### 2. `rag-system-dev` を RAG-System の HEAD (`59f93018`) から作り直した
+### 2. `example-dev` を RAG-System の HEAD (`59f93018`) から作り直した
 
 - ビルド: 作業ツリーに他の人の書きかけ (ステージ済みの削除 3 つと追跡外の `apps/*`) があるが、`scripts/build-info.sh` は `RAG_BUILD_DIRTY=0` を言う (バックエンドの材料は HEAD と同じ)。S2 と同じ形 (利用者 `rag-dev-build`・`cargo build --release --locked --workspace --bins`) で 2 分 20 秒。
 - **DB の作り直し** (`router_file` → `server_file`): `rag-backend` と `rag-index-worker` を止め、`metadata.db` を `sqlite3.backup` で `metadata.db.bak-s4-2026-11-14` に写し、新しいファイルに `stores/schema/metadata.sql` を流して、行を写した (使い捨ての台本。コンテナの `/root/dbcopy-s4/copy_rows.py`。リポジトリには入れていない)。
@@ -31,15 +31,15 @@
   - 先に写しで試してから本番に流した。
 - 設定の 3 か所 (`rag-dev.toml`・`/etc/rag-system/backend.env`・設定のデータベース) は、I2 が置いた値のまま (トークンを作り直していないため)。3 か所とチャットサーバーのトークンが同じ値であることを、指紋で比べた。
 - 再起動: `rag-backend`・`rag-index-worker`・`rag-frontend-dev`。
-- 確かめ: `GET /api/fs/system/version` は `commit: 59f9301878d20727d94eae0cc1aa18985ecf0fce`・`dirty: false`。`/api/fs/system/services` は `office`・`qdrant`・`ai-router` (0.3.0)・`ai-chat` (0.1.0、`http://10.172.186.1:28210`) が全部 `up`。`/api/fs/config/ai-backends` の `chat_server` は `reach: up`・`token_name: rag-system-dev`・`skip_confirmation: true`・`models: 2`・`tools: 17`。
+- 確かめ: `GET /api/fs/system/version` は `commit: 59f9301878d20727d94eae0cc1aa18985ecf0fce`・`dirty: false`。`/api/fs/system/services` は `office`・`qdrant`・`ai-router` (0.3.0)・`ai-chat` (0.1.0、`http://192.0.2.10:28210`) が全部 `up`。`/api/fs/config/ai-backends` の `chat_server` は `reach: up`・`token_name: example-dev`・`skip_confirmation: true`・`models: 2`・`tools: 17`。
 
 ### 3. 確かめのために変えた dev の設定
 
 | 何を | 前 | 後 | 理由 |
 | --- | --- | --- | --- |
-| `rag-system-dev` の `ai_tool_policy` (設定のデータベース) | `{"providers": {"builtin:code": false, "builtin:web": false}, "tools": {"http_request": true}}` | 空 (`{}`: 全部 on) | **`run_code` と `web_search` が、アプリの方針で切られていた** (古い形の頃の設定)。S4 の確かめを塞ぐ設定の誤りとして直した。確かめの間は、小さなモデルに呼ばせる道具を絞るために何度も書き換え、最後に空にした |
+| `example-dev` の `ai_tool_policy` (設定のデータベース) | `{"providers": {"builtin:code": false, "builtin:web": false}, "tools": {"http_request": true}}` | 空 (`{}`: 全部 on) | **`run_code` と `web_search` が、アプリの方針で切られていた** (古い形の頃の設定)。S4 の確かめを塞ぐ設定の誤りとして直した。確かめの間は、小さなモデルに呼ばせる道具を絞るために何度も書き換え、最後に空にした |
 | `ai-chat-dev` の `[harness.sandbox] timeout_seconds` | 既定 (30 秒) | 既定に戻した | 短いトークンの期限をまたぐターンを作るために、一時 300 秒にした (`AI_CHAT_EXTRA_TOML`・`apply-config`)。終わってから消した |
-| `rag-system-dev` の Vite の依存のキャッシュ (`frontend-cache/vite`) | 11-13 22:28 のもの | 消して作り直し | 不具合 3 が古いキャッシュのせいかを見るため (作り直しても同じだった) |
+| `example-dev` の Vite の依存のキャッシュ (`frontend-cache/vite`) | 11-13 22:28 のもの | 消して作り直し | 不具合 3 が古いキャッシュのせいかを見るため (作り直しても同じだった) |
 
 ## 確かめた事実
 
@@ -92,7 +92,7 @@
 | 項目 | 結果 | 証拠 |
 | --- | --- | --- |
 | `media_transcript` (音声) | 動く。AI-Router の Whisper を通る | dev の読み上げで作った英語の WAV (5 秒) を置いて渡した。答え: `[00:00] Hello, this is a test recording for the chat server.` `[00:03] The password is orange.` (5.6 秒) |
-| `media_transcript` (音声の無い動画) | 失敗する。文は「AI-Router でできませんでした (upstream_error)」だけ | ai-router-dev のログは `ffmpeg failed: Output file does not contain any stream` (画面の録画で、音声が無い)。理由がモデルにも利用者にも伝わらない (下の「気づいたこと」) |
+| `media_transcript` (音声の無い動画) | 失敗する。文は「AI-Router でできませんでした (upstream_error)」だけ | example-ai-router のログは `ffmpeg failed: Output file does not contain any stream` (画面の録画で、音声が無い)。理由がモデルにも利用者にも伝わらない (下の「気づいたこと」) |
 | `video_frames` | フレームは作られ、会話のファイルになる (1024 px の JPEG、77,403 バイト)。**その直後にターンが誤りで終わる** (不具合 4) | `(エラー: AI-Router refused the step: HTTP 400 images_not_supported)`。`dev-qwen3` は画像を読めない行 |
 | `ffmpeg_convert`・`image_upscale`・`separate_audio`・`view_image` | 見ていない | モデルが呼ばなかった (5 回頼んで、答えも呼び出しも無いまま終わる。I2 の「気づいたこと」の 2)。**ジョブのカードも見ていない** |
 
@@ -111,7 +111,7 @@
 
 | 項目 | 結果 | 証拠 |
 | --- | --- | --- |
-| 何も読んでいない会話 | カードにならずに動く。ai-router-dev の検索を通る | `Top results (5 shown / 5 total)`・`engine=google cse, brave`。モデルは結果の URL を答えた |
+| 何も読んでいない会話 | カードにならずに動く。example-ai-router の検索を通る | `Top results (5 shown / 5 total)`・`engine=google cse, brave`。モデルは結果の URL を答えた |
 | 読んだ後の会話 | カード (`kind: web_search`・`web_search:router/dev-qwen3`・「検索語を外部の検索エンジンへ送ります: …」) → 承認 → 続きのターンが答えた | 出来事 |
 
 ### (g) つなぎ直し
@@ -141,7 +141,7 @@
 
 ### (i) S3 のレビューの宿題
 
-**M2 (チャットサーバーが作った `operation_ref` で変更を実行させられない)。** `rag-system-dev` の中で `unshare -mn --fork --pid --mount-proc` を作り、その中だけに一時のデータ (`/srv/rag-data` に空の置き場を bind)・一時の `fs` (HEAD の release。`127.0.0.1:3000`)・偽のチャットサーバー (Python。`capabilities` は本物の写し) を置いた。dev の `rag-backend` は止めていない。偽のサーバーは、1 つのターンの中で、自分で決めた `host_tool_call` を順に送る。
+**M2 (チャットサーバーが作った `operation_ref` で変更を実行させられない)。** `example-dev` の中で `unshare -mn --fork --pid --mount-proc` を作り、その中だけに一時のデータ (`/srv/rag-data` に空の置き場を bind)・一時の `fs` (HEAD の release。`127.0.0.1:3000`)・偽のチャットサーバー (Python。`capabilities` は本物の写し) を置いた。dev の `rag-backend` は止めていない。偽のサーバーは、1 つのターンの中で、自分で決めた `host_tool_call` を順に送る。
 
 | 送ったもの | 答え | ファイル |
 | --- | --- | --- |
@@ -161,12 +161,12 @@ S3 の記録のとおり、`preview` → `execute` をチャットサーバー�
 
 **B1 (置き換えたトークンを取り消さない)** は上の (h)。走っているターンは、作り直しをまたいで終わりまで動いた。
 
-**秘密の探索。** 値を出さずに、場所と数だけを数える台本で探した。探した語は、アプリのトークン 2 つ (`rag-system-dev`・`dev-check`) と ai-chat-dev に結び付けた AI-Router のトークンの値そのもの、`aic_…`・`aics_1.…`・`air_…`/`airs_…` の形、`Bearer <値>`。dev の URL に道の鍵は無い。
+**秘密の探索。** 値を出さずに、場所と数だけを数える台本で探した。探した語は、アプリのトークン 2 つ (`example-dev`・`dev-check`) と ai-chat-dev に結び付けた AI-Router のトークンの値そのもの、`aic_…`・`aics_1.…`・`air_…`/`airs_…` の形、`Bearer <値>`。dev の URL に道の鍵は無い。
 
 | 探した場所 | 結果 |
 | --- | --- |
 | 応答: `/ai/status`・`/ai/chat/capabilities`・`/system/services`・`/config/ai-backends`・`/system/version`・`/ai/chat/preferences`・`/jobs`・会話 38 個の全部とメッセージの詳細・この段で取ったターンの出来事 (SSE) の全部・画面の読み取りの結果 (127 ファイル) | 0 件 |
-| `rag-system-dev` の journal (`rag-backend`・`rag-index-worker`・`rag-frontend-dev`・`caddy`、08:15 から) | 0 件 |
+| `example-dev` の journal (`rag-backend`・`rag-index-worker`・`rag-frontend-dev`・`caddy`、08:15 から) | 0 件 |
 | `metadata.db` (全部の表の全部の値、20,711 個) | 0 件 |
 | `system_config.db` | `settings.value` にだけ (`ai_chat_token` 1・`ai_router_*` 2)。置き場として正しい |
 | 管理者の `GET /api/fs/config` | ある (設定を読む管理者の口。画面の欄は `type=password`) |
@@ -176,7 +176,7 @@ S3 の記録のとおり、`preview` → `execute` をチャットサーバー�
 
 ### (j) 画面
 
-headless Chrome の CDP で、模擬なしに dev の API を読んだ。**dev の画面 (`http://100.89.33.65:28080`、Vite) はチャットのタブが開かない** (不具合 3) ので、チャットの画面は、HEAD の画面の本番のビルド (S3 の子が 07:23 に作った `~/rag-s2-verify/apps/frontend-web/dist`。`src` は HEAD と同じ) を手元の口で配り、`/api` を dev へ中継して読んだ。会話は、この段で作った捨てるもの。
+headless Chrome の CDP で、模擬なしに dev の API を読んだ。**dev の画面 (`http://192.0.2.13:28080`、Vite) はチャットのタブが開かない** (不具合 3) ので、チャットの画面は、HEAD の画面の本番のビルド (S3 の子が 07:23 に作った `~/rag-s2-verify/apps/frontend-web/dist`。`src` は HEAD と同じ) を手元の口で配り、`/api` を dev へ中継して読んだ。会話は、この段で作った捨てるもの。
 
 | 項目 | 結果 |
 | --- | --- |
@@ -188,7 +188,7 @@ headless Chrome の CDP で、模擬なしに dev の API を読んだ。**dev �
 | 図 | `run_code` の図が会話の中に出る (`/api/fs/ai/chat/attachments/{id}`、読み込み済み・幅 658)。「拡大して表示: chart.png」「「chart.png」をフォルダに保存」のボタン。動画の場面も同じ |
 | 「できること」 | モデル 2 つ・チャットサーバーの道具 16 個の説明 (`tool_search` のほか全部)・アプリの道具 18 個の名前・添付の説明。**方針で切ってある道具も並ぶ** (この読み取りの時、`ai_tool_policy` は提供元を全部切ってあった。S3b の残り) |
 | 許可の切り替え | 入力欄に「許可を求める」(`aria-pressed=false`) がある |
-| 設定の画面のチャットサーバーの節 | 説明・URL・平文の許可・トークンの欄 (`type=password`)・「つながっています http://10.172.186.1:28210 版 0.1.0 トークン: rag-system-dev モデル 2 個 組み込みツール 17 個」。AI-Router の節も出る (版 0.3.0・12 種の状態) |
+| 設定の画面のチャットサーバーの節 | 説明・URL・平文の許可・トークンの欄 (`type=password`)・「つながっています http://192.0.2.10:28210 版 0.1.0 トークン: example-dev モデル 2 個 組み込みツール 17 個」。AI-Router の節も出る (版 0.3.0・12 種の状態) |
 | 横のはみ出し | 1440 px と 390 px (スマホの模擬) のどちらも 0 (チャット・会話・「できること」・設定) |
 | 訳の無いキー | チャットの画面には無い (拾ったのは本文の URL とコードの断片だけ)。設定の画面の AI-Router の節に、訳の無い種類の名前 `search` が 1 つ (「search 使えます 1/1 が応答」。ほかの 11 種は日本語) |
 | 画面から外へ | チャットサーバー (`:28210`)・AI-Router (`:28190`) への要求は 0。画面は `/api/fs/…` だけを叩く |
@@ -222,13 +222,13 @@ headless Chrome の CDP で、模擬なしに dev の API を読んだ。**dev �
 
 ## dev の状態
 
-- `rag-system-dev`: release `59f93018` (`dirty: false`)。`office`・`qdrant`・`ai-router`・`ai-chat` が `up`。`metadata.db` は新しい形 (会話はこの段で作った約 40 個。前の会話は `metadata.db.bak-s4-2026-11-14` の中)。`ai_tool_policy` は空。Vite の画面は、チャットのタブが開かない (不具合 3)。
+- `example-dev`: release `59f93018` (`dirty: false`)。`office`・`qdrant`・`ai-router`・`ai-chat` が `up`。`metadata.db` は新しい形 (会話はこの段で作った約 40 個。前の会話は `metadata.db.bak-s4-2026-11-14` の中)。`ai_tool_policy` は空。Vite の画面は、チャットのタブが開かない (不具合 3)。
 - 置き場に残したもの: フォルダ `/s4-check` (CSV・メモ・図・英語の WAV・空のフォルダ 7 つ。約 300 KB)。消してよい。持ち主を uid 2000 にした `other-secret.txt` は消した。
-- `ai-chat-dev`: ai-chat `0083401`。設定は I2 のまま (`timeout_seconds` は戻した)。トークンは `admin`・`dev-check`・`rag-system-dev` (I2 のもの)。
-- `ai-router-dev`: 触れていない (モデルの応答・検索・Whisper・読み上げを使っただけ)。
+- `ai-chat-dev`: ai-chat `0083401`。設定は I2 のまま (`timeout_seconds` は戻した)。トークンは `admin`・`dev-check`・`example-dev` (I2 のもの)。
+- `example-ai-router`: 触れていない (モデルの応答・検索・Whisper・読み上げを使っただけ)。
 - 残したファイル: コンテナの `/root/dbcopy-s4/copy_rows.py` (行を写す台本)。`~/ai-chat-dev-2026-11-14-clean` は `0083401` になった。
 - 消したもの: M2 の一時の置き場 (`/root/m2`)・手元の口 (`127.0.0.1:28877`)・scratchpad のトークンの写し。
-- 資源: ホストの available は 8.7〜16 GB (他の人の llama-server が 9 GB)。OOM は無い (`rag-system-dev`・`ai-chat-dev` の `memory.events` の `oom`・`oom_kill` は 0)。
+- 資源: ホストの available は 8.7〜16 GB (他の人の llama-server が 9 GB)。OOM は無い (`example-dev`・`ai-chat-dev` の `memory.events` の `oom`・`oom_kill` は 0)。
 
 ## 見ていないもの
 
@@ -246,7 +246,7 @@ headless Chrome の CDP で、模擬なしに dev の API を読んだ。**dev �
    - 3: `vite.config.ts` の `optimizeDeps.include` に、`@sskrc/ui-kit` の原本が読む CommonJS の依存を足す (試していない)。
    - 5: 起動の時に、止めた印を付けたターンの利用者の短いトークンを取り消す (アプリのトークンでできる) か、ターンの id を残して止める。
 2. 直した後に、もう一度見るもの: 読むツールの本文がモデルに届くこと (承認・「常に許可」・フルアクセス)・`save_chat_files` のカード・dev の Vite の画面・ジョブのカード。
-3. dev の既定のモデルを答える行にする (ai-router-dev に `gemma4:e4b` を取り込むか、既定を替える。ai-router-dev の変更なので、この段ではしていない)。
+3. dev の既定のモデルを答える行にする (example-ai-router に `gemma4:e4b` を取り込むか、既定を替える。example-ai-router の変更なので、この段ではしていない)。
 4. S3 の「次の段へ」の A1・V1 は、そのまま残っている。
 
 ## かかった時間

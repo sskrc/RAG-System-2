@@ -19,7 +19,7 @@ ai-chat を RAG-System に戻した C1〜C13b のあと、対象を絞った試�
 
 ## dev で確かめた音声 (利用者の指示 1.5)
 
-- 読み上げ: ai-router-dev の読み上げの行は **kokoro** (と COEIROINK の声)。VOICEVOX も `/tts/stream` を持つ tts-wrapper も無い。`POST /api/fs/ai/speech` は最初のバイトと全体がほぼ同じ (63 字 0.214 秒/0.216 秒、480 字 0.66 秒/0.70 秒) で、流れてはいない (1 片で返る道に落ちている)。ストリーミングは dev では見られない。
+- 読み上げ: example-ai-router の読み上げの行は **kokoro** (と COEIROINK の声)。VOICEVOX も `/tts/stream` を持つ tts-wrapper も無い。`POST /api/fs/ai/speech` は最初のバイトと全体がほぼ同じ (63 字 0.214 秒/0.216 秒、480 字 0.66 秒/0.70 秒) で、流れてはいない (1 片で返る道に落ちている)。ストリーミングは dev では見られない。
 - 声の入力: 16 kHz モノの WAV (約 30 秒) を `POST /api/fs/ai/chat/transcribe` に送ると、`done` より前に `delta` が 5 回来た (最初は whisper の読み込みで 26 秒、あとは 0.9〜1.5 秒の間)。窓ごとの逐次は動いている。
 
 ## FM の束 (dev と demo)

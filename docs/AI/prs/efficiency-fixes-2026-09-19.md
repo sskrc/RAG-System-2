@@ -2,7 +2,7 @@
 
 調査: [efficiency-audit-2026-09-19.md](../research/done/efficiency-audit-2026-09-19.md) /
 方針と進捗: [efficiency-fixes-2026-09-19.md](../plan/done/efficiency-fixes-2026-09-19.md)。
-検証は全部 `rag-system-dev` (写真 517 枚) で、数字はそこでの実測。
+検証は全部 `example-dev` (写真 517 枚) で、数字はそこでの実測。
 
 ## 何を変えたか
 
@@ -66,7 +66,7 @@
 - フロント: `build.copyPublicDir = false` + `target es2022`、tsx プレビュー用ランタイムの入れ子ビルドをキャッシュ、import 0 件の npm 依存 9 つ削除。
   `async-setup.sh build_frontend` は入力のハッシュで skip し、`public/` は `dist/` へ hardlink。
 
-## 再実測 (rag-system-dev、2026-09-19)
+## 再実測 (example-dev、2026-09-19)
 
 | 項目 | 前 | 後 |
 | --- | --- | --- |

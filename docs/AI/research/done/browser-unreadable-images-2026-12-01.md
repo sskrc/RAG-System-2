@@ -54,7 +54,7 @@
 
 ## 3. 復号器のある場所
 
-| 復号器 | この機 | dev (`rag-system-dev`) | インストーラ |
+| 復号器 | この機 | dev (`example-dev`) | インストーラ |
 | --- | --- | --- | --- |
 | JxrDecApp (JPEG XR) | `/usr/bin/JxrDecApp` | あり (`libjxr-tools`) | `setup/container/10-packages.sh` の `libjxr-tools` |
 | heif-thumbnailer (HEIF) | あり | あり | 同じ行の `heif-thumbnailer` |

@@ -50,7 +50,7 @@ pnpm に解き直させず、旧 2 つの lockfile を機械的に 1 つへ合�
 
 ## 確かめたこと
 
-コンテナ `rag-system-dev` (`/opt/rag-system`) と、ホストで。
+コンテナ `example-dev` (`/opt/rag-system`) と、ホストで。
 
 - **dev に入れた**: `./async-setup.sh apply-config --dev` でユニットを新しい形に書き直した。`node_modules` の手渡し (`prepare_dev_frontend` と同じ手順を手で) のあと `rag-frontend-dev.service` を起動した。サンドボックス (`ProtectSystem=strict`・`ReadWritePaths=`) の中で、Vite の利用者が `pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile` を直下に流して 1,061 パッケージを入れた (16 秒)。Vite が起動し、`/`・`/src/main.tsx`・`/@id/react` が 200、Caddy 経由 (`:28080`) も 200。本物の Chrome (headless) で開くと `[vite] connected`・React と i18next が立ち上がり、コンソールにエラーが無い。もう一度流すと `Already up to date`。
 - **ホストの道具**: frontend-web の `tsc -p tsconfig.app.json --noEmit` 0 件・`eslint .` エラー 0 (警告 103 は前からの数)・`vitest run --configLoader runner` は 2,282 件が通り、失敗は B5 の途中の `AIChat` の試験 2 件 (`mcp.rs`・`simulation.rs` が読めない = 他の列がバックエンドのファイルを動かしている最中) と、`styleConventions` の 1 件 (`Photos/PersonDetailView.tsx` の前からの指摘。この段は触っていない) のみ。管理画面は `tsc` 0 件・`eslint` 0 件・`vitest` 27 件・`vite build` が通る。

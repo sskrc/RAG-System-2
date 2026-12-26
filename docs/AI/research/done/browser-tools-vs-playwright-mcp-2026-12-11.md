@@ -167,7 +167,7 @@ Playwright の列の L は [R] の行、こちらの列の L は `bh` の `defin
 
 ### 2.10 試験
 
-- 本物の Chromium の試験は `apps/backend-rs/src/services/browser/tests.rs` (12 個)。環境変数 `RAG_TEST_CHROMIUM` が無いと**黙って飛ばす** (L10-L13 `chromium()`)。ホストには `/home/riichi/claude-tmp/chs/chrome-headless-shell-linux64/chrome-headless-shell` がある (2026-12-11 に見た)。
+- 本物の Chromium の試験は `apps/backend-rs/src/services/browser/tests.rs` (12 個)。環境変数 `RAG_TEST_CHROMIUM` が無いと**黙って飛ばす** (L10-L13 `chromium()`)。ホストには `/home/<利用者名>/claude-tmp/chs/chrome-headless-shell-linux64/chrome-headless-shell` がある (2026-12-11 に見た)。
 - 道具の言葉とカードは `bh` の `mod tests` (L1120-) の純粋な単体の試験。
 
 ## 3. 依頼の中の「足りない点」の確かめ

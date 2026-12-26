@@ -45,7 +45,7 @@
 
 全部の段を入れた。記録は [security-review-fixes-2026-10-07.md](../../prs/security-review-fixes-2026-10-07.md) の段 9 の SC-18。
 
-dev (rag-system-dev) に、セットアップが書くのと同じ 2 つのユニットを入れ、rag-index から Python の小さなクライアント (同じフレームと SCM_RIGHTS) で確かめた。
+dev (example-dev) に、セットアップが書くのと同じ 2 つのユニットを入れ、rag-index から Python の小さなクライアント (同じフレームと SCM_RIGHTS) で確かめた。
 
 - pdftotext (stdin)・soffice (写しと `--cat`)・ffprobe・ffmpeg (フレームを stdout へ、WAV を記述子 101 へ) が通り、`sh` は断られた。nobody と root からの接続は「may not use」で断られた。
 - 動いている ffmpeg は動的な uid で、NoNewPrivs=1、自分だけのネットワーク (lo だけ)、自分だけの /tmp。`/srv/rag-data` と `/mnt` は空で、`/var/lib/rag-index` は無く、`/` は読み取り専用。

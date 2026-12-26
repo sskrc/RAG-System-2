@@ -3,7 +3,7 @@
 > **写し** (2026-11-24、Issue #1): `sskrc/ai-router` の `docs/AI/prs/dialogue-haru-2026-11-21.md` (main c9bf2c9f)。このリポジトリのコードがこの名前で指すので、元のリポジトリを廃止しても読めるように取り込んだ。中の名前・パス・「このリポジトリ」は、書いた日の `ai-router` のもの。相対リンクは元のリポジトリの中を指すので、リンクを外して行き先を文字で添えた。
 
 
-方針と進みは dialogue-haru-2026-11-21.md (`../plan/done/dialogue-haru-2026-11-21.md`)。2026-11-21。バックエンドの実装は `sskrc/haru-server`、RAG-System の側は `voice-call-dialogue-2026-11-21.md`。版は上げていない・Release は切っていない・`ai-router-dev` には触っていない。
+方針と進みは dialogue-haru-2026-11-21.md (`../plan/done/dialogue-haru-2026-11-21.md`)。2026-11-21。バックエンドの実装は `sskrc/haru-server`、RAG-System の側は `voice-call-dialogue-2026-11-21.md`。版は上げていない・Release は切っていない・`example-ai-router` には触っていない。
 
 ## 変えたもの
 
@@ -40,4 +40,4 @@
 
 ## 残り
 
-Release v0.7.0 (版・タグ・資産)・`ai-router-dev` への導入・RAG-System が先に v0.7.0 を取り込むこと (古い `ai-router-client` は新しい `dialogue` を `capabilities` で読めないことがある)。
+Release v0.7.0 (版・タグ・資産)・`example-ai-router` への導入・RAG-System が先に v0.7.0 を取り込むこと (古い `ai-router-client` は新しい `dialogue` を `capabilities` で読めないことがある)。

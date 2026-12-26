@@ -105,7 +105,7 @@ start_line / end_line` だけで、フロントは `summary` と `target.path` �
 
 ## 7. 検証環境
 
-- dev (`rag-system-dev`、`http://100.89.33.65:28080`) は `FS_AUTH_ENABLED = false` なので、
+- dev (`example-dev`、`http://192.0.2.13:28080`) は `FS_AUTH_ENABLED = false` なので、
   headless Chrome + CDP で実画面を見られる (`/usr/bin/google-chrome` あり)
 - Rust: コンテナ内 `cargo` (target 15 GB、debug あり)。反映は `CARGO_TARGET_DIR=/var/lib/rag-system/dev/backend-target
   cargo build --release --bins` → `rag-backend.service` restart

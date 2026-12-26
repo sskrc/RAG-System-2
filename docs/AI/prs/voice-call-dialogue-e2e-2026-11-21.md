@@ -5,8 +5,8 @@
 ## したこと
 
 - RAG-System `76d8ff26` (対話モード + AI-Router v0.7.0 の固定) を dev と demo に載せた。demo のインストーラは 1 回目に画面のビルドの途中で `lxc exec` の接続が切れて (close 1006) 止まり、2 回目で通った。
-- そのあとで ai-router-dev を v0.7.0 の木で入れ直し、`apply-config` でトークンの方針を当て直した (app のトークンに `dialogue`)。
-- `haru-server` の行を足した: `http://100.119.12.1:8999`・グループ `V100` (同じ機械の V100 の行と VRAM の順番を共にするため)・`max_parallel` 1・`max_session_seconds` 1800。haru-server は利用者が GPU の機械で起動したもの (声 `toshisyun`)。
+- そのあとで example-ai-router を v0.7.0 の木で入れ直し、`apply-config` でトークンの方針を当て直した (app のトークンに `dialogue`)。
+- `haru-server` の行を足した: `http://192.0.2.14:8999`・グループ `V100` (同じ機械の V100 の行と VRAM の順番を共にするため)・`max_parallel` 1・`max_session_seconds` 1800。haru-server は利用者が GPU の機械で起動したもの (声 `toshisyun`)。
 
 ## 確かめたこと
 

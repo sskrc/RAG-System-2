@@ -30,7 +30,7 @@
 
 ## 検証
 
-dev (`100.89.33.65:28080`) にマーカー付き HTML を上げ、headless Chrome + CDP で「プレート」と
+dev (`192.0.2.13:28080`) にマーカー付き HTML を上げ、headless Chrome + CDP で「プレート」と
 「分割」を押して計測 (Vite dev サーバーが変更を即時反映)。
 
 | | プレビュー枠 | `<iframe>` |

@@ -34,7 +34,7 @@
 
 - Rust: `cargo test --workspace --no-fail-fast` が、`fs` 1512 件と `rag-core` 328 件で、失敗 0。その後に直した `parse_helper` の写しの渡し方と、コメントの書き換えのあとも、絞った試験を流し直した。clippy に新しい警告は無い (既存の 2 件は別)。
 - フロント: vitest 241 ファイル 2095 件通過。`tsc -p tsconfig.app.json --noEmit` と、触ったフォルダの eslint は、新しい警告なし。
-- dev (rag-system-dev、`./async-setup.sh apply-config --dev` で守りの表とユニットを書き直して、release のバイナリを入れた):
+- dev (example-dev、`./async-setup.sh apply-config --dev` で守りの表とユニットを書き直して、release のバイナリを入れた):
   - 段 1: インデックスワーカーの停止 3 回: 0.03・0.04・0.03 秒、whisper の停止 3 回: 0.96・0.01・0.10 秒。どれも `Result=success`・`ExecMainStatus=0` で、journal に `Killing`・`timed out` が出なかった。古い本体の最初の再起動は、調査のとおり 90 秒かかった。
   - 段 2: 埋め込みサーバーを止め、同じ利用者 (rag-ai) の別の cgroup の python が 6900 を取ると、そこへの要求は reset になった (`000`)。ユニットを始め直すと `/health` は 200。8601〜8606 の表も読み込まれ、ユニットは全部 `active`。
   - 段 9: 本物のバックエンド (FUSE に置いたファイル) で、SQLite の表の一覧・行・ビューの 404、RAR の一覧と項目、7z の一覧、zstd の zip の項目の展開、壊れた RAR の失敗を確かめた。1 回あたり 12〜40 ミリ秒 (SQLite の最初の 1 回だけ 0.6 秒)。置いたファイルは消した。

@@ -23,7 +23,7 @@
 | J6 | トークンの方針の `files_bytes`・`files_ttl_seconds` を消し、門の役目を `jobs: bool` (ジョブを頼めるか) と `memo: bool` (結果を覚えるか) に分ける。既定の `index` トークンは両方 false、`app` は両方 true | 今は `files_bytes=0` がジョブと memo の門を兼ねている (調査 6) |
 | J7 | **待ちの状態は今の opt-in のヘッダ `X-AI-Wait-Events: 1` を広げる。** 付けない要求の流れはバイト単位で今のまま (OpenAI 互換を保つ) | 互換を壊さない |
 | J8 | 音声のストリーミングは AI-Router の口は出来ている (調査 A)。足りないのは `ai-router-client` の関数と呼び手。ここでは client に足し、呼び手 (再生・部分結果の表示) は RAG-System の方針で行う。`docs/backends/tts-wrapper.md` の「/tts/stream は呼ばない」(16・110 行目) を今の動きに直す | 調査 A |
-| J9 | 互換のコード (古い `file_id` のジョブを受ける道・旧名) は書かない。取る側 (RAG-System) を先に新しい版へ替えてから ai-router-dev を入れ替える | 配布前・互換なし |
+| J9 | 互換のコード (古い `file_id` のジョブを受ける道・旧名) は書かない。取る側 (RAG-System) を先に新しい版へ替えてから example-ai-router を入れ替える | 配布前・互換なし |
 
 ## 取り決め (RAG-System の側が並行して書くため先に固定する)
 
@@ -71,7 +71,7 @@ SSE の `event: ai_router_wait`、`data: {"stage":"slot"|"queue"|"loading","ahea
 | S1 | `ai-router-client` に `speech_stream`・`transcribe_stream`。`docs/backends/tts-wrapper.md` を今の動きに直す | ✅ (audio-streaming-client-2026-11-20.md (`../../prs/audio-streaming-client-2026-11-20.md`)) |
 | D1 | `docs/` (API の文書・`ai-router.md`・quickstart) と管理画面の `/admin/docs` の文書を今の API に | ✅ (docs-for-no-files-2026-11-20.md (`../../prs/docs-for-no-files-2026-11-20.md`)) |
 | R1 | Release v0.6.0 (`ai-router-release-v0-6-0-2026-11-15.md` の判断に沿う。束を 1 つのモデルにした `3d8cf62` も含む)。**利用者に知らせてから作る** | ✅ (release-v0-6-0-2026-11-20.md (`../../prs/release-v0-6-0-2026-11-20.md`)) |
-| R2 | RAG-System が v0.6.0 を取り込んだあとで ai-router-dev を入れ替える | ✅ (ai-router-dev-v0-6-0-2026-11-21.md (`../../prs/ai-router-dev-v0-6-0-2026-11-21.md`)) |
+| R2 | RAG-System が v0.6.0 を取り込んだあとで example-ai-router を入れ替える | ✅ (example-ai-router-v0-6-0-2026-11-21.md (`../../prs/example-ai-router-v0-6-0-2026-11-21.md`)) |
 
 ## 見られないこと (✅ の条件にしない)
 

@@ -44,7 +44,7 @@
 
 ## dev
 
-- rag-system-dev の release を HEAD (79d40855) の clean-src から作り直し、`rag-backend` と `rag-index-worker` が起動することを確認した。スキーマは変えていない。
+- example-dev の release を HEAD (79d40855) の clean-src から作り直し、`rag-backend` と `rag-index-worker` が起動することを確認した。スキーマは変えていない。
 
 ## 次に確かめること
 

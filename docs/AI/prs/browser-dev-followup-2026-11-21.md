@@ -17,7 +17,7 @@ dev の release は clean-src (HEAD の `git archive` + ホストの `vendor/ai-
 
 ## 利用者のブラウザに要るもの
 
-- dev は平文 HTTP: Chrome のフラグ `--unsafely-treat-insecure-origin-as-secure=http://100.89.33.65:28080,http://100.89.33.65:29000` と使い捨ての `--user-data-dir`。無いと安全なコンテキストでなく、チャットは `chat.browser.insecure` の注記を出し、ボタンは出ない。
+- dev は平文 HTTP: Chrome のフラグ `--unsafely-treat-insecure-origin-as-secure=http://192.0.2.13:28080,http://192.0.2.13:29000` と使い捨ての `--user-data-dir`。無いと安全なコンテキストでなく、チャットは `chat.browser.insecure` の注記を出し、ボタンは出ない。
 - ポップアップの許可 (ボタンの押下で開くので通常は許可される)。
 - チャットを使っているのと同じプロファイルでログイン済みであること (無認証・未ログインでは WISP が閉じていて道具は渡されない)。
 - ポップアップは開いたままにする (閉じると `closed` / `not_open`)。

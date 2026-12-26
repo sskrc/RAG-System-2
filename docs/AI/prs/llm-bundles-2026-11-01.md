@@ -49,7 +49,7 @@
 ## コミットと dev
 
 - コミット `faae733c`。作業ツリーに別列 (F2) の書きかけがあるので、そのパスは入れていない。F2 が書き換え中の `chatModelMenu.test.tsx` には、`ChatModelRow` の新しい欄 (`kind`・`members`・`context_length`) を足す 1 行の直しを作業ツリーに入れた。コミットは F2 の列が持つ (入るまで、HEAD の `tsc` はこの 1 件で落ちる)。
-- dev (rag-system-dev) の release を `faae733c` の clean-src から作り直し (`fs`・`rag_index_worker`、4 分)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `faae733c`・`dirty: false`、`/ai/status` の行に `kind: "row"` が出ている。
+- dev (example-dev) の release を `faae733c` の clean-src から作り直し (`fs`・`rag_index_worker`、4 分)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `faae733c`・`dirty: false`、`/ai/status` の行に `kind: "row"` が出ている。
 - スキーマが変わった (`ai_chat_messages.row_id`)。dev の DB は止めて写し (`metadata.db.bak-b2-2026-11-01`)、`ALTER TABLE ai_chat_messages ADD COLUMN row_id TEXT` を足した。ALTER が付ける列の位置は `metadata.sql` と同じ (UNIQUE の前) で、起動時の DDL 比べを通った。
 
 ## 次に確かめること

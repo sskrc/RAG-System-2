@@ -97,7 +97,7 @@ Eagle (`cmp`/`sol`/`stc`/`plc`...)、`ger`/`pho`/`nc`/`tap`/`exc` を追加。`_
 - `pnpm vitest run` … **510 passed** (gerberStack の 16 件を追加)
 - `cargo test --lib` … **400 passed** (`gerber_entries` の 6 件を追加)
 - `tsc --noEmit` クリーン / `eslint src` **0 エラー**
-- dev (`rag-system-dev`) に zip をアップロードし、headless Chrome + CDP で実画面を操作:
+- dev (`example-dev`) に zip をアップロードし、headless Chrome + CDP で実画面を操作:
 
 | 見たこと | 結果 |
 | --- | --- |

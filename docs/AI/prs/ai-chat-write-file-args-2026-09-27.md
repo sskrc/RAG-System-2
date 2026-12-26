@@ -58,7 +58,7 @@
 
 ## 検証
 
-- rag-system-dev で `cargo test --release --lib ai_chat::`: **113 passed / 0 failed** (着手前 106)。新しい 7 件:
+- example-dev で `cargo test --release --lib ai_chat::`: **113 passed / 0 failed** (着手前 106)。新しい 7 件:
   - `operations::create_directory_tests`: 引数の形 11 通り (調査で観測した gemma / qwen の形を含む) の書き込み先と拒否・
     確認待ちの `arguments.target` が解決後の path で `filename` が残らない・フォルダだけ / `filename` だけの拒否文・
     `read_file` / `open_original_file` / `edit_file_replace` にフォルダを渡したときの文面

@@ -248,7 +248,7 @@ docker 23 からは、設定なしで containerd の shim を名前で使える 
 - `cargo build -p ai-chat-server --release --locked` と `-p ai-chat-sandbox-broker --release`。サーバーだけで作った `ai_chat` に、docker の旗の文字が無い。
 - `cd apps/backend-rs && cargo check --workspace --locked --all-targets`・`scripts/check-pack-crates.sh`・`python3 -m unittest discover -s scripts/tests` (24)・`python3 -P scripts/check-doc-links.py`・`python3 -P scripts/check-code-doc-refs.py`。
 
-`ai-router-dev` (root):
+`example-ai-router` (root):
 
 - **gVisor**: dev は K1 の後に作り直されていて、gVisor が無かった。gVisor の apt (鍵の指紋 `6F1DF85E3A71C24918E727D56FC6D554E32BD943`、K1 と同じ) から `runsc` (release-20261102.0) を入れた。`runsc install` はしていない。
 - **自分の docker**: 機械の docker の設定を変えずに `runsc` を使うため、`unshare -m -n` の中で、自分の containerd と dockerd を立てた。

@@ -25,5 +25,5 @@
 
 - 単体テスト: 収集がリンク・FIFO・上限超えを捨てること、`read_capped` の境界、変換先の書き込み権 (他人のフォルダの読み取りだけでは断られ、所有者は通る)。
 - 実際のサンドボックスで、`os.symlink('/etc/hostname', …)` と `/etc/rag-system/backend.env` へのリンクを作るコードを走らせ、成果物に入らないことを確かめるテストを足した
-  (rag-system-dev では skip されずに実行された)。ログの規約テストの許可リストの数も合わせた (skip の告知の eprintln が 1 行増えた)。
+  (example-dev では skip されずに実行された)。ログの規約テストの許可リストの数も合わせた (skip の告知の eprintln が 1 行増えた)。
 - `cargo test --lib` 499 件通過。release ビルドを入れて rag-backend を再起動した。

@@ -18,7 +18,7 @@
 
 ## 測ったこと
 
-- **エディターのコード (dev):** ヘッドレス Chrome で dev のサイト (`http://100.89.33.65:28080`、Caddy 経由、HTTP/1.1) を開いた。ログインへの移動は CDP で止めた。そのページで `import('/src/lib/monacoLoader.ts')` と `TextEditor.tsx` を読んだ。
+- **エディターのコード (dev):** ヘッドレス Chrome で dev のサイト (`http://192.0.2.13:28080`、Caddy 経由、HTTP/1.1) を開いた。ログインへの移動は CDP で止めた。そのページで `import('/src/lib/monacoLoader.ts')` と `TextEditor.tsx` を読んだ。
   - 頼みは **139 件**。うち約 100 件は Monaco の CSS で、vite の事前の束ね (`deps/monaco-editor.js`) から外れて 1 つずつ来る。
   - 空のキャッシュでは転送が 1.9 MB で **約 0.4 秒**。同じキャッシュでページを読み直しても約 0.3 秒で、139 件をもう一度頼む (304 で答える)。
   - 1 往復の遅れを 30 ms にすると (`Network.emulateNetworkConditions`)、空のキャッシュで **1.1 秒**、読み直しで 0.8 秒。

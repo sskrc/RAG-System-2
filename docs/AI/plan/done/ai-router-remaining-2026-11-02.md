@@ -15,7 +15,7 @@
 
 | 番号 | 内容 | 先に要る | 状態 |
 | --- | --- | --- | --- |
-| D2 | リポジトリを分ける (下の「D2 の手順」)。許可は出ている (2026-11-02) | C5・D1 (済み)・利用者の許可 | **済んだ (2026-11-07)**: 段 0〜4 は 2026-11-02 (`sskrc/ai-router` を作って push・`v0.1.0`)。段 5 は、利用者の方針 (RAG-System は AI らしい動作を一切しない・AI-Router は別のコンテナ・Cargo の git 依存もデプロイキーも使わず Release の資産を取る) で行った: Release `v0.2.0`、Rust は path 依存 (`vendor/ai-router-crates`)、画面は `file:` の tarball、rag-core・インストーラ・CI から AI を全部外し、`rag-system-dev` を作り直して `ai-router-dev` とつないだ。記録: [ai-router-switch-2026-11-02.md](../../prs/ai-router-switch-2026-11-02.md)・[ai-pruned-from-rag-core-2026-11-07.md](../../prs/ai-pruned-from-rag-core-2026-11-07.md)・[installer-without-ai-2026-11-07.md](../../prs/installer-without-ai-2026-11-07.md)。残り: [ai-router-switch-remaining-2026-11-07.md](ai-router-switch-remaining-2026-11-07.md) |
+| D2 | リポジトリを分ける (下の「D2 の手順」)。許可は出ている (2026-11-02) | C5・D1 (済み)・利用者の許可 | **済んだ (2026-11-07)**: 段 0〜4 は 2026-11-02 (`sskrc/ai-router` を作って push・`v0.1.0`)。段 5 は、利用者の方針 (RAG-System は AI らしい動作を一切しない・AI-Router は別のコンテナ・Cargo の git 依存もデプロイキーも使わず Release の資産を取る) で行った: Release `v0.2.0`、Rust は path 依存 (`vendor/ai-router-crates`)、画面は `file:` の tarball、rag-core・インストーラ・CI から AI を全部外し、`example-dev` を作り直して `example-ai-router` とつないだ。記録: [ai-router-switch-2026-11-02.md](../../prs/ai-router-switch-2026-11-02.md)・[ai-pruned-from-rag-core-2026-11-07.md](../../prs/ai-pruned-from-rag-core-2026-11-07.md)・[installer-without-ai-2026-11-07.md](../../prs/installer-without-ai-2026-11-07.md)。残り: [ai-router-switch-remaining-2026-11-07.md](ai-router-switch-remaining-2026-11-07.md) |
 | C3-実機 | AI-Router のメディアのツール (`media_transcript`・`view_image` ほか)・`ask_user`・Web 検索・MCP のカードを、実の LLM で確かめる | 利用者の操作 (録音・画像の添付・実ブラウザ・MCP の用意) | 一部済み (ask_user・チャット・検索・読み上げは dev で確認)。残りは下の「C3 の実機」 |
 | C5-実機 | `./async-setup.sh --dev` の全体 (コンテナを作り直す道)・設定の画面と管理画面を dev の実ブラウザで開く・音楽と画像の生成の実機 | 利用者の操作 (dev を壊す恐れ) | 未 |
 | S | セキュリティの見直しの直しの残り: 関門-1〜4・MCP の uid・`read_header`・RAG-System 本体の許可ホストの検査 | | 別の文書が持つ: [ai-router-security-fixes-remaining-2026-11-02.md](ai-router-security-fixes-remaining-2026-11-02.md) |
@@ -132,7 +132,7 @@
 3. **履歴ごと新しいリポジトリへ** (許可を取ってから)。元のリポジトリは触らず、写しに対して行う:
 
    ```bash
-   git clone --no-local /home/riichi/Desktop/RAG-System-2 /tmp/ai-router-split   # 作業用の写し (終わったら消す)
+   git clone --no-local /home/<利用者名>/Desktop/RAG-System-2 /tmp/ai-router-split   # 作業用の写し (終わったら消す)
    cd /tmp/ai-router-split
    git filter-repo --paths-from-file ai-router-keep.txt           # 履歴ごと、パスを絞る
    git log --oneline | wc -l                                       # 履歴が残っていること

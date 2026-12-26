@@ -51,7 +51,7 @@
 
 ## 検証
 
-dev 実機 (`rag-system-dev`、無認証、Vite dev) をヘッドレス Chrome + CDP で開いた。予約時刻は `AudioBufferSourceNode.start` / `OscillatorNode.start` / `queueWaveTable` を包んで、
+dev 実機 (`example-dev`、無認証、Vite dev) をヘッドレス Chrome + CDP で開いた。予約時刻は `AudioBufferSourceNode.start` / `OscillatorNode.start` / `queueWaveTable` を包んで、
 再生ヘッドは draw() の `clearRect` の中で進捗バーから、出力は destination へつながる全ノードを ScriptProcessor に流した RMS で取った。
 SMPTE と裏タブ用の MIDI はスクラッチで作り、`Fetch.fulfillRequest` で `setono_hanayome.mid` の本文の代わりに配った (dev には何も書いていない)。
 

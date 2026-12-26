@@ -5,7 +5,7 @@
 
 ★ の段。読むだけの子のレビュー (HEAD と I1 の 47 ファイルの木で再現したもの) の指摘を直してからコミットした (下の「レビューで直したこと」)。直さずに次の段へ送るものは「次の段へ」。直しは 2 人の子が続けて行った (初めの子が利用の上限で止まり、次の子が残りの確かめ・変異・実機・記録を済ませた)。
 
-方針は AI-Router (`sskrc/ai-router`) の [chat-product-split-2026-11-07.md](https://github.com/sskrc/ai-router/blob/main/docs/AI/plan/open/chat-product-split-2026-11-07.md) の §5 (インストールと配布の表) と I1 の行 (C3・C4・C5・C6・B1・K2・P3・G5 の注記)。先に済んだ段は chat-product-split-k2-2026-11-08.md (`chat-product-split-k2-2026-11-08.md`) (仲立ち・runsc・`--oci-seccomp`・ユニットの雛形)・chat-product-split-b1-2026-11-08.md (`chat-product-split-b1-2026-11-08.md`) (変換の子と MCP の子の名前と uid の束・I1 までの隙間)・chat-product-split-c3-2026-11-08.md (`chat-product-split-c3-2026-11-08.md`) (変換の子は root のときだけ封じ込められる)・chat-product-split-c4-2026-11-08.md (`chat-product-split-c4-2026-11-08.md`) (画像の写しの子)・chat-product-split-c5-2026-11-08.md (`chat-product-split-c5-2026-11-08.md`) (`chat.db` の `secrets`)・chat-product-split-p3-2026-11-09.md (`chat-product-split-p3-2026-11-09.md`) (管理画面・F5・F6)・chat-product-split-g5-2026-11-08.md (`chat-product-split-g5-2026-11-08.md`) (名前)。先例は AI-Router のインストーラ (`setup/`・`ai-router-setup.sh`・`docs/setup.md`) と、その記録 `ai-router-rag-remnants-rn11-2026-11-07.md`・`ai-router-web-search-w3-2026-11-08.md`・`ai-router-dev-rebuild-2026-11-09.md` (AI-Router のリポジトリ)。利用者向けは docs/setup.md (`../../setup.md`)。
+方針は AI-Router (`sskrc/ai-router`) の [chat-product-split-2026-11-07.md](https://github.com/sskrc/ai-router/blob/main/docs/AI/plan/open/chat-product-split-2026-11-07.md) の §5 (インストールと配布の表) と I1 の行 (C3・C4・C5・C6・B1・K2・P3・G5 の注記)。先に済んだ段は chat-product-split-k2-2026-11-08.md (`chat-product-split-k2-2026-11-08.md`) (仲立ち・runsc・`--oci-seccomp`・ユニットの雛形)・chat-product-split-b1-2026-11-08.md (`chat-product-split-b1-2026-11-08.md`) (変換の子と MCP の子の名前と uid の束・I1 までの隙間)・chat-product-split-c3-2026-11-08.md (`chat-product-split-c3-2026-11-08.md`) (変換の子は root のときだけ封じ込められる)・chat-product-split-c4-2026-11-08.md (`chat-product-split-c4-2026-11-08.md`) (画像の写しの子)・chat-product-split-c5-2026-11-08.md (`chat-product-split-c5-2026-11-08.md`) (`chat.db` の `secrets`)・chat-product-split-p3-2026-11-09.md (`chat-product-split-p3-2026-11-09.md`) (管理画面・F5・F6)・chat-product-split-g5-2026-11-08.md (`chat-product-split-g5-2026-11-08.md`) (名前)。先例は AI-Router のインストーラ (`setup/`・`ai-router-setup.sh`・`docs/setup.md`) と、その記録 `ai-router-rag-remnants-rn11-2026-11-07.md`・`ai-router-web-search-w3-2026-11-08.md`・`example-ai-router-rebuild-2026-11-09.md` (AI-Router のリポジトリ)。利用者向けは docs/setup.md (`../../setup.md`)。
 
 ## 何をしたか
 
@@ -91,7 +91,7 @@ tcp dport 8710 fib daddr type local meta skuid != { 0, <caddy> } reject with tcp
 tcp dport 18410 meta skuid != 0 reject with tcp reset
 ```
 
-と、口の持ち主の表 `ai_chat_own_server` (`ai-chat.service` の cgroup の待ち受けだけ)。B1 のレビューの C の「I1 までの隙間」(チャットの yt-dlp の子が、外への中継を使わずに LAN や `169.254.169.254` に直に出られる) は、この 1 行目で閉じた: 実機で、束の uid から `10.172.186.1:53`・`169.254.169.254:80`・`1.1.1.1:443` は落とされ (時間切れ)、`127.0.0.1` の Caddy の口にはつながる (中継はループバック)。root からは `1.1.1.1:443` につながる。表が読めない核ではセットアップが止まる。束の数は `converter.rs` の定数から試験が作って比べる。
+と、口の持ち主の表 `ai_chat_own_server` (`ai-chat.service` の cgroup の待ち受けだけ)。B1 のレビューの C の「I1 までの隙間」(チャットの yt-dlp の子が、外への中継を使わずに LAN や `169.254.169.254` に直に出られる) は、この 1 行目で閉じた: 実機で、束の uid から `192.0.2.10:53`・`169.254.169.254:80`・`1.1.1.1:443` は落とされ (時間切れ)、`127.0.0.1` の Caddy の口にはつながる (中継はループバック)。root からは `1.1.1.1:443` につながる。表が読めない核ではセットアップが止まる。束の数は `converter.rs` の定数から試験が作って比べる。
 
 ### 設定
 
@@ -195,7 +195,7 @@ concurrent = 2                     # AI_CHAT_SANDBOX_CONCURRENT (仲立ちの co
 
 ## 使い捨てのコンテナ (`ai-chat-installer-test`)
 
-ホストの `ai-router-dev`・`rag-system-dev`・docker・ネットワーク・systemd・nftables には触れていない。
+ホストの `example-ai-router`・`example-dev`・docker・ネットワーク・systemd・nftables には触れていない。
 
 - 作り方: `lxc launch ubuntu:26.04 ai-chat-installer-test -c security.nesting=true -c security.syscalls.intercept.{mknod,setxattr}=true` のあと、`limits.memory 8GiB`・`limits.memory.swap false`・`limits.cpu 4` を 1 つずつ。インストーラはこのコンテナを使う (`LXD_CONTAINER_NAME`)。
 - 流した木: ai-chat の HEAD を `git archive` で scratchpad に展開し、I1 のファイルだけを重ねて 1 つのコミットにしたもの (ほかの子の書きかけを入れない)。設定は `PUBLIC_BIND_ADDRESS = 127.0.0.1`・`AI_CHAT_PORT = 28310`・`AI_ROUTER_URL = http://127.0.0.1:18799` (コンテナの中に立てた台本の AI-Router)・`AI_CHAT_APP_TOKENS = check-app`・MCP のサーバー 2 つ (上の「ログ」)。秘密のファイルに台本の AI-Router の鍵。
@@ -243,7 +243,7 @@ concurrent = 2                     # AI_CHAT_SANDBOX_CONCURRENT (仲立ちの co
 - `lxc restart` の後は、`systemctl --failed` に `console-getty` が戻る (`quiet_container_units` の `disable` は、generator が起動のたびに入れる `enabled-runtime` には効かない。AI-Router の同じ関数と同じ挙動で、害は無い。`mask` は `lxc console` を止めるので入れていない)。
 - 台本の AI-Router は、道具の結果に「もう一度呼んで」があると `run_code` を呼び直す。ハーネスは、結果に前の失敗の一覧 (`workflow_state.failed_calls`) を添えるので、台本は止まるまで呼び直し続けた (台本の読みが粗いためで、製品の挙動ではない)。2 回目の呼び出しの結果を見た。
 
-片付け (どの回も): `lxc delete --force ai-chat-installer-test`。後の `lxc list` は `ai-router-dev`・`rag-system-dev` だけ (前と同じ)、LXD の置き場の使用 (3 回目の前 793.82 GiB、後 793.35 GiB) とホストの空き (96〜97 GB) は前と同じ、ホストの 28310 番は待ち受けていない。ログに出た管理トークンは、scratchpad のログから消した。
+片付け (どの回も): `lxc delete --force ai-chat-installer-test`。後の `lxc list` は `example-ai-router`・`example-dev` だけ (前と同じ)、LXD の置き場の使用 (3 回目の前 793.82 GiB、後 793.35 GiB) とホストの空き (96〜97 GB) は前と同じ、ホストの 28310 番は待ち受けていない。ログに出た管理トークンは、scratchpad のログから消した。
 
 ## 変異
 
@@ -343,7 +343,7 @@ concurrent = 2                     # AI_CHAT_SANDBOX_CONCURRENT (仲立ちの co
 
 - **RS-5 (MCP)、別の段**: MCP のサーバーごとの uid と `network = false`。今は、stdio の MCP のサーバーはどれも `ai-chat-mcp` の 1 つの uid で動き、束の uid でないので、ループバックの番の「外へ出さない」規則に掛からない: MCP の子は LAN と `169.254.169.254` に出られる。インストーラの側は、利用者 `ai-chat-mcp` と、その利用者がチャットサーバーの口と Caddy の PROXY の口に入れないことまで。ハーネスの `mcp.rs` (変換の子の uid の貸し出しを MCP の子に広げる) の変更になる。
 - **I2 で見ること**:
-  - 本物の AI-Router (`ai-router-dev`) とつないだターン (`web_search` が AI-Router の検索を通る・`yt_dlp_info` を承認して実際のサイトから)・管理画面を本物のプロキシのうしろで (F6)。この段は、コンテナの中に立てた台本の AI-Router につないだ。`yt_dlp_info` は、道具が出ること・束の uid で yt-dlp が動くこと・束の uid が外へ出られないことまで見て、実際のサイトへの呼び出しはしていない。
+  - 本物の AI-Router (`example-ai-router`) とつないだターン (`web_search` が AI-Router の検索を通る・`yt_dlp_info` を承認して実際のサイトから)・管理画面を本物のプロキシのうしろで (F6)。この段は、コンテナの中に立てた台本の AI-Router につないだ。`yt_dlp_info` は、道具が出ること・束の uid で yt-dlp が動くこと・束の uid が外へ出られないことまで見て、実際のサイトへの呼び出しはしていない。
   - Chromium 型の MCP のサーバーを `PrivateDevices` の下で動かす (自分の `/dev` は 13 個の node から組めた。ブラウザが要るものは見ていない)。
   - 既に `/etc/docker/daemon.json` がある機械での `runsc install` (この段は、何も無い機械だけ)。
   - 画像の爆弾を 2 つ同時に送ったときのユニットの OOM (単体では、番地 2 GiB の下で RSS 1,360 MiB まで。2 つ同時は計算だけ)。

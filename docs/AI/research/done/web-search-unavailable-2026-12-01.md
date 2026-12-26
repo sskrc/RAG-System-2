@@ -15,8 +15,8 @@
 
 ## 2. dev で見た失敗
 
-`rag-system-dev` の `ai_chat_messages.tool_trace` で、11-30 の web_search の失敗は 7 件、どれも
-`web search failed: AI-Router answered unavailable`。`ai-router-dev` の同じ時刻のログ 7 行
+`example-dev` の `ai_chat_messages.tool_trace` で、11-30 の web_search の失敗は 7 件、どれも
+`web search failed: AI-Router answered unavailable`。`example-ai-router` の同じ時刻のログ 7 行
 (`SearXNG found nothing for a search and some of its engines did not answer`) と 1 対 1 で合う。
 
 ## 3. チャットの側で分かったこと

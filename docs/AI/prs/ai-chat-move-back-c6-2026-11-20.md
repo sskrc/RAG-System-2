@@ -17,4 +17,4 @@ rag-core の `cargo test --lib` 319 件、fs の `ai_chat::` と `layering`・`g
 ## 残り
 
 - `ai_chat_base` の `converter`・`process`・`ffmpeg` の写しはまだ残る (MCP の閉じ込み・run_code の仲立ちが使う)。消すのは C7 以降。
-- dev (rag-system-dev) で `install_yt_dlp` を通して `AI_CHAT_YT_DLP=true` の実機確認は未実施。
+- dev (example-dev) で `install_yt_dlp` を通して `AI_CHAT_YT_DLP=true` の実機確認は未実施。

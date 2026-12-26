@@ -14,7 +14,7 @@ Ctrl+L を押しても AI チャットのサイドパネルが出ない。エデ
 
 ## 再現 (dev 実機、ヘッドレス Chrome + CDP、2026-09-20)
 
-`http://100.89.33.65:28080/?file=<uuid>&preview=1` で `index.html` を開き、`Input.dispatchKeyEvent`
+`http://192.0.2.13:28080/?file=<uuid>&preview=1` で `index.html` を開き、`Input.dispatchKeyEvent`
 で Ctrl+L を送って `.full-preview-overlay aside` の数を見た。
 
 | フォーカス | Ctrl+L 後の aside | Monaco `.focused` |

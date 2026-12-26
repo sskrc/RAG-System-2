@@ -59,7 +59,7 @@
 
 `cargo test` 445 件、`vitest` 569 件が緑 (`chatSessionsApi.test.ts` 7 件と
 `ai_chat_store` 9 件、`api::ai_chat` 4 件、`persistence` 5 件を追加)。
-dev 実機 (無認証、`rag-system-dev`) で curl と CDP:
+dev 実機 (無認証、`example-dev`) で curl と CDP:
 
 | 見たこと | 結果 |
 | --- | --- |

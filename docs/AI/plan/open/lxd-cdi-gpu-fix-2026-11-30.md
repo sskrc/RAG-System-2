@@ -22,7 +22,7 @@ NVIDIA Container Toolkit 1.20.2 の CDI の spec の変更。
 | --- | --- | --- | --- |
 | G1 | `sudo snap revert lxd --revision=41296` と `sudo snap refresh --hold lxd` | 利用者 (root) | |
 | G2 | dev に CDI の GPU を付け直す (`gpu`: `gputype=physical id=nvidia.com/gpu=all mode=0666`) → 再起動 → NVENC で 1 本変換できるか | Claude | |
-| G3 | demo と ai-router-dev は、次に止めたときに起動するかを確かめる (止めるのは更新のときに合わせる) | Claude | |
+| G3 | demo と example-ai-router は、次に止めたときに起動するかを確かめる (止めるのは更新のときに合わせる) | Claude | |
 | G4 | インストーラの起動の失敗の判定を、この失敗も拾えるように直す方針を決める (`lxc info --show-log` を読むか、GPU を付けた起動の失敗を全部 GPU の失敗と見るか) | Claude が案を出し、利用者が決める | |
 | G6 | 11-30 に `rag-dev.toml`・`rag-demo.toml` へ書いた `ENABLE_GPU = "none"` を消し、インストーラで GPU を付け直す (G1 か G5 の後) | Claude | |
 | G5 | 上流が直った LXD が出たら、hold を外して更新し、dev で起動を確かめる | Claude が見張り、更新は利用者 | |

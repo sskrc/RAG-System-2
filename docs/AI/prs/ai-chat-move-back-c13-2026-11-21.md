@@ -6,8 +6,8 @@
 
 | 対象 | 入れ方 |
 | --- | --- |
-| rag-system-dev | `./async-setup.sh --dev rag-dev.toml` (7 分 47 秒)。作業ツリーの追跡ファイルは HEAD と同じ (差は他の作業の追跡外のものと docs の 2 つの削除だけ。流す直前に `git diff --quiet HEAD` で確かめた)。`/system/version` は `6cda72f3`・`dirty: false` |
-| rag-system-demo | `./async-setup.sh rag-demo.toml` (本番の形)。`/system/version` は `6cda72f3`・`dirty: false` |
+| example-dev | `./async-setup.sh --dev rag-dev.toml` (7 分 47 秒)。作業ツリーの追跡ファイルは HEAD と同じ (差は他の作業の追跡外のものと docs の 2 つの削除だけ。流す直前に `git diff --quiet HEAD` で確かめた)。`/system/version` は `6cda72f3`・`dirty: false` |
+| example-demo | `./async-setup.sh rag-demo.toml` (本番の形)。`/system/version` は `6cda72f3`・`dirty: false` |
 
 - **DB の作り直し 1 回ずつ**: スキーマの差は `ai_chat_engine_*` の 4 表 (と、種の行 1 つ) の足しだけ。バックエンドを止め、`sqlite3.backup` で退避 (`metadata.db.bak-c13-2026-11-21`、`system_config.db.bak-c13-2026-11-21`)、HEAD の `metadata.sql` で新しいファイルを作って行を写した (trigger を外して付け直す・初期の行を消す・WITHOUT ROWID・FTS は表ごと写す・`sqlite_sequence`)。dev は 55 表 9,222 行、demo は 427 行で、写した表は行数が全部一致。`foreign_key_check` 0・`integrity_check` ok・trigger 32 本を付け直した。新しいバイナリは `SchemaMismatch` なしで起動した。先に写しで試した。道具は使い捨て (リポジトリには置かない)。
 - **設定**: `rag-dev.toml`・`rag-demo.toml` (git の外) の `AI_CHAT_URL`・`AI_CHAT_ALLOW_PLAINTEXT`・`AI_CHAT_TOKEN` は、設定の表から消えているので「未知の設定」で止まる。3 行とその注釈を消した。トークン (AI-Router 0.6.0 の新しいもの) は toml と `backend.env` が一致していることを、値でなくハッシュで確かめた。dev の toml には `AI_CHAT_YT_DLP = true` を足した (既定は false。確かめのため)。
@@ -26,7 +26,7 @@
 
 ## demo
 
-トップ `/` 200・`/browser.html` 200・LAN の `192.168.5.3:28090` 200。`/system/services` は 3 行・ai-router `up`。チャットは 1 ターン答えた (`status` の `inference` が来て `done`。モデルを載せるのに 1 分かかった)。`run_code` は demo では動かない (下の調査)。
+トップ `/` 200・`/browser.html` 200・LAN の `192.0.2.16:28090` 200。`/system/services` は 3 行・ai-router `up`。チャットは 1 ターン答えた (`status` の `inference` が来て `done`。モデルを載せるのに 1 分かかった)。`run_code` は demo では動かない (下の調査)。
 
 ## 見つけたもの
 

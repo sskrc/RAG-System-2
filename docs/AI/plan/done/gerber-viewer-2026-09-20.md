@@ -120,7 +120,7 @@ JLCPCB のレジスト 7 色 (green / red / yellow / blue / white / black / purp
 `%FSLAX46Y46*%` / `%MOMM*%`、パッド 16・トレース 3 本・裏面ベタ・両面シルク・ペースト・外形、
 **ドリルだけインチ**、それに README.txt。
 
-1. `lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnpm test'`
+1. `lxc exec example-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnpm test'`
 2. ホストで `node_modules/.bin/tsc -p tsconfig.app.json --noEmit` と eslint
 3. headless Chrome に本物のコンポーネント (バンドル) を読ませて描画を見る。
    見るのは (a) パッドとドリルが出ること、(b) インチのドリルが 25.4 倍で正しく重なること、

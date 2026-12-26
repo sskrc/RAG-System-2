@@ -1,6 +1,6 @@
 # 2 本目の ollama 行を足しても RAG index がそれを使わない (2026-09-21)
 
-dev で ollama のモデル行をもう 1 本 (`http://100.112.73.45:11434`, group `H100`, `gemma4:e4b`,
+dev で ollama のモデル行をもう 1 本 (`http://192.0.2.20:11434`, group `H100`, `gemma4:e4b`,
 RAG index チェック付き) 足したのに、索引のキャプションが新しい行で走らない、という確認。
 
 > **その後 (同日)**: この「上から順に空いた group」を「混雑していない group から」に変え、
@@ -21,13 +21,13 @@ dev では 1 本目 (ローカル `127.0.0.1:11434`, group `gpu1`) が常に条�
 | 順 | url | group | model | caption | chat_default |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `http://127.0.0.1:11434` | gpu1 | gemma4:e4b | ✔ | ✔ |
-| 2 | `http://100.112.73.45:11434` | H100 | gemma4:e4b | ✔ | |
+| 2 | `http://192.0.2.20:11434` | H100 | gemma4:e4b | ✔ | |
 
 - 索引ワーカーのバッチは全部 1 本目:
   `RAG index worker running a batch queue="ollama" endpoint="http://127.0.0.1:11434" group="gpu1"`
   (09:52〜14:09 の全バッチ)。キャプション行も `provider=ollama; model=gemma4:e4b` で成功している。
 - `journalctl -u rag-index-worker` / `-u rag-backend` を 09-19 以降で grep しても
-  `100.112.73.45` も `H100` も **1 件も出ない**。
+  `192.0.2.20` も `H100` も **1 件も出ない**。
 - 行を足した直後 (13:54:24 に config 更新) に、バックエンド側の `fs::ai_chat::ollama` が
   新エンドポイントへ `gemma4:e4b` を pull している (13:54:48 開始 → 13:56:44 完了。
   リモートの `/api/tags` の `modified_at` も同時刻)。**エンドポイント自体は生きていて到達できる。**

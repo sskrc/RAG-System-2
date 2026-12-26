@@ -260,7 +260,7 @@ SD-15・SD-21・SD-60・SD-18・SD-63・SD-16・SD-19・SD-20・SD-44・SD-64・
 
 決めること 3 (SD-15) は推奨の案のとおり、2 つとも入れた。
 共通部品 3 (変換器のマウント名前空間) は新しい `common/converter_sandbox.rs` にまとめた (SD-61 の seccomp も同じ所)。
-LXD のコンテナ rag-system-dev の中で、`unshare(CLONE_NEWNS)`・tmpfs・bind・seccomp が root のバックエンドの子として動くことを実際に確かめた (下の「dev での確かめ」)。
+LXD のコンテナ example-dev の中で、`unshare(CLONE_NEWNS)`・tmpfs・bind・seccomp が root のバックエンドの子として動くことを実際に確かめた (下の「dev での確かめ」)。
 
 | SD | コミット | 何を変えたか | どこ |
 | --- | --- | --- | --- |
@@ -353,7 +353,7 @@ SD-92・SD-91・SD-17・SD-47・SD-90・SD-89 の 6 件を直した。どれも 
 鍵なしでループバックに待つ口は、コンテナの中の非特権の利用者なら誰でも叩ける。それを、受け手のサービスごとに「繋げる利用者」を決めて、カーネルで落とすようにした。
 送り手の uid は送るときに分かり、受け手のソケットの cgroup は届くときに分かる。そこで、出る側 (output) で「繋げない uid の最初のパケット」に印を付け、入る側 (input) で「サービスの cgroup のソケット宛ての、印の付いたもの」を RST で返す。Ollama の runner や whisper-server のようにポートが起動のたびに変わる口も、cgroup で全部覆える。
 
-まず、決めること 4 の事前確認として、LXD のコンテナ (rag-system-dev、核 6.8・nftables 1.1.6) で `socket cgroupv2` が使えることを確かめた。使えたので、推奨案 (共通部品 4) のまま進めた。代案 (/proc の hidepid) には切り替えていない。
+まず、決めること 4 の事前確認として、LXD のコンテナ (example-dev、核 6.8・nftables 1.1.6) で `socket cgroupv2` が使えることを確かめた。使えたので、推奨案 (共通部品 4) のまま進めた。代案 (/proc の hidepid) には切り替えていない。
 
 | SD | コミット | 何を変えたか | どこ |
 | --- | --- | --- | --- |
@@ -441,7 +441,7 @@ dev のコンテナはセットアップで作り直される。次に流した�
 
 ### dev での確かめ
 
-- **SD-40**: 段 6 と同じ作りの表を、セットアップの関数そのもの (`write_loopback_guard`・`start_loopback_guard` を抜き出して dev で実行) で入れた。ホスト (LXD のブリッジ側) から eth0 の 28080・18401 への接続は拒否 (IPv6 も)。Authentik の 29000 は通る (対象外)。コンテナの 127.0.0.1 とコンテナ自身の eth0 のアドレス宛て (ループバック経由) は 200。LXD の proxy 経由 (ホストの 100.89.33.65:28080) は 200。Docker のブリッジ (authentik-server の 172.20.0.1・172.17.0.1 宛て) は 200 (Collabora の戻りと同じ経路)。ワイルドカード (`"br-*"`) が nft 1.1.6 の集合で効くことも確かめた。
+- **SD-40**: 段 6 と同じ作りの表を、セットアップの関数そのもの (`write_loopback_guard`・`start_loopback_guard` を抜き出して dev で実行) で入れた。ホスト (LXD のブリッジ側) から eth0 の 28080・18401 への接続は拒否 (IPv6 も)。Authentik の 29000 は通る (対象外)。コンテナの 127.0.0.1 とコンテナ自身の eth0 のアドレス宛て (ループバック経由) は 200。LXD の proxy 経由 (ホストの 192.0.2.13:28080) は 200。Docker のブリッジ (authentik-server の 172.20.0.1・172.17.0.1 宛て) は 200 (Collabora の戻りと同じ経路)。ワイルドカード (`"br-*"`) が nft 1.1.6 の集合で効くことも確かめた。
 - **SD-43 の NSS**: テスト用の一時の試験で、dev の本物の NSS に対し、管理者グループ `RAG-Admin` は引けて (`Some(true)`)、uid 55555 は「居ない」、uid 1 は「居る」と出た。試験は消した。注意: NSS のグループ名は大文字小文字を区別する (`getent group rag-admin` は空)。
 - **SD-41**: 専用の passdb (一時の smb.conf) を作る本物の `smbpasswd`・`pdbedit` で、一覧・uid での削除・同期キャッシュの破棄を通すテストが dev で走る (Samba の無い環境では何もせず通る)。
 - **SD-46**: 下。
@@ -658,7 +658,7 @@ SD-54 は `async-setup.sh` のユニットが変わる。
 
 dev の稼働中のユニット (`rag-*.service`・`ollama.service`) は変えていない。`async-setup.sh` は流していない。道具は `/usr/local/lib/rag-system` でなく `/root/hidetest-tool` に入れ、ユニットは `rag-hidetest-*` の名前で作って、確かめた後に全部消した (`/etc/systemd/system` に `hidetest` は 0 件、`/srv/hidetest` と `/root` の道具・画像・WAV も無い)。dev の `rag-backend`・`rag-whisper`・`rag-llama-embedding`・`rag-clip`・`rag-face`・`rag-yomitoku`・`rag-index-worker`・`ollama` は、確かめの前後で active のまま。
 
-- **関数そのものを動かす**: `async-setup.sh` から `awk` で関数 (`unit_may_hide`・`unit_may_hide_parent`・`storage_paths_outside_data_dir`・`ai_unit_hide_lines`・`apply_storage_hide`・`apply_storage_hide_locked`・`ai_unit_sandbox_lines`・`install_storage_hide_tool`) をそのまま抜き出し、`lxc exec rag-system-dev -- bash -s` へ流した。`FS_BACKENDS` に、fs の 2 つの置き場 (同じ親)・object の DB と pool・`/var/cache` の Google のキャッシュ・`/mnt` の下・データディレクトリの中・無いパス・`/` 直下を入れ、`TemporaryFileSystem=/mnt:ro`・`TemporaryFileSystem=<同じ親>:ro` (1 行)・DB の 4 つのファイルの `InaccessiblePaths=-`・`/var/cache` は名前・無いパスは名前・`/` 直下は名前、`/mnt` の下とデータディレクトリの中は行が出ないこと、を確かめた。`unit_may_hide_parent` は、`/srv`・`/srv/rag-data`・`/etc/rag-system`・`/var/cache`・`/var/lib` を断り、`/srv/hidetest/storage`・`/mnt` を通した。
+- **関数そのものを動かす**: `async-setup.sh` から `awk` で関数 (`unit_may_hide`・`unit_may_hide_parent`・`storage_paths_outside_data_dir`・`ai_unit_hide_lines`・`apply_storage_hide`・`apply_storage_hide_locked`・`ai_unit_sandbox_lines`・`install_storage_hide_tool`) をそのまま抜き出し、`lxc exec example-dev -- bash -s` へ流した。`FS_BACKENDS` に、fs の 2 つの置き場 (同じ親)・object の DB と pool・`/var/cache` の Google のキャッシュ・`/mnt` の下・データディレクトリの中・無いパス・`/` 直下を入れ、`TemporaryFileSystem=/mnt:ro`・`TemporaryFileSystem=<同じ親>:ro` (1 行)・DB の 4 つのファイルの `InaccessiblePaths=-`・`/var/cache` は名前・無いパスは名前・`/` 直下は名前、`/mnt` の下とデータディレクトリの中は行が出ないこと、を確かめた。`unit_may_hide_parent` は、`/srv`・`/srv/rag-data`・`/etc/rag-system`・`/var/cache`・`/var/lib` を断り、`/srv/hidetest/storage`・`/mnt` を通した。
 - **道具と systemd**: `install_storage_hide_tool` が書いた道具で、スクラッチのユニット (`ai_unit_sandbox_lines` の行と `sleep`) に drop-in を書いた。(1) 置き場 `a` だけで起動したユニットの中は、`/srv/hidetest/other/c` が見えて `a` の親は空。(2) 置き場 `c` を足して `--restart` で道具を動かすと、drop-in に `TemporaryFileSystem=/srv/hidetest/other:ro` が増え、ユニットが起動し直されて `other` が空に見えた (ホストの側は変わらない)。(3) もう一度動かすと、drop-in が同じなので起動し直さない (MainPID が同じ)。(4) ユニットの無い名前は飛ばす。
 - **AI のサービス**: dev の GPU (RTX 2060) で、実物のサービスを一時ユニットとして別のポートで、`ai_unit_sandbox_lines` (`SystemCallFilter=@system-service` など) と道具が書いた drop-in の下で動かした。rag-yomitoku は `load` が通り、`ocr` が画像の文字 `OCR test 2026` を返した。rag-face は `load` と `photo/analyze` (`perceptual_hash` を返す) が通った。rag-clip は `load`・`encode-text` (siglip2、768 次元)・`photo/analyze` (画像の埋め込み) が通った。llama-embedding (`llama-native-launcher`、bge-m3) は `/v1/embeddings` が埋め込みを返した。whisper_service は `tmp/whisper` と `logs/native` を結び付けて、WAV の `transcribe` が whisper.cpp (cuda13.2) で通った。どれも、ユニットの中から見ると `/srv/hidetest/storage`・`/mnt`・`/srv/rag-data` は空で、journal に `SIGSYS`・`Operation not permitted` は出なかった。dev の本物のユニットは古い版 (root で動き、`ProtectSystem=full`) で、利用者 `rag-ai` も無いので、HOME は `/root` にして動かした。
 - **バックエンドから道具を動かす**: Rust のテストで、偽の道具 (環境と引数を記録する sh) を動かし、`--restart`・`FS_BACKENDS`・`FS_MOUNT_POINT`・`FS_SYSTEM_CONFIG_DB` が渡り、バックエンドの別の変数 (トークン) は渡らないことを確かめた。実物のバックエンドの再配置はしていない (稼働中のバイナリを入れ替えない)。
@@ -817,6 +817,6 @@ dev のコンテナはセットアップで作り直される。次に流した�
 - **SD-93 (cargo)**: 次の `build_dev_backend` は release の本ビルドを `rag-dev-build` で流す。cargo の home が変わる (root の `~/.cargo` から `build-home/cargo`) ので、crate の取得は一度行われる。依存の再ビルドが起きるか (cargo のフィンガープリントが home の場所に依らないはずだが、release では確かめていない) は初回の所要時間で見る。dev のディスクは 99% 近く使われているので、`df -h /` を事前に見ておく。
 - **SD-93 (Vite)**: 最初の `rag-frontend-dev` の起動が `NAMESPACE` で止まらず、`systemctl status rag-frontend-dev` が active、`curl 127.0.0.1:<DEV_FRONTEND_PORT>/libs/tsx-preview/react.js` が 200 で、`apps/frontend-web/node_modules/.vite-temp` が作られないこと。`/var/lib/rag-system/dev/frontend-cache/pnpm-lock.sha256` が `%s` の展開 (`/bin/bash`) でなくハッシュで、2 回目の起動で `pnpm install` が走らないこと。
 - **SD-93 (Python)**: 要求ファイルを変えた後の `configure_dev_runtime` が、venv を `rag-dev-build` で作り直し、AI ワーカー (`rag-clip`・`rag-face`・`rag-yomitoku`) が起動して GPU を使うこと (`AI_WORKER_TORCH_INDEX_URL` は渡さないので、自動で `cu126` が選ばれること)。
-- **SD-93**: `lxc exec rag-system-dev -- ls -ld /opt/rag-system/apps/frontend-web/node_modules` が `rag-frontend-dev` の持ち主で、コンテナの uid 1000 が `node_modules/.vite-temp` を symlink にしても、次のセットアップ・次の再起動で root がたどらないこと。
+- **SD-93**: `lxc exec example-dev -- ls -ld /opt/rag-system/apps/frontend-web/node_modules` が `rag-frontend-dev` の持ち主で、コンテナの uid 1000 が `node_modules/.vite-temp` を symlink にしても、次のセットアップ・次の再起動で root がたどらないこと。
 - **SD-95**: 作業木に `.claude/` (worktree を含む) と `.pytest_cache` などが居る状態でセットアップを流し、コンテナの `/opt/rag-system` にそれらが無く、`.github` は有ること。
 - **SD-94**: 新規のコンテナで、セットアップの終わりに `LDAP outpost image matches the pinned digest` の行が出ること。ダイジェストを書き換えて警告の行が出る場合も、セットアップが最後まで進むこと。なお今の dev は `ldap:2026.5.6` (ダイジェスト `68a595f5…`) で動いていて、既定の設定 (`ldap:2026.5.2`・固定値 `854f32f9…`) と違う。次のセットアップで worker が 2026.5.2 のコンテナを作り直せば照合は通るはずだが、残ったままなら警告が出る (その場合は dev の設定の `AUTHENTIK_OUTPOST_IMAGE` と `AUTHENTIK_OUTPOST_IMAGE_DIGEST` を揃える)。

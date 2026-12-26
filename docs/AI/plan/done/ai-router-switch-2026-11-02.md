@@ -31,7 +31,7 @@ D2 の段 2〜4 は済んでいる。AI-Router は `sskrc/ai-router` (非公開)
 | 5b-3 | インストーラ: AI-Router を入れる道 | **行わない**: RAG-System のインストーラから AI を全部外した (`installer-without-ai-2026-11-07.md`)。AI-Router のインストーラは `sskrc/ai-router` の `ai-router-setup.sh` で、2 つを同時に流す道は作らない |
 | 5b-4 | CI: AI の job を消し、Release の資産を取る形にする | 書いた (`ci.yml`)。**Actions は課金で動かないので、動かして確かめていない** → [ai-router-switch-remaining-2026-11-07.md](../done/ai-router-switch-remaining-2026-11-07.md) |
 | 5b-5 | `speech_text.rs`・`wav.rs` の写しを消す | **行わない (今は)**: Release `v0.2.0` の答えに音の長さが無い → [ai-router-switch-remaining-2026-11-07.md](../done/ai-router-switch-remaining-2026-11-07.md) |
-| 5b-6 | 切り替えたあとの両方の確かめ | ✅ dev を作り直し (HEAD)、`ai-router-dev` とつないで、チャット 1 往復・`search_files`・インデックス (文書・画像)・検索・高解像度化・読み上げ・AI-Router を止めたときの縮退と復帰を確かめた (台帳)。分離・画像と音楽の生成・添付・Web 検索・MCP は未 |
+| 5b-6 | 切り替えたあとの両方の確かめ | ✅ dev を作り直し (HEAD)、`example-ai-router` とつないで、チャット 1 往復・`search_files`・インデックス (文書・画像)・検索・高解像度化・読み上げ・AI-Router を止めたときの縮退と復帰を確かめた (台帳)。分離・画像と音楽の生成・添付・Web 検索・MCP は未 |
 
 ## 利用者に頼むこと
 
@@ -43,9 +43,9 @@ D2 の段 2〜4 は済んでいる。AI-Router は `sskrc/ai-router` (非公開)
 
 ```bash
 # マシン (dev のコンテナの中の、組み立ての利用者。CI なら別に作る) で
-ssh-keygen -t ed25519 -N '' -C 'rag-system-dev (read ai-router)' -f ~/.ssh/ai_router_deploy
+ssh-keygen -t ed25519 -N '' -C 'example-dev (read ai-router)' -f ~/.ssh/ai_router_deploy
 # 公開鍵を、AI-Router の側に「読み取り専用」で登録する (Write access は付けない)
-gh repo deploy-key add ~/.ssh/ai_router_deploy.pub --repo sskrc/ai-router --title 'rag-system-dev'
+gh repo deploy-key add ~/.ssh/ai_router_deploy.pub --repo sskrc/ai-router --title 'example-dev'
 # ssh がその鍵を使うように
 cat >> ~/.ssh/config <<'EOF'
 Host github.com-ai-router

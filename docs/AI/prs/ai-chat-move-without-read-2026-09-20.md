@@ -35,9 +35,9 @@
 
 ## 検証
 
-- rag-system-dev コンテナで `cargo test --release --lib ai_chat::` を実行: 82 passed / 0 failed (safety.rs の read 追跡テスト含む)。
+- example-dev コンテナで `cargo test --release --lib ai_chat::` を実行: 82 passed / 0 failed (safety.rs の read 追跡テスト含む)。
 - `verify_read_before_destructive` の呼び出し元は `tools.rs` の `delete_file` 1 か所だけになったことを grep で確認。
-- dev 実機 (rag-system-dev、release ビルド → `rag-backend.service` 再起動): 無認証なので `/api/fs/ai/chat` に
+- dev 実機 (example-dev、release ビルド → `rag-backend.service` 再起動): 無認証なので `/api/fs/ai/chat` に
   `permission_mode=ask` で「/tile_224.jpeg を … へ移動してください」を POST し SSE を読んだ。モデル (gemma4:e4b) は
   一度も `read_file` せずに `move_file` を呼び、tool 結果は `pending_operation` (kind=move_file、承認カード) になった。
   修正前ならここが「移動/リネーム の前に read_file で /tile_224.jpeg を読んでください」のエラーだった。

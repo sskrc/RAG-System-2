@@ -33,6 +33,6 @@ HTML や SVG なら中のスクリプトが閲覧者のセッションで動く�
 - 単体テスト 6 本: 判定の表 (能動的な型 12 種・そうでない型 7 種)、guard のヘッダ、公開ページの 3 種の応答、WebDAV の 200 / 206 / SVG / テキスト、
   `json_for_script_tag` の往復、Cookie 付きの /dav が 401 になり同じ Cookie で API は通ること (tower の `oneshot` でミドルウェアごと動かす。dev-dependency に tower を足した)。
   `cargo test --lib` は 477 件通過。
-- rag-system-dev に release ビルドを入れて rag-backend を再起動した。`/api/google-drive/oauth/callback?error_description=</script>...` を送り、
+- example-dev に release ビルドを入れて rag-backend を再起動した。`/api/google-drive/oauth/callback?error_description=</script>...` を送り、
   payload の中が `</script>` になって返ることを確かめた。
 - 公開ページ・WebDAV・アーカイブの応答は dev の実ファイルでは確かめていない (共有の dev の一覧を読まない・書かないため)。応答を組み立てる関数の単体テストで見ている。

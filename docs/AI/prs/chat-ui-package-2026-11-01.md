@@ -51,7 +51,7 @@ F6b の担当の指摘どおり、表の行 (explorer・preview・player) はア
 - ui-kit: `tsc` 0 件・ESLint 0 件・vitest 25 ファイル 206 件 (`registry.test.ts` と `dispatch.test.ts` の組み替え)。
 - frontend-web: `tsc -p tsconfig.app.json` 0 件・ESLint error 0 (warning 103 は前からの数)。vitest は 224 ファイル 1,837 件のうち `styleConventions` の 2 件だけが落ちる。どちらも**この段の前から**: `PersonDetailView.tsx` の 3 行 (`.ui-secondary-action`・`.ui-primary-action` と `justify-content` の重複) と、C2 のコミット (2bd8928c) の `AiRouterPart.tsx` の `className="glass-button"` (どの CSS にも無いクラス)。範囲外。負荷の下で `cssModules` が 1 回だけ落ちたが、単独で流し直すと通った。
 - 管理画面: `tsc` 0 件・ESLint 0 件・vitest 27 件・`vite build` が通る。
-- コンテナ (`rag-system-dev`): `pnpm install --frozen-lockfile` (Vite の利用者、ユニットの `ReadWritePaths=` の中) が通る。`tsc -b && vite build` (= `pnpm build`、Vite の利用者で `--outDir` を別に) が通り、出力に `--chat-*` の CSS とチャットのコード (`RagSystemChat-*.js`・`.css`) が入る。dev の Vite ユニットを `ReadWritePaths=` に chat-ui を足して起こし直し、起動した。
+- コンテナ (`example-dev`): `pnpm install --frozen-lockfile` (Vite の利用者、ユニットの `ReadWritePaths=` の中) が通る。`tsc -b && vite build` (= `pnpm build`、Vite の利用者で `--outDir` を別に) が通り、出力に `--chat-*` の CSS とチャットのコード (`RagSystemChat-*.js`・`.css`) が入る。dev の Vite ユニットを `ReadWritePaths=` に chat-ui を足して起こし直し、起動した。
 
 ## 画面の前後の比較 (e2e)
 

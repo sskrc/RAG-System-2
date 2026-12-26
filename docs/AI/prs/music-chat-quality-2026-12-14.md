@@ -23,13 +23,13 @@
 
 | | 前 | 後 | 流した回 |
 | --- | --- | --- | --- |
-| dev (`rag-system-dev`) | 12-14 00:10 に起動したもの | `facbb90b` | `./async-setup.sh --dev rag-dev.toml` 1 回 (11:25:06〜11:31:28、6 分 21 秒、終了コード 0) |
+| dev (`example-dev`) | 12-14 00:10 に起動したもの | `facbb90b` | `./async-setup.sh --dev rag-dev.toml` 1 回 (11:25:06〜11:31:28、6 分 21 秒、終了コード 0) |
 
 - `systemd-run --user` の一時ユニットで流した。DB の形の変更は無いので、DB は触っていない。demo・lan には触っていない (利用者の指示は dev だけ)。
 - 確かめたこと: `rag-backend`・`rag-index-worker`・`caddy` が active。`fs` は 11:31:26 のビルドで、起動後の journal に warning 以上は無い。
-  `:28080/` は 200。dev の AI-Router のトークンで `ai-router-dev` (v0.14.0) の `/v1/engines` を読むと、`music-gen`・`ace-step` の `qualities` はどちらも `[]`
+  `:28080/` は 200。dev の AI-Router のトークンで `example-ai-router` (v0.14.0) の `/v1/engines` を読むと、`music-gen`・`ace-step` の `qualities` はどちらも `[]`
   (YuE2-V100・ACE-Step の層がまだ言わない) なので、dev のチャットの道具に `quality` はまだ出ない。
-- `ai-router-dev` は先に v0.14.0 に入れ替わっている (向こうの `release-v0-14-0-2026-12-14.md`)。古い `ai-router-client` (0.13.0) は知らない欄 `qualities` を読み飛ばすので、入れ替えの間も壊れない。
+- `example-ai-router` は先に v0.14.0 に入れ替わっている (向こうの `release-v0-14-0-2026-12-14.md`)。古い `ai-router-client` (0.13.0) は知らない欄 `qualities` を読み飛ばすので、入れ替えの間も壊れない。
 
 ## 残り
 

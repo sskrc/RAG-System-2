@@ -8,7 +8,7 @@
 
 ## 見た会話
 
-`rag-system-dev` の `metadata.db` の `ai_chat_sessions` / `ai_chat_messages` を更新が新しい順に読んだ。
+`example-dev` の `metadata.db` の `ai_chat_sessions` / `ai_chat_messages` を更新が新しい順に読んだ。
 トレースログは `AI_CHAT_TRACE_ENABLED='false'` で出ておらず、backend の journal にもチャットの行は無い。
 証拠は DB に残った `tool_trace` (ツールごとの start / result / error) と `thinking` だけ。
 

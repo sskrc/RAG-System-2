@@ -46,7 +46,7 @@
 再起動直後の 1 サイクルで、キャプションと OCR が**同時に**立ち上がった。
 
 ```
-14:36:37 running a batch queue="ollama"   endpoint="http://100.112.73.45:11434" group="H100"
+14:36:37 running a batch queue="ollama"   endpoint="http://192.0.2.20:11434" group="H100"
 14:36:37 running a batch queue="yomitoku" endpoint="http://127.0.0.1:8601"      group="gpu1"
 ```
 
@@ -87,7 +87,7 @@
 
 - ✅ `cargo test --lib -- rag_index_worker` 31 passed。
 - ✅ 段 1〜6 の実機確認 (14:36、H100 キャプション + gpu1 OCR の同時実行)。
-- ⬜ **ステージ内並列 (パス 2) の実機確認は保留**。14:53 以降 H100 (100.112.73.45) が
+- ⬜ **ステージ内並列 (パス 2) の実機確認は保留**。14:53 以降 H100 (192.0.2.20) が
   応答しなくなり (`/api/version` がタイムアウト)、到達可能な group が gpu1 だけになったため。
   そのとき索引はローカル行へフォールバックしてキャプションを続けた (設計どおり)。
   H100 が戻り次第、2 つの group に同時にキャプションバッチが乗ることを確認する。

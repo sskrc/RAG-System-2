@@ -34,7 +34,7 @@
   | やること | どこで |
   | --- | --- |
   | 型検査 (`tsc -p tsconfig.app.json --noEmit`) / eslint / grep | ホストで可 |
-  | `pnpm` 全般 (install / build / test) | `lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && ...'` |
+  | `pnpm` 全般 (install / build / test) | `lxc exec example-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && ...'` |
   | `cargo` (build / test) | 同上。`bash -lc` でないと PATH に cargo が入らない |
   | dev への反映 | `CARGO_TARGET_DIR=/var/lib/rag-system/dev/backend-target cargo build --release --bins` → `rag-backend.service` **と** `rag-index-worker.service` を restart |
 
@@ -63,7 +63,7 @@
 
 - [ ] 許可リストを共有側に移す。読み取り専用か、失敗しても壊れないものだけ:
       `tsc --noEmit` / `eslint` / `scripts/check-settings-registry.sh` /
-      `lxc exec rag-system-dev -- bash -lc '... pnpm test'` / `./async-setup.sh settings*`
+      `lxc exec example-dev -- bash -lc '... pnpm test'` / `./async-setup.sh settings*`
 - [ ] hook を 2 本置く
 
   | イベント | 条件 | すること |
@@ -119,7 +119,7 @@
 
 - [ ] 段 1〜3 でリポジトリに移した内容を、個人メモリから消すか 1 行に縮める
 - [ ] 残すのは本当に個人・この 1 台の事情だけ
-      (承認済みの運用方針、192.168.5.4 の Pascal GPU 事情、など)
+      (承認済みの運用方針、192.0.2.11 の Pascal GPU 事情、など)
 - [ ] 索引 `MEMORY.md` (9,449 B) が毎セッション読まれることを踏まえ、重複行を落とす
 
 ---

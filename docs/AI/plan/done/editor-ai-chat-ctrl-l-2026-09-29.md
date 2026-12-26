@@ -59,7 +59,7 @@ Monaco 側でキーバインドを外す案は取らない。
 ## 段 4・5 — 検証
 
 - tsc (`tsconfig.app.json`)・触ったファイルの eslint・vitest
-- dev (`http://100.89.33.65:28080`) をヘッドレス Chrome + CDP で開く。GET 以外は CDP Fetch で失敗させる
+- dev (`http://192.0.2.13:28080`) をヘッドレス Chrome + CDP で開く。GET 以外は CDP Fetch で失敗させる
 - エディタ内の Ctrl+L でチャットが開閉すること。行選択が動かないこと
 - エディタ外の Ctrl+L も今まで通り開閉すること
 - Ctrl+D / Ctrl+Shift+L / Ctrl+F / Ctrl+S / Ctrl+K Ctrl+S / Escape が本来の持ち主のまま動くこと

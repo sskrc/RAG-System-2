@@ -132,6 +132,6 @@ const u = new Uint8Array(await b.arrayBuffer());   // 96,968 B の PNG (example.
 
 ## 台本 (scratchpad、使い捨て)
 
-`/tmp/claude-1000/-home-riichi-Desktop-RAG-System-2/110ef525-f9ae-4f87-bcf0-8303836ae3cd/scratchpad/b0/tool/` に `server.mjs` (静的サーバー + WISP)・`cdp.mjs` (CDP の `Runtime.evaluate` を投げる)・
+`/tmp/claude-1000/-home-<利用者名>-Desktop-RAG-System-2/110ef525-f9ae-4f87-bcf0-8303836ae3cd/scratchpad/b0/tool/` に `server.mjs` (静的サーバー + WISP)・`cdp.mjs` (CDP の `Runtime.evaluate` を投げる)・
 `site/iso/main.js` (`new Gecko(...)` と BroadcastChannel の受け口)・`site/plain/index.html` (BroadcastChannel の呼び手)。
 サーバー (ポート 18765) と Chrome (CDP 9333) は終わりに自分の PID だけ kill して止めた。

@@ -4,7 +4,7 @@
 
 ## 測り方
 
-dev (`http://100.89.33.65:28080`、無認証) を headless Chrome + CDP で開き、
+dev (`http://192.0.2.13:28080`、無認証) を headless Chrome + CDP で開き、
 `Emulation.setDeviceMetricsOverride` (`deviceScaleFactor: 2` / `mobile: true`) と
 `Emulation.setTouchEmulationEnabled` で寸法を固定して、`getBoundingClientRect` と
 `getComputedStyle` を全要素分取った (ハーネスは scratchpad)。寸法は 3 つ:

@@ -38,7 +38,7 @@
 
 ## 段 0. 修正前の実測 ✅
 
-- [x] dev 実機 (`http://100.89.33.65:28080`、無認証) の `setono_hanayome.mid` (uuid `e38f60d9-…`、ch 10 ドラム 8 音・テンポ変更 44 回)
+- [x] dev 実機 (`http://192.0.2.13:28080`、無認証) の `setono_hanayome.mid` (uuid `e38f60d9-…`、ch 10 ドラム 8 音・テンポ変更 44 回)
       をヘッドレス Chrome + CDP で開き、`AudioBufferSourceNode.start` / `OscillatorNode.start` / `queueWaveTable` を包んで予約時刻を取り、
       進捗バーの幅から再生ヘッドの位置を同じ時計で取って、**音と絵の差**・**ロード所要時間**・**Lite トラック数**を記録する。
       **結果**: ロード 11,759〜12,007 ms・Lite 11/11・ドラムプリセットは 404・音−絵 = **+100 ms** (旋律 93/93、ドラム 45/50)・

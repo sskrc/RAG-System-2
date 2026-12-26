@@ -41,7 +41,7 @@ POST /v1/search {"query": "rust programming language"}
 
 - **空の欄は書かない (空の配列にしない)。** W1 の流儀に合わせた: 結果の欄で、いつも書くのは `results`・`title`・`url`・`snippet`・`engine` で、あるときだけのもの (`published`・`thumbnail_url`・`image_url`) は無ければ書かない。要求の `categories` も空なら書かない。3 つの欄は「SearXNG が言ったときだけある」ものなので後者に当たる。書かなければ、SearXNG が何も言わない検索 (多くの検索) の応答は前のものとバイトまで同じで、今の呼び手と文書の例 (`{"results": []}`) がそのまま正しい。読む側は `#[serde(default)]` で、無い欄を空として読む。`SearchAnswer` は知らない欄を断らない (`deny_unknown_fields` が無い) ので、この段より前のクライアントも、新しい応答を読める。
 - **`search` を残し、`search_answer` を足した。** チャットサーバーの `RouterSide` (`chat/apps/backend-rs/server/src/turns/services.rs`) が `RouterClient::search` の `Vec<SearchResult>` を使う。返す型を変えると `chat/` が組み上がらない。結果だけが欲しい呼び手の口としても残す。HTTP を呼ぶのは `search_answer` だけで、`search` はその結果を取り出すだけ (古い形を読むための別の道ではない)。
-- **形は SearXNG の固定の版の実物に合わせた。** インストーラが固定する `searxng/searxng:2026.11.6-ac11e14c5` の中を `ai-router-dev` で読んだ (`searx/webutils.py` の `get_json_response`・`result_types/answer.py`・`result_types/_base.py` の `LegacyResult`・`engines/wikipedia.py`・`wikidata.py`・`jisho.py`・`cloudflareai.py`)。
+- **形は SearXNG の固定の版の実物に合わせた。** インストーラが固定する `searxng/searxng:2026.11.6-ac11e14c5` の中を `example-ai-router` で読んだ (`searx/webutils.py` の `get_json_response`・`result_types/answer.py`・`result_types/_base.py` の `LegacyResult`・`engines/wikipedia.py`・`wikidata.py`・`jisho.py`・`cloudflareai.py`)。
   - 答えはオブジェクトで、文は `answer`、出どころは `url` (`Answer`)。天気 (`WeatherAnswer`) と翻訳 (`Translations`) は `answer` を持たないので返さない (文にできる 1 行が無い)。古い SearXNG は文字列を返していたので、文字列も読む (運用者が自分の SearXNG を渡せるため。外のデータの版の違いの読み方で、AI-Router 自身の古い形の互換ではない)。
   - 情報の箱は辞書のままの結果 (`LegacyResult`) で、題は `infobox` にあり、`title` は空の文字列になる。ページは `id` (Wikipedia・Wikidata) か、`urls` の最初の URL (jisho)。どちらも無いもの (Cloudflare AI) もある。
   - 候補は文字列の集合。

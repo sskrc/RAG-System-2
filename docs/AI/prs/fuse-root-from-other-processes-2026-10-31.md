@@ -27,7 +27,7 @@ smbd に別の root のやり直しが増えれば、同じ穴が戻る。ホス
 - `cargo test -p fs --lib root_from_another_process_is_judged_as_a_user`: 自分の要求は uid 0 のまま。ほかの root は管理者でなく、持ち主が別の 0600 のファイルを見られず、読み書きも ACL の変更も link もできない。uid 0 以外は変わらない。ルートの例外が、ルートだけ・ほかの root だけに効く。
   この試験は `Caller::of_request` が無い直前のコードでは組み上がらない。
 - `cargo test -p fs --lib vfs::` 35 件、`smb::` 9 件が通る。
-- rag-system-dev に release を入れ直した (HEAD の clean-src + この差分。版は dirty と出る)。
+- example-dev に release を入れ直した (HEAD の clean-src + この差分。版は dirty と出る)。
   - コンテナの root の `ls /mnt/rag` は `No such file or directory` になった。
   - 一時的な Samba の利用者を作って `smbclient //127.0.0.1/rag` が通り、一覧が出た (例外を入れる前は `NT_STATUS_BAD_NETWORK_NAME`)。一時の利用者と smbclient は片づけた。
 

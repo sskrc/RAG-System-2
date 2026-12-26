@@ -39,7 +39,7 @@
   wavedrom の `jtag.vcd` と Verilator の 14 MB ダンプ、RCSB 1CRN / 1AON / 2K6D と PubChem の SDF と COD の NaCl、
   NCBI の pUC19 / phiX174 / 大腸菌 K-12 (11.7 MB)、astropy の HorseHead と NASA の WFPC2 キューブ、
   niivue の MNI152 / T1 / 4D pcasl、scikit-rf の Touchstone 19 ファイル、Wireshark のテストキャプチャ、PhysioNet Sleep-EDF
-- 実機 (rag-system-dev) の画面ではまだ開いていない
+- 実機 (example-dev) の画面ではまだ開いていない
 
 ## 既知の制限
 

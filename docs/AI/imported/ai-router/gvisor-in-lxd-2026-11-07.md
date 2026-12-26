@@ -11,7 +11,7 @@
 
 ## 1. 分かったこと
 
-- **動いた。** `ai-router-dev` の中で、Docker のランタイムを `runsc` にして、今の制限 (`--network none`・`--read-only`・tmpfs・`--user 65534:65534`・`--cap-drop ALL`・資源の上限) を全部付けたまま、Python のコードが動いた。LXD のコンテナの設定は変えていない。
+- **動いた。** `example-ai-router` の中で、Docker のランタイムを `runsc` にして、今の制限 (`--network none`・`--read-only`・tmpfs・`--user 65534:65534`・`--cap-drop ALL`・資源の上限) を全部付けたまま、Python のコードが動いた。LXD のコンテナの設定は変えていない。
 - **今の試験が通った。** Docker の既定のランタイムを `runsc` にして、`harness` の `code_sandbox_tests` (入れ物を実際に起こす 8 件を含む 20 件) を流すと、全部通った (§5)。
 - **起動の遅れは無い。** `print` だけの実行は、runc で中央値 176 ms、runsc で 157 ms。日本語の図を描く実行は、runc 874 ms に対して runsc 1,205 ms で、0.33 秒遅い (§4)。
 - **runc と振る舞いが違うところが 2 つある (§6)。** `--pids-limit` を超える `fork` で、入れ物が丸ごと落ちる (終了コード 2、stderr は空)。標準出力への 64 KiB を超える 1 回の書き込みが途中で切れ、今のイメージの `PYTHONUNBUFFERED=1` の下では、残りが黙って捨てられる。
@@ -21,13 +21,13 @@
 | 項目 | 値 |
 | --- | --- |
 | ホスト | カーネル 7.0.0-43-generic。LXD 5.21.9 LTS (snap) |
-| コンテナ | `ai-router-dev` (Ubuntu 26.04.1 LTS、12 CPU、`/dev/kvm` は無い) |
+| コンテナ | `example-ai-router` (Ubuntu 26.04.1 LTS、12 CPU、`/dev/kvm` は無い) |
 | LXD の設定 | `security.nesting=true`・`security.syscalls.intercept.mknod=true`・`security.syscalls.intercept.setxattr=true`。どれもインストーラ (`setup/host/40-lxd.sh`) が付けたもので、この試しでは変えていない。`limits.memory`・`limits.cpu` は付いていない |
 | Docker | docker-ce 29.9.3・containerd.io 2.4.2・docker-buildx-plugin 0.38.1。cgroup v2・cgroup のドライバは systemd・ストレージは overlayfs |
 | gVisor | runsc 20261102.0 (`runsc version release-20261102.0`、spec 1.2.1)。platform は systrap |
 | イメージ | `deploy/code-sandbox` (HEAD 882d60d) から作った `rag-code-sandbox:1` (686 MB、id 5750bca69966)。ビルドは 31 秒 |
 
-試しの前は、`ai-router-dev` に Docker も gVisor も入っていなかった。
+試しの前は、`example-ai-router` に Docker も gVisor も入っていなかった。
 
 ## 3. 入れ方
 
@@ -125,7 +125,7 @@ docker run --rm --runtime=runsc \
 | 試し | 結果 |
 | --- | --- |
 | TCP で 1.1.1.1:53 | `ENETUNREACH` (101) |
-| TCP で LXD のブリッジのゲートウェイ (10.172.186.1) | `ENETUNREACH` |
+| TCP で LXD のブリッジのゲートウェイ (192.0.2.10) | `ENETUNREACH` |
 | TCP で 127.0.0.1:8700 | `ECONNREFUSED`。入れ物自身のループバックで、ホストのものには届かない |
 | DNS (`getaddrinfo('example.com')`) | `EAI_AGAIN` |
 | UDP で 1.1.1.1:53 | `ENETUNREACH` |
@@ -206,7 +206,7 @@ runsc で流している間、0.2 秒ごとに `docker inspect -f '{{.HostConfig
   - `*** SECCOMP WARNING: host filesystem enabled: syscall filters less restrictive!` (directfs が有効なため)
   - ほかに、`--allow-suid` が無効で SUID・SGID のビットは無視する、という警告と、ホストの `transparent_hugepage`・`vm.max_map_count` が推奨の値でない、という警告が出た。
 
-## 7. 試しの後の ai-router-dev
+## 7. 試しの後の example-ai-router
 
 - docker-ce と runsc が入っている。`daemon.json` は `runsc install` のままの形で、既定のランタイムは runc。`runsc` は `--runtime=runsc` で選べる。
 - イメージは `rag-code-sandbox:1` だけを残した。試しに使った `hello-world`・`busybox` は消した。

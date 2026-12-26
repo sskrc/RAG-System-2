@@ -107,7 +107,7 @@ SR-5 と SR-33 は前回の監査の型にならい、入口を 1 つにまと�
 
 ### 方針の表と違うところ
 
-- **SR-5: dev のコンテナの ffmpeg は 8.0.1 だった**。依頼では dev の ffmpeg を 6.1.1 としていたが、6.1.1 はホスト (Ubuntu 24.04) と CI のランナーのもので、バックエンドが動く `rag-system-dev` (Ubuntu 26.04) は 8.0.1 である。`DEMUXERS` は両方の demuxer の和から作った。どちらの表にも無い demuxer (今後の ffmpeg のもの) は実行時に断る。インストール済みの ffmpeg の demuxer が全部どちらかの表に入っていることを、テスト `every_installed_demuxer_is_sorted` が確かめる。
+- **SR-5: dev のコンテナの ffmpeg は 8.0.1 だった**。依頼では dev の ffmpeg を 6.1.1 としていたが、6.1.1 はホスト (Ubuntu 24.04) と CI のランナーのもので、バックエンドが動く `example-dev` (Ubuntu 26.04) は 8.0.1 である。`DEMUXERS` は両方の demuxer の和から作った。どちらの表にも無い demuxer (今後の ffmpeg のもの) は実行時に断る。インストール済みの ffmpeg の demuxer が全部どちらかの表に入っていることを、テスト `every_installed_demuxer_is_sorted` が確かめる。
 - **SR-5: `protocol_whitelist file` も付けた**。file の入力の既定の許可 (file・crypto・data) から、さらに data と crypto を外した。
 - **SR-5: image2 と mov は残した**。image2 が連番を読むのは、ファイル名に `%d` があるときで、読む先は入力と同じフォルダに限られる。プールのブロブは uuid の名前で拡張子も無いので、image2 にそもそも渡らない。名前の付いたファイルを持つ fs バックエンドでも、隣は同じバックエンドの同じフォルダになる。mov がデータ参照を辿るのは `enable_drefs` を立てたときだけで、既定では切れている。
 - **SR-71: 表の 4 つに加え、HW の探査と起動時のベンチマークの前処理も寄せた**。ffmpeg・ffprobe・exiftool・ImageMagick のコマンドを作る関数が、自分で `.output()`・`.status()`・`.spawn()`・`wait_with_output` を呼ばないことを、関数ごとにソースを読むテストで確かめる。この規則に合わせるため、ベンチマークの前処理は `normalize_whisper_sample` に切り出した。変換ジョブ (`ffmpeg_worker` の `execute_ffmpeg`) は、取り消せる長い処理なので時間の上限は付けていない。
@@ -205,7 +205,7 @@ dev のサービスは再起動していない。バックエンドの release �
 
 - **SR-4**: チャットで「この動画の情報を調べて」「〜を検索して」がカードになり、「実行」で結果が次の返答に入ること。フルアクセスではカード無しで続くこと。ダウンロードのカードに URL か検索式が出ること。backend.env に `FS_AI_CHAT_YTDLP_ENABLED='true'` が入り、設定画面のスイッチを切るとツールが消えること。
 - **SR-23**: 中継を通した yt-dlp で、YouTube の動画 (https、CONNECT) と、HLS / DASH を ffmpeg で結合する動画がダウンロードできること。ニコニコ動画の検索 (`nicosearch`)。journal に `egress proxy refused` が出たら、その宛先が正当なものかを見る (CDN が私設のアドレスに解決される構成などは、`AI_YTDLP_ALLOW_PRIVATE_URLS` でしか通せない)。
-- **SR-25**: dev の P40 の行 (`100.119.12.1`) は既定で読み取りを確かめるようになった。read_file などがカードになり、「実行」で結果が次の返答に入ること。「常に許可」を押すと、そのツールはページを開いている間カード無しで走ること。信頼できるノードなら、行の「読み取りの確認」を「確認しない」にする。公開の名前 (ドット付き) で登録した AI ノードは外部の API とみなされ、既定では確かめない。そういう行は「確認する」を選ぶ。
+- **SR-25**: dev の P40 の行 (`192.0.2.14`) は既定で読み取りを確かめるようになった。read_file などがカードになり、「実行」で結果が次の返答に入ること。「常に許可」を押すと、そのツールはページを開いている間カード無しで走ること。信頼できるノードなら、行の「読み取りの確認」を「確認しない」にする。公開の名前 (ドット付き) で登録した AI ノードは外部の API とみなされ、既定では確かめない。そういう行は「確認する」を選ぶ。
 - **SR-45**: ローカルの行で話しているとき、外部の API の行がある構成で task が出ない (ほかに委任できる行が無ければ) か、ローカルとほかのノードの行にだけ委任すること。
 - **SR-68**: 長いチャットの間 (10 分を超える)、索引の進み具合がときどき戻ること。入力中に `/ai/chat/activity` の 429 がコンソールを埋めないこと (ページは 4 秒に 1 回しか送らない)。
 - **SR-69**: stdio の MCP サーバー (npx で起動するものなど) が、`PATH`・`HOME`・`LANG` と定義の `env` だけで起動し、ツールの一覧が取れること。npm のキャッシュなどの変数が要るサーバーは、定義の `env` に足す。
@@ -327,7 +327,7 @@ async-setup.sh 全体は流していない (dev のコンテナを作り直す�
 
 - SR-81: 両方のスクリプトの関数をそのまま読み、ローカルの HTTP サーバーへ同じ形で curl を流した。curl の `/proc/<pid>/cmdline` にトークンが無く、サーバーには Authorization が届き、ファイルが 0600 で、終了時に消えること。
 - SR-82: dev のコンテナの /tmp で、ホストの uid 1000 と 0666 の項目を持つアーカイブを、前の手順と新しい手順で展開した。前は 1000:1000 の 0666、新しい手順は 0:0 の 0644 になり、持ち越した native-stack にも root 以外の持ち主が残らないこと。
-- SR-41: `data_dir_unsafe_ancestors` が 0777 と 0775 の親、/tmp (1777) を含むパス、/tmp の下を指すシンボリックリンクで止まり、dev の /data/rag-system と /home/riichi の下は通ること。`secure_data_mount_top` を、マウントの判定と chown だけ置き換えて動かし、0710 と `user:ollama:--x`・`mask::--x` になること、古い ACL の項目とホストで足した既定の ACL が消えること、setfacl が使えないと 0711 と警告になること、マウント点でなければ触らないこと。dev のコンテナの tmpfs で、同じ ACL のもとで ollama が自分のサブディレクトリに書け、一番上は一覧できず、ubuntu (ホストの利用者の代わり) は中のファイルを読めないこと (0777 のときは読めた)。`volatile.idmap.current` から dev のコンテナの root の uid (1000000) を引けること。
+- SR-41: `data_dir_unsafe_ancestors` が 0777 と 0775 の親、/tmp (1777) を含むパス、/tmp の下を指すシンボリックリンクで止まり、dev の /data/rag-system と /home/<利用者名> の下は通ること。`secure_data_mount_top` を、マウントの判定と chown だけ置き換えて動かし、0710 と `user:ollama:--x`・`mask::--x` になること、古い ACL の項目とホストで足した既定の ACL が消えること、setfacl が使えないと 0711 と警告になること、マウント点でなければ触らないこと。dev のコンテナの tmpfs で、同じ ACL のもとで ollama が自分のサブディレクトリに書け、一番上は一覧できず、ubuntu (ホストの利用者の代わり) は中のファイルを読めないこと (0777 のときは読めた)。`volatile.idmap.current` から dev のコンテナの root の uid (1000000) を引けること。
 - SR-42: Caddy 2.11.7 (GitHub のリリース、digest で照合) を dev のコンテナの /tmp に置き、関数が出す global options で: validate が通る、待ち受けは Unix ソケットとサイトだけ、caddy の利用者は管理 API を使え ollama と ubuntu は接続できない (今の dev の 2019 番には ollama から `GET /config/` が 200 で届く)、caddy の利用者の `caddy reload` で設定が変わる、TCP の管理 API で動く Caddy にソケットの設定で reload すると失敗してサイトは前のまま。一時の systemd ユニット (User=caddy・RuntimeDirectory・ExecReload) で `systemctl reload` が通り、止めるとディレクトリが消えること。`write_caddyfile` を書き込み先と reload だけ置き換えて動かし、フルノード (ゲートウェイ付き) と AI ノードの Caddyfile が validate を通り、`caddy adapt` の `admin.listen` がソケットであること。
 - SR-10: 関数を取り出して、http の URL (IPv4・IPv6・ポート無し・大文字のスキーム) でホストの表示が合うこと、https では何も出さないこと。
 - SR-80: 鍵: 3 つの鍵を取り、指紋が固定値と合うこと。別の鍵を足したファイル・別の鍵・前に置いた鍵輪の食い違いで止まり、偽のファイルは書かないこと。armored と binary の書き分け。dev の今の 3 つの鍵輪は固定値と合う (次のセットアップで止まらない)。Ollama: 固定値をリリースの digest と `sha256sum.txt` の 2 か所で突き合わせ、tarball の先頭の `bin/ollama` が dev の 0.34.2 と同じ大きさであること、3 つの URL が取れることを見た (1.4 GB の本体は取っていない)。`install_ollama_tarballs` を偽の tarball で、/usr/local と /var/tmp を差し替えた名前空間で動かし、古い runner が消えて新しいものと rocm が入ること、ハッシュが違えば今のものに触れずに止まり、作業場所が残らないこと。rustup: rustup-init を取って照合し、動くこと、ハッシュが違えば止まること。yt-dlp: 一覧を dev のコンテナ (Python 3.14、同梱の pip 25.1.1) の一時の venv に入れ、yt-dlp 2026.08.19 が動くこと。1 つの依存のハッシュを全部変えると、何も入れずに止まること。`install_yt_dlp` が 2 回目は作り直さず、一覧が変わると固定の外のパッケージごと作り直し、一覧が無ければ止まること。イメージ: ダイジェストはレジストリの索引で取り、amd64 と arm64 を含むこと。Qdrant・Collabora・SearXNG は dev の手元の像と同じダイジェストであること。`docker compose config` が全部の参照を受け付け、`warn_unpinned_images` が既定値では黙り、dev の Authentik の値では警告すること。
@@ -888,7 +888,7 @@ SR-44 は、アップロードされたファイルを開く変換器を、root 
 
 ### dev で新しいバックエンドを動かす前に要る手作業
 
-dev のサービスは再起動していない。セットアップも流していない。新しいバックエンドは rag-convert が無いと変換器を何も起動しない (サムネイル・プレビュー・変換・高解像度化・メタデータ・回転・チャットのメディア・yt-dlp が失敗する) ので、release を作り直して再起動する前に、コンテナ (`lxc exec rag-system-dev -- bash`) で次を流す:
+dev のサービスは再起動していない。セットアップも流していない。新しいバックエンドは rag-convert が無いと変換器を何も起動しない (サムネイル・プレビュー・変換・高解像度化・メタデータ・回転・チャットのメディア・yt-dlp が失敗する) ので、release を作り直して再起動する前に、コンテナ (`lxc exec example-dev -- bash`) で次を流す:
 
 ```sh
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin rag-convert

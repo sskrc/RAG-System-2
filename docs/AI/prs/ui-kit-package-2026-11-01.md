@@ -78,9 +78,9 @@ kit の部品が引くキーは、`t('…')` と `registry.ts` の `titleKey`/`l
 
 - ui-kit・frontend-web・管理画面の `tsc` 0 件。ESLint は ui-kit・管理画面が 0 件、frontend-web は error 0 (warning 103 は前からの数)。
 - vitest: ui-kit 24 ファイル 202 件。frontend-web 全件は、前から落ちる 3 か所 (`styleConventions` の `PersonDetailView` 3 件・B5 の移動中の `AIChat` の試験 2 つ `cardPreview`・`simulationFrame` が `mcp.rs`・`simulation.rs` を読めない) のほかに通る (画面の比較の裏で流したときに、時間の試験 `breakpoints`・`voxParser` などが 1 回落ち、単独で流して通った)。管理画面 27 件。
-- コンテナ (`rag-system-dev`): `pnpm install --frozen-lockfile` (Vite の利用者として) が通る。`pnpm build` が通る (`dist/` に `libs/mermaid-frame/mermaid-frame.js`・Markdown と katex の CSS が入る)。管理画面の `pnpm build` も通る。
+- コンテナ (`example-dev`): `pnpm install --frozen-lockfile` (Vite の利用者として) が通る。`pnpm build` が通る (`dist/` に `libs/mermaid-frame/mermaid-frame.js`・Markdown と katex の CSS が入る)。管理画面の `pnpm build` も通る。
 - `cargo test -p rag-core --lib setup_script` 32 件 (新しい `apps/ui-kit` を含む)。
-- dev の frontend: ユニットに `apps/ui-kit/node_modules` を足して `rag-frontend-dev` を起こし直した。Vite が起動し、`/`・`/src/main.tsx`・`@fs` の kit の CSS が 200 (`apply-config --dev` は流さず、描き出されるユニットと同じ行を手で書いた。ユニットの本文は番人が見る)。本物の Chrome (headless) で dev の画面 (`http://100.89.33.65:28080/`) を開くと、ファイル一覧まで描かれ、コンソールのエラーは 0 で、kit のトークン (`--accent-primary`) と `body` の字体・色が効いている (CSS を動かした後の状態)。画面を人が操作する確認は未。
+- dev の frontend: ユニットに `apps/ui-kit/node_modules` を足して `rag-frontend-dev` を起こし直した。Vite が起動し、`/`・`/src/main.tsx`・`@fs` の kit の CSS が 200 (`apply-config --dev` は流さず、描き出されるユニットと同じ行を手で書いた。ユニットの本文は番人が見る)。本物の Chrome (headless) で dev の画面 (`http://192.0.2.13:28080/`) を開くと、ファイル一覧まで描かれ、コンソールのエラーは 0 で、kit のトークン (`--accent-primary`) と `body` の字体・色が効いている (CSS を動かした後の状態)。画面を人が操作する確認は未。
 
 ## 画面の前後の比較 (e2e)
 

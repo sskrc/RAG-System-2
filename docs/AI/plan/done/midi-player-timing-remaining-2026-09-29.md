@@ -61,7 +61,7 @@
 
 ## 段 0. 修正前の実測 ✅
 
-dev 実機 (`http://100.89.33.65:28080`、無認証、Vite dev) をヘッドレス Chrome + CDP で開いて測った。
+dev 実機 (`http://192.0.2.13:28080`、無認証、Vite dev) をヘッドレス Chrome + CDP で開いて測った。
 ハーネスは前回と同じ考え方 (`AudioBufferSourceNode.start` / `OscillatorNode.start` / `queueWaveTable` を包む、再生ヘッドは `clearRect` の中で読む)。
 出力は、destination へつながる全ノードを ScriptProcessor にも流して RMS を取った (dev は平文 HTTP で AudioWorklet が使えない)。
 

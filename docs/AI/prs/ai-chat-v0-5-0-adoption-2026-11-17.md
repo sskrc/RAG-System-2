@@ -1,6 +1,6 @@
 # ai-chat v0.5.0 を取り込み、ai-chat-dev・dev・demo を更新した (2026-11-17)
 
-前の段は [ai-chat-v0-3-1-adoption-2026-11-17.md](ai-chat-v0-3-1-adoption-2026-11-17.md)。ai-chat に `v0.5.0` (画像・音楽・動画生成ジョブの進捗度表示 `tool_progress` イベント対応ほか `v0.4.0`・`v0.4.1` の変更を含む) がリリースされたため、RAG-System-2 側の依存を更新し、`ai-chat-dev`・`rag-system-dev`・`rag-system-demo` を新しい版に更新した。
+前の段は [ai-chat-v0-3-1-adoption-2026-11-17.md](ai-chat-v0-3-1-adoption-2026-11-17.md)。ai-chat に `v0.5.0` (画像・音楽・動画生成ジョブの進捗度表示 `tool_progress` イベント対応ほか `v0.4.0`・`v0.4.1` の変更を含む) がリリースされたため、RAG-System-2 側の依存を更新し、`ai-chat-dev`・`example-dev`・`example-demo` を新しい版に更新した。
 
 ## manifest の値 (`ai-chat-assets.manifest.json`)
 
@@ -20,13 +20,13 @@
 - `python3 -P scripts/vendor-packages.py check`: `OK`
 - `cargo check --lib --tests --workspace` (`apps/backend-rs`): 通過
 - `cargo test --lib ai_chat::chat_screen::tests` (`apps/backend-rs`): 5 件通過
-- `pnpm exec tsc --noEmit -p tsconfig.app.json` (`rag-system-dev` 内 `apps/frontend-web`): 通過
+- `pnpm exec tsc --noEmit -p tsconfig.app.json` (`example-dev` 内 `apps/frontend-web`): 通過
 - `python3 -P scripts/check-code-doc-refs.py`: `OK`
 
 ## 載せたもの
 
 | 載せた先 | 版 | 入れ方 | 確かめた |
 | --- | --- | --- | --- |
-| `ai-chat-dev` | ai-chat `v0.5.0` | `~/ai-chat-dev-2026-11-14-clean` を `git archive v0.5.0` で更新し、ホストから `./ai-chat-setup.sh --dev` を実行。proxy デバイス `ai_chat` の `listen` を `0.0.0.0:28210` に復元 | `http://10.172.186.1:28210/healthz` で `{"status":"ok","version":"0.5.0"}` |
-| `rag-system-dev` | RAG-System (`ai-chat` `v0.5.0` 取り込み済み) | `rag-frontend-dev` 再起動 (`pnpm install` 自動実行)、`rag-system-dev` 内で `cargo build --release --locked --workspace --bins` を実行して `rag-backend`・`rag-index-worker` を再起動 | `/api/fs/system/services` で `ai-router` `0.5.0`・`ai-chat` `0.5.0`・`office`・`qdrant` が `up` |
-| `rag-system-demo` | RAG-System (`ai-chat` `v0.5.0` 取り込み済み) | `./async-setup.sh rag-demo.toml` (4 分 18 秒) | `/api/fs/system/services` で `ai-router` `0.5.0`・`ai-chat` `0.5.0`・`office`・`qdrant` が `up` |
+| `ai-chat-dev` | ai-chat `v0.5.0` | `~/ai-chat-dev-2026-11-14-clean` を `git archive v0.5.0` で更新し、ホストから `./ai-chat-setup.sh --dev` を実行。proxy デバイス `ai_chat` の `listen` を `0.0.0.0:28210` に復元 | `http://192.0.2.10:28210/healthz` で `{"status":"ok","version":"0.5.0"}` |
+| `example-dev` | RAG-System (`ai-chat` `v0.5.0` 取り込み済み) | `rag-frontend-dev` 再起動 (`pnpm install` 自動実行)、`example-dev` 内で `cargo build --release --locked --workspace --bins` を実行して `rag-backend`・`rag-index-worker` を再起動 | `/api/fs/system/services` で `ai-router` `0.5.0`・`ai-chat` `0.5.0`・`office`・`qdrant` が `up` |
+| `example-demo` | RAG-System (`ai-chat` `v0.5.0` 取り込み済み) | `./async-setup.sh rag-demo.toml` (4 分 18 秒) | `/api/fs/system/services` で `ai-router` `0.5.0`・`ai-chat` `0.5.0`・`office`・`qdrant` が `up` |

@@ -7,9 +7,9 @@
 
 | | 前 | 後 | いつ |
 | --- | --- | --- | --- |
-| dev (`rag-system-dev`) | 14:09 のビルド | `1093bd75` | 21:18 にインストーラ全体 (`./async-setup.sh --dev rag-dev.toml`、8 分 13 秒、終了コード 0)。その後 22:26・23:24 にインストーラの dev の段 (`--phase dev`) で今日の直しを入れた |
-| demo (`rag-system-demo`) | `c9a792c0` (11-25) | `1093bd75` | 23:33 (`./async-setup.sh rag-demo.toml`。4 回目で通った。下の「流した回」) |
-| AI-Router の取り込み | v0.8.0 | v0.9.0 | `ai-router-v0-9-0-adoption-2026-11-30.md`。ai-router-dev は別のセッションが 20:44 に HEAD (v0.9.0 の後) にしていた |
+| dev (`example-dev`) | 14:09 のビルド | `1093bd75` | 21:18 にインストーラ全体 (`./async-setup.sh --dev rag-dev.toml`、8 分 13 秒、終了コード 0)。その後 22:26・23:24 にインストーラの dev の段 (`--phase dev`) で今日の直しを入れた |
+| demo (`example-demo`) | `c9a792c0` (11-25) | `1093bd75` | 23:33 (`./async-setup.sh rag-demo.toml`。4 回目で通った。下の「流した回」) |
+| AI-Router の取り込み | v0.8.0 | v0.9.0 | `ai-router-v0-9-0-adoption-2026-11-30.md`。example-ai-router は別のセッションが 20:44 に HEAD (v0.9.0 の後) にしていた |
 
 ## GPU
 
@@ -39,5 +39,5 @@
 
 - dev: `rag-backend`・`rag-index-worker`・`caddy`・`rag-frontend-dev` が active、起動のログに ERROR が無い。
 - demo: `/api/fs/system/version` が `1093bd75` (dirty なし)。`rag-backend`・`rag-index-worker`・`caddy` が active、スキーマの不一致や ERROR が無い。
-  `http://192.168.5.3:28090/` と `https://demo.rag-system.reach-world.net/` が 200。`/api/fs/ai/chat/capabilities` で AI-Router は `up`。
+  `http://192.0.2.16:28090/` と `https://demo.example.com/` が 200。`/api/fs/ai/chat/capabilities` で AI-Router は `up`。
 - 本物のモデルでのチャットは、どちらでも試していない (demo はログインなしの公開で、試した会話が残るため)。

@@ -208,7 +208,7 @@ fmgen は独自 (フリーソフト限定)。RAG-System の**リポジトリ直�
 - 【事】別のページに隔離する先例: `public/swf-frame.html` (`sandbox allow-scripts`、Ruffle)・`public/libs/webvensim/embed.html` (`WEBVENSIM_CONTENT_SECURITY_POLICY`、postMessage で本文を渡す。VensimPreview が iframe)・`public/netron/`・`public/libs/scratch/gui` (GitHub Release から `web-assets.manifest.json` で配る大きな資産)・`public/preview-frame.html`。
   Caddy の規則は `setup/container/80-caddy.sh`、試験は `src/__tests__/caddyFrontendPolicy.test.ts`。
 - 【事】**AudioWorklet は secure context 限定** (MDN: 「This feature is available only in secure contexts (HTTPS)」) [S25]。
-  dev (`http://100.89.33.65:28080`) は平文 HTTP で `isSecureContext=false` (記憶 `insecure-context-web-apis.md`・TrackerPlayer がそのために `preview.tracker.needsSecureContext` のメッセージを出して**再生しない**)。
+  dev (`http://192.0.2.13:28080`) は平文 HTTP で `isSecureContext=false` (記憶 `insecure-context-web-apis.md`・TrackerPlayer がそのために `preview.tracker.needsSecureContext` のメッセージを出して**再生しない**)。
   98fmplayer-webasm も AudioWorklet 必須で、README は「localhost は secure context として扱われる」と書く [S7]。
   **ScriptProcessorNode** は非推奨だが、MDN のページに secure context の制限の記載は無い (一次の確認は取れていない) [S25]。webMDX はこれを使う [S27]。
 - 【事】**SharedArrayBuffer** は cross-origin isolation (COOP/COEP) が要る。98fmplayer-webasm は使わない (「通常の GitHub Pages で動く」)。libymfm.wasm は SAB を TODO に挙げ Safari で難あり [S7][S16]。QuuBee は COOP/COEP を付けて配信している [S23]。RAG-System 側の Caddy が COOP/COEP を出しているかは**確かめていない**。

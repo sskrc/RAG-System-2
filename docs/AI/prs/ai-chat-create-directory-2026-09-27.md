@@ -59,7 +59,7 @@
 
 ## 検証
 
-- rag-system-dev で `cargo test --release --lib ai_chat::`: **106 passed / 0 failed**。新しい 5 件
+- example-dev で `cargo test --release --lib ai_chat::`: **106 passed / 0 failed**。新しい 5 件
   (`operations::create_directory_tests`):
   - 途中の段もまとめて作り、所有者と継承 ACL が付き、2 回目は何も作らない
   - 書けない親・途中のファイル・`..`・`/` を提案の段階で拒否する (既にあるだけなら書き込み権は要らない)

@@ -34,7 +34,7 @@
 - 欠陥: 変換用の子と MCP の子から隠すのは AI-Router の `data_dir` だけで、同じコンテナの RAG-System のデータ・FUSE のマウント・保管場所は見えた (`rag_core::converter_sandbox::hide_data_dir_from_converters` が 1 つの場所だけを受け、MCP の起動は何も隠さなかった)。
 - 直し: `ai-router.toml` に `hide_paths` (絶対パスの配列。`.`・`..`・制御文字は起動で断る) を足した。`hide_data_dir_from_converters(data_dir, also)` が `also` も隠し、**隠した場所を返す** (子が要る場所は隠さず、ログに出す)。この一覧を MCP の起動にも渡す (`Deployment::hidden_places`、`stdio_launch`。mount の名前空間の中で、一覧の場所に空の読み取り専用 tmpfs を被せ、一覧の変数は子に渡さない)。`rag-core` を変えたのはこの 1 関数と、その試験だけ。
 - セットアップ: `ai_router_hide_paths` が、RAG-System のデータ (`RAG_CONTAINER_DATA_DIR`) と、AI のサービスから隠す一覧 (`ai_unit_hide_lines`: FUSE のマウントの親・保管場所の親・外の保管場所) を `hide_paths` に書く。バックエンドの無い AI ノードは空。あとから足した保管場所は、置き場の表にある親の下なら今の一覧が隠し、そうでなければ次の `apply-config` で隠れる。
-- 確かめ: dev (`rag-system-dev`) の使い捨てのルーター (別のポート・別のデータ) で、本物の変換用の子 (yt-dlp の代役を uid 3000000 で動かした) と stdio MCP サーバー (uid 991) が `hide_paths` の場所を空に見ること。`the_places_to_hide_are_plain_absolute_paths`・`a_data_directory_given_by_the_caller_is_the_only_one_covered`・`the_configuration_the_setup_renders_is_one_the_router_takes`・root で流す `a_server_does_not_see_the_hidden_places_or_the_other_processes` (dev で通過)。
+- 確かめ: dev (`example-dev`) の使い捨てのルーター (別のポート・別のデータ) で、本物の変換用の子 (yt-dlp の代役を uid 3000000 で動かした) と stdio MCP サーバー (uid 991) が `hide_paths` の場所を空に見ること。`the_places_to_hide_are_plain_absolute_paths`・`a_data_directory_given_by_the_caller_is_the_only_one_covered`・`the_configuration_the_setup_renders_is_one_the_router_takes`・root で流す `a_server_does_not_see_the_hidden_places_or_the_other_processes` (dev で通過)。
 
 ## RS-5 yt-dlp と MCP の子の名前空間
 
@@ -53,7 +53,7 @@
 
 ## dev での確かめ (RS-2・RS-6)
 
-- `rag-system-dev` で、HEAD から `ai_router` (release) を作り直し (`clean-src-rs`)、`./async-setup.sh apply-config --dev` を当てた。ユニット `rag-ai-router` は新しい封じ込めで起動し (`systemd-analyze security` 9.6 → 4.4)、`ai-router.toml` に `hide_paths = ["/srv/rag-data", "/mnt"]`、`rag_loopback_guard` に変換用の uid の規則が入った。
+- `example-dev` で、HEAD から `ai_router` (release) を作り直し (`clean-src-rs`)、`./async-setup.sh apply-config --dev` を当てた。ユニット `rag-ai-router` は新しい封じ込めで起動し (`systemd-analyze security` 9.6 → 4.4)、`ai-router.toml` に `hide_paths = ["/srv/rag-data", "/mnt"]`、`rag_loopback_guard` に変換用の uid の規則が入った。
 - `GET /api/fs/ai/status` が online、チャットの 1 往復 (`POST /api/fs/ai/chat`、`session_id` なし) が答えた。
 - RS-2 の実機: `permission_mode: full` と `auto_approve_kinds` を付けたチャットが、最初は 403 `approval_mode_not_allowed` になった。原因は 2 つで、`rag-system` のトークンに方針を当て直していなかったことと、RAG-System のバックエンドが利用者ごとに `narrow` なしで作る短いトークンが、最初の私の実装では `skip_confirmation` を引き継がなかったこと。後者は実装を方針の文書のとおりに戻して直し (上の RS-2 の項)、前者は `apply-config` が方針を当て直すように直した (`apply_ai_router_app_policy`)。当てた後は、`full` と `always_allow` 付きのチャットが答えた。
 - 使い捨てのルーター (別のポート・別のデータ・`systemd-run` の使い捨てユニット。共有の `rag-ai-router` の DB には触れていない) で、封じ込めの能力を 1 つずつ外して確かめた。終わったら片付けた。
@@ -141,5 +141,5 @@
 
 ## dev での確かめ (2回目) と文書の分け
 
-- dev (`rag-system-dev`) に、HEAD から `fs`・`rag_index_worker`・`rag_parse`・`ai_router`・`ai_router_image` を作り直して当てた (`apply-config --dev`)。`rag-index` のトークンが作られ (`llm,embedding,whisper,ocr,faces,clip` だけ)、`owner-ollama.nft` が入って Ollama が起動し、チャットの 1 往復 (`full`・`always_allow` つき) が通り、index worker は起動の直後は「埋め込みが答えない」と言ったあと、約 40 秒で「埋め込みと Qdrant が答えます」に戻った (自分のトークンでの capabilities)。apply-config と再起動のあいだの数秒、古いルーターが新しい方針の欄を読めずに出したエラーは、再起動で消えた。
+- dev (`example-dev`) に、HEAD から `fs`・`rag_index_worker`・`rag_parse`・`ai_router`・`ai_router_image` を作り直して当てた (`apply-config --dev`)。`rag-index` のトークンが作られ (`llm,embedding,whisper,ocr,faces,clip` だけ)、`owner-ollama.nft` が入って Ollama が起動し、チャットの 1 往復 (`full`・`always_allow` つき) が通り、index worker は起動の直後は「埋め込みが答えない」と言ったあと、約 40 秒で「埋め込みと Qdrant が答えます」に戻った (自分のトークンでの capabilities)。apply-config と再起動のあいだの数秒、古いルーターが新しい方針の欄を読めずに出したエラーは、再起動で消えた。
 - 方針と調査は、済んだ分を元の名前のまま `done/` に移し、残り (実機の関門・MCP の uid・`read_header`・RAG-System 本体の許可ホストの検査) を `-remaining-2026-11-02` として `open/` に分けた。

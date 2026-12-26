@@ -49,7 +49,7 @@
 
 ## 検証
 
-dev 実機 (`rag-system-dev`、無認証、Vite dev) の `setono_hanayome.mid` (ch 10 ドラム 8 音、テンポ変更 44 回) を
+dev 実機 (`example-dev`、無認証、Vite dev) の `setono_hanayome.mid` (ch 10 ドラム 8 音、テンポ変更 44 回) を
 ヘッドレス Chrome + CDP で開き、`AudioBufferSourceNode.start` / `OscillatorNode.start` / `queueWaveTable` を包んで予約時刻を、
 draw() が進捗バー幅を書いた直後の `clearRect` の中で再生ヘッド位置を、同じ AudioContext 時計で取った。
 期待オンセットは `@tonejs/midi` でホスト側に計算。

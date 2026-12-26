@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | A1 | AI-Router: 流れる呼び出し (OpenAI 互換・Anthropic・Ollama) を黙っている時間で区切る。試験: 600 秒を超えて流れ続ける答えは切れず、黙ったら切れる | ✅ 12-09。AI-Router `5d2de1b`。試験 `a_stream_is_given_up_by_its_silence_not_by_its_length` |
 | A2 | AI-Router: 行の失敗を `upstream_refused`・`upstream_silent`・`upstream_error` に分ける (答えの頭の 502 と、流れの中のエラーの両方)。試験・API の文書 | ✅ 12-09。AI-Router `5d2de1b`。試験 `a_refused_request_is_upstream_refused_whole_and_streamed`・API の文書 |
-| A3 | AI-Router: Release `v0.11.1`、ai-router-dev に入れる | ✅ 12-09。Release `v0.11.1` (`c664eaf`、資産を 2 回作り `SHA256SUMS` が一致)。ai-router-dev の `/healthz` は `0.11.1` |
+| A3 | AI-Router: Release `v0.11.1`、example-ai-router に入れる | ✅ 12-09。Release `v0.11.1` (`c664eaf`、資産を 2 回作り `SHA256SUMS` が一致)。example-ai-router の `/healthz` は `0.11.1` |
 | R1 | ここ: `ai-router-assets.manifest.json` を `v0.11.1` に (`assets-dist.py pin`)。ビルドが通る | ✅ 12-09。`assets-dist.py pin`・`ensure`。lock と package も合わせた。ビルドが通る |
 | R2 | ハーネス: 段のやり直し (最大 10 回、上の種類だけ、待ちは止められる、流した本文の取り消し、`step_retry` の状態)。試験: 一時的な失敗が 2 回続いたあと通る・`upstream_refused` は繰り返さない・11 回目で諦める・止めたら待たない | ✅ 12-09。`ai-harness` 307 (止めたら待たないも)・backend の workspace 2430・clippy |
 | R3 | 画面: 流れが切れたら走っているターンに付き直す (最大 10 回)。始める要求が proxy の 502/503/504 なら送り直す。`step_retry` の言葉。試験 | ✅ 12-09。`turnReconnect.test.tsx` 10 (502 でも走るターンには付く・聞き直した段の考えを消す)・`src` 全体・tsc・ESLint |

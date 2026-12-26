@@ -50,7 +50,7 @@ dev の Ollama 0.30.7 で `POST /api/show` を叩いた。
 
 ## 5. 実測 (2026-10-23、段 T0)
 
-方針 [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の段 T0。dev (`rag-system-dev`) で測った。
+方針 [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の段 T0。dev (`example-dev`) で測った。
 問いは同じ 1 つ (「バットとボールで 1.10、バットはボールより 1.00 高い。ボールはいくら」) を `stream: false` で送った。
 
 ### (a) Ollama 0.34.2 と gemma4:e4b

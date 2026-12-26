@@ -12,7 +12,7 @@
 
 - ブランチ `worktree-agent-a12b117ff5a8c00e1` (main には入れていない)。
 - 部品は `apps/frontend-web/src/components/Config/AiBackends/`。`UnifiedConfigForm.tsx` からは、表の 240 行を消し、差し込む 1 行 (`<AiBackendsSection … />`) だけを足した。
-- スクリーンショット (前後・ライト/ダーク・デスクトップ/スマホ幅): `/tmp/claude-1000/-home-riichi-Desktop-RAG-System-2/41c69d6d-2c7d-4b7c-9df1-074f51523552/scratchpad/w0-shots/` (git の外。セッションが終わると消える)。
+- スクリーンショット (前後・ライト/ダーク・デスクトップ/スマホ幅): `/tmp/claude-1000/-home-<利用者名>-Desktop-RAG-System-2/41c69d6d-2c7d-4b7c-9df1-074f51523552/scratchpad/w0-shots/` (git の外。セッションが終わると消える)。
   - `before.<theme>.<desktop|phone>.png`: 今の「RAG インデックス設定」の中の表。
   - `after-overview.*`: 案。全部の行を閉じた状態。
   - `after-llm-open.*`: LLM の 3 行 (Ollama・Anthropic・公開の OpenAI) を開いた状態。

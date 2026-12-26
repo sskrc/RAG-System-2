@@ -103,8 +103,8 @@
 
 ### 3.3 dev は平文 HTTP
 
-- dev は平文 HTTP で `isSecureContext=false` (メモリの `insecure-context-web-apis`、`scripts/fm-audio/player-probe/harness.ts:162` が `isSecureContext`・`crossOriginIsolated` を測っている)。`crypto.randomUUID` 等が無いのと同じで、https でない origin (localhost 以外) では SharedArrayBuffer も cross-origin isolation も成立しない (仕様)。dev の rag-system-dev をそのままでは firefox-wasm の試験に使えない。https か localhost のトンネルが要る (どうするかは方針の仕事)。
-- demo コンテナ (11-16) は https の `demo.rag-system.reach-world.net` (メモリより。今回確認していない)。
+- dev は平文 HTTP で `isSecureContext=false` (メモリの `insecure-context-web-apis`、`scripts/fm-audio/player-probe/harness.ts:162` が `isSecureContext`・`crossOriginIsolated` を測っている)。`crypto.randomUUID` 等が無いのと同じで、https でない origin (localhost 以外) では SharedArrayBuffer も cross-origin isolation も成立しない (仕様)。dev の example-dev をそのままでは firefox-wasm の試験に使えない。https か localhost のトンネルが要る (どうするかは方針の仕事)。
+- demo コンテナ (11-16) は https の `demo.example.com` (メモリより。今回確認していない)。
 
 ### 3.4 プレビューの iframe の仕組み
 

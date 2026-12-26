@@ -9,7 +9,7 @@ light の検証は「トークンの値」と「合成ページ」までしか�
 
 ## 測り方
 
-`http://100.89.33.65:28080` に headless Chrome + CDP で接続し、`localStorage['rag-theme']` を
+`http://192.0.2.13:28080` に headless Chrome + CDP で接続し、`localStorage['rag-theme']` を
 light / dark に振って 6 タブ (explorer / photos / chat / dashboard / logs / settings) を
 1600×1000 と 420×860 で撮影。あわせて DOM を走査して
 

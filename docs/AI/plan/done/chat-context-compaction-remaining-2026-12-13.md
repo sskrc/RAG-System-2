@@ -7,7 +7,7 @@
 
 | # | 中身 | 状態 |
 | --- | --- | --- |
-| R1 | demo (`rag-system-demo`) を入れ直すとき: 先に DB (`/srv/rag-data/metadata/metadata.db`) に `metadata.sql` の `CREATE TABLE ai_chat_compactions` をそのまま当てる。古いバイナリはこの表があると起動を拒むので、入れ直しの直前に当てる | ✅ 12-24 (`dev-demo-lan-update-2026-12-24.md`) |
-| R2 | lan (`rag-system-lan`) も同じ | ✅ 12-24 |
+| R1 | demo (`example-demo`) を入れ直すとき: 先に DB (`/srv/rag-data/metadata/metadata.db`) に `metadata.sql` の `CREATE TABLE ai_chat_compactions` をそのまま当てる。古いバイナリはこの表があると起動を拒むので、入れ直しの直前に当てる | ✅ 12-24 (`dev-demo-lan-update-2026-12-24.md`) |
+| R2 | lan (`example-lan`) も同じ | ✅ 12-24 |
 
 会話での確かめは user-actions の U59。

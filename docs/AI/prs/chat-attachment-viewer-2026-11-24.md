@@ -35,7 +35,7 @@
 
 ## dev の実画面で確かめた (同じ日)
 
-dev (`rag-system-dev`、画面は Vite が作業ツリーをそのまま出す) に試験用の管理者 `e2e-admin` で入り、headless Chrome で確かめた。
+dev (`example-dev`、画面は Vite が作業ツリーをそのまま出す) に試験用の管理者 `e2e-admin` で入り、headless Chrome で確かめた。
 試験用の会話 (PDF・PNG・CSV を添付して 1 ターン、`run_code` で `table.csv`・`note.txt` を作らせて 1 ターン) と 1 時間の共有リンクを作り、終わったら両方消した。
 
 - 送ったばかりの添付・読み戻した添付とも、PDF (2 ページ、Chrome の PDF ビューア)・画像 (インラインの写真のページ、回転と OCR なし)・CSV (読み取り専用のエディタと表) が RAG のビューアで開いた。

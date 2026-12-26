@@ -36,7 +36,7 @@ root のバックエンドのプロセスの中で、利用者が置いたファ
 
 - `cargo test -p fs --lib`: 1572 件通過、失敗は前から落ちる 2 件 (`a_child_cannot_read_the_workers_environment`・`pdftotext_and_soffice_give_the_text_through_the_converter`)。`cargo clippy --workspace --all-targets` に、このコミットで増えた警告は無い (前からある `subtitle_translate.rs` の 1 件だけ)。
 - 新しい試験 (`common/parse_helper.rs`・`parse_run.rs`・`pe_icon.rs`・`ani_cursor.rs`): 7z の項目 (中身・上限超過・固体ブロックの手前の上限・無い項目)・LZH の 2 項目と cab の一覧・`.icns`・画像 (縮小・向き・アルファ・読めないファイル・ヘッダだけの大きさ)・画素の上限・PE のアイコン。`downscale_for_analysis` の試験は、ファイルを置いて通るようにした。
-- rag-system-dev (root、変換用の利用者あり) で、本物の `rag_parse` を作って同じ試験を流した: `parse_helper`・`parse_run`・`pe_icon`・`ani_cursor`・`archive::`・`downscale_tests`・`thumbnail_maker`・`upscale`・`converter_media` の 60 件が通った (試験の中の `HELPER_RUNS` が、helper を通ったことを確かめる)。落ちた 1 件 (`the_binary_is_outside_the_data_directory`) は、dev の作業場所に `setup/` が無いための前からの失敗で、この変更とは関係がない。
+- example-dev (root、変換用の利用者あり) で、本物の `rag_parse` を作って同じ試験を流した: `parse_helper`・`parse_run`・`pe_icon`・`ani_cursor`・`archive::`・`downscale_tests`・`thumbnail_maker`・`upscale`・`converter_media` の 60 件が通った (試験の中の `HELPER_RUNS` が、helper を通ったことを確かめる)。落ちた 1 件 (`the_binary_is_outside_the_data_directory`) は、dev の作業場所に `setup/` が無いための前からの失敗で、この変更とは関係がない。
 - 7z の差し替え: 7z の命令が写しで渡されることを `handover_for` の試験で確かめた。本物の差し替えを再現する試験は書けていない (写しは helper だけが持つ作業場所にあり、バックエンドの側から触れない作りなので、再現できない)。
 
 ## 気づいた別の問題

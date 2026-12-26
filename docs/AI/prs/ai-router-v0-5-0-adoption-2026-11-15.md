@@ -48,10 +48,10 @@ RAG-System は AI らしい動作をしない。新しい 3 つはチャット�
 
 ## 見られなかったこと
 
-- 実際の AI-Router v0.5.0 のサーバーとの結合は流していない (`ai-router-dev` への反映の後に確かめる)。dev には載せていない。
+- 実際の AI-Router v0.5.0 のサーバーとの結合は流していない (`example-ai-router` への反映の後に確かめる)。dev には載せていない。
 - 実エンジン (VOICEVOX・COEIROINK・TripoSR・HyperFlow・llama.cpp router mode) は、AI-Router の記録のとおり未確認。RAG-System は使わないので影響しない。
 - フロントの `eslint`・`vitest`・`vite build` は流していない (型の版だけの変更で、読むのは `./userJobs` だけ。`tsc -b` で型を見た)。
 
 ## dev に入れる順番
 
-S2b と同じ。**取り込む側 (RAG-System・ai-chat) を先に dev に入れ**、最後に `ai-router-dev` を v0.5.0 に替える (古い `ai-router-client` は新しい `capabilities` を読めない)。fs の release バイナリを作り直し、サイドバーの版 (`/system/version`) がコミットと同じか確かめる。
+S2b と同じ。**取り込む側 (RAG-System・ai-chat) を先に dev に入れ**、最後に `example-ai-router` を v0.5.0 に替える (古い `ai-router-client` は新しい `capabilities` を読めない)。fs の release バイナリを作り直し、サイドバーの版 (`/system/version`) がコミットと同じか確かめる。

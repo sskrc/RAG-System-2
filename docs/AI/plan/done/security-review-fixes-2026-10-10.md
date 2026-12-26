@@ -29,7 +29,7 @@
 
 前回 ([security-review-fixes-2026-10-07.md](../done/security-review-fixes-2026-10-07.md)) と同じ。
 
-- 段は 1 本ずつ進める。cargo はコンテナ (rag-system-dev) の中で 1 本だけ走らせる。ホストのメモリを dev と分け合っているので、走らせる前に `pgrep cargo` と `free` を見る。
+- 段は 1 本ずつ進める。cargo はコンテナ (example-dev) の中で 1 本だけ走らせる。ホストのメモリを dev と分け合っているので、走らせる前に `pgrep cargo` と `free` を見る。
 - 1 件ごとに、触ったモジュールのテストを足して通す。段の終わりに CI と同じ検査を通す。
   - Rust: `cargo test --lib`・`cargo check --bins`・`cargo clippy --all-targets --no-deps -- -D warnings`
   - フロント: lint・vitest・`tsc -b`

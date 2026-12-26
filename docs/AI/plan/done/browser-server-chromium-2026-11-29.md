@@ -46,7 +46,7 @@
 - セッションクッキーは 2 分後に `/var/lib/rag-system-browser-state/10007.json` (root・0600) に 2 件 (ja.wikipedia.org のセッション) 保存された。
 - ブラウザの 1 つの大きさ: 2 ページを開いて cgroup の `memory.current` が 254 MiB。
 
-## P0 の結果 (2026-11-29、dev のコンテナ rag-system-dev)
+## P0 の結果 (2026-11-29、dev のコンテナ example-dev)
 
 - `chrome-headless-shell` 158.0.8127.88 (linux64、zip の sha256 `63401333…3d5b`。arm64 は `9f89b7ef…f975`)。`ldd` で足りないライブラリは無かった (コンテナに libnss3 がある)。
 - 起動: `unshare --mount --ipc --pid --fork --kill-child --mount-proc` → 自前の `/dev` (null・zero・full・random・urandom・tty・shm 512m) と `/tmp` → `prlimit --core=0 --nproc=1024` → `setpriv --reuid=3130000 --regid=3130000 --clear-groups --no-new-privs --seccomp-filter=<変換器と同じ形の BPF>` → `env -i` → `chrome-headless-shell --remote-debugging-pipe --no-sandbox --user-data-dir=<ホーム>/profile`。

@@ -39,7 +39,7 @@
   - まず、そこに書いた回帰テストを足し、今のコードで失敗する (欠陥が出る) ことを見る。そのあと直して、同じテストが通ることを見る。
   - テストが今のコードでも通る (欠陥が出ない) ときは、直さない。理由を prs に書いて ✅ にする。
   - 配備の設定でしか決まらない件 (Collabora・Caddy・GPU・SMB) は、dev で読み取りだけの確認をしてから直す。dev への書き込みは、セットアップと同じ中身を手で入れるときだけにする。
-- 段は 1 本ずつ進める。cargo はコンテナ (rag-system-dev) の中で 1 本だけ走らせる。ホストのメモリを dev と分け合っているので、走らせる前に `pgrep cargo` と `free` を見る。
+- 段は 1 本ずつ進める。cargo はコンテナ (example-dev) の中で 1 本だけ走らせる。ホストのメモリを dev と分け合っているので、走らせる前に `pgrep cargo` と `free` を見る。
 - 1 件ごとに、触ったモジュールのテストを足して通す。段の終わりに CI と同じ検査を通す。
   - Rust: `cargo test --lib`・`cargo check --bins`・`cargo clippy --all-targets --no-deps -- -D warnings`
   - フロント: lint・vitest・`tsc -b`

@@ -1,6 +1,6 @@
 # dev の実機で見つかった、チャットの不具合 (S4 の調査、2026-11-14)
 
-[ai-chat-dev-s4-2026-11-14.md](../../prs/ai-chat-dev-s4-2026-11-14.md) (チャットサーバーへつなぎ替えたチャットを dev の実機で確かめた記録) で見つけた不具合です。このうち RAG-System の側のもの (2・3・5 と軽いもの) は [ai-chat-s4-fixes-2026-11-14.md](../../prs/ai-chat-s4-fixes-2026-11-14.md) で直しました。ai-chat の側 (1・4 と、軽いものの ai-chat の持ち分) は [ai-chat-dev-s4-findings-remaining-2026-11-14.md](../done/ai-chat-dev-s4-findings-remaining-2026-11-14.md) に分けました。確かめた構成は、`rag-system-dev` (`59f93018`)・`ai-chat-dev` (ai-chat `0083401`)・`ai-router-dev` (0.3.0) で、モデルは `dev-qwen3` (`qwen3:1.7b`)、利用者は無認証の dev の uid 1000 です。項目の (a)〜(j) は、その記録の節です。
+[ai-chat-dev-s4-2026-11-14.md](../../prs/ai-chat-dev-s4-2026-11-14.md) (チャットサーバーへつなぎ替えたチャットを dev の実機で確かめた記録) で見つけた不具合です。このうち RAG-System の側のもの (2・3・5 と軽いもの) は [ai-chat-s4-fixes-2026-11-14.md](../../prs/ai-chat-s4-fixes-2026-11-14.md) で直しました。ai-chat の側 (1・4 と、軽いものの ai-chat の持ち分) は [ai-chat-dev-s4-findings-remaining-2026-11-14.md](../done/ai-chat-dev-s4-findings-remaining-2026-11-14.md) に分けました。確かめた構成は、`example-dev` (`59f93018`)・`ai-chat-dev` (ai-chat `0083401`)・`example-ai-router` (0.3.0) で、モデルは `dev-qwen3` (`qwen3:1.7b`)、利用者は無認証の dev の uid 1000 です。項目の (a)〜(j) は、その記録の節です。
 
 重さの順は 1・3・2・4・5 です。1 と 3 が入るまで、dev のチャットは利用者が試せる形になっていません。1 と 4 は ai-chat (`sskrc/ai-chat`) の側で、そちらの `docs/AI/research/open/host-read-cards-s4-2026-11-14.md` に同じ事実を書きました。
 
@@ -16,10 +16,10 @@
 
 ## 3. dev の画面 (Vite) で、チャットのタブが開かない (重い・dev だけ)
 
-- **見え方**: `http://100.89.33.65:28080/chat` が、誤りの枠 (「再試行」「詳細を表示」) になる。エクスプローラーと設定は開く。
+- **見え方**: `http://192.0.2.13:28080/chat` が、誤りの枠 (「再試行」「詳細を表示」) になる。エクスプローラーと設定は開く。
 - **証拠**: コンソールの `SyntaxError: The requested module '/@fs/opt/rag-system/node_modules/.pnpm/style-to-js@1.1.21/node_modules/style-to-js/cjs/index.js' does not provide an export named 'default'` と `[ErrorBoundary:tab:chat]`。Vite の依存のキャッシュを消して作り直しても同じ。キャッシュの印が 11-13 22:28 (S2 の反映) のものだったので、その時からのもの (S2・S3 は実物の画面を開いていない)。
 - **原因 (見当)**: `react-markdown` を読むのは `@sskrc/ui-kit` の `src/markdown/*.tsx` (パッケージの中の TypeScript の原本) で、アプリ自身の依存ではなくなった。Vite は `node_modules` の中の原本から読まれる依存を先に束ねないので、`hast-util-to-jsx-runtime` が読む CommonJS の `style-to-js` が、そのままブラウザに出る。
-- 本番のビルド (rollup) には関係しない。`rag-system-dev` で利用者が試すのは Vite の画面なので、**今の dev では、利用者はチャットを開けない**。
+- 本番のビルド (rollup) には関係しない。`example-dev` で利用者が試すのは Vite の画面なので、**今の dev では、利用者はチャットを開けない**。
 
 
 ## 5. `rag-backend` を再起動すると、走っていたターンの本文が消え、チャットサーバーの側は走り続ける (中・RAG-System)

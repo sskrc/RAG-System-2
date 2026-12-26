@@ -49,7 +49,7 @@ Issue #38「Playwright MCPと今のブラウザツールを比較する。改善
 - 不変の条件: 1 つの番号は 1 つの要素にだけある。snapshot は始めに全文書の `data-rag-ref` を数え、2 つ以上の要素にある値と `firstRef` 以上の値 (タブが振っていない値) を外す (外した要素は新しい番号をもらう)。`find` は番号でも当たりを全部数え、2 つ以上なら押さない。
 - `scripts.rs` の `find` の失敗の文 (L61) を「e5 は今のページにありません (ページが変わったか、要素が消えました)。browser_snapshot で番号を取り直してください」にする。
 - `browser_host.rs` の `guide` の Snapshot の行から「続きを読む間は番号が変わりません」を「番号は同じ要素に付いたまま変わりません」に。
-- 試験 (本物の Chromium、`services/browser/tests.rs`、`RAG_TEST_CHROMIUM=/home/riichi/claude-tmp/chs/chrome-headless-shell-linux64/chrome-headless-shell` を付けて走らせる。付けないと黙って飛ぶ): snapshot → 文字の変わらないボタンは 2 回目も同じ番号・文字を変えたボタンは新しい番号・足した要素は新しい番号・消えた要素の番号は `Refused`・別のページへ移った後に前のページの番号を渡すと `Refused` (同じ番号の別の要素を押さない)・番号の付いたボタンを `cloneNode(true)` で写したページで、次の snapshot が写しと元に別の番号を付け、古い番号では押さない・ページが自分で `data-rag-ref="999999"` を書いた要素は番号を外される。
+- 試験 (本物の Chromium、`services/browser/tests.rs`、`RAG_TEST_CHROMIUM=/home/<利用者名>/claude-tmp/chs/chrome-headless-shell-linux64/chrome-headless-shell` を付けて走らせる。付けないと黙って飛ぶ): snapshot → 文字の変わらないボタンは 2 回目も同じ番号・文字を変えたボタンは新しい番号・足した要素は新しい番号・消えた要素の番号は `Refused`・別のページへ移った後に前のページの番号を渡すと `Refused` (同じ番号の別の要素を押さない)・番号の付いたボタンを `cloneNode(true)` で写したページで、次の snapshot が写しと元に別の番号を付け、古い番号では押さない・ページが自分で `data-rag-ref="999999"` を書いた要素は番号を外される。
 
 ### S2 snapshot を木にする (K2)
 

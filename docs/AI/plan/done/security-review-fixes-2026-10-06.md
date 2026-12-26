@@ -23,7 +23,7 @@
 
 ## 進め方
 
-- 段は 1 本ずつ進める。cargo はコンテナ (rag-system-dev) の中で 1 本だけ走らせる (ホストのメモリを dev と分け合っているため)。
+- 段は 1 本ずつ進める。cargo はコンテナ (example-dev) の中で 1 本だけ走らせる (ホストのメモリを dev と分け合っているため)。
 - 1 件ごとに、触ったモジュールのテストを足して通す。段の終わりに CI と同じ検査を通す: `cargo test --lib`・`cargo check --bins`・`cargo clippy --all-targets --no-deps -- -D warnings`、フロントは lint・vitest・`tsc -b`、構築は `bash -n` と `scripts/check-settings-registry.sh`・`scripts/check-proxy-routes.sh`・`scripts/check-doc-links.py`。
 - 1 件 (か、同じ関数を触る数件) ごとに commit して push する。この文書の ✅ と、調査の文書から消した節を同じコミットに入れる。
 - 段が終わったら [security-review-fixes-2026-10-06.md](../../prs/security-review-fixes-2026-10-06.md) に段の節を足す。

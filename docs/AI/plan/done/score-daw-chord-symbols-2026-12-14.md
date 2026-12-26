@@ -18,4 +18,4 @@
 | --- | --- | --- |
 | D1 | `MusicXmlPlaybackService` に `<harmony>` の読み取りと Chords のトラック | ✅ |
 | D2 | 試験 (vitest: 音の高さ・続く長さ・小節の弾き直し・N.C.・サーバーの形の `7sus4`・分数コード・旋律の無い楽譜・`<harmony>` の無い楽譜は前と同じ)、`tsc` | ✅ |
-| D3 | commit・push、dev (`rag-system-dev`) で動いていることを見る (画面だけの変更なので、dev の vite の開発サーバーが作業ツリーをそのまま読む) | ✅ |
+| D3 | commit・push、dev (`example-dev`) で動いていることを見る (画面だけの変更なので、dev の vite の開発サーバーが作業ツリーをそのまま読む) | ✅ |

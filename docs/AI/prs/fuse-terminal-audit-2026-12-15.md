@@ -38,7 +38,7 @@ F12 の印は `wrote` でなく別の欄 (`OpenedFile::marked`) で持つ。`dd`
 - `cargo test -p fs --lib` 1777 件、`cargo clippy -p fs --tests` は警告なし。足した試験: mode の見せ方・持ち主の u-x・
   奥のファイルで見えるフォルダーの検索・実行の `open`・`touch` の「今」・置き換える保存の ACL (持ち主と他人のファイル)・
   ENAMETOOLONG・スレッドの判定・途中で止まった書き込みの大きさ。
-- dev (`rag-system-dev`) のバックエンドを作り直し、`/mnt/rag/work/` で端末から確かめた (試験のフォルダーは消した)。
+- dev (`example-dev`) のバックエンドを作り直し、`/mnt/rag/work/` で端末から確かめた (試験のフォルダーは消した)。
   - 書き込み (256 MiB の `dd bs=1M conv=fsync`): 98〜106 MB/s → 610〜676 MB/s。Python の 1 KiB ずつの書き込み
     (64 MiB): 108 → 591〜708 MB/s。`stat -c %o` は 4096 → 131072。
   - 持ち主 (ubuntu): `chmod 600` が `600` と見える。755 のスクリプトは動き、`chmod -x` すると Permission denied。

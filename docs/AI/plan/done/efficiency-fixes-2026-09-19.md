@@ -4,7 +4,7 @@
 項目番号 (A-1 など) はそちらのもの。ここには**どう直すか**と進捗だけを書く。
 
 **順番の理由**: 重複実行 (GPU 時間がそのまま無駄) → イベント経路 → 起動と Python → 固定費 → メモリ → N+1 → ビルド。
-Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo build --release --bin fs` を通し、
+Rust の変更は段ごとに `example-dev` で `cargo test --lib` と `cargo build --release --bin fs` を通し、
 サービスを再起動して実測 (journal / audit_logs / smaps) を取り直してから ✅ を付ける。
 
 ## 進捗

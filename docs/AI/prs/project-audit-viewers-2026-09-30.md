@@ -458,7 +458,7 @@ Caddy の行は次のセットアップから効く。dev は Vite が付ける�
 
 - vitest (tsxPreviewModule.test.ts、6 件): import / export が残らない / 前の 2 つだけの変換の出力は構文エラーになる (直す前の不具合) / React の default import・フック・アイコンの named import を使うファイルが default export を描く / export の無いトップレベルの `App` も見つける / 他のモジュールを import すると使える名前を挙げて止まる / `</script>` を含む文字列が変わらずに通る。eslint・tsc (直したファイル) は 0 件。
 - ヘッドレス Chrome (実時間。CDP で読む): TextEditor.tsx の srcDoc のテンプレートをソースから取り出してそのまま評価し、sandbox の iframe で開いた。ランタイムは dev (Vite 経由、ヘッダ付き) と、ローカルの写し (ヘッダ無し・付き) の 3 通り。新しい変換 + ヘッダ付きは部品を描く (「answer 42」)。前の変換はヘッダ付きでも「ランタイムを読み込めませんでした」(PA-247)。新しい変換でもヘッダ無しのランタイムでは同じ表示 (PA-176)。
-- 生成した Caddyfile を捨てる caddy (2.11.4) で動かし、dist の /libs/tsx-preview/react.js に Access-Control-Allow-Origin: * が付き、ほかのパスには付かないことを見た。rag-system-dev の caddy 2.6.2 で `caddy validate` (本番・dev): Valid。
+- 生成した Caddyfile を捨てる caddy (2.11.4) で動かし、dist の /libs/tsx-preview/react.js に Access-Control-Allow-Origin: * が付き、ほかのパスには付かないことを見た。example-dev の caddy 2.6.2 で `caddy validate` (本番・dev): Valid。
 
 ## PA-207 (medium): Touchstone の [Number of Ports] に上限がなく、n³ の変換と n² 個のボタンでメインスレッドが止まる
 

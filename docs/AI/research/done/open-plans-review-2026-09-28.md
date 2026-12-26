@@ -8,7 +8,7 @@
 以下は、照合した時点 (HEAD 5617875) の記録。
 
 `plan/open/` の 8 本を、本文のチェック・進捗表・冒頭の状態書き・今のコード (HEAD 5617875) と突き合わせた。
-dev (`rag-system-dev`) は読み取りだけ (設定ファイルの grep、`mode=ro` の SELECT、Qdrant の GET) で、書き込み・再起動・POST はしていない。
+dev (`example-dev`) は読み取りだけ (設定ファイルの grep、`mode=ro` の SELECT、Qdrant の GET) で、書き込み・再起動・POST はしていない。
 テスト (cargo / pytest / vitest) は走らせていない。
 
 ## 要約

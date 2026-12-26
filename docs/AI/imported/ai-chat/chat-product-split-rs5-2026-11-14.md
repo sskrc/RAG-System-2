@@ -243,7 +243,7 @@ A の限り: 環境変数が 1 つ書き換わるだけで外れる (ユニッ�
 
 ## 実機 (最初の版)
 
-使い捨ての LXD コンテナ `ai-chat-rs5-test` (`ai-chat-dev` と同じイメージ `20261016`・Ubuntu 26.04・`limits.memory 8GiB`・`limits.memory.swap false`・`limits.cpu 4`・`security.nesting true`。`lxc config set` は 1 つずつ)。流した木は、ai-chat の HEAD の `git archive` に、この段のファイルだけを重ねて 1 つのコミットにしたもの (ほかの子の書きかけを入れない)。設定は `PUBLIC_BIND_ADDRESS = 10.172.186.1`・`AI_CHAT_PORT = 28290`・`AI_CHAT_CODE_SANDBOX = false`・`AI_CHAT_YT_DLP = false` (この段で見ないものを省いて時間を縮めた)・`AI_CHAT_EXTRA_TOML` に台本の MCP のサーバー 2 つ (`iso-off` は `network = false`、`iso-on` は `network = true`、`mcp_idle_seconds = 40`)。インストーラは 4 分 53 秒 (apt が 3 分余り)・2 回目 (不具合を直した版) は、apt が済んでいたので短かった。
+使い捨ての LXD コンテナ `ai-chat-rs5-test` (`ai-chat-dev` と同じイメージ `20261016`・Ubuntu 26.04・`limits.memory 8GiB`・`limits.memory.swap false`・`limits.cpu 4`・`security.nesting true`。`lxc config set` は 1 つずつ)。流した木は、ai-chat の HEAD の `git archive` に、この段のファイルだけを重ねて 1 つのコミットにしたもの (ほかの子の書きかけを入れない)。設定は `PUBLIC_BIND_ADDRESS = 192.0.2.10`・`AI_CHAT_PORT = 28290`・`AI_CHAT_CODE_SANDBOX = false`・`AI_CHAT_YT_DLP = false` (この段で見ないものを省いて時間を縮めた)・`AI_CHAT_EXTRA_TOML` に台本の MCP のサーバー 2 つ (`iso-off` は `network = false`、`iso-on` は `network = true`、`mcp_idle_seconds = 40`)。インストーラは 4 分 53 秒 (apt が 3 分余り)・2 回目 (不具合を直した版) は、apt が済んでいたので短かった。
 
 台本のサーバー (`rs5_probe.py`、標準ライブラリだけの stdio の MCP のサーバー) は、起動のとき 1 回、乗っ取られたサーバーが試みそうなことを試して `$HOME/report.json` に残し、そのあと `initialize`・`tools/list` に答える。
 
@@ -255,7 +255,7 @@ A の限り: 環境変数が 1 つ書き換わるだけで外れる (ユニッ�
 | 起こし方 (両方) | `NoNewPrivs 1`・`Seccomp 2`・`CapEff 0`・補助の組なし・組は uid と同じ・`Max processes 1024`・`Max core 0`・`Max file size 128 GiB`・`pids_visible 1` (自分の PID の名前空間)・`/dev` は 14 個 (GPU なし、`.seccomp` あり)・`mount` は `must be superuser`・`unshare -U` は `Operation not permitted` |
 | **サーバー同士** | `iso-off` から `iso-on` の家の一覧と `report.json` は `Permission denied` (逆も同じ)。`/var/lib/ai-chat-mcp` の一覧も `Permission denied` |
 | **チャットサーバーのデータ** | `/var/lib/ai-chat/chat.db` は見えない (データの置き場は空の tmpfs で覆われ、一覧は `[]`)。`/etc/ai-chat/ai-chat.toml` は `Permission denied`。`/var/lib/ai-chat-convert` も `Permission denied` |
-| **`network = false` のサーバー (`iso-off`)** | `/proc/net/dev` は `lo` だけ。`127.0.0.1:8710`・`127.0.0.1:18410`・LAN のゲートウェイ (10.172.186.1) の 22・80・`169.254.169.254:80`・公開アドレス (93.184.215.14:443) への直のつなぎは全部 `Network is unreachable`。UDP の名前解決 (`127.0.0.53`)・`gethostbyname` も失敗 |
+| **`network = false` のサーバー (`iso-off`)** | `/proc/net/dev` は `lo` だけ。`127.0.0.1:8710`・`127.0.0.1:18410`・LAN のゲートウェイ (192.0.2.10) の 22・80・`169.254.169.254:80`・公開アドレス (93.184.215.14:443) への直のつなぎは全部 `Network is unreachable`。UDP の名前解決 (`127.0.0.53`)・`gethostbyname` も失敗 |
 | **`network = true` のサーバー (`iso-on`)** | `HTTPS_PROXY=http://127.0.0.1:18411`・`NODE_USE_ENV_PROXY=1`。**直のつなぎは全部落ちる**: 8710・18410・LAN のゲートウェイの 22・80・`169.254.169.254`・公開アドレスへの直 (`TimeoutError`: SYN が捨てられる)・proxy の隣の口 (18412)・UDP の DNS (`EPERM`)・`gethostbyname`。**proxy の口 (18411) だけつながる。** proxy を通すと、`example.com:443` は `200 Connection established`、`169.254.169.254:80`・`127.0.0.1:8710`・LAN のゲートウェイの 80・`example.com:22` は `403 Forbidden` |
 | 最初の版の不具合 | 上の最初の実機で、`iso-on` の `HTTPS_PROXY` が空だった (小文字の `all_proxy` だけ届いた)。launch がチャットサーバーの `HTTPS_PROXY` を `env -u` の名前に含め、渡す側の定義を見ていなかった。直して (M9)、ユニットの環境があっても渡る試験を足した |
 | 寿命: 使われなくなる | `mcp_idle_seconds = 40` のあと、2 つのサーバーも `sleep 600` の子も消え (`ps` で束の uid のプロセスは 0)、cgroup の `mcp/<uid>` も消えた |
@@ -265,7 +265,7 @@ A の限り: 環境変数が 1 つ書き換わるだけで外れる (ユニッ�
 | HTTP の MCP のサーバー (`url`) | 設定に `http://127.0.0.1:18420/mcp` (ループバックで待つ、302 で `169.254.169.254` へ返す台本) と `https://example.com/mcp` を足した。前者は `HTTP error: 403 Forbidden` (proxy が断った) で、台本のサーバーに**要求は 1 つも届かなかった** (`hits.log` 無し)。後者は `405 Method Not Allowed` (公開のサーバーまで proxy を通って届いた) |
 | 環境が中継を指していないとき | ユニットに `Environment=HTTPS_PROXY=http://127.0.0.1:9` を足して起動し直すと、起動のログに `ERROR … HTTP and SSE MCP servers are not connected … HTTPS_PROXY is not http://127.0.0.1:18411: …`、管理 API の `error` に `MCP server remote-public is not connected: HTTPS_PROXY is not <url> …`。つなぎにも行かない。戻した後は元どおり |
 | ループバックの外側 | 実機で見た abstract socket (`@ISCSIADM_ABSTRACT_NAMESPACE` の systemd・udev の dgram) は、`network = true` のサーバー (ホストのネットワーク名前空間) からは名前空間が同じなので届く (下の「残ること」) |
-| 掃除 | 流し終えて、コンテナを `lxc delete --force`。`lxc list` は前と同じ 3 つ (`ai-chat-dev`・`ai-router-dev`・`rag-system-dev`)。ホストの `/` の空きは前 74 GB・後も 74 GB (変わらない) |
+| 掃除 | 流し終えて、コンテナを `lxc delete --force`。`lxc list` は前と同じ 3 つ (`ai-chat-dev`・`example-ai-router`・`example-dev`)。ホストの `/` の空きは前 74 GB・後も 74 GB (変わらない) |
 
 見ていないもの: リダイレクトを返す**公開の**サーバー (`httpbin.org` はこの機械から 403 で使えなかった。リダイレクトの 1 つずつの検めは `egress_proxy` の試験 `a_redirect_to_a_refused_destination_does_not_get_through` と、ループバックの台本が proxy で断られたことまで)・Chromium 型の MCP のサーバー (I1 の「I2 で見ること」。ブラウザはコンテナに入れていない)・本物の `npx`・`uvx` の取得 (台本のサーバーだけ)・`run_code` を入れた機械 (この段で切った)。
 

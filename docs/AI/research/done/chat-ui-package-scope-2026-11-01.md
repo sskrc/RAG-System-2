@@ -47,6 +47,6 @@ F1〜F5・F7 の prs で、`AIChat/` はエクスプローラ・ルーター・�
 ## 5. pnpm と配布の現状
 
 - pnpm の workspace は無い (リポジトリ直下に `pnpm-workspace.yaml` も `package.json` も無い)。`apps/frontend-web` と `apps/ai-router-admin` が、それぞれ自分の `package.json` と `pnpm-lock.yaml` を持つ。F7 は、frontend-web の lockfile の場所を動かさないために workspace にしなかった ([ai-router-admin-2026-11-01.md](../../prs/ai-router-admin-2026-11-01.md))。
-- `apps/frontend-web/node_modules` の持ち主は uid 990 (`rag-frontend-dev`)。依存の変更はコンテナ (`rag-system-dev`、`/opt/rag-system`) の中。ホストの `pnpm` は 9.4.0 で、`packageManager` の 10.30.1 と違う。
+- `apps/frontend-web/node_modules` の持ち主は uid 990 (`rag-frontend-dev`)。依存の変更はコンテナ (`example-dev`、`/opt/rag-system`) の中。ホストの `pnpm` は 9.4.0 で、`packageManager` の 10.30.1 と違う。
 - workspace を作ると lockfile はリポジトリ直下に移る。`async-setup.sh` の `setup/`・CI・`scripts/hashed-locks.py`・`pnpm.auditConfig`・`e2e/build.sh` (`git archive` で `apps/frontend-web deploy` だけを取り出して `node_modules` を symlink する) が `apps/frontend-web` の lockfile を前提にしている。
 - 管理画面 (F7) は `@rag-web` の別名で `apps/frontend-web/src` を読む。チャットのパッケージが同じ形で frontend-web の共通の部品を読み、frontend-web がチャットのパッケージを読むと、ファイルの上では 2 つのアプリが互いを読む (循環) 形になる。

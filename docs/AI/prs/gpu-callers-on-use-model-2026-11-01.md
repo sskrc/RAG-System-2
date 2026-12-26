@@ -54,7 +54,7 @@ A2a で表を作ったが、誰も使っていなかった。
 ## コミットと dev
 
 - コードと文書は、別列 F1 の commit `0a33a259` (「差し込み口 ChatHost…」) に入っている。共有の index に足したファイルが、F1 の commit に混ざって push された。履歴は書き換えていない。A2b の内容は、この文書と `0a33a259` の `apps/backend-rs`・`docs/` の分。
-- dev (rag-system-dev) の release を `0a33a259` の clean-src から作り直し (`fs`・`rag_index_worker`)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `0a33a259`・`dirty: false`。スキーマは変えていない。起動直後の 1 回だけ、ワーカーが旧バックエンドに繋がらない警告が出た (再起動の間)。
+- dev (example-dev) の release を `0a33a259` の clean-src から作り直し (`fs`・`rag_index_worker`)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `0a33a259`・`dirty: false`。スキーマは変えていない。起動直後の 1 回だけ、ワーカーが旧バックエンドに繋がらない警告が出た (再起動の間)。
 
 ## 次に確かめること
 

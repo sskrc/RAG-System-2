@@ -108,7 +108,7 @@ Caddyfile はセットアップが書くので、dev に効くのは次の dev �
 ### 確認
 
 - 直す前と後の async-setup.sh で、コンテナ側のスクリプトを読み込んで `write_caddyfile` を一時ファイルに向けて回し (本番と dev の両方)、できた Caddyfile を handle ブロックの集合として比べた。違いは /api/google-drive の 1 ブロックだけ (並びとコメントの位置は変わる。Caddy は path の handle を長い順に並べ直すので、並びは意味を持たない)。
-- できた Caddyfile 2 つを rag-system-dev の caddy (2.6.2) で `caddy validate` (/root/pa-b/ の写しで。サービスには触れていない): どちらも Valid。
+- できた Caddyfile 2 つを example-dev の caddy (2.6.2) で `caddy validate` (/root/pa-b/ の写しで。サービスには触れていない): どちらも Valid。
 - `scripts/check-proxy-routes.sh`: 今の表で OK。表から /api/google-drive を消した写しでは「Vite にだけある: /api/google-drive」で落ちる。
 
 ## PA-156 (high): Collabora が認証なしで公開され、どの WOPI ホストも信頼したので、外から Collabora を踏み台に内部へ HTTP 要求を出させ、Office エンジンを無断で使えた
@@ -133,7 +133,7 @@ compose と Caddyfile はセットアップが書くので、dev に効くのは
 - `domain=.*` の Collabora: WOPISrc を `http://evil.example.test:1234/...` にした /cool/.../ws で、Collabora は evil.example.test:1234 に接続しに行き (DNS で失敗)、ログに「Only allowed host is: evil.example.test:1234」が出た (mode="first")。
 - `aliasgroup1=http://host.docker.internal:28080` の Collabora: 同じ要求は「No authorized hosts found matching the target host [evil.example.test]」で、HTTP の接続をせずに断る。WOPISrc が host.docker.internal:28080 のものは検査を通り、CheckFileInfo を取りに行く。
 - 生成した Caddyfile (Collabora の上流だけ捨てる Collabora に向けた写し) を通して: Collabora へ直の `POST /cool/convert-to/pdf` は 200 (直す前の穴)、Caddy 経由は 403。`//cool/convert-to`・`/cool//convert-to`・`/cool/./convert-to`・`/cool/x/../convert-to`・`/cool/convert%2Dto`・`/cool/CONVERT-TO`・`/cool/extract-link-targets`・`/browser/dist/admin/admin.html` も 403。`/hosting/discovery` は 200 (バックエンドの Office の設定の取得とサービス監視が使う)、/cool/<WOPISrc>/ws は Collabora まで届く。2.6.2 でも 403 と 200 は同じ。
-- 生成した compose を `docker compose config` で検証 (aliasgroup1 が入る)。生成した Caddyfile (本番・dev) を rag-system-dev の caddy 2.6.2 と caddy 2.11.4 で `caddy validate`: どちらも Valid。
+- 生成した compose を `docker compose config` で検証 (aliasgroup1 が入る)。生成した Caddyfile (本番・dev) を example-dev の caddy 2.6.2 と caddy 2.11.4 で `caddy validate`: どちらも Valid。
 - 途中で、compose のヒアドキュメントのコメントに書いたバッククォートが展開されることに、生成の試験で気づいて直した。
 
 ## 共通部品の手直し: 文書から消えた `@doc-stale` の行は落とさずに注意だけにする
@@ -212,7 +212,7 @@ bash だけが読むファイル (コンテナの /root/rag-dev.env、ホスト�
 一時ディレクトリをカレントにして、async-setup.sh を読み込んで `ensure_config` を回した。
 
 - 何も無い (本番): `rag-deploy.toml` をテンプレートから作り、「直してから再実行」で終わる。
-- 何も無い (`--dev`): `rag-dev.toml` をテンプレートから作って続く。`load_toml_config.py` で読むと、コンテナ名 rag-system-dev・タイムゾーン Asia/Tokyo・公開 URL・インスタンス名が入っている。
+- 何も無い (`--dev`): `rag-dev.toml` をテンプレートから作って続く。`load_toml_config.py` で読むと、コンテナ名 example-dev・タイムゾーン Asia/Tokyo・公開 URL・インスタンス名が入っている。
 - `--dev` で、運用者の `rag-deploy.toml` (PUBLIC_BIND_ADDRESS・CONTAINER_TIMEZONE・数値の APP_SERVICE_PORT と、最後に `[env]`) がある: 既存の 3 行は書き換え、残りは `[dev]` に足し、`[env]` は RAG_NATIVE_BACKEND だけのまま。公開 URL はその PUBLIC_BIND_ADDRESS から作る。
 - `rag-deploy.env` だけがある: 本番は `rag-deploy.env`、dev は `rag-dev.env` を選ぶ (前と同じ)。
 - `bash -n`。README と setup.md の書き方 (`rag-dev.toml` / `rag-deploy.toml`、「無ければ .env」) は、この動きと合う。
@@ -314,7 +314,7 @@ internal_caller_check の前提は変わらない (見直した結果、直す�
 
 - 生成した Caddyfile (本番・dev・AI ノード) を caddy 2.11.4 で `caddy validate`: どれも Valid。Caddy にモジュールが無いと見せた場合は、Caddyfile を書かずに止まる。
 - 使い捨ての LXD コンテナ (rag-setup-test-b、ubuntu:26.04、dev とは別。確認の後に消した) に Ubuntu の caddy 2.6.2 と自前の Caddyfile を置き、コンテナ側のスクリプトの `install_base_packages` を本物で回した: リポジトリを鍵の指紋の確認つきで足し、caddy を 2.11.7 に問い合わせ無しで上げ、自前の Caddyfile は残り、`caddy.listeners.proxy_protocol` がある。
-- そのコンテナで、上の全体設定 + `{http.request.remote.host}` を返すサイト + X-Forwarded-For を返す裏のサーバーを動かし、ホストから LXD の proxy デバイス (ホストのブリッジのアドレスで待ち受け) 越しに読んだ: `proxy_protocol=true` では remote・X-Forwarded-For ともホストのアドレス (10.172.186.1)、`false` では 127.0.0.1 (直す前)。コンテナの中からヘッダ無しで繋いでも動く。許していない送信元から PROXY ヘッダ (203.0.113.9 を名乗る) を送っても無視され、実際の送信元になる。
+- そのコンテナで、上の全体設定 + `{http.request.remote.host}` を返すサイト + X-Forwarded-For を返す裏のサーバーを動かし、ホストから LXD の proxy デバイス (ホストのブリッジのアドレスで待ち受け) 越しに読んだ: `proxy_protocol=true` では remote・X-Forwarded-For ともホストのアドレス (192.0.2.10)、`false` では 127.0.0.1 (直す前)。コンテナの中からヘッダ無しで繋いでも動く。許していない送信元から PROXY ヘッダ (203.0.113.9 を名乗る) を送っても無視され、実際の送信元になる。
 - ホスト側の `configure_lxd_proxies` を、`lxc` を偽物にして回した: コンテナの Caddyfile が PROXY ヘッダを読めない間はどのデバイスも `proxy_protocol=false`、読めるようになると app・auth・ai が true、smb はいつも false。
 - `bash -n` (ホスト側とコンテナ側のヒアドキュメント)。
 

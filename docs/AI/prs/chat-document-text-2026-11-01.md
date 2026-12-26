@@ -45,7 +45,7 @@
 
 ## dev での確かめ
 
-- dev (`rag-system-dev`) の release を `git archive HEAD` → `clean-src` で作り直した (コミット `7ae91509`。作業ツリーには他の列の書きかけがあったため)。`rag-backend`・`rag-index-worker` を入れ直し、バイナリに入ったコミットが `7ae91509` なのを確かめた。
+- dev (`example-dev`) の release を `git archive HEAD` → `clean-src` で作り直した (コミット `7ae91509`。作業ツリーには他の列の書きかけがあったため)。`rag-backend`・`rag-index-worker` を入れ直し、バイナリに入ったコミットが `7ae91509` なのを確かめた。
 - 無認証の dev に、1 ページの PDF (`report.pdf`) と壊れた PDF (`broken.pdf`、中身は `%PDF-1.4` で始まる文字列) を添付して、「`report.pdf` の内容を教えて。壊れたファイルがあれば教えて」と聞いた (ホストの Ollama の gemma4:e4b)。モデルは `report.pdf` の本文 (PDF に書いた文) を答え、`broken.pdf` は「文字を取り出せませんでした」と答えた。バイト列の文字化けは出ていない。
 - 本文の末尾が欠けて見えたが、試験用に作った PDF の文が紙の幅 (400) からはみ出していて、`pdftotext` が紙の外を落としたため。コンテナの `pdftotext` を直接動かしても同じ。
 

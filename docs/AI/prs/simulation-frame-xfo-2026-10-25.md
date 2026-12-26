@@ -2,8 +2,8 @@
 
 ## 症状
 
-AI チャットのシミュレーションを実行すると、枠の中が「100.89.33.65 で接続が拒否されました」になる。
-コンソールは `Refused to display 'http://100.89.33.65:28080/' in a frame because it set 'X-Frame-Options' to 'sameorigin'`。
+AI チャットのシミュレーションを実行すると、枠の中が「192.0.2.13 で接続が拒否されました」になる。
+コンソールは `Refused to display 'http://192.0.2.13:28080/' in a frame because it set 'X-Frame-Options' to 'sameorigin'`。
 
 ## 原因
 

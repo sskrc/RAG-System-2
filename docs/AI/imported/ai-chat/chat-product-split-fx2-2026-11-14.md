@@ -106,7 +106,7 @@ release の `ai_chat` を、`unshare -Urmn --fork --pid --mount-proc` の中で�
 
 ## 見られなかったもの
 
-- **`ai-chat-dev`・`rag-system-dev` での確かめ。** どちらにも触れていません。RAG-System の `list_files`・`read_file` が、実際にこの直しで届くことは、`ai-chat-dev` を作り直して見ます (親の指示)。RAG-System の読むツールの `Done` の形 (`content` と `data.raw`) は、S4 の記録と同じ形の代役で見ました。
+- **`ai-chat-dev`・`example-dev` での確かめ。** どちらにも触れていません。RAG-System の `list_files`・`read_file` が、実際にこの直しで届くことは、`ai-chat-dev` を作り直して見ます (親の指示)。RAG-System の読むツールの `Done` の形 (`content` と `data.raw`) は、S4 の記録と同じ形の代役で見ました。
 - **本物のモデルで、画像を読めない行の `video_frames` が、続きを答えること。** 台本のモデルで、文が届き、ターンが続くところまでを見ています。
 - **画像を読める行で、フレームが実際に画像として届くこと。** サーバーの試験 (`ffmpeg_converts_and_cuts_frames_into_the_holders_files`) で `/9j/` が要求に載るところまでです。
 - **`view_image` の画像を読めない行での実機。** `finish_call` の同じ 1 か所を通るので、試験は `video_frames` とアプリの道具で見ています。

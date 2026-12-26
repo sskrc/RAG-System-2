@@ -2,7 +2,7 @@
 
 **問い**: このプロジェクトは効率的に実装されているか。
 **範囲**: バックエンド (API / ストア / ワーカー / VFS / ai_chat)、Python AI ワーカー、ビルド・デプロイ設定、フロントの実行時挙動。
-**方法**: コード読み + `rag-system-dev` (`/mnt/rag`、backend PID 333646、稼働 2 日 9 時間) の実測。
+**方法**: コード読み + `example-dev` (`/mnt/rag`、backend PID 333646、稼働 2 日 9 時間) の実測。
 実測は journal (ANSI を剥がして集計)、`/proc/<pid>/smaps`、`metadata.db` (sqlite3 CLI が無いので python3 で読み取り専用オープン)。
 既知の項目 (`remaining.md` (廃止) の W-1 / 4 / W-4) は再掲しない。
 **修正は [plan/done/efficiency-fixes-2026-09-19.md](../../plan/done/efficiency-fixes-2026-09-19.md) と [prs/efficiency-fixes-2026-09-19.md](../../prs/efficiency-fixes-2026-09-19.md)** (2026-09-19 に全段完了)。

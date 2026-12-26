@@ -43,12 +43,12 @@
 `````markdown
 # 共通の前提
 
-あなたは `/home/riichi/Desktop/RAG-System-2` で作業する。このあとに続く「タスク」に書いた方針 (plan) を実装する。
+あなたは `/home/<利用者名>/Desktop/RAG-System-2` で作業する。このあとに続く「タスク」に書いた方針 (plan) を実装する。
 
 ## 最初に読むもの
 
 - リポジトリ直下の `CLAUDE.md` (作業記録の規約。自動で読み込まれている)。
-- 記憶の索引 `/home/riichi/.claude/projects/-home-riichi-Desktop-RAG-System-2/memory/MEMORY.md` と、タスクに挙げた記憶のファイル。
+- 記憶の索引 `/home/<利用者名>/.claude/projects/-home-<利用者名>-Desktop-RAG-System-2/memory/MEMORY.md` と、タスクに挙げた記憶のファイル。
 - タスクの方針と元の調査。調査の行番号は古いので、コードを読み直してから直す。
 
 ## 作業ツリーの決まり (他のセッションと共有している)
@@ -97,7 +97,7 @@
 
 ## dev への反映 (バックエンドを変えたとき)
 
-- push の後、dev (`rag-system-dev`) の release を作り直し、`rag-backend` と `rag-index-worker` を入れ直す。手順は記憶 `dev-env-drift-on-deploy.md` にある。
+- push の後、dev (`example-dev`) の release を作り直し、`rag-backend` と `rag-index-worker` を入れ直す。手順は記憶 `dev-env-drift-on-deploy.md` にある。
   - 他のセッションの書きかけがあるときは、`git archive HEAD` → clean-src でビルドする。
   - スキーマが変わっていないかを先に見る。
 - 画面 (Vite) は作業ツリーからそのまま反映される。dev の DB やファイルに試験のデータを書かない。
@@ -154,7 +154,7 @@
 
 ## 参考 (検証していない書きかけ)
 
-前の試みが途中で止まったときの差分が `/tmp/claude-1000/-home-riichi-Desktop-RAG-System-2/c7b7d590-10bb-4c86-ba4b-d9489a8a7b17/scratchpad/partial/CS-chat-stop.patch` にある。読んで参考にしてよいが、正しいとは限らない。そのまま当てない。
+前の試みが途中で止まったときの差分が `/tmp/claude-1000/-home-<利用者名>-Desktop-RAG-System-2/c7b7d590-10bb-4c86-ba4b-d9489a8a7b17/scratchpad/partial/CS-chat-stop.patch` にある。読んで参考にしてよいが、正しいとは限らない。そのまま当てない。
 
 ## 終わったら
 
@@ -405,7 +405,7 @@
 - **AR-37**: AI ワーカー (`apps/ai-worker`) の `os.getenv(名前, 既定)` のうち、設定の表 (`core/src/settings.rs`) と同じ名前を読むもの (`PHOTO_IMAGE_EMBEDDING_MODEL` など。`ai_worker_common.py` の `DEFAULT_REMOTE_CONFIG`・`face_worker.py`) の既定を、表の 1 か所から取る。
   - 読む記憶: `config-registry-and-toml.md`・`ai-node-gateway.md`・`hashed-dependency-locks.md`。前の方針の段 C7 (`docs/AI/plan/done/architecture-review-2026-10-16.md`) で、AI ノードの設定はバックエンドが持つ形になっている。今の渡し方に合わせる。
   - Python に表の名前の既定が戻ったら落ちる、番人の試験を足す。
-  - 検証していない前の書きかけ: `/tmp/claude-1000/-home-riichi-Desktop-RAG-System-2/c7b7d590-10bb-4c86-ba4b-d9489a8a7b17/scratchpad/partial/AR37-ai-worker-settings.patch`。参考にだけ使い、そのまま当てない。
+  - 検証していない前の書きかけ: `/tmp/claude-1000/-home-<利用者名>-Desktop-RAG-System-2/c7b7d590-10bb-4c86-ba4b-d9489a8a7b17/scratchpad/partial/AR37-ai-worker-settings.patch`。参考にだけ使い、そのまま当てない。
 - **AR-105**: `/api/ai/status`・load・unload の約束事は、Python (`apps/ai-worker/main.py`) と Rust (rag-core の `whisper_service`) の 2 つにある。実装は 2 つのままにする。両方の試験が、同じ取り決めの例 (JSON 1 つ。`docs/ai-service-protocols.md` から指す) で確かめるようにする。
 - Python の試験: 重い依存が要るものは、ホストでは流れない。dev のコンテナに `lxc file push -r` で `/root/<自分の名前の dir>` へ写し、コンテナの ai-worker の venv の python で流してから、写しを消す。入っているサービスと venv には触らない。
 

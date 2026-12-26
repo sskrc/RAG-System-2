@@ -79,5 +79,5 @@ Release `v0.11.0` の資産:
 ## 残り (利用者の操作)
 
 - `user-actions-2026-11-24.md` の U26: 写真の背景を消すジョブを dev で 1 度。
-- 同じく U27: ai-router-dev を v0.11.0 にし、画像のエンジンを `image_input` に対応させてから、チャットで入力画像から作る。
-- ai-router-dev と dev・demo には入れていない (この会話の指示)。
+- 同じく U27: example-ai-router を v0.11.0 にし、画像のエンジンを `image_input` に対応させてから、チャットで入力画像から作る。
+- example-ai-router と dev・demo には入れていない (この会話の指示)。

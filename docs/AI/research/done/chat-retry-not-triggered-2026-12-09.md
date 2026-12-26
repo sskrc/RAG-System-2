@@ -17,7 +17,7 @@ dev の会話 `92d1e057` (行 `qwen3.8-flash-next-sync-xs`、ボクセルの五�
   その次の段は、この会話で初めて絵を含む要求になる。
 - AI-Router のログ (3 回とも):
   `anthropic chat failed for qwen3.8-flash-next-sync-xs: HTTP 400 Bad Request: the request is malformed (AttributeError: 'NoneType' object has no attribute 'stdin')`。
-- 行の先は V100 の機械の SyncStrata (`http://100.119.12.1:8088`、Anthropic の形)。
+- 行の先は V100 の機械の SyncStrata (`http://192.0.2.14:8088`、Anthropic の形)。
   AI-Router の検査 (`model_checks`) では、この行は絵を読めていた (11 月下旬の記録)。
 
 ## やり直さなかった理由
@@ -46,4 +46,4 @@ dev の会話 `92d1e057` (行 `qwen3.8-flash-next-sync-xs`、ボクセルの五�
 - やり直しは、待ちのあと約 40 ms で同じ 400 になっている。SyncStrata が中身を読む前後で、すぐに落ちている。
   どちらも絵の付いた結果 (デザイン) の次の段なので、絵の処理の不具合という見立ては変わらない (U49)。
 - 管理画面の「ログ」でモデルが「—」だったのは、AI-Router が失敗した呼び出しに行を記録していなかったため (要求はモデルを送っていた)。
-  向こうのリポジトリの `failed-call-row-in-activity-2026-12-09.md` (prs) で直し、16:57 に ai-router-dev に入れた。
+  向こうのリポジトリの `failed-call-row-in-activity-2026-12-09.md` (prs) で直し、16:57 に example-ai-router に入れた。

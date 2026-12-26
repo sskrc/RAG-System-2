@@ -44,7 +44,7 @@ env だけの構成には `OPENAI_API_KEY` のフォールバック。**内部�
 
 ## 検証
 
-dev (`rag-system-dev`、RTX 2060) で、native-stack 同梱の `llama-server` (b10087 cuda) を 2 本立てて確認した。
+dev (`example-dev`、RTX 2060) で、native-stack 同梱の `llama-server` (b10087 cuda) を 2 本立てて確認した。
 
 | 確認 | 構成 | 結果 |
 | --- | --- | --- |

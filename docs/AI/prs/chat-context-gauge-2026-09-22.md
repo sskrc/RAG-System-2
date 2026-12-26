@@ -52,7 +52,7 @@
 - `pnpm exec vitest run` 562 件 (新規 4)。`breakpoints.test.ts` に一度落ちた —
   `@media (max-width: 767px)` は許されず、幅は 768 / 1024 の 2 つだけ
 - `eslint` / `tsc --noEmit` エラー 0
-- rag-system-dev の実機で SSE を直接確認:
+- example-dev の実機で SSE を直接確認:
   - Ollama (gemma4:e4b) → `{"prompt_tokens":5980,"context_length":32768,"step":1}`
   - llama-server (Bonsai2) → `{"prompt_tokens":6932,"context_length":16384,"step":1}`
   - tool を回すターン → step 1/2/3 で 5,991 → 6,647 → 10,531 と伸びる

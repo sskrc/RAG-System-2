@@ -1,19 +1,19 @@
-# ai-router-dev と dev を最新にした (2026-12-05)
+# example-ai-router と dev を最新にした (2026-12-05)
 
 利用者の指示 (12-05): 「AI-Router とかも処理の状態に関わらず最新にしていいから」。走っているターンやジョブの終わりは待たない。
-対象は `ai-router-dev` と `rag-system-dev` の 2 つだけ。`rag-system-demo`・`rag-system-lan` には触っていない。
+対象は `example-ai-router` と `example-dev` の 2 つだけ。`example-demo`・`example-lan` には触っていない。
 
 ## 入れたもの
 
 | | 前 | 後 | いつ |
 | --- | --- | --- | --- |
-| AI-Router (`ai-router-dev`) | v0.10.0 (`ai_router` は 12-02 09:46 のビルド) | v0.11.0 (`6d5d948`) | 00:09 ビルド、00:20:44 に 再起動 |
-| dev (`rag-system-dev`) | `05e835d4` (12-02 00:23 のビルド) | `4f39bc23` | 00:13:46〜00:20:21 にインストーラ全体 (`./async-setup.sh --dev rag-dev.toml`、6 分 35 秒、終了コード 0) |
+| AI-Router (`example-ai-router`) | v0.10.0 (`ai_router` は 12-02 09:46 のビルド) | v0.11.0 (`6d5d948`) | 00:09 ビルド、00:20:44 に 再起動 |
+| dev (`example-dev`) | `05e835d4` (12-02 00:23 のビルド) | `4f39bc23` | 00:13:46〜00:20:21 にインストーラ全体 (`./async-setup.sh --dev rag-dev.toml`、6 分 35 秒、終了コード 0) |
 | AI-Router の取り込み | v0.11.0 (`ai-router-assets.manifest.json`、変えていない) | 同じ | |
 
-## ai-router-dev
+## example-ai-router
 
-- `ai-router-dev.toml` が作業ツリーに無いので、インストーラ (`./ai-router-setup.sh --dev`・`apply-config`) は使っていない。
+- `example-ai-router.toml` が作業ツリーに無いので、インストーラ (`./ai-router-setup.sh --dev`・`apply-config`) は使っていない。
   前回まで (`readable-row-ids-2026-11-24.md`・`model-switch-unload-refused-2026-12-02.md`、どちらも AI-Router の記録) と同じに、
   コンテナの中で `setup/container/60-builds.sh` の dev の手順を写した使い捨ての台本で、ビルド用の利用者 `ai-dev-build` としてビルドした。
   - Rust: `build_rust` と同じ選び方 (`-p ai-router-core` の `embedding_service`・`whisper_service`・`ai_convert_run` と `-p ai-router` の
@@ -55,11 +55,11 @@
 
 ## 確かめたこと
 
-- ai-router-dev: `/healthz` は `{"status":"ok","version":"0.11.0"}`。`ai-router`・`ai-embedding`・`ai-whisper`・`ai-birefnet` が active、
+- example-ai-router: `/healthz` は `{"status":"ok","version":"0.11.0"}`。`ai-router`・`ai-embedding`・`ai-whisper`・`ai-birefnet` が active、
   再起動のあと (00:20:40〜) の `ai-router`・`ai-embedding`・`ai-whisper` の journal に ERROR・WARN は無い。
 - dev の設定 DB (`system_config.db` の `settings`、env に勝つ) の URL とトークンで、dev から AI-Router に `GET /v1/capabilities` を送って 200
   (`router.version` は `0.11.0`、llm 11 行ほか、`background-removal` も `up`)。`GET /v1/engines` の `image-gen` に `image_input` は出ない
-  (dev の画像のエンジンが言わないため。上の「ai-router-dev」)。
+  (dev の画像のエンジンが言わないため。上の「example-ai-router」)。
 - dev: `rag-backend`・`rag-index-worker`・`caddy`・`rag-frontend-dev`・`rag-sandbox-broker` が active、`rag-backend` の再起動は 0 回。
   起動後の journal に `SchemaMismatch` や DB の誤りは無い (`rag-index-worker` は ERROR・WARN 0)。出ている ERROR は 12-02 からの `生成画像.jpg` の `415 unsupported_media` と
   プレビューの `convert` の失敗だけ (このファイルごとの失敗で、今回と関わりが無い)。
@@ -70,5 +70,5 @@
 
 ## 残したもの
 
-- 控え: ai-router-dev の `/root/router.db.before-v0.11.0-2026-12-05`、dev の `/srv/rag-data/metadata/metadata.db.bak-align-2026-12-05`。
+- 控え: example-ai-router の `/root/router.db.before-v0.11.0-2026-12-05`、dev の `/srv/rag-data/metadata/metadata.db.bak-align-2026-12-05`。
 - 使い捨ての台本 (ビルド・比べて組み直す・行数) はコンテナから消した。

@@ -86,7 +86,7 @@
   - `scripts/check-settings-registry.sh` は全部 OK。
   - フルノード (ゲートウェイあり・なし) と AI ノードの render が通った。
   - shellcheck は、ホストにも dev にも入っていないので流していない。`bash -n` は通った。
-- **dev (rag-system-dev)。** バイナリを作り直し、`apply-config --dev rag-dev.toml` で当て直してから次を見た。
+- **dev (example-dev)。** バイナリを作り直し、`apply-config --dev rag-dev.toml` で当て直してから次を見た。
   - env ファイルに `FS_AI_INTERNAL_API_TOKEN` が無い。
   - AI サービスの 6 つのポートは、どれも 127.0.0.1 で待ち受ける。root と caddy からは鍵なしで 200 になる。rag-ai と nobody は接続の段で断られる (curl の exit 7)。
   - バックエンドの死活の巡回で、鍵なしのローカルの行が全部 up になった (Ollama・whisper・yomitoku・face・clip・kokoro・separator)。

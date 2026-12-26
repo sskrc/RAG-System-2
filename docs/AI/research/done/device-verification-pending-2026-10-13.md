@@ -27,7 +27,7 @@
   - (全画面のプレビューの Ctrl+L のチャットで、モデルのメニューの Escape がメニューだけを閉じることは、2026-10-16 に dev で確かめた。[chat-model-switcher-timeout-2026-10-16.md](../../prs/chat-model-switcher-timeout-2026-10-16.md)。)
 - [ ] **設計の監査の修正 (2026-10-16〜19)** 入れる手順 (セットアップ・`apply-config`・資産の送り・GPU のプローブ・uv の venv・dev の段) は、2026-10-19 に dev で流して確かめた ([architecture-review-setup-verify-2026-10-19.md](../../prs/architecture-review-setup-verify-2026-10-19.md))。次のものは、試験か模擬の画面でだけ確かめ、実機では見ていない。
   - AI ノード: rag-core だけを組むセットアップと、AI ノードを別に立てた構成の振り分け (Caddy の 1 ポート)。AI ノードの環境が無い ([architecture-review-workspace-2026-10-19.md](../../prs/architecture-review-workspace-2026-10-19.md)・[architecture-review-ai-worker-2026-10-18.md](../../prs/architecture-review-ai-worker-2026-10-18.md))。
-  - Pascal の機械 (192.168.5.4) での cu126 の一覧 ([architecture-review-uv-lock-2026-10-19.md](../../prs/architecture-review-uv-lock-2026-10-19.md))。
+  - Pascal の機械 (192.0.2.11) での cu126 の一覧 ([architecture-review-uv-lock-2026-10-19.md](../../prs/architecture-review-uv-lock-2026-10-19.md))。
   - 本物の Google Drive。偽の Drive と偽の資格情報でだけ試した ([architecture-review-drive-2026-10-17.md](../../prs/architecture-review-drive-2026-10-17.md)・[architecture-review-clients-2026-10-17.md](../../prs/architecture-review-clients-2026-10-17.md))。
   - モバイルの端末でのビルド (`flutter build apk`・Xcode) ([architecture-review-mobile-2026-10-19.md](../../prs/architecture-review-mobile-2026-10-19.md))。
   - セットアップの画面で、エンドポイントの鍵の欄に「設定済み」が出ること ([setup-endpoint-keys-and-e2e-drift-2026-10-19.md](../../prs/setup-endpoint-keys-and-e2e-drift-2026-10-19.md))。

@@ -59,7 +59,7 @@
 - fs: `the_page_is_given_the_design_and_the_screens_files_alone` (答え方)、`a_tall_page_is_shown_from_its_top_in_pieces`、
   `a_design_is_drawn_for_the_backends_user` (ターンの end user から fs の uid を取る)。
 - 実物: ホストの `chrome-headless-shell` と dev の画面 (Vite、この作業ツリー) で `a_design_is_drawn_as_the_design_area_draws_it`
-  (`RAG_TEST_CHROMIUM`・`RAG_TEST_APP_SITE=http://100.89.33.65:28080`)。紙 5 枚のうち 3 枚が 600×400 で撮れ、ページのスクリプトが
+  (`RAG_TEST_CHROMIUM`・`RAG_TEST_APP_SITE=http://192.0.2.13:28080`)。紙 5 枚のうち 3 枚が 600×400 で撮れ、ページのスクリプトが
   紙を青にする前の赤のまま (スクリプトは動かない)。高さ 3000 のページは 1024×1024 から 3 枚に分かれた。`@page { size: A4 }` だけの
   ページは紙の幅 794 で組まれ、紙の高さずつ 2 枚になった。絵は目でも確かめた。
 - fs の `ai_chat::design`・`view_page`・`chat_turn_tests`・`turns`・`fs_host` (114 件)、clippy (fs・ai-harness、0 件)、画面の tsc・eslint・vitest (455 ファイル・3938 件)。

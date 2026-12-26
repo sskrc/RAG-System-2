@@ -1,6 +1,6 @@
 # ui-kit の解体 (U4b〜U4e) の実画面の確認 (2026-11-15)
 
-方針は AI-Router のリポジトリの `ui-kit-dissolution-2026-11-14.md` (U4b〜U4e の節と検証の項)。コードの記録は `ai-chat-v0-2-0-adoption-2026-11-15.md` (U4b)・`ui-kit-return-u4c-u4d-2026-11-15.md`・`ui-kit-return-u4e-2026-11-15.md`。この記録は、どの段も「実画面は見ていない」と書いていた所を、`rag-system-dev` と headless Chrome で見た結果である。
+方針は AI-Router のリポジトリの `ui-kit-dissolution-2026-11-14.md` (U4b〜U4e の節と検証の項)。コードの記録は `ai-chat-v0-2-0-adoption-2026-11-15.md` (U4b)・`ui-kit-return-u4c-u4d-2026-11-15.md`・`ui-kit-return-u4e-2026-11-15.md`。この記録は、どの段も「実画面は見ていない」と書いていた所を、`example-dev` と headless Chrome で見た結果である。
 
 結論は先に書く。**明らかな壊れは 1 つも無かった。** アプリのコードは直していない。直したのは e2e の台本の側 (chat-ui 0.2.0 に替わって台本の目印が合わなくなっていた 8 か所) と、確認の道具 (`u4-probe.mjs`) を足したことだけ。細かい見た目の差は下に並べた (直していない)。
 
@@ -10,7 +10,7 @@
 
 | 場所 | 中身 |
 | --- | --- |
-| dev の Vite | `rag-system-dev` の `rag-frontend-dev.service` (作業ツリー `/opt/rag-system` の HEAD `95ac1113`)。ホストの Chrome から、コンテナの `127.0.0.1:5173` を `eth0` へ中継して見た (`/api/*` は Chrome の Fetch で模擬するので、dev のバックエンドには 1 件も届かない) |
+| dev の Vite | `example-dev` の `rag-frontend-dev.service` (作業ツリー `/opt/rag-system` の HEAD `95ac1113`)。ホストの Chrome から、コンテナの `127.0.0.1:5173` を `eth0` へ中継して見た (`/api/*` は Chrome の Fetch で模擬するので、dev のバックエンドには 1 件も届かない) |
 | ビルドしたアプリ | 同じ作業ツリーを `vite build` (本番と同じ `<meta>` の CSP `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` が入る)。`e2e/serve.mjs` で配った |
 | e2e の台本 | `e2e/checks.mjs` の 5 組 (chat・preview・simulation・explorer・photos) を、ビルドしたアプリに対して |
 

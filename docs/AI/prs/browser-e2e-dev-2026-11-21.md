@@ -20,9 +20,9 @@ dev への反映: `async-setup.sh apply-config --dev rag-dev.toml` (Caddyfile)�
 
 ## 通しの手順
 
-headless Chrome 139 (ホスト) を `--unsafely-treat-insecure-origin-as-secure=http://100.89.33.65:28080,http://100.89.33.65:29000` と使い捨ての `--user-data-dir` で起動し、CDP (Node の WebSocket) で操作した (台本はスクラッチ。リポジトリには置かない)。
+headless Chrome 139 (ホスト) を `--unsafely-treat-insecure-origin-as-secure=http://192.0.2.13:28080,http://192.0.2.13:29000` と使い捨ての `--user-data-dir` で起動し、CDP (Node の WebSocket) で操作した (台本はスクラッチ。リポジトリには置かない)。
 
-1. `http://100.89.33.65:28080/` → Authentik のログイン (`e2e-admin`) → アプリに戻る。サイドバーに設定・ダッシュボードが出る (管理者)。
+1. `http://192.0.2.13:28080/` → Authentik のログイン (`e2e-admin`) → アプリに戻る。サイドバーに設定・ダッシュボードが出る (管理者)。
 2. AI チャット (モデル Gemma4-E4B) で「browser_navigate で https://example.com/ を開いて」と送る。道具は呼ばれ、ブラウザのページが無いので `not_open` で失敗し、「ブラウザを開く」が出た。
 3. その会話の `/browser.html?c=<会話 id>` を別タブで開く。`crossOriginIsolated` が true、「準備ができました」。(headless では `window.open` が使えないので、タブを直に開いた。実ブラウザでは「ブラウザを開く」を押す。)
 4. 同じ会話でもう一度頼む。
@@ -39,9 +39,9 @@ headless Chrome 139 (ホスト) を `--unsafely-treat-insecure-origin-as-secure=
 ブラウザのページは安全なコンテキスト (SharedArrayBuffer) を要る。dev は平文 HTTP なので、次のどちらか。
 
 - TLS を終端するプロキシの前置き + `APP_PUBLIC_URL`・`AUTHENTIK_PUBLIC_URL` を https にしてセットアップを流し直す (docs/setup.md の「HTTPS で公開する」。例: `tailscale serve`)。
-- Chrome を `--unsafely-treat-insecure-origin-as-secure=http://100.89.33.65:28080,http://100.89.33.65:29000 --user-data-dir=<使い捨て>` で起動する (検証用)。
+- Chrome を `--unsafely-treat-insecure-origin-as-secure=http://192.0.2.13:28080,http://192.0.2.13:29000 --user-data-dir=<使い捨て>` で起動する (検証用)。
 
-ログイン: Authentik `http://100.89.33.65:29000` の `e2e-admin` (パスワードはスクラッチの 0600 のファイル。必要なら `ak shell` で別のユーザーを作る)。
+ログイン: Authentik `http://192.0.2.13:29000` の `e2e-admin` (パスワードはスクラッチの 0600 のファイル。必要なら `ak shell` で別のユーザーを作る)。
 
 ## 残り
 

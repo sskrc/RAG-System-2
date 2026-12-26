@@ -86,7 +86,7 @@ SPA の CSP の段は [spa-csp-2026-10-05.md](spa-csp-2026-10-05.md) で追う (
 
 ## 検証
 
-前の計画と同じ (Rust は `rag-system-dev` で `cargo test --lib`・clippy・release ビルド・再起動。フロントは eslint・tsc をホスト、vitest をコンテナ。画面は /api/* を CDP で模擬)。共有の dev にはリクエストで書き込まない。
+前の計画と同じ (Rust は `example-dev` で `cargo test --lib`・clippy・release ビルド・再起動。フロントは eslint・tsc をホスト、vitest をコンテナ。画面は /api/* を CDP で模擬)。共有の dev にはリクエストで書き込まない。
 
 ## 進捗
 

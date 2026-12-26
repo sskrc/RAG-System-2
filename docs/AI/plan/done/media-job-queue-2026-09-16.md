@@ -73,7 +73,7 @@
 | 17 | `pnpm test` (394 passed) / `tsc` / `eslint` | ✅ |
 | 18 | 実機: 動画アップロードで ffmpeg が重複しないこと | ✅ |
 
-### 実機での確認結果 (rag-system-dev)
+### 実機での確認結果 (example-dev)
 
 104MB の webm を 1 本置いた場合:
 

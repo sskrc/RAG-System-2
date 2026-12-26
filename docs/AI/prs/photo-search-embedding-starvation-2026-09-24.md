@@ -14,7 +14,7 @@
 3. `ai_chat/operations.rs` `execute_yt_dlp_operation`
    — ダウンロード 1 本で名前が指定され、その名前に拡張子がないときは、実ファイルの拡張子を付ける。
 
-## 検証 (rag-system-dev)
+## 検証 (example-dev)
 
 - `rag-llama-embedding` / `rag-index-worker` / `rag-backend` を再起動したあと、問題の 2 件は
   `units=1 unit_types={"metadata":1}` → `complete`。

@@ -9,7 +9,7 @@ FUSE の実装 (`apps/backend-rs/src/vfs/`) に漏れや問題がないか、Lin
 
 - コードを読んだ: `vfs/` の全部、`fsops/policy.rs`、`common/acl.rs`、`fsops/attributes.rs` の `set_attributes`、
   fuser 0.14.0 の `lib.rs`・`request.rs`・`ll/fuse_abi.rs`。
-- dev (`rag-system-dev`、カーネル 7.0.0-48) の `/mnt/rag/work/` に試験用のフォルダーを作り、3 つの立場で操作した。
+- dev (`example-dev`、カーネル 7.0.0-48) の `/mnt/rag/work/` に試験用のフォルダーを作り、3 つの立場で操作した。
   終わったら消した。
   - ubuntu (uid 1000): フォルダーの持ち主。ローカルのアカウントなので ACL の `*` は効かない。
   - uid 10005 (`ldap-bind`): アプリの利用者の範囲の uid。管理者ではない。`setpriv --reuid 10005` で動かした。

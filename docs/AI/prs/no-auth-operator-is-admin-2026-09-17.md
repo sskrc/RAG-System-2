@@ -39,7 +39,7 @@ UID 用のホームディレクトリを作ること。どちらも書き込み�
 常に false なので、環境変数に `FS_NO_AUTH_UID` が残っていても何も与えない。単体テスト
 `operator_only_while_auth_is_disabled` がこの向きを固定している。
 
-## 検証 (rag-system-dev, リリースビルド + サービス再起動後)
+## 検証 (example-dev, リリースビルド + サービス再起動後)
 
 無認証のまま素の API を叩いた結果。カッコ内は修正前。
 

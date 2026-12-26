@@ -53,4 +53,4 @@
 | `scripts/check-collabora-gate.sh` | 通った |
 | `python3 scripts/check-doc-links.py` | この文書と `docs/setup.md`・`README.md`・`assets-distribution.md` に壊れたリンクは無い |
 
-**未** (本物のコンテナで確かめていない): `./async-setup.sh --dev` で `rag-system-dev` を作り直す道。これはこの後の段 (計画の 3) で行う。
+**未** (本物のコンテナで確かめていない): `./async-setup.sh --dev` で `example-dev` を作り直す道。これはこの後の段 (計画の 3) で行う。

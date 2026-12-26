@@ -3,7 +3,7 @@
 **主因 (DataLoader のワーカー 4 本の起動) は 2026-09-21 に直した** (方針 [yomitoku-ocr-speedup-2026-09-21.md](../../plan/done/yomitoku-ocr-speedup-2026-09-21.md) の段 1、記録 [yomitoku-dataloader-workers-2026-09-21.md](../../prs/yomitoku-dataloader-workers-2026-09-21.md))。
 まだ効いている事実 (検出器が次の律速・AR デコードが上限まで回る・版が 0.4.1 に張り付く) は [yomitoku-ocr-slow-remaining-2026-09-28.md](yomitoku-ocr-slow-remaining-2026-09-28.md) に移した (2026-09-28)。
 
-画像 1 枚の OCR に 8 秒前後かかっている件の内訳を dev (`rag-system-dev`, RTX 2060 12GB) で実測した。
+画像 1 枚の OCR に 8 秒前後かかっている件の内訳を dev (`example-dev`, RTX 2060 12GB) で実測した。
 
 ## 結論
 

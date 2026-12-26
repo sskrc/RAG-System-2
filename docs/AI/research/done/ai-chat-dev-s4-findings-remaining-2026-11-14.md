@@ -25,6 +25,6 @@
 
 ## 気づいたこと (軽い・どちらも直さない)
 
-- **dev の既定のモデルは答えない。** 既定の行 `6600b5867acd` (`gemma4:e4b`) は ai-router-dev にモデルが無く、画面の新しい会話は `(エラー: AI-Router refused the step: HTTP 502 upstream_error)` になる (英語の文がそのまま出る。S3 の V1 の「英語固定の文」)。dev で試すときは、モデルを `dev-qwen3` に替える。
+- **dev の既定のモデルは答えない。** 既定の行 `6600b5867acd` (`gemma4:e4b`) は example-ai-router にモデルが無く、画面の新しい会話は `(エラー: AI-Router refused the step: HTTP 502 upstream_error)` になる (英語の文がそのまま出る。S3 の V1 の「英語固定の文」)。dev で試すときは、モデルを `dev-qwen3` に替える。
 - **小さなモデルが、頼んだ道具の代わりに `search_rag` を呼ぶ・root のファイルを `~/名前` と書く・答えも呼び出しも無いまま終わる。** どれも `qwen3:1.7b` の側。
 - **読むツールのカードの「実行」の答えは `{"deferred": true, "status": "approved"}`** で、画面のカードは「実行済み」になるが、動くのは続きのターンの中 (取り決めどおり)。

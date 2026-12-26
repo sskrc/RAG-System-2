@@ -26,4 +26,4 @@
 | C2 | `quality` を曲・カバーの道具に (`music_qualities`・`quality_property`・`check_quality`・`cover_engine`) | ✅ |
 | C3 | `transcribe_music` の既定の `plan` を `full` に | ✅ |
 | C4 | 試験 (`a_song_tool_offers_the_qualities_its_engine_says`・採譜の既定) と `cargo test --workspace` | ✅ |
-| C5 | commit・push、dev (`rag-system-dev`) を新しくする | ✅ |
+| C5 | commit・push、dev (`example-dev`) を新しくする | ✅ |

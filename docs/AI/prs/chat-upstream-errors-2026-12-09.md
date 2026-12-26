@@ -24,13 +24,13 @@
   - `upstream_refused`: 行の先が要求を 4xx で断った (408・429 を除く)。
   - `upstream_silent`: 黙っている時間が過ぎた。
   - `upstream_error`: 残り。
-- Release `v0.11.1` を作り、ai-router-dev に入れた (入れる前に dev・demo・lan の走っているターンが 0 なのを見た)。
+- Release `v0.11.1` を作り、example-ai-router に入れた (入れる前に dev・demo・lan の走っているターンが 0 なのを見た)。
 
 ### ここ
 
 - **AI-Router の版**: `ai-router-assets.manifest.json` を `v0.11.1` にした。`Cargo.lock`・`pnpm-lock.yaml`・
   `package.json` (根と画面)・`CLAUDE.md`・`docs/assets-distribution.md` も合わせた。
-  サーバー (ai-router-dev) は取る側より先に入れ替えた。新しいコードは古い取る側には読めない文字列として届くだけで、
+  サーバー (example-ai-router) は取る側より先に入れ替えた。新しいコードは古い取る側には読めない文字列として届くだけで、
   形は変わらないので、取る側が古いままでも壊れない。
 - **ハーネスの段のやり直し** (`chat/harness/src/step_retry.rs` を新しく、`agent_step.rs`・`router_call.rs`・`llm_calls.rs`・`catalog.rs`):
   - 時が経てば通りうる失敗で段が終わったら、同じ段を最大 10 回 (`STEP_RETRIES`) 聞き直す。間は 2・4・8・16 秒、そのあとは 30 秒ずつ。
@@ -66,7 +66,7 @@
   - 新しい試験:
     - 600 秒を超えて流れ続ける答えは切れず、黙ったら切れる (`a_stream_is_given_up_by_its_silence_not_by_its_length`)。
     - 断られた要求は、頭でも流れでも `upstream_refused` になる。
-  - Release の資産を 2 回作り、`SHA256SUMS` が同じだった。ai-router-dev の `/healthz` は `0.11.1`。
+  - Release の資産を 2 回作り、`SHA256SUMS` が同じだった。example-ai-router の `/healthz` は `0.11.1`。
 - ここ:
   - `ai-harness` の試験 307 が通った。新しく足した試験:
     - `step_retry` の単体 3 件・`router_call` の失敗の分け方。

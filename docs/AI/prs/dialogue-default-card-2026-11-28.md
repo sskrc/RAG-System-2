@@ -60,6 +60,6 @@ dev の扱いは下に書く。
   - GPU の機器を外して起動した。dev は今、GPU なしで動いている。
   - 起動のあと、`rag-backend`・`caddy`・`rag-frontend-dev` は再起動 0 回で動いている。API は 401、画面は 200 を返す。`/mnt/rag` はマウントされ、Docker の 6 つは上がった。env に新しい人格が入っている。
   - `rag-index-worker` は 1 回だけ落ちた。起動の直後で Qdrant がまだ答えず、再起動で戻った。
-  - GPU の機器を戻す行: `lxc config device add rag-system-dev gpu gpu gputype=physical id=nvidia.com/gpu=all mode=0666`。今のまま戻すと、次の起動で同じように失敗する。
+  - GPU の機器を戻す行: `lxc config device add example-dev gpu gpu gputype=physical id=nvidia.com/gpu=all mode=0666`。今のまま戻すと、次の起動で同じように失敗する。
 - 画面 (設定の説明) は dev の Vite が作業ツリーから出すので、そのまま新しくなる。
 - 通話で Haru の返事が変わったかは、まだ聞いていない。

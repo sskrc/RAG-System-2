@@ -6,7 +6,7 @@
 ## 何が起きていたか
 
 `crypto.randomUUID()` は **secure context 限定の Web API** で、`https:`、`localhost`、`127.0.0.1`、`file:`
-でしか露出しない。dev インスタンスは `http://100.89.33.65:28080` (Tailscale の IP を平文 HTTP で)
+でしか露出しない。dev インスタンスは `http://192.0.2.13:28080` (Tailscale の IP を平文 HTTP で)
 なので `globalThis.crypto` は存在するが `randomUUID` プロパティだけが無く、呼ぶと TypeError になる。
 一方 `crypto.getRandomValues()` は insecure context でも使える。
 
@@ -56,7 +56,7 @@ UUID の作り方が 3 通りあって、そのうち 1 通りだけが壊れて
 
 ホストの headless Chrome (`google-chrome --headless=new`、ランダム `--remote-debugging-port` +
 使い捨てプロファイル) を Node 22 組み込み WebSocket で CDP 接続し、実際の dev 画面
-`http://100.89.33.65:28080/` を開いて `Runtime.evaluate` した値。
+`http://192.0.2.13:28080/` を開いて `Runtime.evaluate` した値。
 
 | 式 | 値 |
 | --- | --- |

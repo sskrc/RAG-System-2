@@ -55,7 +55,7 @@
 - [ ] `AlbumsView` に「自動」セクション。手動と分け、期間と地名をサブタイトルに。カバーは中央日で顔ありを優先。
 - [ ] 改名 → `title_overridden`、非表示 → `hidden`、「手動アルバムにする」→ `kind='manual'` にして `auto_key` を外す。
 - [ ] 検証: 合成データの単体テスト (拠点 1 + 旅行 2 + 日帰り + GPS 欠落 + 拠点の国外)。
-      `rag-system-dev` の実写真で目視 (dev-live-measurement-recipe)。
+      `example-dev` の実写真で目視 (dev-live-measurement-recipe)。
 
 ## 段 4 (任意). イベントと LLM 命名
 

@@ -15,7 +15,7 @@ ResizeObserver は監視を始めたときに 1 回通知する (レイアウト
 要素の大きさが 0 のときに通知が来なくても、`measure()` の結果は初期値と同じ `null` なので、見た目は変わらない。
 lint の抑止コメントは使っていない。
 
-確認 (rag-system-dev): `pnpm lint` は error 0 (warning 242、すべて `no-explicit-any`)、`pnpm test` は 866 件通過、`tsc -b` は通過。
+確認 (example-dev): `pnpm lint` は error 0 (warning 242、すべて `no-explicit-any`)、`pnpm test` は 866 件通過、`tsc -b` は通過。
 
 ## audit (CI-2)
 
@@ -31,5 +31,5 @@ ldap3 を使うのは WebDAV の Basic 認証 (`api/mod.rs` の authenticate_web
 LDAP での実際の bind は確かめていない (dev の既定の LDAP は loopback の平文で、TLS を通らない)。
 
 確認: `cargo audit` は脆弱性 0 (unmaintained・unsound・yanked の警告 8 件は CI を落とさない)。
-`cargo check --bins --locked` と `cargo test --lib --locked` (471 件通過) は rag-system-dev で通った。
+`cargo check --bins --locked` と `cargo test --lib --locked` (471 件通過) は example-dev で通った。
 `apps/backend-rs/.cargo/audit.toml` の除外は増やしていない。
