@@ -841,7 +841,7 @@
   align-items: center;
   gap: var(--space-3);
   max-width: 132px;
-  min-height: 34px;
+  min-height: var(--control-4);
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-2);
@@ -932,8 +932,8 @@
  * reacted at all.
  */
 .full-preview-nav {
-    width: 56px;
-    height: 56px;
+    width: var(--control-7);
+    height: var(--control-7);
     flex-shrink: 0;
     border: 1px solid var(--on-media-border);
     border-radius: 50%;
@@ -1168,7 +1168,7 @@
   }
 
   .explorer-search-row {
-    padding: var(--space-4) 0;
+    padding: var(--space-4) var(--space-5);
   }
 
   /* One slot for the drawer button.
@@ -1632,19 +1632,44 @@ textarea::-webkit-scrollbar-thumb:hover {
   display: flex;
   align-items: center;
   gap: var(--space-4);
+  /* On the row and not on the tabs, where it pushed the drawer button beside
+     them below their middle. */
+  margin-bottom: var(--space-5);
   min-width: 0;
 }
 
 .photo-tabs {
   display: grid;
   gap: var(--space-4);
-  margin-bottom: var(--space-5);
   min-width: 0;
   flex: 1;
 }
 
 .photo-tab {
-  min-height: 38px;
+  min-height: var(--control-5);
+}
+
+/* A tablet. In one row of seven the search field was as wide as its two icons
+   and the camera's took no text at all, and six equal tabs broke their names
+   over two lines. */
+@media (max-width: 1024px) {
+  .photo-filter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .photo-filter-grid > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .photo-tabs {
+    display: flex;
+  }
+
+  .photo-tab {
+    flex: 1 1 auto;
+    padding-inline: var(--space-4);
+    white-space: nowrap;
+  }
 }
 
 .dup-modal-grid {
@@ -1847,7 +1872,7 @@ textarea::-webkit-scrollbar-thumb:hover {
      screen behind a hidden scrollbar. The icon is pinned so a shrinking tab
      never loses the only thing identifying it. */
   .photo-tab {
-    min-height: 34px;
+    min-height: var(--control-4);
     flex: 0 1 auto;
     min-width: 0;
     padding: var(--space-3) var(--space-5);
@@ -1945,10 +1970,13 @@ textarea::-webkit-scrollbar-thumb:hover {
 
 .settings-form-button {
   min-width: 140px;
+  /* Beside a field, so a field's height. */
+  min-height: var(--control-6);
 }
 
 .settings-form-button-lg {
   min-width: 200px;
+  min-height: var(--control-6);
 }
 
 .settings-speed-row {

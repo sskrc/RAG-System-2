@@ -13,6 +13,11 @@
   padding: 0;
   box-sizing: border-box;
 }
+/* The browser's own face and size for a control (Arial, 13.33px) are neither the chat's type nor a step of its scale. */
+:where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) :where(button, input, select, textarea) {
+  font-family: inherit;
+  font-size: var(--chat-x-text-3);
+}
 /* Keyboard focus, for every control. `:focus-visible`, not `:focus`: a click must not draw it. */
 :where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) :where(button, summary, a[href], input, select, textarea, [role='button'], [role='tab'], [role='option'], [tabindex]:not([tabindex='-1'])):focus-visible {
   outline: 2px solid var(--chat-x-accent-primary);

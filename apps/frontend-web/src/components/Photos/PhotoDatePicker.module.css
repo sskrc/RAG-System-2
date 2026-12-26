@@ -5,7 +5,6 @@
 }
 
 .trigger {
-  min-height: 43px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -46,7 +45,7 @@
 }
 
 .stepButton {
-  height: 32px;
+  height: var(--control-3);
   border-radius: var(--radius-2);
   color: var(--text-primary);
   cursor: pointer;
@@ -89,7 +88,7 @@
 }
 
 .dayButton {
-  height: 32px;
+  height: var(--control-3);
   font-size: var(--text-2);
   border-radius: var(--radius-2);
 }
@@ -101,7 +100,7 @@
 }
 
 .monthButton {
-  height: 40px;
+  height: var(--control-5);
   color: var(--text-primary);
   cursor: pointer;
   font-size: var(--text-2);
@@ -115,7 +114,7 @@
 }
 
 .yearButton {
-  height: 40px;
+  height: var(--control-5);
   color: var(--text-primary);
   cursor: pointer;
   font-size: var(--text-2);
@@ -130,13 +129,13 @@
 }
 
 .todayButton {
-  min-height: 32px;
+  min-height: var(--control-3);
   padding: var(--space-3) var(--space-4);
   font-size: var(--text-2);
 }
 
 .clearButton {
-  min-height: 32px;
+  min-height: var(--control-3);
   padding: var(--space-3) var(--space-4);
   font-size: var(--text-2);
 }

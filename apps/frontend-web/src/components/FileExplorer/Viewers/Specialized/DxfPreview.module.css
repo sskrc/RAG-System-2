@@ -4,8 +4,8 @@
 }
 
 .zoomButton {
-  width: 32px;
-  height: 32px;
+  width: var(--control-3);
+  height: var(--control-3);
 }
 
 .drawingCanvas {

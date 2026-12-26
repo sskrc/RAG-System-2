@@ -43,12 +43,11 @@
 }
 
 .faviconButton {
-  height: 42px;
+  height: var(--control-6);
   padding: 0 var(--space-6);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--text-3);
   line-height: var(--leading-none);
   font-weight: var(--weight-semibold);
   white-space: nowrap;
@@ -310,7 +309,8 @@
 .poolPathInput {
   flex: 1;
   min-width: 0;
-  height: 38px;
+  /* `min-height`: on a phone the row is a column, where `flex: 1` shrank a plain height to 20px. */
+  min-height: var(--control-5);
   background: transparent;
   border: none;
   color: var(--text-primary);
@@ -319,7 +319,7 @@
 }
 
 .poolGroupInput {
-  height: 38px;
+  height: var(--control-5);
   background: transparent;
   border: none;
   text-align: center;

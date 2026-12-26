@@ -29,8 +29,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
+  width: var(--chat-x-control-2);
+  height: var(--chat-x-control-2);
   border-radius: var(--chat-x-radius-1);
   color: var(--chat-hv-browser-icon-color, var(--chat-x-text-muted));
   background: var(--chat-hv-browser-icon-background, transparent);
@@ -53,7 +53,7 @@
 .address {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: var(--chat-x-control-2);
   padding: 0 var(--chat-x-space-3);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-1);

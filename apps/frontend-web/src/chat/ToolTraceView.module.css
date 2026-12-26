@@ -36,6 +36,7 @@
    the text column by its own padding, so its icon starts where the answer's
    text does and the hover tint has room around the words. */
 .line {
+  min-height: var(--chat-x-control-1);
   display: flex;
   align-items: center;
   gap: var(--chat-x-space-4);

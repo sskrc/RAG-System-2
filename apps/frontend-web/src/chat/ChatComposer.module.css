@@ -4,7 +4,7 @@
 
 .composerInput {
   width: 100%;
-  min-height: 40px;
+  min-height: var(--chat-x-control-5);
   padding: var(--chat-x-space-3) var(--chat-x-space-2);
   border: none;
   background: transparent;

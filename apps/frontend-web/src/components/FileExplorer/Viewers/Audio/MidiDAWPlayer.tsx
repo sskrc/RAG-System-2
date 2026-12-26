@@ -1346,7 +1346,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     <PlaybackToggleButton
                         isPlaying={isPlaying}
                         onClick={togglePlay}
-                        size={34}
+                        size={36}
                         iconSize={14}
                     />
                     <button type="button" onClick={playback.stop} aria-label={t('preview.stop')} title={t('preview.stop')} className={`ui-icon-button ui-icon-button--round ${styles.stopButton}`}>

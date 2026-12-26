@@ -66,8 +66,8 @@
   position: absolute;
   top: 6px;
   right: 6px;
-  width: 28px;
-  height: 28px;
+  width: var(--chat-x-control-2);
+  height: var(--chat-x-control-2);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-pill);
   /* A near-opaque plate, not a surface tint: the button overlaps */

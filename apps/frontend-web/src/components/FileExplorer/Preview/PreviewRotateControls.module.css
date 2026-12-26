@@ -8,8 +8,8 @@
 }
 
 .rotateButton {
-  width: 36px;
-  height: 36px;
+  width: var(--control-4);
+  height: var(--control-4);
   padding: 0;
   flex-shrink: 0;
 }

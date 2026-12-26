@@ -3,6 +3,7 @@
 // Writes out/<label>/<scenario>.<theme>.json (every element's full computed
 // style, keyed by its place in the tree) and .png, for compare.mjs.
 import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, shot, dblclick, click, byText, join, readFileSync, writeFileSync, mkdirSync } from './lib.mjs';
+import { MEASURE, report } from './design.mjs';
 import { dashboardRoutes, dashboardShell } from './scenarios/dashboard.mjs';
 import { adminScenarios } from './scenarios/admin.mjs';
 import { chatScenarios } from './scenarios/chat.mjs';
@@ -165,6 +166,9 @@ if (label === '--list') {
   console.log(Object.keys(SCENARIOS).join('\n'));
   process.exit(0);
 }
+// VIEW=820x1180: the scenes at another size (a touch screen under 1200px), for
+// the widths between the phone (*-mobile) and the desktop.
+const view = process.env.VIEW?.split('x').map(Number);
 const themes = (process.env.THEMES || 'dark,light').split(',');
 mkdirSync(OUT, { recursive: true });
 const names = only.length ? only : Object.keys(SCENARIOS);
@@ -179,6 +183,10 @@ for (const name of names) {
   for (const theme of themes) for (let attempt = 1; attempt <= 2; attempt++) {
     const cdp = await launch({ dir: OUT, mobile: !!sc.mobile, width: 1440, height: 1000 });
     try {
+      if (view) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: view[0], height: view[1], deviceScaleFactor: 1, mobile: view[0] < 1200 });
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: view[0] < 1200, maxTouchPoints: 5 });
+      }
       await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `${FREEZE}\ntry { localStorage.setItem('rag-theme', ${JSON.stringify(theme)}); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
       if (sc.init) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: sc.init });
       await mockApi(cdp, { inodesByParent: sc.inodesByParent || { 1: rootFiles }, archives: sc.archives || {}, appRoutes: sc.appRoutes || (() => undefined), shell: sc.shell || {}, user: sc.user || {}, routes: sc.routes || (() => undefined) });
@@ -194,8 +202,10 @@ for (const name of names) {
       writeFileSync(join(OUT, `${name}.${theme}.json`), json);
       await shot(cdp, `${name}.${theme}`);
       const d = JSON.parse(json);
-      summary[`${name}.${theme}`] = { elements: d.els.length, theme: d.theme, errors: cdp.errors().slice(0, 3) };
+      const design = report(JSON.parse(await evaluate(cdp, MEASURE)));
+      summary[`${name}.${theme}`] = { elements: d.els.length, theme: d.theme, design, errors: cdp.errors().slice(0, 3) };
       console.log(`${name}.${theme}: ${d.els.length} elements (theme ${d.theme})${attempt > 1 ? ' (retry)' : ''}`);
+      for (const line of design) console.log(`    ${line}`);
       cdp.close();
       break;
     } catch (e) {

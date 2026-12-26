@@ -20,8 +20,8 @@
   position: absolute;
   right: 8px;
   top: 8px;
-  width: 28px;
-  height: 28px;
+  width: var(--control-2);
+  height: var(--control-2);
   border-radius: var(--radius-1);
   /* A destructive plate over media. There is no on-media danger *fill*, */
   /* so this takes the solid, which carries --on-solid in both themes; */

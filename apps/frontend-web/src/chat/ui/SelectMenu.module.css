@@ -11,7 +11,7 @@
   justify-content: space-between;
   gap: var(--chat-x-space-4);
   width: 100%;
-  min-height: 42px;
+  min-height: var(--chat-x-control-6);
   padding: 0 var(--chat-x-space-6);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-2);
@@ -27,7 +27,7 @@
 
 /* A cell among other dense controls rather than a field of its own. */
 .triggerCompact {
-  min-height: 35px;
+  min-height: var(--chat-x-control-4);
   padding: 0 var(--chat-x-space-4);
   font-size: var(--chat-x-text-2);
   font-weight: var(--chat-x-weight-medium);

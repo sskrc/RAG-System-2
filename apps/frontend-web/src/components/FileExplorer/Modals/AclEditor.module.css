@@ -67,8 +67,8 @@
 }
 
 .ownerInput {
+  min-height: var(--control-4);
   padding: var(--space-3) var(--space-4);
-  font-size: var(--text-3);
 }
 
 .entryList {
@@ -148,10 +148,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-}
-
-.newUidInput {
-  font-size: var(--text-3);
 }
 
 .newUidHelp {

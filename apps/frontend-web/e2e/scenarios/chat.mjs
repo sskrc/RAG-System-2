@@ -1017,7 +1017,7 @@ export const chatScenarios = {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: attachmentsConversation, hits: SEARCH_HITS }), ready: threadReady(4),
     act: async (cdp) => {
       await evaluate(cdp, KEEP_NOTICES);
-      await jsClick(cdp, `document.querySelector('[class*="_modeChip_"]')`);
+      await jsClick(cdp, `document.querySelector('.chat-ctl-mode-chip')`);
       await must(cdp, `!!document.querySelector('[class*=composerNotice]')`, 'composer notice');
       await typeInto(cdp, '[class*=sessionsSearch] input', '予算');
       await must(cdp, `document.querySelectorAll('[class*=sessionSnippet]').length === 3`, 'search hits');
@@ -1032,7 +1032,7 @@ export const chatScenarios = {
   'ch-model-menu-bundles': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: bundleConversation, status: BUNDLE_STATUS }), ready: threadReady(4),
     act: async (cdp) => {
-      await must(cdp, `document.querySelectorAll('[class*=answeredBy]').length === 2`, 'answered-by lines');
+      await must(cdp, `document.querySelectorAll('[class*=answerFooter]').length === 2`, 'answered-by lines');
       await jsClick(cdp, `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`);
       // The bundle can switch thinking, so the chip opens on the thinking card; the model's name leads to the list.
       await must(cdp, `!!document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`, 'thinking card');
@@ -1044,7 +1044,7 @@ export const chatScenarios = {
   'ch-model-menu-bundles-mobile': {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: bundleConversation, status: BUNDLE_STATUS }), ready: threadReady(4),
     act: async (cdp) => {
-      await must(cdp, `document.querySelectorAll('[class*=answeredBy]').length === 2`, 'answered-by lines');
+      await must(cdp, `document.querySelectorAll('[class*=answerFooter]').length === 2`, 'answered-by lines');
       await jsClick(cdp, `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`);
       // The bundle can switch thinking, so the chip opens on the thinking card; the model's name leads to the list.
       await must(cdp, `!!document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`, 'thinking card');
@@ -1062,7 +1062,7 @@ export const chatScenarios = {
       await evaluate(cdp, KEEP_NOTICES);
       await evaluate(cdp, DROP_FILES);
       await must(cdp, `document.body.innerText.includes('文字起こし済み') && document.body.innerText.includes('firmware.bin')`, 'chips + notice', 20000);
-      await jsClick(cdp, `document.querySelector('[class*="_modeChip_"]')`);
+      await jsClick(cdp, `document.querySelector('.chat-ctl-mode-chip')`);
       await must(cdp, `!!document.querySelector('[class*=composerShellFull]')`, 'full access');
       await jsClick(cdp, `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`);
       await must(cdp, `!!document.querySelector('[class*=modelMenu]')`, 'model menu');

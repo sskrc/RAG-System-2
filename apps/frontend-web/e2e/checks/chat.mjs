@@ -702,7 +702,7 @@ const TESTS = {
       await waitFor(cdp, `!!(${chip})?.querySelector('[class*=chipEffort]')`, 8000);
       // The chip grows and shrinks with the depth's word, but the buttons on
       // the bar's left stay where they are (chat-composer-narrow-bar-2026-10-29.md).
-      const icons = `[...document.querySelectorAll('[class*=composerBar] > [class*="_composerIcon_"], [class*=composerBar] > [class*="_modeChip_"]')].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(':'); }).join(' ')`;
+      const icons = `[...document.querySelectorAll('[class*=composerBar] > [class*="_composerIcon_"], [class*=composerBar] > .chat-ctl-mode-chip')].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(':'); }).join(' ')`;
       const iconsBefore = await evaluate(cdp, icons);
       await jsClick(cdp, chip);
       const slider = `document.querySelector('[class*=modelMenu] input[type="range"]')`;

@@ -82,7 +82,12 @@
 .chat-ctl-glass-input {
   width: 100%;
   min-width: 0;
-  padding: var(--chat-x-space-5);
+  /* The height is a step, not what the font and the padding add up to: that sum
+     was 41, 43 and 45px for three fields in one row, and the browser's own
+     13.33px type was in it. The padding is what a text area shows. */
+  min-height: var(--chat-x-control-6);
+  padding: var(--chat-x-space-4) var(--chat-x-space-5);
+  font-size: var(--chat-x-text-3);
   border-radius: var(--chat-x-radius-2);
   border: 1px solid var(--chat-x-border-color);
   background: var(--chat-x-surface-hover);
@@ -149,6 +154,8 @@
 
 /* Icon-only button (a dialog's close, a row's actions): muted until pointed at. */
 .chat-ctl-icon-button {
+  min-width: var(--chat-x-control-1);
+  min-height: var(--chat-x-control-1);
   background: transparent;
   border: none;
   color: var(--chat-x-text-muted);
@@ -200,7 +207,8 @@
    ground is the light one, and a label on it does not read. */
 .chat-ctl-primary-action {
   padding: var(--chat-x-space-4) var(--chat-x-space-8);
-  border: none;
+  /* Not seen: the secondary button beside it has one, and the two are one height. */
+  border: 1px solid transparent;
   border-radius: var(--chat-x-radius-2);
   background: var(--chat-x-accent-solid);
   color: var(--chat-x-text-on-accent);
@@ -284,7 +292,7 @@
 /* A row in a menu. */
 .chat-ctl-menu-item {
   width: 100%;
-  min-height: 38px;
+  min-height: var(--chat-x-control-5);
   display: flex;
   align-items: center;
   gap: var(--chat-x-space-4);
@@ -382,8 +390,8 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--chat-x-control-3);
+  height: var(--chat-x-control-3);
   padding: 0;
   border: none;
   border-radius: var(--chat-x-radius-pill);
@@ -444,8 +452,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--chat-x-control-4);
+  height: var(--chat-x-control-4);
   padding: 0;
   border: none;
   border-radius: var(--chat-x-radius-pill);

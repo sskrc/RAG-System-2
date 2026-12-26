@@ -13,13 +13,11 @@
 
 .usernameInput {
   padding: var(--space-5) var(--space-6);
-  font-size: var(--text-3);
   opacity: 0.6;
 }
 
 .passwordInput {
   padding: var(--space-5) var(--space-6);
-  font-size: var(--text-3);
 }
 
 .errorMessage {

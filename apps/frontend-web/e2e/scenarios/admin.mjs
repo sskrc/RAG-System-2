@@ -18,7 +18,7 @@
 // duration between 2.6 s and the page's 5 s abort, and toFixed(2) prints
 // "0.01 Mbps" every time.
 
-import { click, evaluate, key, waitFor, sleep } from '../lib.mjs';
+import { click, evaluate, key, readFileSync, waitFor, sleep } from '../lib.mjs';
 
 const json = (o, status = 200) => ({ status, body: JSON.stringify(o) });
 
@@ -96,7 +96,14 @@ const externalServices = {
   geocodingUrl: 'https://nominatim.openstreetmap.org/reverse',
 };
 
+// Every setting at its default, from the file the Rust side generates: a
+// setting added there reaches these pages without a second list to keep.
+const generated = readFileSync(new URL('../../src/types/settings.generated.ts', import.meta.url), 'utf8');
+const defaultsAt = generated.indexOf('= {', generated.indexOf('export const EXAMPLE_SETTINGS')) + 2;
+const settingDefaults = JSON.parse(generated.slice(defaultsAt, generated.indexOf('\n};', defaultsAt) + 2));
+
 const runtimeConfig = {
+  ...settingDefaults,
   mount_point: '/mnt/rag',
   auth_enabled: true,
   allow_sharing: true,
@@ -200,6 +207,7 @@ const settingsReady = `/\\d Mbps/.test(document.body.innerText) && !!document.qu
 // settings with the secrets taken out (backends without the Google secrets) and
 // the names of the settings that had one.
 const setupDefaults = {
+  ...settingDefaults,
   mount_point: '/mnt/rag',
   auth_enabled: true,
   allow_sharing: true,

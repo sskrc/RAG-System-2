@@ -164,15 +164,15 @@
 
 .controlButton {
   padding: 0;
-  width: 38px;
-  height: 38px;
+  width: var(--control-5);
+  height: var(--control-5);
 }
 
 .openMapLink {
   padding: 0;
   text-decoration: none;
-  width: 38px;
-  height: 38px;
+  width: var(--control-5);
+  height: var(--control-5);
 }
 
 .attribution {

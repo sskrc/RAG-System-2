@@ -75,7 +75,6 @@
   min-height: 96px;
   margin: 0 var(--space-5);
   font-family: var(--font-mono);
-  font-size: var(--text-3);
   resize: vertical;
 }
 

@@ -30,8 +30,8 @@
 }
 
 .backButton {
-  width: 32px;
-  height: 32px;
+  width: var(--control-3);
+  height: var(--control-3);
   padding: 0;
   border-radius: var(--radius-2);
   border: 1px solid var(--border-color);
@@ -68,7 +68,7 @@
 .renameInput {
   width: 100%;
   min-width: 0;
-  height: 32px;
+  height: var(--control-3);
   padding: 0 var(--space-4);
   border-radius: var(--radius-2);
   border: 1px solid var(--accent-primary);
@@ -81,8 +81,8 @@
 }
 
 .renameSaveButton {
-  width: 30px;
-  height: 30px;
+  width: var(--control-3);
+  height: var(--control-3);
   padding: 0;
   border-radius: var(--radius-2);
   border: 1px solid var(--border-color);
@@ -94,8 +94,8 @@
 }
 
 .renameCancelButton {
-  width: 30px;
-  height: 30px;
+  width: var(--control-3);
+  height: var(--control-3);
   padding: 0;
   border-radius: var(--radius-2);
   border: 1px solid var(--border-color);
@@ -121,8 +121,8 @@
 }
 
 .renameButton {
-  width: 27px;
-  height: 27px;
+  width: var(--control-2);
+  height: var(--control-2);
   padding: 0;
   border-radius: var(--radius-2);
   border: none;
@@ -148,7 +148,7 @@
 }
 
 .folderDeleteButton {
-  height: 32px;
+  height: var(--control-3);
   padding: 0 var(--space-4);
   border-radius: var(--radius-2);
   border: 1px solid var(--danger-border);
@@ -163,8 +163,8 @@
 }
 
 .closeButton {
-  width: 32px;
-  height: 32px;
+  width: var(--control-3);
+  height: var(--control-3);
   padding: 0;
   border: none;
   display: grid;
@@ -262,7 +262,7 @@
 
 .deleteConfirmButton {
   flex: 1;
-  min-height: 40px;
+  min-height: var(--control-5);
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-2);
   border: 1px solid var(--danger-border);

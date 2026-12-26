@@ -99,6 +99,7 @@ GPU (NVIDIA / AMD / Intel) は自動検出してパススルーされます。
 
 | ドキュメント | 内容 |
 | --- | --- |
+| [DESIGN.md](DESIGN.md) | 画面のデザインの決まり (トークン・配置・受け入れの確認) |
 | [docs/architecture.md](docs/architecture.md) | システム全体のアーキテクチャ・コンポーネント構成 |
 | [docs/setup.md](docs/setup.md) | セットアップスクリプトの動作と設定項目 |
 | [docs/backends.md](docs/backends.md) | ストレージバックエンド (ObjectStorage / FileSystem / GoogleDrive) |

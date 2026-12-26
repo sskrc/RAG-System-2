@@ -163,7 +163,7 @@
 
 .menuButton {
   width: 100%;
-  min-height: 42px;
+  min-height: var(--control-6);
   padding: var(--space-4) var(--space-5);
   border: none;
   border-radius: var(--radius-2);
@@ -223,8 +223,8 @@
 }
 
 .dialogCloseButton {
-  width: 34px;
-  height: 34px;
+  width: var(--control-4);
+  height: var(--control-4);
   padding: 0;
 }
 
@@ -255,7 +255,7 @@
 
 .notFaceButton {
   align-self: flex-end;
-  min-height: 40px;
+  min-height: var(--control-5);
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-2);
   border: 1px solid var(--danger-border);
@@ -341,7 +341,7 @@
 }
 
 .unassignButton {
-  min-height: 42px;
+  min-height: var(--control-6);
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-2);
   border: 1px solid var(--danger-border);

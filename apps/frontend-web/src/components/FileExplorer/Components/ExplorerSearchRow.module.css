@@ -17,9 +17,10 @@
 }
 
 .searchInput {
+  height: var(--control-4);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-2);
-  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-10);
+  padding: 0 var(--space-5) 0 var(--space-10);
   color: var(--text-primary);
   font-size: var(--text-3);
 }

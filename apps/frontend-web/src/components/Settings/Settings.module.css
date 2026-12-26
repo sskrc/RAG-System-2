@@ -85,7 +85,9 @@
 }
 
 .backButton {
-  padding: var(--space-4);
+  min-width: var(--control-4);
+  min-height: var(--control-4);
+  padding: 0;
   border-radius: var(--radius-3);
   background: var(--surface-hover);
   cursor: pointer;
@@ -220,8 +222,11 @@
 }
 
 .addressValue {
-  padding: var(--space-5);
-  border-radius: var(--radius-3);
+  display: flex;
+  align-items: center;
+  min-height: var(--control-6);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
   border: 1px solid var(--border-color);
   background: var(--surface-hover);
   color: var(--text-primary);
@@ -344,7 +349,7 @@
 }
 
 .modeButton {
-  min-height: 34px;
+  min-height: var(--control-4);
 }
 
 .blacklistIcon {
@@ -369,7 +374,7 @@
 }
 
 .extensionOption {
-  min-height: 42px;
+  min-height: var(--control-6);
   border-radius: var(--radius-2);
   padding: var(--space-4);
   display: flex;
@@ -402,7 +407,7 @@
 .directoryOption {
   /* off-scale: the left padding indents by the folder's depth, `--depth` set on the row (18px a level after the first 10px). */
   padding: var(--space-3) var(--space-4) var(--space-3) calc(10px + var(--depth, 0) * 18px);
-  min-height: 34px;
+  min-height: var(--control-4);
   display: flex;
   align-items: center;
   gap: var(--space-4);

@@ -271,7 +271,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                             onKeyDown={e => {
                                 if (e.key === 'Enter') { e.preventDefault(); commitDraft(); }
                             }}
-                            className={`glass-input ${styles.newUidInput}`}
+                            className="glass-input"
                         />
                         {draftDuplicate
                             ? <span role="alert" className={styles.newUidError}>{t('acl.errors.uidExists')}</span>

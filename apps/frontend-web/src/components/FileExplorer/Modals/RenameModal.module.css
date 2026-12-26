@@ -12,7 +12,6 @@
 
 .nameInput {
   padding: var(--space-5) var(--space-6);
-  font-size: var(--text-3);
 }
 
 .errorAlert {

@@ -98,6 +98,20 @@
   --radius-5: 24px;
   --radius-pill: 999px;
 
+  /* Controls: the height of anything pressed or typed into (and the width of
+     a square one). Every step is on the 4px grid, and a size between two steps
+     goes UP, so a target never shrinks. What each step is for is in DESIGN.md;
+     `controlSize.test.ts` keeps raw sizes out of the call sites.
+     `--control-6` is the touch size: the main action of a phone screen is
+     never smaller. */
+  --control-1: 24px;
+  --control-2: 28px;
+  --control-3: 32px;
+  --control-4: 36px;
+  --control-5: 40px;
+  --control-6: 44px;
+  --control-7: 56px;
+
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-semibold: 600;

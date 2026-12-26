@@ -54,8 +54,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: var(--control-2);
+  height: var(--control-2);
   padding: var(--chat-x-space-1);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-2);

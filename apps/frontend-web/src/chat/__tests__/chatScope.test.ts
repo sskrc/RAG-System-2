@@ -77,9 +77,9 @@ describe('the scope\'s palette', () => {
 });
 
 describe('the measures and the shadows the scope sets', () => {
-    it('are the 39 of the scale and the 4 shadows, each with a value, none of them a colour of the chat\'s', () => {
-        expect(measures.length).toBe(43);
-        expect(new Set(measures.map(([name]) => name)).size).toBe(43);
+    it('are the 45 of the scale and the 4 shadows, each with a value, none of them a colour of the chat\'s', () => {
+        expect(measures.length).toBe(49);
+        expect(new Set(measures.map(([name]) => name)).size).toBe(49);
         for (const [name, value] of measures) expect(value.length, name).toBeGreaterThan(0);
         expect(measures.slice(-4).map(([name]) => name)).toEqual(['--chat-x-shadow-sm', '--chat-x-shadow-md', '--chat-x-shadow-lg', '--chat-x-shadow-card']);
         expect(NAMES.filter((name) => measures.some(([measure]) => measure === `--chat-x-${name}`))).toEqual([]);

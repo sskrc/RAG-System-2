@@ -42,12 +42,15 @@
   position: absolute;
   inset: 12px;
   border: 1px dashed var(--chat-x-accent-primary);
-  background: var(--chat-x-accent-soft);
+  /* Over the conversation, which a tint let through behind the words. */
+  background: var(--chat-x-panel-strong);
   border-radius: var(--chat-x-radius-3);
   z-index: 5;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: var(--chat-x-space-6);
+  text-align: center;
   color: var(--chat-x-text-primary);
   font-size: var(--chat-x-text-3);
   pointer-events: none;

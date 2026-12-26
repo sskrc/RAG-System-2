@@ -47,6 +47,7 @@
 }
 
 .guideButton {
+  min-height: var(--chat-x-control-4);
   display: inline-flex;
   align-items: center;
   gap: var(--chat-x-space-3);
@@ -60,6 +61,7 @@
 }
 
 .newConversationButton {
+  min-height: var(--chat-x-control-4);
   display: inline-flex;
   align-items: center;
   gap: var(--chat-x-space-3);
@@ -126,6 +128,7 @@
 
 /* Only where the list is a drawer (the narrow block below), where it stands in for the page name. */
 .headerSession {
+  min-height: var(--chat-x-control-4);
   display: none;
   align-items: center;
   gap: var(--chat-x-space-3);

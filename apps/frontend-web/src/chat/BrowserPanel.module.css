@@ -25,8 +25,8 @@
 }
 
 .panelCompact .iconButton {
-  width: 32px;
-  height: 32px;
+  width: var(--chat-x-control-3);
+  height: var(--chat-x-control-3);
 }
 
 /* The whole screen, shrunk to the width: no scrolling inside the panel (a tap zooms it). */
@@ -116,8 +116,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--chat-x-control-1);
+  height: var(--chat-x-control-1);
   border-radius: var(--chat-x-radius-1);
   color: var(--chat-hv-browser-icon-color, var(--chat-x-text-muted));
   background: var(--chat-hv-browser-icon-background, transparent);

@@ -520,8 +520,8 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: var(--chat-x-control-2);
+  height: var(--chat-x-control-2);
   padding: 0;
   border-radius: var(--chat-x-radius-2);
   border: 1px solid transparent;
@@ -679,8 +679,8 @@
   position: absolute;
   top: var(--chat-x-space-2);
   right: var(--chat-x-space-2);
-  width: 28px;
-  height: 28px;
+  width: var(--chat-x-control-2);
+  height: var(--chat-x-control-2);
   padding: 0;
   flex-shrink: 0;
   border: 1px solid var(--chat-x-border-color);

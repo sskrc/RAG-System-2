@@ -37,6 +37,9 @@
 }
 
 .externalLink {
+  min-width: var(--chat-x-control-1);
+  min-height: var(--chat-x-control-1);
+  justify-content: center;
   flex-shrink: 0;
   color: var(--chat-hv-external-link-color, var(--chat-x-text-muted));
   display: inline-flex;
@@ -46,6 +49,7 @@
 }
 
 .open {
+  min-height: var(--chat-x-control-1);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;

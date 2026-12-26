@@ -123,6 +123,13 @@
   --chat-x-radius-3: 12px;
   --chat-x-radius-4: 16px;
   --chat-x-radius-pill: 999px;
+  /* Controls: the height of what is pressed or typed into, the app's steps (styles/tokens.css). */
+  --chat-x-control-1: 24px;
+  --chat-x-control-2: 28px;
+  --chat-x-control-3: 32px;
+  --chat-x-control-4: 36px;
+  --chat-x-control-5: 40px;
+  --chat-x-control-6: 44px;
   /* Motion: `fast` acknowledges a pointer, `base` moves a control, `slow` moves a surface. */
   --chat-x-duration-fast: 120ms;
   --chat-x-duration-base: 200ms;

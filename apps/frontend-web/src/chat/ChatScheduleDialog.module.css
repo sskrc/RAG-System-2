@@ -144,9 +144,8 @@
     -webkit-appearance: none;
     appearance: none;
     min-width: 0;
-    /* off-scale: one line of the field's text and its padding, the height the other fields have */
-    min-height: calc(1.5em + 2 * var(--chat-x-space-5) + 2px);
-    line-height: 1.5;
+    min-height: var(--chat-x-control-6);
+    line-height: var(--chat-x-leading-normal);
     text-align: left;
   }
 

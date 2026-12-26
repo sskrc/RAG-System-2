@@ -3,6 +3,9 @@
 }
 
 .backButton {
+  min-width: var(--control-4);
+  min-height: var(--control-4);
+  justify-content: center;
   background: var(--surface-color);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-2);
@@ -35,6 +38,8 @@
 }
 
 .createButton {
+  min-width: var(--control-4);
+  min-height: var(--control-4);
   padding: var(--space-4);
   border-radius: var(--radius-2);
   color: var(--text-primary);
@@ -64,6 +69,8 @@
 }
 
 .uploadButton {
+  min-width: var(--control-4);
+  min-height: var(--control-4);
   padding: var(--space-4);
   border-radius: var(--radius-2);
   color: var(--text-primary);
@@ -108,22 +115,26 @@
 }
 
 .searchInput {
-  padding: var(--space-4) var(--space-5);
+  height: var(--control-4);
+  padding-block: 0;
   padding-left: var(--space-9);
-  font-size: var(--text-3);
   width: 200px;
 }
 
 .viewModeToggle {
   display: flex;
-  gap: var(--space-2);
-  padding: var(--space-2);
+  /* The toolbar's height, with the two segments inside it. */
+  height: var(--control-4);
+  gap: var(--space-1);
+  padding: var(--space-1);
   border-radius: var(--radius-2);
 }
 
 .viewModeButton {
+  display: grid;
+  place-items: center;
   border: none;
-  padding: var(--space-3);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-1);
   cursor: pointer;
 }

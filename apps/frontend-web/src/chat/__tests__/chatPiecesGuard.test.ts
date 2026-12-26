@@ -132,8 +132,8 @@ describe('their sheets', () => {
         expect(drawer).toMatch(/display:\s*none/);
         expect(cssWithoutComments('ChatHeader.module.css')).toMatch(/@media \(max-width: 1024px\) \{[^@]*\.drawerButton \{\s*display: flex;/);
         const toggle = rule('MiniAudioPlayer.module.css', 'toggle');
-        expect(toggle).toMatch(/width:\s*34px/);
-        expect(toggle).toMatch(/height:\s*34px/);
+        expect(toggle).toMatch(/width:\s*var\(--chat-x-control-4\)/);
+        expect(toggle).toMatch(/height:\s*var\(--chat-x-control-4\)/);
         expect(toggle).toMatch(/border-radius:\s*50%/);
         expect(toggle).toMatch(/background:\s*var\(--chat-x-accent-solid\)/);
         expect(toggle).toMatch(/color:\s*var\(--chat-x-text-on-accent\)/);

@@ -86,13 +86,13 @@
 }
 
 .stopButton {
-  width: 40px;
-  height: 40px;
+  width: var(--control-5);
+  height: var(--control-5);
 }
 
 .playPauseButton {
-  width: 56px;
-  height: 56px;
+  width: var(--control-7);
+  height: var(--control-7);
 }
 
 .playIcon {

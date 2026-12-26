@@ -39,8 +39,8 @@
 }
 
 .zoomButton {
-  width: 30px;
-  height: 30px;
+  width: var(--control-3);
+  height: var(--control-3);
 }
 
 .labelsCheckbox {

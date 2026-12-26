@@ -45,8 +45,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: var(--chat-x-control-4);
+  height: var(--chat-x-control-4);
   aspect-ratio: 1 / 1;
   border: none;
   border-radius: 50%;

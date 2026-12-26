@@ -420,8 +420,8 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: var(--control-2);
+  height: var(--control-2);
   padding: 0;
   border-radius: var(--radius-2);
   border: 1px solid transparent;
