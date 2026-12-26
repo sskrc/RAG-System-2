@@ -68,6 +68,25 @@ describe('ChatModelMenu', () => {
         expect(option.textContent).not.toContain('gpu1');
     });
 
+    // performance-2026-12-26.md: with the focus a frame behind the card, an Escape right after the
+    // click went to the page and left the card open.
+    it('has the keyboard from the moment it is open', () => {
+        const thinking: ThinkingChoice = { efforts: ['off', 'low', 'high'], effort: 'high', picked: true, select: () => undefined, reset: () => undefined };
+        const models = [row('up', true), row('other', true)];
+        act(() => root.render(<ChatModelMenu models={models} active={models[1]} answering={false} onSelect={() => undefined} thinking={thinking} />));
+        const chip = host.querySelector<HTMLButtonElement>(CHIP)!;
+        act(() => chip.click());
+        expect(document.activeElement).toBe(host.querySelector('input[type="range"]'));
+        act(() => host.querySelector<HTMLButtonElement>('[role="group"] button[aria-haspopup="menu"]')!.click());
+        expect(document.activeElement?.textContent).toBe('other');
+        const escape = () => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+        escape();
+        expect(document.activeElement).toBe(host.querySelector('input[type="range"]'));
+        escape();
+        expect(chip.getAttribute('aria-expanded')).toBe('false');
+        expect(document.activeElement).toBe(chip);
+    });
+
     // thinking-levels-all-2026-10-24.md: with steps to choose, the chip opens on
     // them as a slider; the model's name leads to the list, and the reset
     // goes back to the row's own.

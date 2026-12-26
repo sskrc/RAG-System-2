@@ -19,7 +19,6 @@ const options = [
 /** What a key that goes up past the menu is heard as (a dialog or a page above it). */
 const heardAbove: string[] = [];
 const changes: string[] = [];
-const frames: FrameRequestCallback[] = [];
 
 let mount: HTMLElement;
 let root: Root;
@@ -42,9 +41,6 @@ beforeEach(() => {
     root = createRoot(mount);
     heardAbove.length = 0;
     changes.length = 0;
-    // Focus goes to the current row a frame after the plate opens: the frames are run by the test, after the plate is drawn.
-    frames.length = 0;
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => { frames.push(callback); return frames.length; });
 });
 
 afterEach(async () => {
@@ -62,8 +58,7 @@ const keydown = (target: Element, init: KeyboardEventInit) => {
     act(() => { target.dispatchEvent(event); });
     return event;
 };
-const runFrames = () => act(() => { for (const callback of frames.splice(0)) callback(0); });
-const open = () => { act(() => trigger().click()); runFrames(); };
+const open = () => { act(() => trigger().click()); };
 
 describe('the closed menu', () => {
     it('is a combobox that names itself, says what is chosen, and has no plate', () => {
@@ -108,14 +103,12 @@ describe('opening and picking', () => {
         draw();
         trigger().focus();
         const event = keydown(trigger(), { key: 'ArrowDown' });
-        runFrames();
         expect(list()).not.toBeNull();
         expect(event.defaultPrevented).toBe(true);
         expect(heardAbove).toEqual([]);
         act(() => trigger().click());
         expect(list()).toBeNull();
         keydown(trigger(), { key: 'ArrowUp' });
-        runFrames();
         expect(list()).not.toBeNull();
     });
 

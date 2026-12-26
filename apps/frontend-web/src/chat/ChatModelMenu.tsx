@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { motion } from 'framer-motion';
@@ -86,27 +86,24 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
         };
     }, [open]);
 
-    /** Focus what the view is about: the slider, or the model in use. */
-    const focusView = (next: View) => {
-        window.requestAnimationFrame(() => {
-            const panel = panelRef.current;
-            if (next === 'effort') {
-                panel?.querySelector<HTMLInputElement>('input[type="range"]')?.focus();
-                return;
-            }
-            const all = items(panel);
-            (all.find((item) => item.getAttribute('aria-checked') === 'true') ?? all[0])?.focus();
-        });
-    };
-
-    const show = (next: View) => {
-        setView(next);
-        focusView(next);
-    };
+    // Focus what the view is about, the slider or the model in use, as it is drawn. A frame later was
+    // too late: an Escape typed in between went to the page, and a click into the box lost its focus
+    // to the menu (performance-2026-12-26.md).
+    useLayoutEffect(() => {
+        if (!open) return;
+        const panel = panelRef.current;
+        const slider = panel?.querySelector<HTMLInputElement>('input[type="range"]');
+        if (slider) {
+            slider.focus();
+            return;
+        }
+        const all = items(panel);
+        (all.find((item) => item.getAttribute('aria-checked') === 'true') ?? all[0])?.focus();
+    }, [open, view]);
 
     const openMenu = () => {
+        setView(choosable ? 'effort' : 'models');
         setOpen(true);
-        show(choosable ? 'effort' : 'models');
     };
 
     const close = () => {
@@ -133,7 +130,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
             return;
         }
         // Escape steps back (from the list to the steps) before it closes; a key typed here is the menu's.
-        dialogKeyDown(event, choosable && view === 'models' ? () => show('effort') : close);
+        dialogKeyDown(event, choosable && view === 'models' ? () => setView('effort') : close);
         if (event.key === 'Escape') return;
         // The slider keeps its own arrows.
         if (view !== 'models') return;
@@ -226,7 +223,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
                                     aria-haspopup="menu"
                                     aria-label={`${t('chat.modelSwitcher')}: ${active?.label ?? ''}`}
                                     title={active?.label}
-                                    onClick={() => show('models')}
+                                    onClick={() => setView('models')}
                                 >
                                     <span className={controls.ellipsis}>{active?.label}</span>
                                     <ChevronRight size={14} aria-hidden="true" />
@@ -253,7 +250,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
                     ) : (
                         <>
                             {choosable && (
-                                <button type="button" role="menuitem" className={`${controls.menuItem} ${styles.option} ${styles.back}`} onClick={() => show('effort')}>
+                                <button type="button" role="menuitem" className={`${controls.menuItem} ${styles.option} ${styles.back}`} onClick={() => setView('effort')}>
                                     <ChevronLeft size={14} aria-hidden="true" />
                                     <span className={controls.ellipsis}>{t('chat.thinking.label')}</span>
                                 </button>

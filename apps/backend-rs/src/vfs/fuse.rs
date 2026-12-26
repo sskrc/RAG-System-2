@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::time::SystemTime;
 use tracing::instrument;
 
-/// Threads for requests that only read: lookups, attributes, listings,
-/// file reads.
+/// Threads for requests that only read the tree: lookups, attributes,
+/// listings, opening to read.
 const READ_THREADS: usize = 4;
+/// Threads for reading what is in files.
+const DATA_THREADS: usize = 4;
 /// Threads for requests that change something. Their metadata writes take
 /// turns at the one SQLite writer anyway; more threads would mostly wait
 /// there.
@@ -34,7 +36,9 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 ///
 /// Reads and changes have threads of their own. With one set, eight writers
 /// waiting on the SQLite writer filled every thread, and a lookup waited as
-/// long as before. A request a remote mount has to answer is handed on to a
+/// long as before. Reading what is in files has its own for the same reason:
+/// the kernel reads ahead with up to [`MAX_BACKGROUND`] requests at once, and
+/// a lookup waited behind them all. A request a remote mount has to answer is handed on to a
 /// third set ([`FuseDispatcher::queue_by_source`]): four lookups waiting on
 /// a Drive filled the read threads, and nothing native was read. Requests
 /// that must not overlap already arrive one at a time: the kernel sends the
@@ -50,6 +54,7 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 pub struct FuseDispatcher {
     vfs: Arc<VirtualFS>,
     reads: Lane,
+    data: Lane,
     writes: Lane,
     remote: Lane,
 }
@@ -119,6 +124,7 @@ impl FuseDispatcher {
         Self {
             vfs: Arc::new(vfs),
             reads: Lane::spawn("read", READ_THREADS, None),
+            data: Lane::spawn("data", DATA_THREADS, None),
             writes: Lane::spawn("write", WRITE_THREADS, Some(WRITE_QUEUE)),
             remote: Lane::spawn("remote", REMOTE_THREADS, None),
         }
@@ -129,7 +135,7 @@ impl FuseDispatcher {
         Box::new(move || job(&vfs))
     }
 
-    /// Queue a request that only reads.
+    /// Queue a request that only reads the tree.
     fn queue_read(&self, job: impl FnOnce(&VirtualFS) + Send + 'static) {
         self.reads.submit(self.job(job));
     }
@@ -407,9 +413,9 @@ impl Filesystem for FuseDispatcher {
     ) {
         let caller = Caller::from(req);
         // Audited once per handle inside VirtualFS::read, not per chunk.
-        self.queue_read(move |vfs| {
+        self.data.submit(self.job(move |vfs| {
             vfs.read(&caller, ino, fh, offset, size, flags, lock_owner, reply)
-        });
+        }));
     }
 
     fn flush(&mut self, req: &Request, ino: u64, fh: u64, lock_owner: u64, reply: ReplyEmpty) {
@@ -600,6 +606,23 @@ mod tests {
         for _ in 0..WRITE_QUEUE + 64 {
             assert_eq!(answers.recv_timeout(Duration::from_secs(30)), Ok("remote"));
         }
+    }
+
+    /// Readahead waiting on the disk holds no lookup.
+    #[test]
+    fn waiting_file_reads_leave_the_lookups_running() {
+        let (vfs, _root) = crate::vfs::def::tests::create_test_vfs();
+        let fuse = FuseDispatcher::new(vfs);
+        let gate = Arc::new(parking_lot::RwLock::new(()));
+        let closed = gate.write();
+        for _ in 0..MAX_BACKGROUND {
+            let gate = gate.clone();
+            fuse.data.submit(fuse.job(move |_| drop(gate.read())));
+        }
+        let (answered, answers) = channel();
+        fuse.queue_read(move |_| answered.send(()).unwrap());
+        assert_eq!(answers.recv_timeout(Duration::from_secs(30)), Ok(()));
+        drop(closed);
     }
 
     /// Reads waiting on the disk may be more than any queue's limit without

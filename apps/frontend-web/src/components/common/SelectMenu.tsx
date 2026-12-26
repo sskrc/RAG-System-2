@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Check, ChevronDown, Lock, Square, SquareCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -103,6 +103,14 @@ const SelectMenu = <T extends string = string>(props: SelectMenuProps<T>) => {
     const optionElements = () =>
         Array.from(rootRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? []);
 
+    // Focus the current value as the list is drawn, so the keyboard lands where the eye does. A frame
+    // later, a key typed in between would go to the page.
+    useLayoutEffect(() => {
+        if (!open) return;
+        const items = Array.from(rootRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? []);
+        (items.find((item) => item.getAttribute('aria-selected') === 'true') ?? items[0])?.focus();
+    }, [open]);
+
     const openMenu = () => {
         const rect = triggerRef.current?.getBoundingClientRect();
         if (rect) {
@@ -113,11 +121,6 @@ const SelectMenu = <T extends string = string>(props: SelectMenuProps<T>) => {
             setAbove(below < wanted && rect.top > below);
         }
         setOpen(true);
-        // Focus the current value, so the keyboard lands where the eye does.
-        window.requestAnimationFrame(() => {
-            const items = optionElements();
-            (items.find((item) => item.getAttribute('aria-selected') === 'true') ?? items[0])?.focus();
-        });
     };
 
     const closeMenu = (refocus = true) => {
