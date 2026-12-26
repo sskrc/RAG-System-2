@@ -12,16 +12,24 @@ import { useFileLoad } from '../Common/useFileLoad';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 import styles from './IpynbPreview.module.css';
 
+// As the notebook file says; nothing is checked on load.
+interface IpynbOutput {
+    output_type?: string;
+    text?: string | string[];
+    data?: Record<string, string | string[] | undefined>;
+    traceback?: string[];
+}
+
 interface IpynbCell {
     cell_type: 'markdown' | 'code' | 'raw';
     source: string[] | string;
-    outputs?: any[];
+    outputs?: IpynbOutput[];
     execution_count?: number | null;
 }
 
 interface IpynbData {
     cells: IpynbCell[];
-    metadata: any;
+    metadata: unknown;
     nbformat: number;
     nbformat_minor: number;
 }
@@ -185,7 +193,7 @@ const SafeHtmlOutput: React.FC<{ html: string }> = ({ html }) => {
     );
 };
 
-const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
+const NotebookOutput: React.FC<{ output: IpynbOutput }> = ({ output }) => {
     const outputType = output.output_type;
 
     if (outputType === 'stream') {

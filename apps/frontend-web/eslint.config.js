@@ -4,18 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
-import { readFileSync } from 'node:fs'
 import { clipboardRule, historySelector, keyboardListenerRule } from './eslint-rules.js'
-
-// Files that still carry `any` (frontend-design-decisions-2026-10-13.md). The rule
-// is 'warn' inside this list and 'error' everywhere else, so a new file — or a
-// new `any` in a file that had none — fails lint while the 260 existing
-// findings (mostly typeless vendor boundaries: three.js loaders, x3dom, v86,
-// capstone, WebAudioFont) stay a backlog. Ratchet by deleting a path from
-// eslint.any-baseline.json once the file is clean; never add to it.
-const anyBaseline = JSON.parse(
-  readFileSync(new URL('./eslint.any-baseline.json', import.meta.url), 'utf8'),
-)
 
 // The /api/ path rules, the apiUrl rule and the ApiError rule share one no-restricted-syntax
 // entry: a second entry for the same files would replace them rather than add
@@ -103,7 +92,9 @@ export default defineConfig([
       reportUnusedDisableDirectives: 'error',
     },
     rules: {
-      '@typescript-eslint/no-explicit-any': 'warn',
+      // Zero findings since 2026-12-26 (sync-index-fixes-2026-12-26.md): what a library does not
+      // type gets an interface of what is used of it.
+      '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/ban-ts-comment': 'warn',
       // The three hook rules reached zero findings on 2026-09-13
       // (frontend-design-decisions-2026-10-13.md). Keep them there: a new stale
@@ -118,14 +109,6 @@ export default defineConfig([
       // the way theme/ is. A file that mixes a component with other exports
       // loses Fast Refresh for the whole module, so keep it at zero.
       'react-refresh/only-export-components': 'error',
-    },
-  },
-  {
-    // `any` ratchet — see anyBaseline above.
-    files: ['src/**/*.{ts,tsx}'],
-    ignores: anyBaseline,
-    rules: {
-      '@typescript-eslint/no-explicit-any': 'error',
     },
   },
   {

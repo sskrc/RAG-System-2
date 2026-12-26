@@ -3,20 +3,6 @@ import { Download, Play, Pause, Activity, Files, Server, Globe, CheckCircle2 } f
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { formatSize } from '../../../../utils/fileUtils';
-import { Buffer } from 'buffer';
-
-// Local polyfills for WebTorrent
-if (typeof window !== 'undefined') {
-    (window as any).global = window;
-    (window as any).Buffer = Buffer;
-    (window as any).process = {
-        env: {},
-        browser: true,
-        version: '',
-        nextTick: (cb: any) => setTimeout(cb, 0)
-    };
-}
-
 import { useFileUrls } from '../Common/ShareContext';
 import { apiFetch } from '../../../../lib/api';
 import { useExternalService } from '../../../../config';

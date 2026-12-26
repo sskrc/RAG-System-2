@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { UtaformatixService } from '../../../../services/UtaformatixService';
-import type { UfDataDocument } from '../../../../lib/utaformatix-core/UtaformatixProcessor';
+import type { UfDataDocument, UfNote } from '../../../../lib/utaformatix-core/UtaformatixProcessor';
 import { WorldSynth } from '../../../../lib/webutau/WorldSynth';
 import { Voicebank } from '../../../../lib/webutau/Voicebank';
 import { TrackPlayer } from '../../../../lib/webutau/TrackPlayer';
@@ -29,7 +29,7 @@ type RenderedEntry = RenderedNote | 'failed' | 'rest';
 interface NoteTime { start: number; end: number; }
 
 const TrackClipPreview: React.FC<{
-    notes: any[];
+    notes: UfNote[];
     times: NoteTime[];
     color: string;
     currentTime: number;

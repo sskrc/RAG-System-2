@@ -18,6 +18,7 @@ import ThreeDScalarPicker from './ThreeDScalarPicker';
 import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeObject3D } from '../Common/disposeThreeScene';
+import { assetLoadingManager } from '../Common/assetLoadingManager';
 import { createThreeHost } from '../Common/threeHost';
 import StatusPane from '../../../common/StatusPane';
 import styles from './ThreeDPreview.module.css';
@@ -194,11 +195,8 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
         };
 
         /** A manager that rewrites every reference the loader asks for. */
-        const assetManager = (remapReference?: (relativePath: string) => string | null) => {
-            const manager = new THREE.LoadingManager();
-            manager.setURLModifier((requested) => resolveAsset(requested, remapReference));
-            return manager;
-        };
+        const assetManager = (remapReference?: (relativePath: string) => string | null) =>
+            assetLoadingManager(signal, (requested) => resolveAsset(requested, remapReference));
 
         const normalizeColladaPolygons = (xmlText: string) => {
             try {
@@ -287,8 +285,16 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
             let meshCount = 0;
             let hasBones = false;
             object.traverse((child) => {
-                if (DEBUG_3D) console.log(`[ThreeDPreview] Traversed child: name="${child.name}", type="${child.type}", isMesh=${(child as any).isMesh}`);
-                const anyChild = child as any;
+                if (DEBUG_3D) console.log(`[ThreeDPreview] Traversed child: name="${child.name}", type="${child.type}", isMesh=${(child as Partial<THREE.Mesh>).isMesh}`);
+                const anyChild = child as THREE.Object3D & {
+                    isBone?: boolean;
+                    isMesh?: boolean;
+                    isLine?: boolean;
+                    isLineSegments?: boolean;
+                    isLineLoop?: boolean;
+                    isPoints?: boolean;
+                    geometry?: THREE.BufferGeometry;
+                };
                 if (anyChild.isBone) {
                     hasBones = true;
                 }
@@ -443,7 +449,8 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                         const raw = await res.text();
                         if (signal.aborted) return;
                         const normalized = normalizeColladaPolygons(raw);
-                        const collada: any = loader.parse(normalized, '');
+                        // The types list no top-level `animations`; older loaders put them there.
+                        const collada: ReturnType<typeof loader.parse> & { animations?: THREE.AnimationClip[] } = loader.parse(normalized, '');
                         onModelLoaded(collada.scene, collada.scene?.animations || collada.animations);
                     } catch (err) {
                         onError(err);
@@ -484,7 +491,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                                     // the base carries that folder.
                                     mtlLoader.setResourcePath(referenceDirectoryBase(ref));
                                     const mtlText = await (await apiFetch(mtlUrl, { signal })).text();
-                                    const materials: any = mtlLoader.parse(mtlText, '');
+                                    const materials = mtlLoader.parse(mtlText, '');
                                     if (signal.aborted) return;
                                     materials.preload();
                                     loader.setMaterials(materials);

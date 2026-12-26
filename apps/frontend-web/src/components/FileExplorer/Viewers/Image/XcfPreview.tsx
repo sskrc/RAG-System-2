@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { XCFParser } from '@theprogrammingiantpanda/xcfreader/browser';
+import { XCFParser, type GimpLayerPublic, type GroupLayerNode } from '@theprogrammingiantpanda/xcfreader/browser';
 import { apiClient } from '../../../../lib/api';
 import { motion } from 'framer-motion';
 import { RefreshCw } from 'lucide-react';
@@ -62,7 +62,7 @@ interface XcfLayerNode {
     isGroup: boolean;
     children: XcfLayerNode[];
     layerIndex?: number; // Index in the flat layers array
-    xcfLayer?: any; // Reference to the actual library layer object
+    xcfLayer?: GimpLayerPublic | null; // Reference to the actual library layer object
 }
 
 const XcfFile: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
@@ -105,10 +105,10 @@ const XcfFile: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken }) 
                 let seqId = 0;
 
                 // Map the flat layers to their indices for easier reference
-                const layerToIndex = new Map<any, number>();
+                const layerToIndex = new Map<GimpLayerPublic, number>();
                 parserInstance.layers.forEach((l, idx) => layerToIndex.set(l, idx));
 
-                const mapNodes = (nodes: any[]): XcfLayerNode[] => {
+                const mapNodes = (nodes: GroupLayerNode[]): XcfLayerNode[] => {
                     return nodes.map(node => {
                         const id = seqId++;
                         return {

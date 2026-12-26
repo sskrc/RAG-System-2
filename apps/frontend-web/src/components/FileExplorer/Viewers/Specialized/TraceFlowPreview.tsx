@@ -15,7 +15,7 @@ interface TraceEvent {
     ts: number;
     pid: number;
     tid: number;
-    args?: any;
+    args?: Record<string, unknown>;
     dur?: number;
 }
 

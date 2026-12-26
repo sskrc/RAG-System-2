@@ -8,7 +8,7 @@ interface ShaderNode {
     type: 'shader' | 'properties' | 'subshader' | 'pass' | 'program';
     label: string;
     children?: string[];
-    data?: any;
+    data?: unknown;
     x?: number;
     y?: number;
 }

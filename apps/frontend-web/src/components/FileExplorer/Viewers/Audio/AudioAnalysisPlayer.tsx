@@ -192,7 +192,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         audioElRef.current = audio;
 
         // 1. Initialize AudioContext
-        const CtxClass = window.AudioContext || (window as any).webkitAudioContext;
+        const CtxClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new CtxClass();
         audioContextRef.current = ctx;
 

@@ -23,7 +23,7 @@ export const normalizeChildrenListing = (data: unknown): SiblingEntry[] => {
     const out: SiblingEntry[] = [];
     for (const raw of data) {
         if (!raw || typeof raw !== 'object') continue;
-        const entry = raw as Record<string, any>;
+        const entry = raw as Record<string, unknown>;
         const name = entry.name;
         if (typeof name !== 'string' || !name) continue;
         const isDir = typeof entry.is_dir === 'boolean'

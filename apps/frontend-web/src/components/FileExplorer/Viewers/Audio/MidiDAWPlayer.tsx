@@ -45,7 +45,7 @@ import { useContentUrl } from '../Common/ShareContext';
 
 declare global {
     interface Window {
-        WebAudioFontPlayer: any;
+        WebAudioFontPlayer?: new () => WafPlayer;
     }
 }
 
@@ -174,6 +174,15 @@ interface WafPlayerLike {
     adjustPreset(ctx: AudioContext, preset: WafPreset): void;
     loader: { loaded(variableName: string): boolean };
 }
+// The player of /WebAudioFontPlayer.js, as far as this file drives it.
+interface WafPlayer extends WafPlayerLike {
+    loader: WafPlayerLike['loader'] & { drumKeys?(): string[] };
+    cancelQueue(ctx: BaseAudioContext): void;
+    queueWaveTable(
+        ctx: BaseAudioContext, target: AudioNode, preset: WafPreset,
+        when: number, pitch: number, duration: number, volume: number,
+    ): void;
+}
 
 async function loadWafPreset(player: WafPlayerLike, rawCtx: AudioContext, url: string, varName: string): Promise<WafPreset | null> {
     const globals = window as unknown as Record<string, WafPreset | undefined>;
@@ -224,7 +233,7 @@ function liteVoiceOptions(oscillatorType: string, partials: number, envelope: Ad
     const type = partials > 1 && !['pwm', 'pulse'].includes(oscillatorType)
         ? `${oscillatorType}${partials}`
         : oscillatorType;
-    return { oscillator: { type: type as any }, envelope };
+    return { oscillator: { type } as NonNullable<LiteVoiceOptions>['oscillator'], envelope };
 }
 
 function createLiteVoices(options: LiteVoiceOptions): { synth: Tone.PolySynth; noise: Tone.NoiseSynth } {
@@ -338,8 +347,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const tickWidthRef = useRef(0.15);
 
     /* ── Refs (all rendering-hot data) ── */
-    const wafPlayerRef = useRef<any>(null);
-    const instrumentsRef = useRef<Record<string, any>>({});
+    const wafPlayerRef = useRef<WafPlayer | null>(null);
+    const instrumentsRef = useRef<Record<string, WafPreset | null>>({});
     const fallbackSynthRef = useRef<Tone.PolySynth | null>(null);
     const fallbackNoiseRef = useRef<Tone.NoiseSynth | null>(null);
     // const partsRef = useRef<Tone.Part[]>([]); // REMOVED (Stage 1)
@@ -1017,7 +1026,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                 // Initialize WAF Player (Dynamic Script Load)
                 if (!wafPlayerRef.current) {
-                    if (!(window as any).WebAudioFontPlayer) {
+                    if (!window.WebAudioFontPlayer) {
                         try {
                             await new Promise<void>((resolve, reject) => {
                                 const script = document.createElement('script');
@@ -1031,7 +1040,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         }
                     }
 
-                    const WAF = (window as any).WebAudioFontPlayer;
+                    const WAF = window.WebAudioFontPlayer;
                     if (WAF) {
                         wafPlayerRef.current = new WAF();
                     } else {
@@ -1044,70 +1053,24 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 // says which variants exist for each note (drumPresetName).
                 const drumCatalog: string[] = player?.loader?.drumKeys?.() ?? [];
 
-                /* 1. Collect Global Program Changes per Channel */
-                const channelPrograms: Record<number, { ticks: number, number: number }[]> = {};
-
-                midi.tracks.forEach(track => {
-                    const progChanges: any[] = (track as any).programChanges || [];
-                    progChanges.forEach(pc => {
-                        const channel = pc.channel !== undefined ? pc.channel : track.channel;
-                        if (!channelPrograms[channel]) channelPrograms[channel] = [];
-                        channelPrograms[channel].push({ ticks: pc.ticks, number: pc.number });
-                    });
-                });
-
-                // Sort the program changes for each channel
-                Object.keys(channelPrograms).forEach(chKey => {
-                    channelPrograms[parseInt(chKey)].sort((a, b) => a.ticks - b.ticks);
-                });
-
-                // Helper to resolve the correct instrument per-note based on the global channel timeline
-                // O(log N) binary search
-                const resolveProgram = (channel: number, tick: number, fallback: number): number => {
-                    const changes = channelPrograms[channel];
-                    if (!changes || changes.length === 0) return fallback;
-
-                    if (tick < changes[0].ticks) return fallback;
-                    if (tick >= changes[changes.length - 1].ticks) return changes[changes.length - 1].number;
-
-                    let low = 0;
-                    let high = changes.length - 1;
-                    let ans = fallback;
-
-                    while (low <= high) {
-                        const mid = (low + high) >>> 1;
-                        if (changes[mid].ticks <= tick) {
-                            ans = changes[mid].number;
-                            low = mid + 1;
-                        } else {
-                            high = mid - 1;
-                        }
-                    }
-                    return ans;
-                };
-
-                /* 2. Extract Notes & Identify required instruments */
+                /* Extract Notes & Identify required instruments */
                 const requiredPresets = new Set<string>();
                 let maxDuration = 0;
                 midi.tracks.forEach((track, trackIndex) => {
                     if (track.notes.length === 0) return;
 
-                    const fallbackChannel = typeof track.channel === 'number' ? track.channel : 0;
-                    const fallbackProgram = typeof track.instrument?.number === 'number' ? track.instrument.number : 0;
+                    // parseMidiLinear made one track per program and channel, so both are the track's.
+                    const channel = typeof track.channel === 'number' ? track.channel : 0;
+                    const instNumber = typeof track.instrument?.number === 'number' ? track.instrument.number : 0;
                     const trackName = track.name || track.instrument?.name || `Track ${trackIndex + 1}`;
                     const instrumentName = track.instrument?.name || trackName;
                     const trackId = `track-${trackIndex}`;
 
                     track.notes.forEach(n => {
-                        const rawChannel = (n as any).channel !== undefined ? (n as any).channel : fallbackChannel;
-                        const channel = typeof rawChannel === 'number' ? rawChannel : fallbackChannel;
-
                         const sSec = ticksToSeconds(n.ticks, tMap, ppq);
                         const eSec = ticksToSeconds(n.ticks + n.durationTicks, tMap, ppq);
                         const isPercussion = track.instrument.percussion || channel === 9;
 
-                        // Find the most recent Program Change event globally for this channel
-                        const instNumber = resolveProgram(channel, n.ticks, fallbackProgram);
                         // One WebAudioFont file per melodic program, one per percussion note.
                         const presetName = isPercussion
                             ? drumPresetName(n.midi, drumCatalog)
@@ -1198,7 +1161,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                 await Promise.all(presetsToLoad.map(async (name) => {
                     if (instrumentsRef.current[name]) return;
-                    const preset = await loadWafPreset(player, rawCtx, `${soundfontBase}${name}.js`, presetVariableName(name));
+                    const preset = await loadWafPreset(player!, rawCtx, `${soundfontBase}${name}.js`, presetVariableName(name));
                     if (signal.aborted) return;
                     if (!preset) console.warn(`Soundfont preset ${name} unavailable, using the synth voice for it`);
                     // null pins the fallback for this preset. Nothing rewrites the

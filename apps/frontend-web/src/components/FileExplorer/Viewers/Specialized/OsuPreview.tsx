@@ -48,7 +48,7 @@ const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
                 if (parts.length >= 2) {
                     const key = parts[0].trim() as keyof OsuMetadata;
                     const val = parts.slice(1).join(':').trim();
-                    (meta as any)[key] = val;
+                    meta[key] = val;
                 }
             } else if (section === 'HitObjects') {
                 const parts = trimmed.split(',');

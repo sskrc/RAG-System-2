@@ -1,11 +1,14 @@
 import { Buffer } from 'buffer';
 import * as util from 'util';
 
-(window as any).Buffer = Buffer;
-(window as any).global = window;
-(window as any).util = util;
+// The globals Node packages expect, which `Window` does not declare.
+const globals = window as unknown as Record<string, unknown>;
 
-(window as any).process = {
+globals.Buffer = Buffer;
+globals.global = window;
+globals.util = util;
+
+globals.process = {
     env: { NODE_DEBUG: false },
     version: 'v20.0.0',
     nextTick: (cb: (...args: unknown[]) => void, ...args: unknown[]) => queueMicrotask(() => cb(...args)),

@@ -11,6 +11,8 @@ import { isVmdFile, isVpdFile, formatMediaTime } from '../../../../utils/fileUti
 import { useFileUrls } from '../Common/ShareContext';
 import { ASSET_REFERENCE_BASE } from '../Common/siblings';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
+import { apiFetch } from '../../../../lib/api';
+import { assetLoadingManager } from '../Common/assetLoadingManager';
 import { createThreeHost, type ThreeHost } from '../Common/threeHost';
 import styles from './MMDPreview.module.css';
 
@@ -31,10 +33,11 @@ const loadAmmo = (): Promise<void> => {
             script.src = '/libs/ammo/ammo.wasm.js';
             script.async = true;
             script.onload = () => {
-                (window as any).Ammo().then((Ammo: any) => {
-                    (window as any).Ammo = Ammo;
+                const ammoWindow = window as unknown as { Ammo: unknown };
+                (ammoWindow.Ammo as () => PromiseLike<unknown>)().then((Ammo) => {
+                    ammoWindow.Ammo = Ammo;
                     resolve();
-                });
+                }, reject);
             };
             script.onerror = () => reject(new Error('Failed to load Ammo.js'));
             document.head.appendChild(script);
@@ -43,6 +46,27 @@ const loadAmmo = (): Promise<void> => {
     }
     return ammoPromise;
 };
+
+/** The model file, with how much of it is in (0-100) as it comes. */
+const readModel = async (url: string, signal: AbortSignal, onPercent: (percent: number) => void): Promise<Blob> => {
+    const res = await apiFetch(url, { signal });
+    const total = Number(res.headers.get('content-length'));
+    if (!res.body || !(total > 0)) return res.blob();
+    let loaded = 0;
+    const counted = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform: (chunk, stream) => {
+            loaded += chunk.length;
+            onPercent(Math.min(100, Math.floor(loaded / total * 100)));
+            stream.enqueue(chunk);
+        },
+    }));
+    return new Response(counted).blob();
+};
+
+// MMDAnimationHelper is untyped JavaScript: what is read of its `objects`.
+interface HelperObjects {
+    get(mesh: THREE.SkinnedMesh | null): { mixer?: THREE.AnimationMixer; physics?: { reset(): void } } | undefined;
+}
 
 interface MMDPreviewProps {
     fileUuid: string;
@@ -87,7 +111,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
 
     const getMixer = useCallback(() => {
         if (!helperRef.current || !meshRef.current) return null;
-        const objects = (helperRef.current as any).objects;
+        const objects = (helperRef.current as { objects?: HelperObjects }).objects;
         if (!objects || !objects.get) return null;
         return objects.get(meshRef.current)?.mixer || null;
     }, []);
@@ -105,7 +129,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
 
         try {
             if (isVmdFile(file.name)) {
-                loader.loadAnimation(url, meshRef.current, (vmd: any) => {
+                loader.loadAnimation(url, meshRef.current, (vmd: unknown) => {
                     const clip = vmd as THREE.AnimationClip;
                     if (helperRef.current && meshRef.current) {
                         try {
@@ -130,7 +154,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                 });
             } else if (isVpdFile(file.name)) {
                 loader.loadVPD(url, false, (vpd: object) => {
-                    loader.pourVpdIntoModel(meshRef.current!, vpd as any);
+                    loader.pourVpdIntoModel(meshRef.current!, vpd);
                     URL.revokeObjectURL(url);
                 }, undefined, (err: ErrorEvent) => {
                     console.error('Failed to load VPD', err);
@@ -177,7 +201,8 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
         const container = containerRef.current;
         if (!container) return;
 
-        let isDisposed = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         // `setup` is async, so what it makes cannot be given back through a
         // function it returns (the effect only ever saw the Promise): the old
         // renderer stayed reachable from `window` after close (PA-232).
@@ -190,7 +215,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
 
                 await loadAmmo();
 
-                if (isDisposed) return;
+                if (signal.aborted) return;
 
                 host = createThreeHost(container, {
                     camera: new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 1, 2000),
@@ -253,18 +278,22 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                 helperRef.current = helper;
 
                 // Loader
-                const loader = new MMDLoader();
+                const loader = new MMDLoader(assetLoadingManager(signal, resolveAsset));
 
                 // Texture resolver. The sentinel resource path is what makes
                 // the URL the manager sees be the reference as written, rather
                 // than the model's own URL with the reference glued on.
                 loader.setResourcePath(ASSET_REFERENCE_BASE);
-                (loader as any).manager.setURLModifier((url: string) => resolveAsset(url));
 
+                // Read here, not by the loader: its FileLoader joins a second
+                // request for the same URL to the first, so opening the file
+                // again would be handed the failure of the read just stopped.
+                const model = URL.createObjectURL(await readModel(contentUrl(fileUuid), signal, setLoadingProgress));
                 loader.load(
-                    contentUrl(fileUuid),
+                    model,
                     (mmd: THREE.SkinnedMesh) => {
-                        if (isDisposed) return;
+                        URL.revokeObjectURL(model);
+                        if (signal.aborted) return;
                         const mesh = mmd;
                         mesh.castShadow = true;
                         mesh.receiveShadow = true;
@@ -278,12 +307,10 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
 
                         setLoading(false);
                     },
-                    (xhr: ProgressEvent) => {
-                        if (xhr.lengthComputable) {
-                            setLoadingProgress(Math.floor(xhr.loaded / xhr.total * 100));
-                        }
-                    },
+                    undefined,
                     (err: ErrorEvent) => {
+                        URL.revokeObjectURL(model);
+                        if (signal.aborted) return;
                         setError(`Failed to load MMD model: ${err}`);
                         setLoading(false);
                     }
@@ -309,6 +336,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                 });
 
             } catch (err) {
+                if (signal.aborted) return;
                 setError(`Initialization error: ${err}`);
                 setLoading(false);
             }
@@ -317,7 +345,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
         setup();
 
         return () => {
-            isDisposed = true;
+            controller.abort();
             // A dropped track loops until stopped; the AudioContext is three's
             // shared one, so the nodes are disconnected rather than closed.
             const audio = audioRef.current;
@@ -370,13 +398,20 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
         }
     };
 
+    /** After a jump in time: the bodies start from the new pose instead of being flung to it. */
+    const resetPhysics = () => {
+        if (!physicsEnabled || !helperRef.current) return;
+        (helperRef.current as { objects: HelperObjects }).objects.get(meshRef.current)?.physics?.reset();
+    };
+
     const handleStop = () => {
         setIsPlaying(false);
         clockRef.current.stop();
-        const mesh: any = meshRef.current;
-        if (mesh && mesh.mixer) {
-            mesh.mixer.setTime(0);
+        const mixer = getMixer();
+        if (mixer) {
+            mixer.setTime(0);
             setCurrentTime(0);
+            resetPhysics();
         }
         if (audioRef.current) {
             audioRef.current.stop();
@@ -411,11 +446,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                 }
             }
 
-            // Reset physics to avoid explosions when teleporting
-            if (physicsEnabled && helperRef.current) {
-                const physics = (helperRef.current as any).objects.get(meshRef.current)?.physics;
-                if (physics) physics.reset();
-            }
+            resetPhysics();
         }
     };
 

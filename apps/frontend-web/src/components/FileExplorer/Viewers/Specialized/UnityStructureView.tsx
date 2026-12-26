@@ -5,10 +5,24 @@ import { useTranslation } from 'react-i18next';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 import styles from './UnityStructureView.module.css';
 
+// The members read from an object's YAML; the file decides what is there.
+interface UnityProps {
+    m_Name?: unknown;
+    m_RootOrder?: unknown;
+    m_GameObject?: { fileID?: unknown };
+    m_Children?: { fileID?: unknown }[];
+}
+
+interface HierarchyItem {
+    id: string;
+    name: string;
+    children: HierarchyItem[];
+}
+
 interface UnityObject {
     id: string;
     classId: string;
-    data: any;
+    data: UnityProps;
     name?: string;
 }
 
@@ -53,15 +67,16 @@ const parseUnityYaml = (text: string): UnityObject[] => {
                 let yamlContent = part.replace(/^.*!u!\d+.*$/m, '').trim();
                 yamlContent = yamlContent.replace(/fileID: (\d{10,})/g, 'fileID: "$1"');
 
-                const data = yaml.load(yamlContent) as any;
+                const data = yaml.load(yamlContent) as Record<string, UnityProps> | null | undefined;
                 const key = Object.keys(data || {})[0];
                 if (!key) return;
-                const actualData = data[key];
+                // An object with nothing under its name (`Transform:`) reads as null.
+                const actualData = data![key] ?? {};
 
-                let name = actualData?.m_Name;
+                let name = actualData.m_Name;
                 if (!name) {
                     // For some objects like Prefabs, name might be in a different place
-                    if (actualData?.m_RootOrder !== undefined) {
+                    if (actualData.m_RootOrder !== undefined) {
                         name = `${key} [RootOrder: ${actualData.m_RootOrder}]`;
                     } else {
                         name = key;
@@ -106,7 +121,7 @@ const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, filename
             if (goRef) transformToGo[String(t.id)] = String(goRef);
 
             const children = t.data.m_Children || [];
-            childrenMap[String(t.id)] = children.map((c: any) => String(c.fileID)).filter(Boolean);
+            childrenMap[String(t.id)] = children.flatMap((c) => (c?.fileID ? [String(c.fileID)] : []));
             childrenMap[String(t.id)].forEach((childId: string) => {
                 parentMap[childId] = String(t.id);
             });
@@ -114,7 +129,7 @@ const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, filename
 
         const rootTransforms = transforms.filter((t: UnityObject) => !parentMap[String(t.id)]);
 
-        const renderNode = (tId: string): any => {
+        const renderNode = (tId: string): HierarchyItem => {
             const goId = transformToGo[tId];
             const go = gameObjects.find(g => String(g.id) === String(goId));
             const children = childrenMap[tId] || [];
@@ -165,7 +180,7 @@ const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, filename
                             <TreePalm size={14} /> {t('preview.specialized.hierarchy')}
                         </div>
                         <div className={styles.hierarchyList}>
-                            {hierarchy.map((node: any) => (
+                            {hierarchy.map((node) => (
                                 <HierarchyNode key={node.id} node={node} onSelect={setSelectedId} selectedId={selectedId} depth={0} />
                             ))}
                         </div>
@@ -216,7 +231,7 @@ const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, filename
     );
 };
 
-const HierarchyNode = ({ node, onSelect, selectedId, depth }: { node: any, onSelect: (id: string) => void, selectedId: string | null, depth: number }) => {
+const HierarchyNode = ({ node, onSelect, selectedId, depth }: { node: HierarchyItem, onSelect: (id: string) => void, selectedId: string | null, depth: number }) => {
     const [expanded, setExpanded] = useState(true);
     const isSelected = selectedId === node.id;
 
@@ -250,7 +265,7 @@ const HierarchyNode = ({ node, onSelect, selectedId, depth }: { node: any, onSel
                 deep the recursion goes. */}
             {expanded && node.children.length > 0 && (
                 <div className="vw-tree-children">
-                    {node.children.map((child: any) => (
+                    {node.children.map((child) => (
                         <HierarchyNode key={child.id} node={child} onSelect={onSelect} selectedId={selectedId} depth={depth + 1} />
                     ))}
                 </div>
@@ -259,7 +274,7 @@ const HierarchyNode = ({ node, onSelect, selectedId, depth }: { node: any, onSel
     );
 };
 
-const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ data, label, isRoot }) => {
+const JsonNode: React.FC<{ data: unknown, label: string, isRoot?: boolean }> = ({ data, label, isRoot }) => {
     const [expanded, setExpanded] = useState(isRoot || false);
 
     let isObject = data !== null && typeof data === 'object';
@@ -305,12 +320,12 @@ const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ da
                 {expanded ? <ChevronDown size={14} className={styles.disclosureIcon} /> : <ChevronRight size={14} className={styles.disclosureIcon} />}
                 <span className="vw-syn-key">{label}:</span>
                 <span className={styles.branchType}>
-                    {isArray ? `Array(${displayData.length})` : 'Object'}
+                    {isArray ? `Array(${(displayData as unknown[]).length})` : 'Object'}
                 </span>
             </button>
             {expanded && (
                 <div className={`vw-tree-children ${styles.branchChildren}`}>
-                    {Object.entries(displayData).map(([key, val]) => (
+                    {Object.entries(displayData as object).map(([key, val]) => (
                         <JsonNode key={key} label={key} data={val} />
                     ))}
                 </div>

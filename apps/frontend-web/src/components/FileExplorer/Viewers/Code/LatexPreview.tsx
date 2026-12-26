@@ -17,7 +17,7 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
     useEffect(() => {
         if (containerRef.current) {
             containerRef.current.innerHTML = renderedHtml;
-            (renderMathInElement as any)(containerRef.current, {
+            renderMathInElement(containerRef.current, {
                 delimiters: LATEX_MATH_DELIMITERS,
                 throwOnError: false
             });

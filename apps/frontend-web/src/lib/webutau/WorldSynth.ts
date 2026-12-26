@@ -1,4 +1,12 @@
-type WorldModuleFactory = () => Promise<any>;
+// What this file calls on the Emscripten module built into /world.js.
+interface WorldModule {
+    HEAPF64: Float64Array;
+    ccall(name: string, returnType: 'number' | null, argTypes: 'number'[], args: number[]): number;
+    _WorldAllocSpace(size: number): number;
+    _WorldFreeSpace(ptr: number): void;
+}
+
+type WorldModuleFactory = () => Promise<WorldModule>;
 
 /**
  * `/world.js` is loaded once per page: one promise that every synth awaits,
@@ -11,8 +19,8 @@ type WorldModuleFactory = () => Promise<any>;
 let worldScript: Promise<WorldModuleFactory> | null = null;
 
 const worldFactory = (): WorldModuleFactory | null => {
-    const factory = (window as any).createWorldModule;
-    return typeof factory === 'function' ? factory : null;
+    const factory = (window as unknown as { createWorldModule?: unknown }).createWorldModule;
+    return typeof factory === 'function' ? factory as WorldModuleFactory : null;
 };
 
 function loadWorldScript(): Promise<WorldModuleFactory> {
@@ -42,7 +50,7 @@ function loadWorldScript(): Promise<WorldModuleFactory> {
 }
 
 export class WorldSynth {
-    private module: any | null = null;
+    private module: WorldModule | null = null;
     private audioCtx: AudioContext;
 
     constructor(audioCtx: AudioContext) {
@@ -65,9 +73,9 @@ export class WorldSynth {
             return existing.ptr;
         }
         if (existing) {
-            this.module._WorldFreeSpace(existing.ptr);
+            this.module!._WorldFreeSpace(existing.ptr);
         }
-        const ptr = this.module._WorldAllocSpace(sizeInBytes);
+        const ptr = this.module!._WorldAllocSpace(sizeInBytes);
         this.bufferPool.set(key, { ptr, size: sizeInBytes });
         return ptr;
     }
