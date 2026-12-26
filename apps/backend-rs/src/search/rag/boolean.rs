@@ -143,12 +143,12 @@ fn boolean_eligible_uuids(file_sets: &[HashSet<String>], match_mode: &str) -> Ha
 
 /// Each eligible file's score over the queries: the queries that found it, the
 /// sum and the best of its relevance, and its reciprocal ranks.
-fn boolean_file_scores(
+pub(super) fn boolean_file_scores(
     normalized_queries: &[String],
     results: &[RagSearchResult],
     eligible_uuids: &HashSet<String>,
-) -> HashMap<String, Value> {
-    let mut file_scores: HashMap<String, Value> = HashMap::new();
+) -> BTreeMap<String, Value> {
+    let mut file_scores: BTreeMap<String, Value> = BTreeMap::new();
     for (query_index, (query, result)) in normalized_queries.iter().zip(results.iter()).enumerate()
     {
         for (rank, file) in result.files.iter().enumerate() {
@@ -199,8 +199,8 @@ fn boolean_file_scores(
 }
 
 /// The files best first (`boolean_file_rank_key`), at most `top_k`, and each
-/// one's place in that order.
-fn boolean_ranked_files(file_scores: HashMap<String, Value>, top_k: usize) -> (Vec<Value>, HashMap<String, usize>) {
+/// one's place in that order. Files of the same rank are in the uuids' order.
+pub(super) fn boolean_ranked_files(file_scores: BTreeMap<String, Value>, top_k: usize) -> (Vec<Value>, HashMap<String, usize>) {
     let mut ranked_files = file_scores.into_values().collect::<Vec<_>>();
     ranked_files.sort_by(|a, b| {
         let a_key = boolean_file_rank_key(a);
@@ -224,12 +224,12 @@ fn boolean_ranked_files(file_scores: HashMap<String, Value>, top_k: usize) -> (V
 
 /// The sources of the ranked files, one per `source_key`: the most relevant of
 /// the queries', with every query that found it.
-fn boolean_source_map(
+pub(super) fn boolean_source_map(
     normalized_queries: &[String],
     results: &[RagSearchResult],
     file_order: &HashMap<String, usize>,
-) -> HashMap<String, Value> {
-    let mut source_map: HashMap<String, Value> = HashMap::new();
+) -> BTreeMap<String, Value> {
+    let mut source_map: BTreeMap<String, Value> = BTreeMap::new();
     for (query, result) in normalized_queries.iter().zip(results.iter()) {
         for source in &result.sources {
             let file_uuid = source.get("uuid").and_then(Value::as_str).unwrap_or("");
@@ -282,8 +282,8 @@ fn boolean_source_map(
     source_map
 }
 
-/// The sources of each file, most relevant first.
-fn boolean_sources_by_file(source_map: HashMap<String, Value>) -> HashMap<String, Vec<Value>> {
+/// The sources of each file, most relevant first; equal ones in the order of their keys.
+pub(super) fn boolean_sources_by_file(source_map: BTreeMap<String, Value>) -> HashMap<String, Vec<Value>> {
     let mut sources_by_file: HashMap<String, Vec<Value>> = HashMap::new();
     for source in source_map.into_values() {
         if let Some(file_uuid) = source.get("uuid").and_then(Value::as_str) {

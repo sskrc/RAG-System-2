@@ -7,7 +7,7 @@ use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_tex
 use crate::services::access::check_visible;
 use crate::services::context::AppContext;
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use crate::common::embedding_profile;
 use std::sync::Mutex;
@@ -59,7 +59,7 @@ use retrieve::*;
 use scoring::*;
 use values::*;
 #[cfg(test)]
-use boolean::boolean_candidate_limit;
+use boolean::{boolean_candidate_limit, boolean_file_scores, boolean_ranked_files, boolean_source_map, boolean_sources_by_file};
 #[cfg(test)]
 use photo::{photo_query_profile, PHOTO_PAYLOAD_FIELDS};
 

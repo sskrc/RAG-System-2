@@ -39,7 +39,9 @@ pub(super) fn score_dense_hits(
     projections: &ProjectionCache,
     min_dense_score: f64,
 ) -> Vec<Value> {
-    let mut candidate_map: HashMap<String, Value> = HashMap::new();
+    // Ordered by key: units of the same relevance (copies of one text) keep one
+    // order from search to search, and the same ones stay when the list is cut.
+    let mut candidate_map: BTreeMap<String, Value> = BTreeMap::new();
     let variant_tokens: Vec<VariantTokens> = search_variants
         .iter()
         .map(|variant| VariantTokens::new(variant))

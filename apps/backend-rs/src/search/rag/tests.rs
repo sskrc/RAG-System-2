@@ -93,3 +93,36 @@ fn lexical_score_is_graded_for_japanese_queries() {
     let unrelated = lexical_score("旅行の写真", &json!({"source_text": "決算報告書"}));
     assert_eq!(unrelated, 0.0);
 }
+
+/// Files and units of the same relevance (copies of one text) come in the same
+/// order from every search, so the same ones are left when the list is cut.
+#[test]
+fn equal_ranks_keep_one_order() {
+    let source = |uuid: &str, unit: usize| {
+        json!({ "uuid": uuid, "source_key": format!("{uuid}:{unit}:text_chunk"), "unit_index": unit, "unit_type": "text_chunk", "relevance": 0.5, "score": 0.5 })
+    };
+    let uuids: Vec<String> = (0..20).map(|n| format!("u-{n:02}")).collect();
+    let of = |files: &[Value]| files.iter().map(|file| file["uuid"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+    // The files of one search, found in the other order.
+    let sources: Vec<Value> = uuids.iter().rev().flat_map(|uuid| [source(uuid, 1), source(uuid, 0)]).collect();
+    let files = group_sources_by_file(&sources);
+    assert_eq!(of(&files), uuids);
+
+    // The files of several queries, cut at 5, and each one's own units.
+    let queries = vec!["one".to_string(), "two".to_string()];
+    let results: Vec<RagSearchResult> =
+        (0..2).map(|_| RagSearchResult { contexts: Vec::new(), sources: sources.clone(), files: files.clone(), stats: json!({}) }).collect();
+    let same: HashSet<String> = uuids.iter().cloned().collect();
+    // One rank for all: the reciprocal ranks would tell them apart.
+    let mut scores = boolean_file_scores(&queries, &results, &same);
+    for score in scores.values_mut() {
+        score["reciprocal_rank"] = json!(1.0);
+    }
+    let (ranked, order) = boolean_ranked_files(scores, 5);
+    assert_eq!(of(&ranked), uuids[..5]);
+    let by_file = boolean_sources_by_file(boolean_source_map(&queries, &results, &order));
+    for uuid in &uuids[..5] {
+        assert_eq!(by_file[uuid][0]["source_key"], format!("{uuid}:0:text_chunk"));
+    }
+}

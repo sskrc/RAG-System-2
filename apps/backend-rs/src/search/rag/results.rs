@@ -4,7 +4,8 @@
 use super::*;
 
 pub(super) fn group_sources_by_file(sources: &[Value]) -> Vec<Value> {
-    let mut grouped: HashMap<String, Value> = HashMap::new();
+    // Ordered by uuid: files of the same rank keep one order from search to search.
+    let mut grouped: BTreeMap<String, Value> = BTreeMap::new();
     for source in sources {
         let file_uuid = source.get("uuid").and_then(Value::as_str).unwrap_or("");
         if file_uuid.is_empty() {
