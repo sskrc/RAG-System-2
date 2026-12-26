@@ -221,6 +221,32 @@ describe('PagedPhotoList', () => {
         expect(pending).toHaveLength(3);
     });
 
+    it('comes back to every loaded row, without a spinner, after an invalidate (PA-239, PA-279)', async () => {
+        const server = scriptedServer(20, 2, () => true);
+        const states: PagedPhotoState<Row, string>[] = [];
+        const list = new PagedPhotoList<Row, string>({
+            pageSize: 2,
+            fetchPage: server.fetchPage,
+            onChange: (state) => states.push(state),
+        });
+        list.open('search');
+        await flush();
+        list.loadMore();
+        await flush();
+        list.loadMore();
+        await flush();
+        expect(list.snapshot.items).toHaveLength(6);
+
+        // A person was opened from the list, and photos changed meanwhile.
+        list.invalidate();
+        states.length = 0;
+        list.open('search');
+        await flush();
+
+        expect(list.snapshot.items.map((row) => row.id)).toEqual([0, 1, 2, 3, 4, 5]);
+        expect(states.every((state) => state.items.length === 6 && !state.loading)).toBe(true);
+    });
+
     it('clears at once on a new key only when asked to, and on null always', async () => {
         const { list, pending } = manualList();
         list.open('person:1', { clear: true });

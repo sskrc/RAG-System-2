@@ -749,9 +749,9 @@ const TESTS = {
         await waitFor(cdp, `!!(${sendButton})`, 8000);
         await sleep(600);
         await jsClick(cdp, byButtonText('できること'));
-        await waitFor(cdp, `!!document.querySelector('[class*=capabilityGuide]')`, 4000);
+        await waitFor(cdp, `(document.querySelector('[class*=capabilityGuide]')?.textContent ?? '').includes('添付ファイル')`, 4000);
         const guide = await evaluate(cdp, `document.querySelector('[class*=capabilityGuide]').textContent`);
-        return { mic: await evaluate(cdp, mic), greySend: await evaluate(cdp, greySend), imageGuide: guide.includes('画像生成'), musicGuide: guide.includes('音楽生成') };
+        return { mic: await evaluate(cdp, mic), greySend: await evaluate(cdp, greySend), imageGuide: guide.includes('画像生成'), musicGuide: guide.includes('音楽生成'), guide: guide.slice(0, 300) };
       } finally { cdp.close(); }
     };
     const noWhisper = await look({ ...AI_STATUS, voice_input: false }, ['search_rag', 'generate_music']);
@@ -907,14 +907,14 @@ const TESTS = {
     const cdp = await openChat(routesFor([runCodeConv], extra), { inodes: folders });
     try {
       await jsClick(cdp, byButtonText('定期実行'));
-      const listed = await waitFor(cdp, `[...document.querySelectorAll('[role=dialog] li')].some((li) => li.textContent.includes('次の場所の中だけ書き込み・削除・移動を許す: /メモ'))`, 8000);
+      const listed = await waitFor(cdp, `[...document.querySelectorAll('[role=dialog] li')].some((li) => li.textContent.includes('次のフォルダの中だけ書き込み・削除・移動を許す: /メモ'))`, 8000);
       await jsClick(cdp, `document.querySelector('[role=dialog] li button[aria-label="直す"]')`);
       const explained = await waitFor(cdp, `document.querySelector('[role=dialog]').textContent.includes('予定は、あなたが画面にいなくても確認なしで動きます')`, 4000);
       const radios = `[...document.querySelectorAll('[role=dialog] input[type=radio][name$="-access"]')]`;
       const placesChosen = await evaluate(cdp, `${radios}.map((r) => r.checked).join()`);
       await SHOT(cdp, 'schedule-permissions-places');
       // The app's picker opens over the dialog; Escape closes only the picker, and a pick adds the place.
-      const pickButton = byButtonText('場所を選ぶ');
+      const pickButton = byButtonText('フォルダを選ぶ');
       await jsClick(cdp, pickButton);
       const pickerOpen = await waitFor(cdp, `!!(${byText('docs')})`, 10000);
       await key(cdp, 'Escape', 'Escape', 27);

@@ -192,11 +192,13 @@ const TESTS = {
       const noCopy = await evaluate(cdp, `!${FRAME}`);
       const holderWidth = await evaluate(cdp, `${RUN_FRAME}.parentElement.style.width`);
       // The page's fetch is refused by the frame's policy: its promise is rejected and nobody catches it.
-      const errors = await waitFor(cdp, `/スクリプトのエラー \\d+ 件/.test(document.body.innerText)`, 15000);
-      await jsClick(cdp, byButtonText('見る'));
+      // The count is a badge of the toolbar; its words are the button's name.
+      const errorsButton = `document.querySelector('button[aria-label^="スクリプトのエラー "][aria-label$=": 見る"]')`;
+      const errors = await waitFor(cdp, `!!${errorsButton}`, 15000);
+      await jsClick(cdp, errorsButton);
       const listed = await waitFor(cdp, `[...document.querySelectorAll('li code')].some((c) => /fetch|Failed|x\\.example/i.test(c.textContent))`, 4000);
       await shot(cdp, 'design-run');
-      await jsClick(cdp, byButtonText('AI に直してもらう'));
+      await jsClick(cdp, byLabel('AI に直してもらう'));
       for (let i = 0; i < 40 && turns.length === 0; i++) await sleep(150);
       const text = turns[0]?.text ?? '';
       const sent = text.includes('chat:att-v2') && text.includes('スクリプトのエラー');

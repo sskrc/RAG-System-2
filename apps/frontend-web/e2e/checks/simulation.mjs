@@ -70,7 +70,7 @@ const app = createServer((req, res) => {
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (d && d.type === 'preview-frame:ready') {
-      document.getElementById('f').contentWindow.postMessage({ type: 'preview-frame:load', html: decodeURIComponent(location.hash.slice(1)) }, '*');
+      document.getElementById('f').contentWindow.postMessage({ type: 'preview-frame:load', html: decodeURIComponent(location.hash.slice(1)) + 'a'.repeat(Number(new URLSearchParams(location.search).get('pad'))) }, '*');
     } else if (d && d.type === 'simulation:sim') { window.results[d.name] = d.value; }
   });
 </script></body>`);
@@ -122,16 +122,17 @@ const ESCAPES = (target) => `<!doctype html><html><body><canvas id="c" width="10
 </script></body></html>`;
 
 const results = {};
-const run = async (name, html, extra = '') => {
+/** `pad`: letters the outer page puts after the document (an address does not hold them). */
+const run = async (name, html, { pad = 0 } = {}) => {
   const cdp = await launch({ dir: OUT, width: 900, height: 500 });
   try {
     hits.length = 0;
-    await cdp.send('Page.navigate', { url: `${APP}/outer#${encodeURIComponent(html)}` });
+    await cdp.send('Page.navigate', { url: `${APP}/outer?pad=${pad}#${encodeURIComponent(html)}` });
     const done = await waitFor(cdp, `window.results && window.results.done === 'yes'`, 20000);
     await sleep(1500);
     const got = await evaluate(cdp, 'window.results');
     if (process.env.DEBUG_SIMULATION) console.log(name, JSON.stringify(cdp.logs.map((l) => l.where + ' ' + l.text).slice(0, 12)));
-    return { name, done, got, hits: [...hits], extra };
+    return { name, done, got, hits: [...hits] };
   } finally { cdp.close(); }
 };
 
@@ -167,10 +168,14 @@ try {
   const same = await run('navigation:hash', `<!doctype html><script>location.hash = '#a'; history.pushState({}, '', '#b'); parent.postMessage({type:'simulation:sim',name:'done',value:'yes'},'*'); parent.postMessage({type:'simulation:sim',name:'hash',value:location.hash},'*');</script>`);
   check('a change within the document still works (hash, pushState)', same.got?.hash === '#b', same.got);
 
-  // The frame refuses a document that is too large, and one from a page that
-  // did not frame it.
-  const big = await run('too-large', `<!doctype html><script>parent.postMessage({type:'simulation:sim',name:'inline-script',value:'ran'},'*');</script>${'a'.repeat(200 * 1024)}`);
-  check('a document over 200 KB is not written', big.got?.['inline-script'] === undefined, big.got);
+  // The frame refuses a document that is too large (MAX_CHARS of simulation-frame.html: a page
+  // and the conversation's pictures put in it), and one from a page that did not frame it.
+  const LOUD = `<!doctype html><script>parent.postMessage({type:'simulation:sim',name:'inline-script',value:'ran'},'*');parent.postMessage({type:'simulation:sim',name:'done',value:'yes'},'*');</script>`;
+  const LIMIT = 32 * 1024 * 1024;
+  const fits = await run('largest', LOUD, { pad: LIMIT - LOUD.length });
+  check('a document of 32 MB is written', fits.got?.['inline-script'] === 'ran', fits.got);
+  const big = await run('too-large', LOUD, { pad: LIMIT - LOUD.length + 1 });
+  check('a document over 32 MB is not written', big.got !== undefined && big.got['inline-script'] === undefined, big.got);
 } finally {
   outside.close();
   app.close();

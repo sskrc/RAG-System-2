@@ -89,13 +89,21 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
-  // A photo changed elsewhere is read back once and patched into the timeline.
+  // A photo changed elsewhere shows its new name, from the event or from the list read again: every
+  // connection of this harness ends at once, and the view reads the list again after each reopening
+  // (usePhotoEventStream.ts), so the server's list has the new name too.
   'sse-change': async () => {
+    const renamed1 = { filename: 'RENAMED.jpg', captured_at: '2026-10-12T00:15:00Z' };
     const h = harness({
       events: [{ type: 'asset_changed', asset_id: 1, ino: 601, file_uuid: 'x', virtual_path: '/x', media_type: 'image', status: 'ready', reason: 'renamed' }],
-      override: (u) => (h.state.sent && u.pathname === '/api/fs/photos/assets/1'
-        ? { status: 200, body: JSON.stringify({ asset: asset(1, { filename: 'RENAMED.jpg', captured_at: '2026-10-12T00:15:00Z' }), faces: [] }) }
-        : undefined),
+      override: (u, r, body, state) => {
+        if (!state.sent) return undefined;
+        if (u.pathname === '/api/fs/photos/assets/1') return { status: 200, body: JSON.stringify({ asset: asset(1, renamed1), faces: [] }) };
+        if (u.pathname === '/api/fs/photos/search') {
+          return makeRoutes()(u, r, body).then((res) => { const d = JSON.parse(res.body); d.assets = d.assets.map((a) => (a.id === 1 ? { ...a, ...renamed1 } : a)); return { ...res, body: JSON.stringify(d) }; });
+        }
+        return undefined;
+      },
     });
     const cdp = await open(h);
     try {
@@ -167,7 +175,9 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
-  // A person opened from the search comes back to the same results without searching again (PA-279).
+  // A person opened from the search comes back to the same results at once (PA-279). They are read
+  // again behind the screen: with a person open the server leaves out the other photos' changes
+  // (live-sync-photos-2026-12-15.md P2). So the rows and the query must stay, not the request count.
   'search-back': async () => {
     const h = harness();
     const cdp = await open(h);
@@ -178,17 +188,19 @@ const TESTS = {
       await click(cdp, `document.querySelector('.photo-filter-grid input')`);
       await cdp.send('Input.insertText', { text: 'beach' });
       if (!(await waitFor(cdp, `!!document.querySelector('[class*=candidateTile]')`, 15000))) return { ok: false, detail: 'no candidates' };
+      const count = `document.querySelectorAll('[data-photo-gallery-item]').length`;
+      await waitFor(cdp, `${count} > 0`, 8000);
+      const found = await evaluate(cdp, count);
       await click(cdp, `document.querySelector('[class*=candidateTile]')`);
       const page = await waitFor(cdp, `!!document.querySelector('input.glass-input')`, 15000);
-      // The person's page has its own search; going back must not search again.
       await sleep(800);
-      const searches = h.state.counts['POST /api/fs/photos/search'] || 0;
       await evaluate(cdp, 'history.back(), 1');
       const back = await waitFor(cdp, `!!document.querySelector('[class*=candidateTile]')`, 15000);
-      await sleep(800);
-      const again = (h.state.counts['POST /api/fs/photos/search'] || 0) - searches;
+      const shown = await evaluate(cdp, count);
+      await sleep(1500);
+      const kept = await evaluate(cdp, count);
       const query = await evaluate(cdp, `document.querySelector('.photo-filter-grid input')?.value`);
-      return { ok: page && back && again === 0 && query === 'beach', detail: { page, back, again, query } };
+      return { ok: page && back && found > 0 && shown === found && kept === found && query === 'beach', detail: { page, back, found, shown, kept, query } };
     } finally { cdp.close(); }
   },
 

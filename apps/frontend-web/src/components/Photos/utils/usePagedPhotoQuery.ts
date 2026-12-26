@@ -114,6 +114,8 @@ export class PagedPhotoList<T extends { id: number }, M = undefined> {
   private key: string | null = null;
   /** The loaded list is not `key`'s any more (a failed open, a reload while hidden): open it again. */
   private stale = false;
+  /** The key the loaded rows answer, which is not `key` until its first page came back. */
+  private loadedKey: string | null = null;
   private generation = 0;
   private nextOffset = 0;
   private abort: AbortController | null = null;
@@ -142,7 +144,14 @@ export class PagedPhotoList<T extends { id: number }, M = undefined> {
     this.cancel();
     this.nextOffset = 0;
     if (key === null) {
+      this.loadedKey = null;
       this.set({ items: [], hasMore: false, loading: false, loadingMore: false, meta: null });
+      return;
+    }
+    // The same list, changed while it was hidden: read back as many rows as are on screen and swap
+    // them in once. Reading only the first page cut a scrolled list short (PA-239).
+    if (sameKey && this.loadedKey === key) {
+      void this.replace('open', Math.max(1, this.state.items.length), true);
       return;
     }
     // Whether another key's rows may stay on screen until this one answers:
@@ -252,6 +261,7 @@ export class PagedPhotoList<T extends { id: number }, M = undefined> {
       const result = await this.collect(generation, controller.signal, 0, target);
       if (!result) return;
       this.nextOffset = result.offset;
+      this.loadedKey = this.key;
       this.set({
         items: this.merge([], result.items),
         hasMore: result.hasMore,

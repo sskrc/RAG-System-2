@@ -500,7 +500,7 @@ const TESTS = {
       const closedByHand = await waitFor(cdp, `!document.querySelector('.full-preview-card')`, 10000);
       await sleep(500);
       const afterHand = await state();
-      const ok = opened && closedByBack && afterBack.path === '/chat' && afterBack.chat && reopened && closedByHand && afterHand.path === '/chat' && afterHand.chat;
+      const ok = opened && closedByBack && afterBack.path === '/chat/c-back' && afterBack.chat && reopened && closedByHand && afterHand.path === '/chat/c-back' && afterHand.chat;
       return { ok, detail: { opened, length, closedByBack, afterBack, reopened, closedByHand, afterHand } };
     } finally { cdp.close(); }
   },
