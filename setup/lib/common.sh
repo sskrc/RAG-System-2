@@ -33,27 +33,81 @@ format_duration_ns() {
   fi
 }
 
+# What a shell runs when it ends, whichever way it ends: on_exit adds a function
+# (called with the shell's exit status), off_exit takes it out again. One EXIT
+# trap runs them all, the last added first, so that a step's record of its time
+# and the parallel jobs' view do not take each other's trap. A subshell starts
+# with none of its parent's.
+EXIT_HOOKS=()
+EXIT_HOOKS_SHELL=""
+
+on_exit() {  # <function>
+  own_exit_hooks
+  EXIT_HOOKS+=("$1")
+}
+
+off_exit() {  # <function>
+  local hook
+  local -a kept=()
+  own_exit_hooks
+  for hook in "${EXIT_HOOKS[@]}"; do
+    if [[ "$hook" != "$1" ]]; then kept+=("$hook"); fi
+  done
+  EXIT_HOOKS=("${kept[@]}")
+}
+
+own_exit_hooks() {
+  if [[ "$EXIT_HOOKS_SHELL" != "$BASHPID" ]]; then
+    EXIT_HOOKS=()
+    STEP_LABEL=""
+    EXIT_HOOKS_SHELL="$BASHPID"
+    trap run_exit_hooks EXIT
+  fi
+}
+
+# shellcheck disable=SC2329 # run by the EXIT trap of own_exit_hooks
+run_exit_hooks() {
+  local rc="$?" index
+  set +e
+  for (( index = ${#EXIT_HOOKS[@]} - 1; index >= 0; index-- )); do
+    "${EXIT_HOOKS[$index]}" "$rc"
+  done
+}
+
+STEP_LABEL=""
+STEP_STARTED_NS=0
+
+# Runs a step of the setup and logs how long it took. The step runs under
+# errexit: a command in it that fails ends the setup there, and the EXIT hook
+# logs the step as failed. (It ran as the condition of an `if`, where errexit is
+# ignored, and a step that failed half way was "completed" when its last
+# command went well; project-review-fixes-2026-12-26.md.) So a step is called
+# as a plain command, never with `|| ...` or in a condition, and one called
+# that way is refused. The step runs in this shell: what it sets stays set.
 run_timed_step() {
   local label="$1"
   shift
-  local started_ns ended_ns elapsed_ns rc
+  local ignored
 
-  started_ns="$(now_ns)"
-  if "$@"; then
-    rc=0
-  else
-    rc=$?
-  fi
-  ended_ns="$(now_ns)"
-  elapsed_ns=$((ended_ns - started_ns))
+  # Bash ignores errexit in the condition of an `if`, left of `&&` and `||`,
+  # and after `!`, and in everything called from there, `set -e` inside it
+  # included; only running a failing command tells.
+  ignored="$(trap 'exit 0' EXIT; set -e; false; printf ignored)"
+  [[ "$-" == *e* && -z "$ignored" ]] ||
+    die "run_timed_step \"$label\" は、|| や if の中から呼べません (段の途中の失敗が見えなくなる)"
+  on_exit step_ended
+  STEP_LABEL="$label"
+  STEP_STARTED_NS="$(now_ns)"
+  "$@"
+  STEP_LABEL=""
+  off_exit step_ended
+  log "$label completed in $(format_duration_ns "$(( $(now_ns) - STEP_STARTED_NS ))")"
+}
 
-  if (( rc == 0 )); then
-    log "$label completed in $(format_duration_ns "$elapsed_ns")"
-  else
-    log "$label failed after $(format_duration_ns "$elapsed_ns") (rc=$rc)"
-  fi
-
-  return "$rc"
+# shellcheck disable=SC2329 # an EXIT hook of run_timed_step
+step_ended() {  # <exit status>
+  [[ "$1" != 0 && -n "$STEP_LABEL" ]] || return 0
+  log "$STEP_LABEL failed after $(format_duration_ns "$(( $(now_ns) - STEP_STARTED_NS ))") (rc=$1)"
 }
 
 rand_b64() {

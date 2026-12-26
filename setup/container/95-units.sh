@@ -41,7 +41,7 @@ write_systemd_services() {
   start_loopback_guard
   # A dev setup builds what the units run in its dev phase, from the tree
   # mounted after this one, and starts them there.
-  [[ "${DEV_MODE:-false}" == "true" ]] || start_app_units
+  if [[ "${DEV_MODE:-false}" != "true" ]]; then start_app_units; fi
 }
 
 # The units of the app (backend, index worker, the converter broker, the dev
@@ -83,8 +83,12 @@ write_app_units() {
   emit_file /etc/systemd/system/rag-backend.service 0644 <<EOF
 [Unit]
 Description=RAG System Backend
-After=docker.service network-online.target sssd.service
+After=docker.service network-online.target sssd.service rag-loopback-guard.service
 Wants=network-online.target
+# No backend without the guard: its ports, and the uids it hands to MCP servers and
+# browsers, are held by the guard's rules alone. The setup only ever reloads the guard; a
+# restart of it by hand restarts the backend too.
+Requires=rag-loopback-guard.service
 
 [Service]
 Type=simple
@@ -292,12 +296,14 @@ EOF
 # broker with them (it takes its program from the build).
 start_app_units() {
   local unit
+  local -a failed=()
   systemctl daemon-reload
   start_sandbox_broker
+  # Every unit is tried, and then the ones that did not start are named.
   while read -r unit; do
-    systemctl enable "$unit" </dev/null
-    systemctl restart "$unit" </dev/null
+    systemctl enable "$unit" </dev/null && systemctl restart "$unit" </dev/null || failed+=("$unit")
   done < <(app_units)
+  (( ${#failed[@]} == 0 )) || die "起動できないユニットがあります: ${failed[*]} (systemctl status・journalctl -u で確かめる)"
 }
 
 quiet_container_units() {

@@ -25,7 +25,6 @@ PY
 # every key in a signed-by keyring. A keyring an earlier setup installed is
 # checked again too. To check a fingerprint again, see docs/setup.md
 # (固定した版とハッシュの更新).
-APT_FAST_REPO_KEY_FINGERPRINT=BC5934FD3DEBD4DAEA544F791E2824A7F22B44BD
 DOCKER_REPO_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 GVISOR_REPO_KEY_FINGERPRINT=6F1DF85E3A71C24918E727D56FC6D554E32BD943
 
@@ -50,16 +49,19 @@ install_apt_key() {
     die "$what のリポジトリの鍵を取得できません ($url)"
   fi
   if ! key_file_is "$tmp/key" "$fingerprint"; then
-    found="$(key_file_fingerprints "$tmp/key" | tr '\n' ' ')"
+    # gpg fails on what is no key at all: then none is named.
+    found="$(key_file_fingerprints "$tmp/key" | tr '\n' ' ' || true)"
     rm -rf "$tmp"
     die "$what のリポジトリの鍵の指紋が固定値 ($fingerprint) と違います (読めた鍵: ${found:-なし})"
   fi
-  install -m 0755 -d /etc/apt/keyrings
-  if [[ "$keyring" == *.asc ]]; then
-    install -m 0644 "$tmp/key" "$keyring"
-  else
-    gpg --dearmor <"$tmp/key" >"$tmp/key.gpg"
-    install -m 0644 "$tmp/key.gpg" "$keyring"
+  if ! { install -m 0755 -d /etc/apt/keyrings &&
+    if [[ "$keyring" == *.asc ]]; then
+      install -m 0644 "$tmp/key" "$keyring"
+    else
+      gpg --dearmor <"$tmp/key" >"$tmp/key.gpg" && install -m 0644 "$tmp/key.gpg" "$keyring"
+    fi; }; then
+    rm -rf "$tmp"
+    die "$what のリポジトリの鍵を $keyring に置けません"
   fi
   rm -rf "$tmp"
 }
@@ -71,64 +73,21 @@ check_installed_apt_key() {
     die "$keyring ($what) の鍵の指紋が固定値 ($fingerprint) と違います (読めた鍵: $(key_file_fingerprints "$keyring" | tr '\n' ' '))。鍵の出所を確かめ、違えば消してから再実行してください"
 }
 
-ensure_apt_fast() {
-  if command -v apt-fast >/dev/null 2>&1; then
-    check_installed_apt_key /etc/apt/keyrings/apt-fast.gpg "$APT_FAST_REPO_KEY_FINGERPRINT" apt-fast
-    return 0
-  fi
-
-  log "Bootstrapping apt-fast from the official PPA"
-  if ! command -v curl >/dev/null 2>&1 || ! command -v gpg >/dev/null 2>&1; then
-    log "Installing bootstrap packages required for apt-fast"
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg lsb-release
-  fi
-
-  install_apt_key "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${APT_FAST_REPO_KEY_FINGERPRINT}" \
-    "$APT_FAST_REPO_KEY_FINGERPRINT" /etc/apt/keyrings/apt-fast.gpg apt-fast
-  # shellcheck source=/dev/null
-  . /etc/os-release
-  cat >/etc/apt/sources.list.d/apt-fast.sources <<EOF
-Types: deb
-URIs: https://ppa.launchpadcontent.net/apt-fast/stable/ubuntu/
-Suites: ${VERSION_CODENAME}
-Components: main
-Signed-By: /etc/apt/keyrings/apt-fast.gpg
-EOF
-
-  if command -v debconf-set-selections >/dev/null 2>&1; then
-    printf '%s\n' \
-      'debconf apt-fast/maxdownloads string 16' \
-      'debconf apt-fast/dlflag boolean true' \
-      'debconf apt-fast/aptmanager string apt-get' \
-      | debconf-set-selections
-  fi
-
+# What fetching and checking a repository's key needs, on an image that lacks it.
+ensure_repo_tools() {
+  command -v curl >/dev/null 2>&1 && command -v gpg >/dev/null 2>&1 && [[ -s /etc/ssl/certs/ca-certificates.crt ]] && return 0
+  log "Installing what the apt repositories' keys are fetched with"
   apt-get update
-  if ! DEBIAN_FRONTEND=noninteractive apt-get install -y apt-fast; then
-    log "apt-fast bootstrap failed; falling back to apt-get"
-    return 1
-  fi
+  apt_install ca-certificates curl gnupg
 }
 
-apt_fast_update() {
-  if command -v apt-fast >/dev/null 2>&1; then
-    apt-fast update
-  else
-    apt-get update
-  fi
-}
-
-apt_fast_install() {
+apt_install() {
   # The setup writes its own Caddyfile / sssd.conf / smb.conf / policy.xml; on
   # an upgrade keep them instead of stopping at dpkg's conffile prompt (the
-  # Caddy package from Caddy's repository replaces Ubuntu's, PA-164).
-  local -a keep_config=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
-  if command -v apt-fast >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-fast install -y "${keep_config[@]}" "$@"
-  else
-    DEBIAN_FRONTEND=noninteractive apt-get install -y "${keep_config[@]}" "$@"
-  fi
+  # Caddy package from Caddy's repository replaces Ubuntu's, PA-164). The
+  # image's own first upgrade may still hold dpkg's lock: it is waited for.
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=600 \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
 }
 
 # Caddy comes from Caddy's own apt repository (PA-164): Ubuntu 26.04 ships
@@ -150,16 +109,16 @@ ensure_caddy_repo() {
 
 # python3 is the setup's own scripts' (the standard library and requests).
 install_base_packages() {
-  log "Installing base packages with apt-fast"
-  ensure_apt_fast || true
+  log "Installing base packages"
+  ensure_repo_tools
   ensure_caddy_repo
-  apt_fast_update
-  apt_fast_install \
-    ca-certificates curl gnupg lsb-release jq python3 python3-requests \
+  apt-get update
+  apt_install \
+    ca-certificates curl gnupg jq python3 python3-requests \
     nodejs npm \
-    build-essential pkg-config cmake ninja-build libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
-    ffmpeg exiftool imagemagick librsvg2-bin heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
-    va-driver-all vainfo \
+    build-essential pkg-config git \
+    ffmpeg exiftool imagemagick librsvg2-bin heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice \
+    va-driver-all \
     fuse3 sssd sssd-ldap ldap-utils caddy tmux samba acl zstd nftables \
     tzdata
 }
@@ -231,14 +190,14 @@ install_docker() {
     check_installed_apt_key /etc/apt/keyrings/docker.asc "$DOCKER_REPO_KEY_FINGERPRINT" Docker
     return
   fi
-  log "Installing Docker Engine from official apt repository with apt-fast"
+  log "Installing Docker Engine from its official apt repository"
   install_apt_key https://download.docker.com/linux/ubuntu/gpg "$DOCKER_REPO_KEY_FINGERPRINT" /etc/apt/keyrings/docker.asc Docker
   # shellcheck source=/dev/null
   . /etc/os-release
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \
     >/etc/apt/sources.list.d/docker.list
-  apt_fast_update
-  apt_fast_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  apt-get update
+  apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   systemctl enable --now docker
 }
 
@@ -265,9 +224,10 @@ install_gvisor() {
   install_apt_key https://gvisor.dev/archive.key "$GVISOR_REPO_KEY_FINGERPRINT" /etc/apt/keyrings/gvisor-archive-keyring.gpg gVisor
   printf 'Types: deb\nURIs: https://storage.googleapis.com/gvisor/releases\nSuites: %s\nComponents: main\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/gvisor-archive-keyring.gpg\n' \
     "$RAG_GVISOR_RELEASE" "$(dpkg --print-architecture)" >/etc/apt/sources.list.d/gvisor.sources
+  # Nothing to lift where the package is not there yet.
   apt-mark unhold runsc >/dev/null 2>&1 || true
-  apt_fast_update
-  apt_fast_install --allow-downgrades "runsc=$want"
+  apt-get update
+  apt_install --allow-downgrades "runsc=$want"
   [[ "$(dpkg-query -W -f='${Version}' runsc 2>/dev/null || true)" == "$want" ]] || die "gVisor $want が入りませんでした"
 }
 
@@ -313,7 +273,7 @@ install_browser() {
     aarch64|arm64) platform=linux-arm64 ;;
     *) die "チャットのブラウザの対応していないアーキテクチャです: $(uname -m)" ;;
   esac
-  apt_fast_install "${BROWSER_PACKAGES[@]}"
+  apt_install "${BROWSER_PACKAGES[@]}"
   target="$dir/$RAG_BROWSER_VERSION"
   if [[ -x "$target/chrome-headless-shell" ]]; then
     log "Chromium (chrome-headless-shell) $RAG_BROWSER_VERSION already installed"
@@ -339,7 +299,7 @@ install_browser() {
     find "$target.part" -type d -exec chmod 0755 {} +
     find "$target.part" -type f -exec chmod 0644 {} +
     chmod 0755 "$target.part/chrome-headless-shell"
-    [[ -f "$target.part/chrome_crashpad_handler" ]] && chmod 0755 "$target.part/chrome_crashpad_handler"
+    if [[ -f "$target.part/chrome_crashpad_handler" ]]; then chmod 0755 "$target.part/chrome_crashpad_handler"; fi
     mv "$target.part" "$target"
   fi
   missing="$(ldd "$target/chrome-headless-shell" | awk '/not found/ {print $1}' | tr '\n' ' ')"
@@ -383,7 +343,7 @@ install_uv() {
     die "uv ($UV_VERSION, $target) の sha256 が固定値と一致しません"
   fi
   tar -xzf "$tmp/uv.tar.gz" -C "$tmp" --no-same-owner "uv-${target}/uv" || { rm -rf "$tmp"; die "uv のアーカイブを展開できません"; }
-  install -m 0755 -o root -g root "$tmp/uv-${target}/uv" /usr/local/bin/uv
+  install -m 0755 -o root -g root "$tmp/uv-${target}/uv" /usr/local/bin/uv || { rm -rf "$tmp"; die "uv を /usr/local/bin に置けません"; }
   rm -rf "$tmp"
 }
 
@@ -397,7 +357,8 @@ managed_python() {  # <project directory>
 spec = tomllib.load(open(sys.argv[1], "rb"))["project"]["requires-python"]
 print(re.fullmatch(r"==(\d+\.\d+)\.\*", spec.strip()).group(1))' "$1/pyproject.toml")" ||
     die "$1/pyproject.toml の requires-python から Python の版を読めません"
-  install_uv
+  # Called in $(...), which errexit does not reach.
+  install_uv || die "uv を入れられません"
   UV_PYTHON_INSTALL_DIR="$MANAGED_PYTHON_DIR" uv python install --quiet "$version" >&2 ||
     die "uv で Python $version を入れられません"
   UV_PYTHON_INSTALL_DIR="$MANAGED_PYTHON_DIR" uv python find --managed-python "$version"
@@ -418,13 +379,13 @@ YTDLP_REQUIREMENTS=/opt/rag-system/deploy/yt-dlp/requirements.txt
 install_yt_dlp() {
   [[ -f "$YTDLP_REQUIREMENTS" ]] || die "$YTDLP_REQUIREMENTS がありません (リポジトリの展開の後に呼ぶ)"
   local stamp="$YTDLP_VENV_DIR/.rag-requirements" want python
-  python="$(managed_python /opt/rag-system/deploy/yt-dlp)" || return 1
+  python="$(managed_python /opt/rag-system/deploy/yt-dlp)" || die "yt-dlp の動かす Python を用意できません"
   want="$(sha256sum "$YTDLP_REQUIREMENTS" | awk '{print $1}') $("$python" -c 'import sys; print(sys.version.split()[0])')"
   if [[ -x "$YTDLP_VENV_DIR/bin/yt-dlp" && "$(cat "$stamp" 2>/dev/null)" == "$want" ]]; then
     log "yt-dlp $("$YTDLP_VENV_DIR/bin/yt-dlp" --version 2>/dev/null || echo unknown) already matches $YTDLP_REQUIREMENTS"
   else
     rm -rf "$YTDLP_VENV_DIR"
-    (umask 022 && "$python" -m venv "$YTDLP_VENV_DIR")
+    (umask 022 && "$python" -m venv "$YTDLP_VENV_DIR") || die "yt-dlp の venv を作れません ($YTDLP_VENV_DIR)"
     (umask 022 && "$YTDLP_VENV_DIR/bin/python" -m pip install --quiet --no-cache-dir --require-hashes --no-deps -r "$YTDLP_REQUIREMENTS") ||
       die "yt-dlp を固定したハッシュで入れられません ($YTDLP_REQUIREMENTS)"
     printf '%s\n' "$want" >"$stamp"
@@ -478,7 +439,8 @@ install_rust() {
   # 足りない toolchain では、ビルドを始める前にここで止める
   local want have
   want="$(required_rust_version)"
-  have="$(rustc --version 2>/dev/null | awk '{print $2}')"
+  # A rustc that does not answer is "none" below, not a stop without a word.
+  have="$(rustc --version 2>/dev/null | awk '{print $2}' || true)"
   if [[ -n "$want" && "$(printf '%s\n%s\n' "$want" "${have:-0}" | sort -V | head -1)" != "$want" ]]; then
     die "rustc ${have:-(なし)} は古すぎます (apps/backend-rs/Cargo.toml の rust-version は $want)。rustup の toolchain なら rustup update stable (既定を古い版に固定していれば rustup default stable)、apt の cargo なら外して rustup で入れ直してください"
   fi
@@ -499,13 +461,14 @@ install_pinned_pnpm() {
   version="$(frontend_pnpm_version)"
   sha512="$(frontend_pnpm_version --sha512)"
   dir="$(mktemp -d)"
-  (cd "$dir" && npm pack --silent "pnpm@${version}" >/dev/null)
+  (cd "$dir" && npm pack --silent "pnpm@${version}" >/dev/null) ||
+    { rm -rf "$dir"; die "pnpm ${version} の tarball を取得できません (npm pack)"; }
   tarball="$dir/pnpm-${version}.tgz"
   if [[ ! -f "$tarball" || "$(sha512sum "$tarball" | awk '{print $1}')" != "$sha512" ]]; then
     rm -rf "$dir"
     die "pnpm ${version} の tarball の sha512 が package.json の packageManager と合いません"
   fi
-  npm install -g "$tarball"
+  npm install -g "$tarball" || { rm -rf "$dir"; die "pnpm ${version} を入れられません (npm install -g)"; }
   rm -rf "$dir"
 }
 

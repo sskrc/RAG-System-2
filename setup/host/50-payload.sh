@@ -3,8 +3,7 @@
 # (setup/bundle-container.sh) and the tree, and the two phases of the install.
 
 # The assets git does not hold come as bundles and files (scripts/assets-dist.py):
-# the frontend's vendored runtimes, and the crates and screen packages of AI-Router,
-# the chat and the screen kit.
+# the frontend's vendored runtimes, and the crates and the screen package of AI-Router.
 # The host downloads them into its cache (the only place that reads a token),
 # push_assets puts in the container's cache the ones it does not have, and the
 # container unpacks them (unpack_assets)
@@ -17,8 +16,7 @@ ASSETS_CONTAINER_CACHE=/var/lib/rag-system/assets-cache
 # Every step below (fetch, unpack into a dev tree, push) walks that list.
 
 # The assets git does not hold, fetched on the host: the frontend's vendored
-# runtimes, and the crates and screen packages of AI-Router, the chat and the
-# screen kit (vendor/). A dev
+# runtimes, and the crates and the screen package of AI-Router (vendor/). A dev
 # container builds from the host's tree, so there they are unpacked into it too.
 ensure_web_assets() {
   local manifest
@@ -36,11 +34,12 @@ ensure_web_assets() {
 # frontend runs on the host's tree, which ensure_web_assets unpacked.
 push_assets() {
   local -a archives=()
-  local archive have name manifest
+  local archive have name manifest fetched
   if [[ "$DEV_MODE" != "true" ]]; then
     while read -r manifest; do
-      mapfile -t -O "${#archives[@]}" archives < <(python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch \
-        "$manifest" --cache "$ASSETS_HOST_CACHE")
+      fetched="$(python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch "$manifest" --cache "$ASSETS_HOST_CACHE")" ||
+        die "$manifest の資産を取得できません"
+      if [[ -n "$fetched" ]]; then mapfile -t -O "${#archives[@]}" archives <<<"$fetched"; fi
     done < <(asset_manifests "$SCRIPT_DIR")
   fi
   lxc exec "$LXD_CONTAINER_NAME" -- install -d -m 0700 "$ASSETS_CONTAINER_CACHE"
@@ -86,14 +85,15 @@ push_payload_support_files() {
   tmpdir="$(mktemp -d)"
   envfile="$tmpdir/rag-dev.env"
   install_script="$tmpdir/rag-container-install.sh"
-  write_settings_env "$envfile"
-  write_container_install_script "$install_script"
-
   # Root's alone in the container: the settings hold the secrets
-  # (github-issues-2-13-2026-11-24.md A24).
-  lxc file push --mode 0600 --uid 0 --gid 0 "$envfile" "$LXD_CONTAINER_NAME/root/rag-dev.env"
-  lxc file push --mode 0700 --uid 0 --gid 0 "$install_script" "$LXD_CONTAINER_NAME/root/rag-container-install.sh"
-  lxc exec "$LXD_CONTAINER_NAME" -- rm -f /root/rag-system.tar.gz /root/rag-system.tar.gz.uploading
+  # (github-issues-2-13-2026-11-24.md A24). Both or neither, and the copy here goes
+  # either way: a container left with the last run's settings would be set up from them.
+  { write_settings_env "$envfile" &&
+    write_container_install_script "$install_script" &&
+    lxc file push --mode 0600 --uid 0 --gid 0 "$envfile" "$LXD_CONTAINER_NAME/root/rag-dev.env" &&
+    lxc file push --mode 0700 --uid 0 --gid 0 "$install_script" "$LXD_CONTAINER_NAME/root/rag-container-install.sh" &&
+    lxc exec "$LXD_CONTAINER_NAME" -- rm -f /root/rag-system.tar.gz /root/rag-system.tar.gz.uploading; } ||
+    { rm -rf "$tmpdir"; die "設定とインストーラをコンテナ $LXD_CONTAINER_NAME に送れません"; }
   rm -rf "$tmpdir"
 }
 
@@ -107,7 +107,7 @@ push_payload_support_files() {
 # built on dev machines, never in LXD. The entries are root's; unpack_repo
 # refuses the owners too (SR-82).
 build_and_push_payload_archive() {
-  local tmpdir archive
+  local tmpdir archive tar_rc=0
   git -C "$SCRIPT_DIR" rev-parse --git-dir >/dev/null 2>&1 ||
     die "セットアップは git の作業ツリーから流します (追跡されたファイルを送るため): $SCRIPT_DIR"
   tmpdir="$(mktemp -d)"
@@ -116,16 +116,20 @@ build_and_push_payload_archive() {
   # The commit the tree is, for the backend's version: the container has no
   # git, so its build takes these lines instead (cargo_build,
   # build-version-2026-10-29.md).
-  "$SCRIPT_DIR/scripts/build-info.sh" >"$tmpdir/build-info.txt"
+  "$SCRIPT_DIR/scripts/build-info.sh" >"$tmpdir/build-info.txt" ||
+    { rm -rf "$tmpdir"; die "コミットの情報を書けません (scripts/build-info.sh)"; }
   # A file deleted in the working tree and not yet committed is left out.
   git -C "$SCRIPT_DIR" ls-files -z -- ':(exclude)apps/mobile-app' |
     tar -C "$SCRIPT_DIR" --null --verbatim-files-from -T - --ignore-failed-read \
-      --owner=0 --group=0 --numeric-owner -czf "$archive" -C "$tmpdir" build-info.txt
+      --owner=0 --group=0 --numeric-owner -czf "$archive" -C "$tmpdir" build-info.txt || tar_rc=$?
+  # tar answers 1 for a file that changed while it was read: half of an edit would be built.
+  (( tar_rc == 0 )) || { rm -rf "$tmpdir"; die "木を固められません (rc=$tar_rc)。書き換え中のファイルがあれば、終わってから流し直してください"; }
 
   log "Pushing repository archive to LXD"
-  lxc exec "$LXD_CONTAINER_NAME" -- rm -f /root/rag-system.tar.gz /root/rag-system.tar.gz.uploading
-  lxc file push "$archive" "$LXD_CONTAINER_NAME/root/rag-system.tar.gz.uploading"
-  lxc exec "$LXD_CONTAINER_NAME" -- mv /root/rag-system.tar.gz.uploading /root/rag-system.tar.gz
+  { lxc exec "$LXD_CONTAINER_NAME" -- rm -f /root/rag-system.tar.gz /root/rag-system.tar.gz.uploading &&
+    lxc file push "$archive" "$LXD_CONTAINER_NAME/root/rag-system.tar.gz.uploading" &&
+    lxc exec "$LXD_CONTAINER_NAME" -- mv /root/rag-system.tar.gz.uploading /root/rag-system.tar.gz; } ||
+    { rm -rf "$tmpdir"; die "木のアーカイブをコンテナ $LXD_CONTAINER_NAME に送れません"; }
   rm -rf "$tmpdir"
 }
 
@@ -146,7 +150,7 @@ run_payload_parallel_phase() {
   run_async_job payload-archive build_and_push_payload_archive
   run_async_job assets push_assets
 
-  trap cleanup_async_view EXIT
+  on_exit cleanup_async_view
   trap 'abort_async_jobs; exit 130' INT
   trap 'abort_async_jobs; exit 143' TERM
 
@@ -158,7 +162,8 @@ run_payload_parallel_phase() {
 
   wait_async_jobs || rc="$?"
   cleanup_async_view
-  trap - EXIT INT TERM
+  off_exit cleanup_async_view
+  trap - INT TERM
   return "$rc"
 }
 
@@ -166,8 +171,7 @@ run_payload_parallel_phase() {
 # before the tree, since the bootstrap phase runs while the tree is packed.
 write_container_install_script() {
   local out="$1"
-  "$SCRIPT_DIR/setup/bundle-container.sh" >"$out"
-  chmod +x "$out"
+  "$SCRIPT_DIR/setup/bundle-container.sh" >"$out" && chmod +x "$out"
 }
 
 run_install_bootstrap() {

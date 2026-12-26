@@ -76,20 +76,23 @@ rendering() {
 # its owner when there is a container to own it. A file that is already so
 # (the same bytes, mode and owner) is left as it is: a unit or a drop-in
 # replaced by an equal one still has systemd ask for a daemon-reload.
+# One that cannot be written whole (a full disk) stops the setup and leaves the
+# file that was there: half a Caddyfile or half a table of rules never goes in.
 emit_file() {  # <path> <mode> [owner] [group]
   local path="$1" mode="$2" owner="${3:-root}" group="${4:-root}" dest tmp
   dest="${RENDER_ROOT}${path}"
-  mkdir -p "$(dirname "$dest")"
-  tmp="$(mktemp "$dest.XXXXXX")"
-  chmod "$mode" "$tmp"
-  rendering || chown "$owner:$group" "$tmp"
-  cat >"$tmp"
+  mkdir -p "$(dirname "$dest")" || die "$path の置き場を作れません"
+  tmp="$(mktemp "$dest.XXXXXX")" || die "$path の隣に一時ファイルを作れません"
+  if ! { chmod "$mode" "$tmp" && { rendering || chown "$owner:$group" "$tmp"; } && cat >"$tmp"; }; then
+    rm -f "$tmp"
+    die "$path を書けません (空き容量を確かめてください)。前のファイルはそのままです"
+  fi
   if [[ -f "$dest" && ! -L "$dest" ]] && cmp -s "$tmp" "$dest" &&
     [[ "$(stat -c '%a %u %g' "$tmp")" == "$(stat -c '%a %u %g' "$dest")" ]]; then
     rm -f "$tmp"
     return 0
   fi
-  mv -f "$tmp" "$dest"
+  mv -f "$tmp" "$dest" || { rm -f "$tmp"; die "$path を置けません"; }
 }
 
 # Removes a file the configuration no longer has (under RENDER_ROOT when

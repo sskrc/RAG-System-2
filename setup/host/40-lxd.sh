@@ -5,65 +5,54 @@ gpu_attach_plan_from_setting() {
   python3 "$SCRIPT_DIR/scripts/setup/gpu_attach_plan.py" "$ENABLE_GPU"
 }
 
-ensure_lxd_gpu_device() {
-  local device_name="$1"
-  local device_id="${2:-}"
-  local current_type
-
-  current_type="$(lxc config device get "$LXD_CONTAINER_NAME" "$device_name" type 2>/dev/null || true)"
-  if [[ -n "$current_type" && "$current_type" != "gpu" ]]; then
-    die "LXD device '$device_name' already exists as type '$current_type'; rename or remove it before enabling GPUs."
-  fi
-
-  if [[ -n "$current_type" ]]; then
-    lxc config device remove "$LXD_CONTAINER_NAME" "$device_name" >/dev/null 2>&1 || true
-  fi
-
+ensure_lxd_gpu_device() {  # <device name> <CDI id>
   # mode=0666: the converters (ffmpeg's NVENC / VA-API) run as their own
   # users, and LXD creates /dev/dri/* as root:root 0660 by default, which
   # would leave VA-API on AMD and Intel to root only (/dev/nvidia* is 0666
   # either way). The GPU is for the video conversion; RAG-System runs no AI.
-  if [[ -n "$device_id" ]]; then
-    lxc config device add "$LXD_CONTAINER_NAME" "$device_name" gpu gputype=physical id="$device_id" mode=0666 >/dev/null
-  else
-    lxc config device add "$LXD_CONTAINER_NAME" "$device_name" gpu gputype=physical mode=0666 >/dev/null
-  fi
+  lxc config device add "$LXD_CONTAINER_NAME" "$1" gpu gputype=physical id="$2" mode=0666 >/dev/null
 }
 
-cleanup_lxd_gpu_devices_from() {
-  local first_index="${1:-0}"
-  local device_name
-  local index
+# The names of the GPU devices the setup gave the container: gpu, gpu1, gpu2, ...
+lxd_gpu_device_names() {
+  local names
+  names="$(lxc config device list "$LXD_CONTAINER_NAME")" || return 1
+  { grep -xE 'gpu[0-9]*' <<<"$names" || true; } | sort -V
+}
 
-  if (( first_index <= 0 )); then
-    lxc config device remove "$LXD_CONTAINER_NAME" gpu >/dev/null 2>&1 || true
-    first_index=1
-  fi
-
-  for ((index = first_index; index <= 127; index++)); do
-    device_name="gpu${index}"
-    lxc config device remove "$LXD_CONTAINER_NAME" "$device_name" >/dev/null 2>&1 || true
+# The devices as "<name> <type> <gputype> <id> <mode>", one per line: what the
+# container has, and what the plan asks for (gpu_device_plan).
+lxd_gpu_devices() {
+  local name names key line
+  names="$(lxd_gpu_device_names)" || return 1
+  for name in $names; do
+    line="$name"
+    for key in type gputype id mode; do
+      line+=" $(lxc config device get "$LXD_CONTAINER_NAME" "$name" "$key")" || return 1
+    done
+    printf '%s\n' "$line"
   done
 }
 
-sync_lxd_gpu_devices() {
-  local device_ids=("$@")
-  local index device_name
-
-  for index in "${!device_ids[@]}"; do
-    if [[ "$index" == "0" ]]; then
-      device_name="gpu"
-    else
-      device_name="gpu${index}"
-    fi
-    ensure_lxd_gpu_device "$device_name" "${device_ids[$index]}"
+gpu_device_plan() {  # <CDI id>...
+  local index=0 id
+  for id in "$@"; do
+    printf 'gpu%s gpu physical %s 0666\n' "${index/#0/}" "$id"
+    index=$(( index + 1 ))
   done
+}
 
-  cleanup_lxd_gpu_devices_from "${#device_ids[@]}"
+remove_lxd_gpu_devices() {
+  local name names
+  names="$(lxd_gpu_device_names)" || return 1
+  for name in $names; do
+    lxc config device remove "$LXD_CONTAINER_NAME" "$name" >/dev/null || return 1
+  done
 }
 
 upsert_proxy() {
-  local container="$1" name="$2" listen_addr="$3" listen_port="$4" connect_port="$5" proxy_protocol="${6:-false}"
+  local container="$1" name="$2" listen_addr="$3" listen_port="$4" connect_port="$5" proxy_protocol="$6"
+  # None yet on a first setup; one that stays makes the add below fail.
   lxc config device remove "$container" "$name" >/dev/null 2>&1 || true
   lxc config device add "$container" "$name" proxy \
     "listen=tcp:${listen_addr}:${listen_port}" \
@@ -77,6 +66,7 @@ expected_ubuntu_version() {
   fi
 }
 
+# Empty for a container that is not running.
 container_ubuntu_version() {
   lxc exec "$1" -- bash -lc ". /etc/os-release && printf '%s\n' \"\$VERSION_ID\"" 2>/dev/null || true
 }
@@ -93,118 +83,119 @@ is_lxd_gpu_start_failure() {
      "$normalized" == *'nvidia.com/gpu'* ]]
 }
 
+lxd_container_status() {
+  local info
+  info="$(lxc info "$LXD_CONTAINER_NAME")" || return 1
+  sed -n 's/^STATUS: *//p' <<<"${info^^}" | head -n 1
+}
+
+# Starts the container, once more without the GPU when it is the GPU that does not
+# start (the video conversion then runs on the CPU).
 start_lxd_container_with_fallback() {
-  local start_output_file start_rc start_output current_status
+  local output start_rc=0
 
-  current_status="$(
-    lxc info "$LXD_CONTAINER_NAME" 2>/dev/null | awk -F': ' '/^Status:/ {print $2; exit}'
-  )" || true
-  if [[ "$current_status" == "RUNNING" ]]; then
+  if [[ "$(lxd_container_status)" == RUNNING ]]; then
     return 0
   fi
 
-  start_output_file="$(mktemp)"
-  if lxc start "$LXD_CONTAINER_NAME" >"$start_output_file" 2>&1; then
-    rm -f "$start_output_file"
-    return 0
-  fi
+  output="$(lxc start "$LXD_CONTAINER_NAME" 2>&1)" || start_rc=$?
+  (( start_rc != 0 )) || return 0
 
-  start_rc=$?
-  start_output="$(<"$start_output_file")"
-
-  if is_lxd_gpu_start_failure "$start_output"; then
+  if is_lxd_gpu_start_failure "$output"; then
     log "LXD GPU passthrough failed while starting '$LXD_CONTAINER_NAME'; retrying without GPU devices"
-    tail -n 20 "$start_output_file" >&2 || true
+    tail -n 20 <<<"$output" >&2
+    # A start that failed may have left nothing to stop.
     lxc stop --force "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
-    cleanup_lxd_gpu_devices_from 0
-    rm -f "$start_output_file"
-
-    start_output_file="$(mktemp)"
-    if lxc start "$LXD_CONTAINER_NAME" >"$start_output_file" 2>&1; then
-      rm -f "$start_output_file"
+    remove_lxd_gpu_devices || die "$LXD_CONTAINER_NAME から GPU のデバイスを外せません"
+    start_rc=0
+    output="$(lxc start "$LXD_CONTAINER_NAME" 2>&1)" || start_rc=$?
+    if (( start_rc == 0 )); then
       log "Started LXD container without GPU passthrough"
       return 0
     fi
-
-    start_rc=$?
     log "LXD container failed to start even after removing GPU devices"
-    tail -n 80 "$start_output_file" >&2 || true
-    rm -f "$start_output_file"
-    return "$start_rc"
   fi
 
-  log "LXD container start failed"
-  tail -n 80 "$start_output_file" >&2 || true
-  rm -f "$start_output_file"
-  return "$start_rc"
+  tail -n 80 <<<"$output" >&2
+  die "LXD のコンテナ $LXD_CONTAINER_NAME を起動できません (lxc start の rc=$start_rc)"
 }
 
+# Stops the container if it runs: its services are given time to close their
+# databases, and only one that does not end is killed.
+LXD_STOP_TIMEOUT_SECONDS=120
+
+stop_lxd_container() {  # <why>
+  local status
+  status="$(lxd_container_status)" || die "$LXD_CONTAINER_NAME の状態を読めません"
+  [[ "$status" != STOPPED ]] || return 0
+  log "Stopping $LXD_CONTAINER_NAME ($1); it is started again below"
+  if ! lxc stop --timeout "$LXD_STOP_TIMEOUT_SECONDS" "$LXD_CONTAINER_NAME"; then
+    log "WARNING: $LXD_CONTAINER_NAME が ${LXD_STOP_TIMEOUT_SECONDS} 秒で止まらないので、強制して止めます"
+    lxc stop --force "$LXD_CONTAINER_NAME" || die "$LXD_CONTAINER_NAME を止められません"
+  fi
+}
+
+# What the container is made with: Docker inside it (nesting), and the device nodes
+# and extended attributes Docker's images hold.
+LXD_CONTAINER_CONFIG=(
+  security.nesting=true
+  security.syscalls.intercept.mknod=true
+  security.syscalls.intercept.setxattr=true
+)
+
 launch_container() {
+  local setting gpu_plan gpu_now
+  local -a gpu_ids=() create=() config=()
+  if [[ "$RECREATE_CONTAINER" == "true" ]] && lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
+    log "Recreating existing LXD container: $LXD_CONTAINER_NAME"
+    lxc delete --force "$LXD_CONTAINER_NAME"
+  fi
   if lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
-    if [[ "$RECREATE_CONTAINER" == "true" ]]; then
-      log "Recreating existing LXD container: $LXD_CONTAINER_NAME"
-      lxc delete --force "$LXD_CONTAINER_NAME"
-    else
-      local expected_version actual_version
-      expected_version="$(expected_ubuntu_version)"
-      actual_version="$(container_ubuntu_version "$LXD_CONTAINER_NAME")"
-      if [[ -n "$expected_version" && -n "$actual_version" && "$actual_version" != "$expected_version" ]]; then
-        die "Existing container '$LXD_CONTAINER_NAME' is Ubuntu $actual_version, but LXD_IMAGE requires Ubuntu $expected_version. Use another LXD_CONTAINER_NAME or set RECREATE_CONTAINER=true to replace it."
-      fi
-      log "Using existing LXD container: $LXD_CONTAINER_NAME"
-      local container_start_rc
-      if start_lxd_container_with_fallback; then
-        :
-      else
-        container_start_rc=$?
-        return "$container_start_rc"
-      fi
+    local expected_version actual_version
+    expected_version="$(expected_ubuntu_version)"
+    actual_version="$(container_ubuntu_version "$LXD_CONTAINER_NAME")"
+    if [[ -n "$expected_version" && -n "$actual_version" && "$actual_version" != "$expected_version" ]]; then
+      die "Existing container '$LXD_CONTAINER_NAME' is Ubuntu $actual_version, but LXD_IMAGE requires Ubuntu $expected_version. Use another LXD_CONTAINER_NAME or set RECREATE_CONTAINER=true to replace it."
     fi
-  fi
-
-  if ! lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
-    log "Launching LXD container: $LXD_CONTAINER_NAME ($LXD_IMAGE)"
-    lxc launch "$LXD_IMAGE" "$LXD_CONTAINER_NAME" \
-      -c security.nesting=true \
-      -c security.syscalls.intercept.mknod=true \
-      -c security.syscalls.intercept.setxattr=true
-  fi
-
-  lxc config set "$LXD_CONTAINER_NAME" security.nesting true
-  lxc config set "$LXD_CONTAINER_NAME" security.syscalls.intercept.mknod true
-  lxc config set "$LXD_CONTAINER_NAME" security.syscalls.intercept.setxattr true
-  lxc config device add "$LXD_CONTAINER_NAME" fuse unix-char path=/dev/fuse >/dev/null 2>&1 || true
-
-  local gpu_plan_output gpu_device_ids
-  gpu_plan_output="$(gpu_attach_plan_from_setting)"
-  if [[ -n "$gpu_plan_output" ]]; then
-    mapfile -t gpu_device_ids <<<"$gpu_plan_output"
+    log "Using existing LXD container: $LXD_CONTAINER_NAME"
   else
-    gpu_device_ids=()
+    log "Creating LXD container: $LXD_CONTAINER_NAME ($LXD_IMAGE)"
+    for setting in "${LXD_CONTAINER_CONFIG[@]}"; do create+=(-c "$setting"); done
+    lxc init "$LXD_IMAGE" "$LXD_CONTAINER_NAME" "${create[@]}"
   fi
 
-  if (( ${#gpu_device_ids[@]} == 0 )); then
-    lxc stop --force "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
-    cleanup_lxd_gpu_devices_from 0
-    local container_start_rc
-    if start_lxd_container_with_fallback; then
-      return 0
-    else
-      container_start_rc=$?
-      return "$container_start_rc"
-    fi
+  # What takes effect only when the container starts is compared first, and a running
+  # container is stopped only when some of it differs: a setup that changes nothing of it
+  # does not cut off the people who are using it.
+  for setting in "${LXD_CONTAINER_CONFIG[@]}"; do
+    if [[ "$(lxc config get "$LXD_CONTAINER_NAME" "${setting%%=*}")" != "${setting#*=}" ]]; then config+=("$setting"); fi
+  done
+  if (( ${#config[@]} > 0 )); then
+    stop_lxd_container "${config[*]} を付ける"
+    lxc config set "$LXD_CONTAINER_NAME" "${config[@]}"
   fi
 
-  log "Adding GPU passthrough to LXD container"
-  lxc stop --force "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
-  sync_lxd_gpu_devices "${gpu_device_ids[@]}"
-  local container_start_rc
-  if start_lxd_container_with_fallback; then
-    return 0
-  else
-    container_start_rc=$?
-    return "$container_start_rc"
+  gpu_plan="$(gpu_attach_plan_from_setting)" || die "ENABLE_GPU=${ENABLE_GPU@Q} から、付ける GPU を決められません"
+  if [[ -n "$gpu_plan" ]]; then mapfile -t gpu_ids <<<"$gpu_plan"; fi
+  gpu_now="$(lxd_gpu_devices)" || die "$LXD_CONTAINER_NAME の GPU のデバイスを読めません"
+  # A device of these names that is no GPU is not the setup's to take away.
+  if grep -vE '^[^ ]+ gpu ' <<<"$gpu_now" | grep -q .; then
+    die "LXD のデバイス gpu* のうちに、GPU でないものがあります。名前を変えるか外してください:"$'\n'"$gpu_now"
   fi
+  if [[ "$gpu_now" != "$(gpu_device_plan "${gpu_ids[@]}")" ]]; then
+    stop_lxd_container "GPU の構成が変わる: ${gpu_plan:-なし}"
+    remove_lxd_gpu_devices || die "$LXD_CONTAINER_NAME から GPU のデバイスを外せません"
+    local index=0 id
+    for id in "${gpu_ids[@]}"; do
+      ensure_lxd_gpu_device "gpu${index/#0/}" "$id"
+      index=$(( index + 1 ))
+    done
+  fi
+
+  if [[ -z "$(lxc config device get "$LXD_CONTAINER_NAME" fuse type 2>/dev/null || true)" ]]; then
+    lxc config device add "$LXD_CONTAINER_NAME" fuse unix-char path=/dev/fuse >/dev/null
+  fi
+  start_lxd_container_with_fallback
 }
 
 wait_for_lxd_container_ready() {
@@ -315,12 +306,12 @@ claim_data_mount_root() {
   die "コンテナの root が $RAG_DATA_DIR を自分の物にできません (shift=true のマウントが使えず、ホストでの持ち主がコンテナの外の uid)。ホストで sudo chown $host_root:$host_root '$RAG_DATA_DIR' (コンテナの root のホストでの uid) としてから再実行してください"
 }
 
-# The Caddy ports' proxy devices send a PROXY protocol header (PA-164), but
-# only once the Caddyfile in the container understands it: a Caddy without
-# the listener wrapper would read the header as a broken request. Before the
-# container install has written the new Caddyfile (first setup, or an upgrade
-# from an older one) the devices go without it, and main() configures them
-# again after the install. SMB (445) never gets it: smbd does not speak it.
+# The proxy devices send a PROXY protocol header (PA-164), which the Caddyfile of
+# this setup reads. Until the container has that Caddyfile (a first setup) there are no
+# devices: nothing listens on the public address while the services behind it are being
+# put in, and no request reaches Caddy as if it came from 127.0.0.1. main() calls this again
+# after the install, which has written it, with the argument `installed`. SMB (445) never gets the
+# header: smbd does not speak it.
 #
 # The header goes to ports of their own, not to the public ones: a public port
 # is open to every local process, and one that put a header in front of its
@@ -336,23 +327,23 @@ caddy_proxy_protocol_ready() {
 }
 
 configure_lxd_proxies() {
-  log "Configuring LXD proxy devices"
-  local proxy_protocol=false app_connect="$APP_SERVICE_PORT" auth_connect="$AUTHENTIK_SERVICE_PORT"
-  if caddy_proxy_protocol_ready; then
-    proxy_protocol=true
-    app_connect="$CADDY_PROXY_PORT_APP"
-    auth_connect="$CADDY_PROXY_PORT_AUTH"
+  local app_connect="$CADDY_PROXY_PORT_APP" auth_connect="$CADDY_PROXY_PORT_AUTH" name
+  if ! caddy_proxy_protocol_ready; then
+    [[ "${1:-}" != installed ]] ||
+      die "コンテナの Caddyfile に PROXY ヘッダを読む口がありません。公開のアドレスは開けずに止めます"
+    log "No LXD proxy devices yet: they are added once the container has its Caddyfile"
+    for name in rag_app rag_auth rag_smb; do
+      lxc config device remove "$LXD_CONTAINER_NAME" "$name" >/dev/null 2>&1 || true
+    done
+    return 0
   fi
-  lxc config device remove "$LXD_CONTAINER_NAME" rag_http >/dev/null 2>&1 || true
-  lxc config device remove "$LXD_CONTAINER_NAME" rag_https >/dev/null 2>&1 || true
-  lxc config device remove "$LXD_CONTAINER_NAME" rag_app_custom >/dev/null 2>&1 || true
-  lxc config device remove "$LXD_CONTAINER_NAME" rag_auth_custom >/dev/null 2>&1 || true
-  upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$app_connect" "$proxy_protocol"
-  upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$auth_connect" "$proxy_protocol"
+  log "Configuring LXD proxy devices"
+  upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$app_connect" true
+  upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$auth_connect" true
   # SMB clients (Windows in particular) only speak port 445, so the host
   # forwards it 1:1 when the share is enabled.
   if [[ "${FS_SMB_ENABLED:-false}" == "true" ]]; then
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_smb "$PUBLIC_BIND_ADDRESS" 445 445
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_smb "$PUBLIC_BIND_ADDRESS" 445 445 false
   else
     lxc config device remove "$LXD_CONTAINER_NAME" rag_smb >/dev/null 2>&1 || true
   fi

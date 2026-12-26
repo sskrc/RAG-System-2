@@ -30,6 +30,9 @@
 ## LXD proxy がホスト側で LISTEN するアドレス (既定値は無い)
 #PUBLIC_BIND_ADDRESS = "(必須)"
 
+## 前に置いた TLS を終端するプロキシの、このホストから見た送信元のアドレス (カンマか空白区切りの IP アドレス。範囲は書けない)。ここからの要求だけ X-Forwarded-For を利用者のアドレスとして信じる。空=どこからのものも信じず、繋いできた相手を利用者のアドレスとする
+#FRONT_PROXY_ADDRESSES = ""
+
 ## アプリのホスト公開ポート (Caddy への proxy)
 #APP_SERVICE_PORT = "28080"
 

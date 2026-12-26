@@ -33,6 +33,10 @@ def tracked_code_files():
         path = ROOT / name
         if name.startswith("docs/") or "/node_modules/" in name or "/public/libs/" in name:
             continue
+        # Its comments are copies: ours are checked where they are written, and
+        # the ones of AI-Router's types name that repository's documents.
+        if name.endswith(".generated.ts"):
+            continue
         if path.suffix in CODE_SUFFIXES or name in ("async-setup.sh",):
             yield name, path
 

@@ -65,7 +65,6 @@ apps/
   mobile-app/       Flutter のモバイルアプリ (写真の同期ほか)
   fm-audio/         FM 音源のエンジンの取り込み (Emscripten の設定・ライセンス表。[docs/fm-audio.md](docs/fm-audio.md))
 deploy/             プロキシの経路・CSP の正本 (`proxy-routes.json`・`content-security-policies.env`)
-benchmarks/         サンプルメディア (AI のベンチマークは AI-Router とともに無くなり、今は使っていない)
 scripts/            native-stack・web-assets の配布、設定表の検査などの補助スクリプト
 viewer/             KiCad ビューアの参考実装 (フロントエンドの KiCad パーサの移植元)
 logo/               ロゴとモバイルアプリのアイコンの原画

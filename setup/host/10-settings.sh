@@ -36,6 +36,7 @@ FS_INSTANCE_NAME|cb|!code|UIに表示するインスタンス名 (既定: prod=R
 LXD_IMAGE|h|ubuntu:26.04|LXDコンテナのベースイメージ (ubuntu:X.Y。systemd 257 以上。docs/setup.md の「対応する環境」)
 RECREATE_CONTAINER|h|false|true で既存コンテナを破棄して再作成
 PUBLIC_BIND_ADDRESS|h|!required|LXD proxy がホスト側で LISTEN するアドレス (既定値は無い)
+FRONT_PROXY_ADDRESSES|c||前に置いた TLS を終端するプロキシの、このホストから見た送信元のアドレス (カンマか空白区切りの IP アドレス。範囲は書けない)。ここからの要求だけ X-Forwarded-For を利用者のアドレスとして信じる。空=どこからのものも信じず、繋いできた相手を利用者のアドレスとする
 APP_SERVICE_PORT|c|28080|アプリのホスト公開ポート (Caddy への proxy)
 AUTHENTIK_SERVICE_PORT|c|29000|Authentik のホスト公開ポート
 APP_PUBLIC_URL|cb|http://$PUBLIC_BIND_ADDRESS:$APP_SERVICE_PORT|アプリの公開URL (ブラウザがアクセスするURL。バックエンドはログアウト後の戻り先にも使う。既定は待ち受けのアドレスとポート)

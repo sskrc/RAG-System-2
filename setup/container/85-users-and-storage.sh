@@ -113,7 +113,9 @@ ensure_browser_homes() {
 service_work_dir() {  # <user> <path under the data directory>
   local path="$RAG_CONTAINER_DATA_DIR/$2"
   install -d -o "$1" -g "$1" -m 0700 "$path"
-  chown -R "$1:$1" "$path"
+  # Only what is not theirs yet: the running worker's own files come and go
+  # under this, and a chown of one that has just gone is a failure.
+  find "$path" -ignore_readdir_race \( ! -user "$1" -o ! -group "$1" \) -exec chown -h "$1:$1" {} +
 }
 
 ensure_parser_users() {

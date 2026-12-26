@@ -30,6 +30,9 @@ async_job_log() {
   printf '%s/%s.log\n' "$ASYNC_LOG_DIR" "$1"
 }
 
+# Starts <command> as the job <name>, with its log and its status file. It runs
+# under errexit, as a step does, as long as its caller is not in a condition
+# (run_timed_step refuses such a call).
 run_async_job() {
   local name="$1"
   shift
@@ -44,9 +47,9 @@ run_async_job() {
     ASYNC_LOG_FILE="$logfile"
     ASYNC_STATUS_FILE="$statusfile"
 
-    # shellcheck disable=SC2329 # run by the EXIT trap below
+    # shellcheck disable=SC2329 # run by the EXIT hook below
     async_job_exit() {
-      local rc="$?"
+      local rc="$1"
       local ended_ns elapsed_ns ended state
       ended_ns="$(now_ns)"
       elapsed_ns=$((ended_ns - ASYNC_JOB_STARTED_NS))
@@ -60,7 +63,7 @@ run_async_job() {
       printf '%s\t%s\t%s\t%s\n' "$rc" "$ASYNC_JOB_STARTED_NS" "$ended_ns" "$elapsed_ns" >"$ASYNC_STATUS_FILE"
       printf '%s %s rc=%s duration=%s log=%s\n' "$ended" "$ASYNC_JOB_NAME" "$rc" "$(format_duration_ns "$elapsed_ns")" "$ASYNC_LOG_FILE" >>"$ASYNC_LOG_DIR/status.log"
     }
-    trap async_job_exit EXIT
+    on_exit async_job_exit
 
     ASYNC_JOB_STARTED_NS="$(now_ns)"
     printf '[%s] job %s started\n' "$(date +'%Y-%m-%dT%H:%M:%S%z')" "$ASYNC_JOB_NAME"
@@ -129,6 +132,7 @@ start_tmux_dashboard() {
     name=""
     pane=""
     statusfile=""
+    job_rc=""
     while :; do
       all_done=1
       for index in "${!ASYNC_JOB_NAMES[@]}"; do
@@ -139,6 +143,9 @@ start_tmux_dashboard() {
           tmux kill-pane -t "$pane" >/dev/null 2>&1 || true
           tmux select-layout -t "${ASYNC_TMUX_SESSION}:0" tiled >/dev/null 2>&1 || true
           seen_panes["$index"]=1
+          # A job that failed: back to wait_async_jobs, which stops the others.
+          read -r job_rc _ <"$statusfile" || true
+          [[ "${job_rc:-0}" == 0 ]] || break 2
         fi
         if [[ -z "${seen_panes[$index]:-}" ]]; then
           all_done=0
@@ -201,20 +208,53 @@ cleanup_async_view() {
   fi
 }
 
+# A job is a shell and what it runs (cargo, lxc exec): the shell alone gone, the
+# rest went on working beside the next setup.
+kill_process_tree() {  # <pid>
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null || true); do
+    kill_process_tree "$child"
+  done
+  kill "$1" >/dev/null 2>&1 || true
+}
+
 abort_async_jobs() {
   local pid
   cleanup_async_view
   for pid in "${ASYNC_JOB_PIDS[@]}"; do
-    kill "$pid" >/dev/null 2>&1 || true
+    kill_process_tree "$pid"
   done
 }
 
+# The index of the next job that has ended, among those in <index>...: the one
+# whose status file is written, or whose process is gone (a job that was
+# killed writes none).
+next_ended_job() {  # <index>...
+  local index
+  while :; do
+    for index in "$@"; do
+      if [[ -f "$ASYNC_LOG_DIR/${ASYNC_JOB_NAMES[$index]}.status" ]] || ! kill -0 "${ASYNC_JOB_PIDS[$index]}" 2>/dev/null; then
+        printf '%s\n' "$index"
+        return 0
+      fi
+    done
+    sleep 0.5
+  done
+}
+
+# Waits for every job, in the order they end: the first that fails stops the
+# others. (Waited for in the order they were started, a failed push of the tree
+# was not seen while the container still waited for the tree.)
 wait_async_jobs() {
   local index name pid logfile statusfile rc failed elapsed_ns
+  local -a pending=("${!ASYNC_JOB_PIDS[@]}")
   failed=0
-  for index in "${!ASYNC_JOB_PIDS[@]}"; do
+  while (( ${#pending[@]} > 0 )); do
+    index="$(next_ended_job "${pending[@]}")"
     name="${ASYNC_JOB_NAMES[$index]}"
     pid="${ASYNC_JOB_PIDS[$index]}"
+    unset 'ASYNC_JOB_PIDS[index]'
+    pending=("${!ASYNC_JOB_PIDS[@]}")
     logfile="$(async_job_log "$name")"
     statusfile="$ASYNC_LOG_DIR/${name}.status"
     elapsed_ns=""

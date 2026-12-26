@@ -83,6 +83,7 @@ ensure_sandbox_clients_group() {
 # Docker, once its packages are in: its daemon runs. It runs nested in this LXD
 # container, which the host made with security.nesting.
 check_docker() {
+  # Whether it runs is asked of docker itself, below.
   systemctl enable --now docker >/dev/null 2>&1 || true
   docker info >/dev/null 2>&1 ||
     die "Docker が動いていません (systemctl status docker・journalctl -u docker)。run_code に要ります。LXD のコンテナの中の Docker には security.nesting が要ります (setup/host/40-lxd.sh が付ける)。run_code を入れないなら AI_CHAT_CODE_SANDBOX = false で流し直してください"
@@ -205,7 +206,8 @@ start_sandbox_broker() {
   install_sandbox_broker_program
   ensure_sandbox_clients_group
   systemctl daemon-reload
-  systemctl enable "${SANDBOX_BROKER_UNITS[@]}" >/dev/null 2>&1
+  systemctl enable "${SANDBOX_BROKER_UNITS[@]}" ||
+    die "run_code の仲立ちのユニットを有効にできません (${SANDBOX_BROKER_UNITS[*]})"
   systemctl restart rag-sandbox-broker.socket
   systemctl restart rag-sandbox-broker.service
   for _ in $(seq 1 30); do

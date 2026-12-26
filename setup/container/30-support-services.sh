@@ -296,9 +296,13 @@ check_collabora_post_allow_count() {
 start_support_services() {
   log "Starting Qdrant, Collabora, and Authentik"
   warn_unpinned_images
-  docker compose -p ragstack -f "$SUPPORT_COMPOSE" pull
+  # A registry that does not answer does not stop a setup whose images are here:
+  # `up` pulls an image that is missing, and fails where it cannot.
+  docker compose -p ragstack -f "$SUPPORT_COMPOSE" pull ||
+    log "WARNING: 像を取得し直せませんでした (docker compose pull)。手元にある像で続けます"
   check_collabora_post_allow_count
-  docker compose -p ragstack -f "$SUPPORT_COMPOSE" up -d
+  docker compose -p ragstack -f "$SUPPORT_COMPOSE" up -d ||
+    die "Qdrant・Collabora・Authentik を起動できません (docker compose -p ragstack ps・logs)"
 }
 
 configure_authentik() {
@@ -307,8 +311,10 @@ configure_authentik() {
   token_lines="$(authentik_setup_token)" || die "Authentik に、このセットアップの API トークンを作れませんでした (AUTHENTIK_WAIT_TIMEOUT_SECONDS=${AUTHENTIK_WAIT_TIMEOUT_SECONDS})"
   token_key="$(sed -n 's/^RAG_SETUP_TOKEN_KEY=//p' <<<"$token_lines")"
   token_identifier="$(sed -n 's/^RAG_SETUP_TOKEN_IDENTIFIER=//p' <<<"$token_lines")"
+  [[ -n "$token_key" && -n "$token_identifier" ]] || die "Authentik の作った API トークンを読めませんでした"
   AUTHENTIK_SETUP_TOKEN="$token_key" AUTHENTIK_SETUP_TOKEN_IDENTIFIER="$token_identifier" \
-    python3 /opt/rag-system/scripts/setup/configure_authentik.py
+    python3 /opt/rag-system/scripts/setup/configure_authentik.py ||
+    die "Authentik の設定 (OIDC・LDAP・グループ) に失敗しました。上の configure_authentik.py の出力を見てください"
   verify_authentik_outpost_image
 }
 

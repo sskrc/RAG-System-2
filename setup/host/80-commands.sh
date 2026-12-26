@@ -19,14 +19,14 @@ render_secrets() {
 
 # The container's installer, run here with --phase render.
 render_config_under() {  # <directory>
-  local root="$1" envfile bundle rc=0
-  envfile="$(mktemp)"
-  bundle="$(mktemp)"
-  write_settings_env "$envfile"
-  "$SCRIPT_DIR/setup/bundle-container.sh" >"$bundle"
-  RAG_SETTINGS_ENV="$envfile" RAG_TREE="$SCRIPT_DIR" bash "$bundle" --phase render --root "$root" || rc=$?
-  rm -f "$envfile" "$bundle"
-  return "$rc"
+  local root="$1" tmpdir
+  tmpdir="$(mktemp -d)"
+  # The settings hold the secrets: they go before any way out.
+  { write_settings_env "$tmpdir/rag-dev.env" &&
+    write_container_install_script "$tmpdir/install.sh" &&
+    RAG_SETTINGS_ENV="$tmpdir/rag-dev.env" RAG_TREE="$SCRIPT_DIR" bash "$tmpdir/install.sh" --phase render --root "$root"; } ||
+    { rm -rf "$tmpdir"; die "設定を書き出せませんでした"; }
+  rm -rf "$tmpdir"
 }
 
 cmd_render() {  # <directory>
@@ -35,10 +35,9 @@ cmd_render() {  # <directory>
   [[ -f "$CONFIG_FILE" ]] || die "設定ファイルがありません: $CONFIG_FILE"
   mkdir -p "$root"
   root="$(cd "$root" && pwd)"
-  # As main runs them: the steps are written for a caller with errexit off.
-  run_timed_step "Loading configuration" source_config || exit 1
+  run_timed_step "Loading configuration" source_config
   render_secrets
-  run_timed_step "Rendering the configuration" render_config_under "$root" || die "設定を書き出せませんでした"
+  run_timed_step "Rendering the configuration" render_config_under "$root"
   log "Rendered the configuration under $root (the uids, Docker networks and missing secrets are stand-ins)"
 }
 
@@ -63,12 +62,12 @@ cmd_apply_config() {
   local new old changed dev_flag=""
   [[ -f "$CONFIG_FILE" ]] || die "設定ファイルがありません: $CONFIG_FILE"
   require_tools
-  run_timed_step "Loading configuration" source_config || exit 1
+  run_timed_step "Loading configuration" source_config
   # DEV_MODE is always set (true or false), so the flag is shown only for true.
-  [[ "${DEV_MODE:-false}" == true ]] && dev_flag=" --dev"
+  if [[ "${DEV_MODE:-false}" == true ]]; then dev_flag=" --dev"; fi
   lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1 ||
     die "コンテナ $LXD_CONTAINER_NAME がありません。先に ./async-setup.sh${dev_flag} で入れてください"
-  run_timed_step "Resolving setup secrets" resolve_setup_secrets || exit 1
+  run_timed_step "Resolving setup secrets" resolve_setup_secrets
   new="$(mktemp)"
   old="$(mktemp)"
   write_settings_env "$new"
@@ -77,7 +76,8 @@ cmd_apply_config() {
     rm -f "$new" "$old"
     die "コンテナに前の設定 (/root/rag-dev.env) がありません。./async-setup.sh${dev_flag} で入れてください"
   fi
-  changed="$(diff <(install_setting_lines "$old") <(install_setting_lines "$new") | sed -n 's/^> \([A-Z0-9_]*\)=.*/\1/p' | tr '\n' ' ')"
+  # diff answers 1 when they differ, which is what is asked here.
+  changed="$({ diff <(install_setting_lines "$old") <(install_setting_lines "$new") || true; } | sed -n 's/^> \([A-Z0-9_]*\)=.*/\1/p' | tr '\n' ' ')"
   # run_code turned on installs Docker, gVisor, the image and the broker, which
   # only the install does; turned off is applied here (99-main.sh stops the broker).
   if [[ "$(setting_value_in "$old" AI_CHAT_CODE_SANDBOX)" != true && "$(setting_value_in "$new" AI_CHAT_CODE_SANDBOX)" == true ]]; then
@@ -89,6 +89,6 @@ cmd_apply_config() {
   run_timed_step "Pushing the settings and the installer" push_payload_support_files
   run_timed_step "Applying the configuration in the container" \
     lxc exec -t "$LXD_CONTAINER_NAME" -- bash /root/rag-container-install.sh --phase config
-  run_timed_step "Configuring LXD proxy devices" configure_lxd_proxies
+  run_timed_step "Configuring LXD proxy devices" configure_lxd_proxies installed
   log "Applied $CONFIG_FILE to $LXD_CONTAINER_NAME"
 }

@@ -47,7 +47,7 @@ run_container_jobs() {
     run_async_job "$job" "${CONTAINER_JOBS[$job]}"
   done
 
-  trap cleanup_async_view EXIT
+  on_exit cleanup_async_view
   trap 'abort_async_jobs; exit 130' INT
   trap 'abort_async_jobs; exit 143' TERM
 
@@ -59,7 +59,8 @@ run_container_jobs() {
 
   wait_async_jobs || rc="$?"
   cleanup_async_view
-  trap - EXIT INT TERM
+  off_exit cleanup_async_view
+  trap - INT TERM
   return "$rc"
 }
 

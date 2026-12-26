@@ -8,7 +8,7 @@
 #   (docs/settings-reference.toml にも同じものをコミットしてある)
 # - パスワード等の秘密は自動生成され <このファイル名>.secrets.env に保存される
 #   (コンテナのデータディレクトリにも写しを置き、ホストの側が無くなったら読み戻す)。
-#   手で決めたい場合だけここに書く。
+#   手で決めたい場合だけここに書く (ここに書いた値が .secrets.env より優先される)。
 # =============================================================================
 
 [deploy]
@@ -26,6 +26,9 @@ PUBLIC_BIND_ADDRESS = ""
 ## 前に TLS を終端するプロキシを置くなら、その https:// の URL にする)
 #APP_PUBLIC_URL = "https://rag.example.com"
 #AUTHENTIK_PUBLIC_URL = "https://auth.example.com"
+## 前に置いたプロキシの、このホストから見た送信元のアドレス (カンマ区切り)。ここからの X-Forwarded-For だけを
+## 利用者のアドレスとして信じる。書かないと、全員がプロキシのアドレス 1 つに見える (docs/setup.md「HTTPS で公開する」)
+#FRONT_PROXY_ADDRESSES = "192.0.2.10"
 #APP_SERVICE_PORT = "28080"
 #AUTHENTIK_SERVICE_PORT = "29000"
 

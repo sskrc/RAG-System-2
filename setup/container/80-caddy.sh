@@ -73,8 +73,12 @@ caddy_proxy_handle() {
       # 初回セットアップは、サーバーの上 (か SSH のトンネル) から開いたときだけ。
       # LXD の proxy は PROXY protocol で本当の送信元を渡すので、外からは
       # 127.0.0.1 に見えない。ワンタイムトークン (setup.rs) と二重にかける (SR-7)。
+      # 同じホストに置いた前段のプロキシを通った要求は、誰のものでも 127.0.0.1 から来る。
+      # プロキシの付ける X-Forwarded-For を持つ要求は、直に開いたものではないので断る。
       pre="        @setup_remote not remote_ip 127.0.0.1/32 ::1/128
         respond @setup_remote \"setup is only reachable from the server itself\" 403
+        @setup_forwarded header X-Forwarded-For *
+        respond @setup_forwarded \"setup is only reachable from the server itself\" 403
 "
       ;;
     /api/v1/public)
@@ -212,11 +216,20 @@ caddy_global_options() {
   # of SIGPIPE, and under pipefail the module counted as missing.
   rendering || caddy list-modules 2>/dev/null | grep -x 'caddy.listeners.proxy_protocol' >/dev/null ||
     die "この Caddy ($(caddy version 2>/dev/null | awk '{print $1}')) には proxy_protocol の listener wrapper がありません (2.7 以降が要る。Caddy の apt リポジトリから入れる: ensure_caddy_repo)"
-  local port
+  # A proxy that ends TLS in front of the host (FRONT_PROXY_ADDRESSES, single
+  # addresses the host checked) is the one whose X-Forwarded-For names the client: read
+  # from the right, up to the first address that is not one of them, so that what a client
+  # wrote into the header itself is never taken. Only on the ports whose peer the PROXY
+  # header names; with no such address, the peer is the client.
+  local port front_proxies=""
+  if [[ -n "${FRONT_PROXY_ADDRESSES:-}" ]]; then
+    front_proxies="        trusted_proxies static ${FRONT_PROXY_ADDRESSES}"$'\n'
+    front_proxies+="        trusted_proxies_strict"$'\n'"        client_ip_headers X-Forwarded-For"$'\n'
+  fi
   printf '{\n    admin unix/%s\n' "${CADDY_ADMIN_SOCKET}"
   while read -r port; do
     [[ -n "$port" ]] || continue
-    printf '    servers :%s {\n        listener_wrappers {\n            proxy_protocol {\n                allow 127.0.0.1/32\n            }\n        }\n    }\n' "$port"
+    printf '    servers :%s {\n        listener_wrappers {\n            proxy_protocol {\n                allow 127.0.0.1/32\n            }\n        }\n%s    }\n' "$port" "$front_proxies"
   done < <(caddy_proxy_ports)
   printf '}\n'
 }
@@ -282,9 +295,8 @@ write_caddyfile() {
   local global_options
   # shellcheck source=deploy/content-security-policies.env
   source "$CONTENT_SECURITY_POLICIES" || return 1
-  # die inside $(...) only ends the subshell, and run_timed_step runs this
-  # with errexit off, so stop explicitly.
-  global_options="$(caddy_global_options)" || return 1
+  # die inside $(...) only ends the subshell.
+  global_options="$(caddy_global_options)" || exit 1
   write_caddy_admin_socket_dropin
   log "Writing Caddy reverse proxy"
   local app_hostport app_scheme auth_hostport auth_scheme frontend_handle
@@ -296,9 +308,11 @@ write_caddyfile() {
   strip_client_auth_headers='            header_up -X-Internal-Token'
   # Caddy の中継の印。バックエンドはこれを持つ要求の X-Forwarded-For だけを
   # 送信元として信じ、ほかは TCP の相手を使う (SC-31)。header_up はクライアントが
-  # 同じ名前で送った値を置き換える。
+  # 同じ名前で送った値を置き換える。X-Forwarded-For は、Caddy が決めた利用者の
+  # アドレス 1 つだけにする (前段のプロキシのアドレスを後ろに足さない)。
   strip_client_auth_headers+="
-            header_up X-Rag-Proxy \"${FS_PROXY_SECRET:?FS_PROXY_SECRET is not set}\""
+            header_up X-Rag-Proxy \"${FS_PROXY_SECRET:?FS_PROXY_SECRET is not set}\"
+            header_up X-Forwarded-For {client_ip}"
   app_hostport="$(url_hostport "$APP_PUBLIC_URL")"
   app_scheme="$(url_scheme "$APP_PUBLIC_URL")"
   # Where the allowed Collabora requests go: the upstream the backend fetches
@@ -307,11 +321,13 @@ write_caddyfile() {
   collabora_upstream="$(url_scheme "$FS_COLLABORA_UPSTREAM_URL")://$(url_hostport "$FS_COLLABORA_UPSTREAM_URL")"
   auth_hostport="$(url_hostport "$AUTHENTIK_PUBLIC_URL")"
   auth_scheme="$(url_scheme "$AUTHENTIK_PUBLIC_URL")"
-  local proxy_handles="" route
+  local proxy_handles="" route routes
+  # Read whole first: a table that cannot be read must not become a site with no API.
+  routes="$(caddy_proxy_routes)" && [[ -n "$routes" ]] || die "中継する経路の表 ($PROXY_ROUTES_MANIFEST) を読めません"
   while read -r route; do
     # shellcheck disable=SC2086 # the row is "<path> <target> <limit>"
     proxy_handles+="$(caddy_proxy_handle $route)"$'\n\n'
-  done < <(caddy_proxy_routes)
+  done <<<"$routes"
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     frontend_handle="$(cat <<EOF
     handle {
@@ -394,10 +410,6 @@ ${security_headers}
         respond 404
     }
 
-    handle /api/ai* {
-        respond 404
-    }
-
 ${proxy_handles}
 
 ${frontend_handle}
@@ -408,6 +420,7 @@ http://:${AUTHENTIK_SERVICE_PORT}, http://:${CADDY_PROXY_PORT_AUTH} {
         header_up Host ${auth_hostport}
         header_up X-Forwarded-Proto ${auth_scheme}
         header_up X-Forwarded-Host ${auth_hostport}
+        header_up X-Forwarded-For {client_ip}
     }
 }
 EOF

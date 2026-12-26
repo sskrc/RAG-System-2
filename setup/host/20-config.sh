@@ -13,6 +13,12 @@ validate_public_url() {
   [[ "$value" == http://* || "$value" == https://* ]] || die "$name must start with http:// or https://: $value"
 }
 
+# FRONT_PROXY_ADDRESSES as Caddy takes it: single addresses, split by blanks.
+normalized_front_proxies() {
+  python3 -c 'import ipaddress, re, sys
+print(*dict.fromkeys(str(ipaddress.ip_address(a)) for a in re.split(r"[\s,]+", sys.argv[1]) if a))' "$1" 2>/dev/null
+}
+
 # dev の TOML 設定を作る: 本番の rag-deploy.toml (無ければテンプレート) を写し、
 # dev 用の値を set_toml_keys.py で書く。待ち受けのアドレスは本番の設定か
 # DEV_PUBLIC_BIND_ADDRESS から取り、どちらにも無ければ止める (既定のアドレスは無い。architecture-review-setup-basics-2026-10-18.md)。
@@ -81,19 +87,17 @@ require_tools() {
 # 環境変数を自由に伝搬させる逃げ道。
 load_config_file() {
   command -v python3 >/dev/null 2>&1 || die "TOML 設定には python3 が必要です"
-  local parsed table_file sidecar
+  local parsed table_file
   table_file="$(mktemp)"
   settings_table >"$table_file"
   parsed="$(python3 "$SCRIPT_DIR/scripts/setup/load_toml_config.py" "$CONFIG_FILE" "$table_file")" \
     || { rm -f "$table_file"; die "TOML 設定の読み込みに失敗しました: $CONFIG_FILE"; }
   rm -f "$table_file"
   eval "$parsed"
-  # 自動生成された秘密は TOML 本体ではなくサイドカー (.secrets.env) に永続化される
-  sidecar="$(host_secrets_file)"
-  if [[ -f "$sidecar" ]]; then
-    # shellcheck disable=SC1090
-    source "$sidecar"
-  fi
+  # 自動生成された秘密は TOML 本体ではなくサイドカー (.secrets.env) に永続化される。
+  # 運用者が TOML か環境変数に書いた値が勝ち、サイドカーは書かれていないものだけを埋める
+  # (後から読んで上書きしていたので、TOML に書いた秘密が黙って捨てられた)。
+  read_host_secrets "$(host_secrets_file)"
   : "${RAG_EXTRA_ENV_VARS:=}"
 }
 
@@ -219,6 +223,8 @@ source_config() {
   : "${FS_COOKIE_SECURE:=}"
 
   # --- 検証 ---
+  FRONT_PROXY_ADDRESSES="$(normalized_front_proxies "$FRONT_PROXY_ADDRESSES")" ||
+    die "FRONT_PROXY_ADDRESSES=${FRONT_PROXY_ADDRESSES@Q} は IP アドレスの一覧ではありません (カンマか空白区切り。範囲や名前は書けません)"
   validate_public_url APP_PUBLIC_URL "$APP_PUBLIC_URL"
   validate_public_url AUTHENTIK_PUBLIC_URL "$AUTHENTIK_PUBLIC_URL"
   validate_port APP_SERVICE_PORT "$APP_SERVICE_PORT"

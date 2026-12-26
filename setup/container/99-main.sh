@@ -1,18 +1,27 @@
 # shellcheck shell=bash
 # The bootstrap and the workers phases, and main.
 
-bootstrap_container() {
-  local repo_unpack_pid
+# The unpacking runs beside the packages. A bootstrap that ends before it does not
+# leave it waiting for an archive: the next setup's would be unpacked by both.
+REPO_UNPACK_PID=""
 
+# shellcheck disable=SC2329 # an EXIT hook of bootstrap_container
+stop_unpacking() {
+  kill_process_tree "$REPO_UNPACK_PID"
+}
+
+bootstrap_container() {
   (run_timed_step "Unpacking repository" unpack_repo) &
-  repo_unpack_pid="$!"
+  REPO_UNPACK_PID="$!"
+  on_exit stop_unpacking
   run_timed_step "Installing base packages" install_base_packages
   run_timed_step "Hardening the ImageMagick policy" write_imagemagick_policy
   run_timed_step "Configuring timezone" configure_timezone
   run_timed_step "Installing Docker" install_docker
   run_timed_step "Installing gVisor (run_code)" install_gvisor
   run_timed_step "Installing the chat's browser (Chromium, pinned)" install_browser
-  wait "$repo_unpack_pid"
+  wait "$REPO_UNPACK_PID"
+  off_exit stop_unpacking
   # Reads its pinned requirements from the unpacked tree.
   run_timed_step "Installing yt-dlp (pinned, with hashes)" install_yt_dlp
   run_timed_step "Preparing persistent data directories" prepare_data_dirs
@@ -42,7 +51,7 @@ dev_container() {
 }
 
 install_caddy_config() {
-  write_caddyfile || return 1
+  write_caddyfile
   reload_caddy
 }
 
@@ -57,7 +66,7 @@ render_config() {
   write_backend_env
   write_service_envs
   write_tmpfiles_conf
-  write_caddyfile || return 1
+  write_caddyfile
   write_samba_conf
   write_app_units
   write_loopback_guard require
@@ -72,8 +81,8 @@ config_checksums() {
   for path in /etc/systemd/system/rag-*; do
     paths+=("$path")
   done
-  find "${paths[@]}" -type f -exec sha256sum {} + 2>/dev/null | sort -k2
-  return 0
+  # A path that is not there (a part that is not installed) is no failure.
+  { find "${paths[@]}" -type f -exec sha256sum {} + 2>/dev/null || true; } | sort -k2
 }
 
 # What reads <file>, as the action that makes it read the file again:
@@ -157,8 +166,15 @@ apply_config() {
   done <<<"$changed"
   mapfile -t actions < <(printf '%s\n' "${actions[@]}" | sort -u)
   [[ "$units_changed" == "true" ]] && systemctl daemon-reload
+  # The guard first, and never stopped: a restart would take the rules away
+  # until they are loaded again, and a load that failed would leave none. The
+  # reload swaps the tables in one transaction and looks at them after it.
+  if [[ " ${actions[*]} " == *" unit rag-loopback-guard "* ]]; then
+    start_loopback_guard
+  fi
   for action in "${actions[@]}"; do
     case "$action" in
+      "unit rag-loopback-guard") ;;
       unit\ *)
         unit="${action#unit }"
         # Only what runs here: a unit the settings leave out stays stopped.
@@ -169,7 +185,9 @@ apply_config() {
       caddy) reload_caddy ;;
       compose) docker compose -p ragstack -f "$SUPPORT_COMPOSE" up -d ;;
       sssd) restart_sssd ;;
-      samba) [[ "${FS_SMB_ENABLED:-false}" == "true" ]] && restart_samba ;;
+      samba)
+        if [[ "${FS_SMB_ENABLED:-false}" == "true" ]]; then restart_samba; fi
+        ;;
       tmpfiles) systemd-tmpfiles --create /etc/tmpfiles.d/rag-system.conf ;;
     esac
   done

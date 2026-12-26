@@ -12,7 +12,7 @@ import sys
 uri = urlparse(sys.argv[1])
 print(uri.hostname or "127.0.0.1", uri.port or (636 if uri.scheme == "ldaps" else 389))
 PY
-)
+) || die "SSSD_LDAP_URI を読めません: $SSSD_LDAP_URI"
   log "Waiting for the LDAP on ${ldap_host}:${ldap_port}"
   # This job now overlaps Authentik provisioning, so keep enough slack for the outpost to appear.
   wait_attempts=$(( (SSSD_WAIT_TIMEOUT_SECONDS + 1) / 2 ))
@@ -29,7 +29,7 @@ PY
   # shellcheck disable=SC2016 # as above
   timeout 2 bash -c 'exec <"/dev/tcp/$1/$2"' _ "$ldap_host" "$ldap_port" >/dev/null 2>&1 || {
     docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' || true
-    return 1
+    die "SSSD の LDAP (${ldap_host}:${ldap_port}) が ${SSSD_WAIT_TIMEOUT_SECONDS} 秒たっても答えません"
   }
   write_sssd_conf
   restart_sssd
@@ -96,7 +96,8 @@ EOF
 
 restart_sssd() {
   systemctl disable --now sssd-nss.socket >/dev/null 2>&1 || true
-  systemctl enable --now sssd
+  systemctl enable sssd
+  # Nothing is cached before the first start, and sss_cache then fails.
   sss_cache -E >/dev/null 2>&1 || true
   systemctl restart sssd
   systemctl reset-failed sssd-nss.socket >/dev/null 2>&1 || true
@@ -179,7 +180,18 @@ restart_samba() {
   pdbedit -P "bad lockout attempt" -C 10 >/dev/null
   pdbedit -P "lockout duration" -C 30 >/dev/null
   pdbedit -P "reset count minutes" -C 30 >/dev/null
+  # Read back before smbd serves anyone: the limit is what stands before 445.
+  samba_policy_is "bad lockout attempt" 10
+  samba_policy_is "lockout duration" 30
+  samba_policy_is "reset count minutes" 30
   systemctl disable --now nmbd >/dev/null 2>&1 || true
-  systemctl enable smbd >/dev/null 2>&1 || true
+  systemctl enable smbd
   systemctl restart smbd
+}
+
+samba_policy_is() {  # <policy> <value>
+  local value
+  value="$(pdbedit -P "$1" 2>/dev/null | sed -n 's/^account policy ".*" value is: //p' || true)"
+  [[ "$value" == "$2" ]] ||
+    die "Samba のアカウントの決まり「$1」が $2 になりません (今: ${value:-読めません})。パスワードの総当たりを止められないので、smbd を起動せずに止めます"
 }

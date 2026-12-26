@@ -1,8 +1,8 @@
 # The sandbox broker of run_code (chat-product-split-k2-2026-11-08.md): it runs
 # the model's code in containers of one image (rag-sandbox-code:1) under
 # gVisor (docker's runtime "runsc"), with one set of restrictions, for the
-# clients of its socket (rag-sandbox-broker.socket). The installer (I1)
-# puts this unit in /etc/systemd/system as it is, after it has installed docker,
+# clients of its socket (rag-sandbox-broker.socket). The installer
+# (setup/container/65-code-sandbox.sh) puts this unit in /etc/systemd/system as it is, after it has installed docker,
 # gVisor (`runsc install -- --oci-seccomp`, then `systemctl reload docker`: docker
 # reads the runtimes again on a reload, and the containers it runs go on; the
 # broker starts no run where docker does not give runsc --oci-seccomp), built the
@@ -20,7 +20,7 @@
 # the container, and it sees the machine's mounts, not a namespace of this unit's
 # (a workspace mounted there would be an empty directory to it). So none of the
 # settings that make one (ProtectSystem=, PrivateTmp=, ReadOnlyPaths=,
-# PrivateDevices=, ...), nor PrivateNetwork=: on ai-router-dev a unit with it had
+# PrivateDevices=, ...), nor PrivateNetwork=: a unit with it was found to have
 # a mount namespace other than PID 1's (chat-product-split-k2-2026-11-08.md).
 # `systemd-analyze security` gives 5.1 counting PrivateMounts= as on, which it is
 # not. No SystemCallFilter=: the docker client runs under this unit too.
@@ -50,10 +50,10 @@ RuntimeDirectoryPreserve=yes
 # (writing them and reading them back: CAP_DAC_OVERRIDE covers reading too, and
 # CAP_DAC_READ_SEARCH would add only open_by_handle_at). And CAP_AUDIT_WRITE,
 # which nothing here uses (RestrictAddressFamilies= leaves no netlink socket to
-# write the audit with): a capability the chat server's unit does not have. The
+# write the audit with): a capability a client's unit need not have. The
 # kernel lets a process of root's into another's /proc/<pid>/ (its root, where
 # docker's socket is) only when its capabilities hold the other's; with this one
-# the chat server's do not, for the broker and for the docker clients it starts,
+# such a client's do not, for the broker and for the docker clients it starts,
 # which are dumpable again after their exec (the broker makes itself undumpable,
 # chat-product-split-i1-2026-11-12.md).
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_AUDIT_WRITE

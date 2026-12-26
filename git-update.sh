@@ -7,6 +7,7 @@
 # (*.secrets.env / *.env / *.pem / *.key / *.p12 / *.pfx / id_rsa* / id_ed25519* / id_ecdsa*) と
 # 巨大ファイルは追加を拒否する。.env と直下の設定ファイルの規則は、まだ追跡していないファイルにだけ効く
 # (追跡中の deploy/content-security-policies.env を直せるように)。
+# push するのは main だけなので、ほかのブランチにいるときは、コミットする前に止まる。
 set -euo pipefail
 
 usage() {
@@ -38,17 +39,34 @@ done
 
 cd "$(git rev-parse --show-toplevel)"
 
-mapfile -t untracked < <(git ls-files --others --exclude-standard -- "${paths[@]}")
+# 別のブランチで流すと、コミットはそのブランチに載り、push は古い main を送って「済んだ」ように見える。
+branch="$(git symbolic-ref --quiet --short HEAD || true)"
+if [[ "$branch" != main ]]; then
+  echo "ERROR: いまのブランチは ${branch:-(detached HEAD)} です。このスクリプトは main にコミットして origin/main へ push するので、main で流してください" >&2
+  exit 1
+fi
+
+# 名前は NUL 区切りで受ける (-z)。区切りが改行だと、日本語や空白のある名前が引用符と
+# \ooo の形で返り、大きさと秘密の検査が、無いファイルを見て素通りした。
+mapfile -d '' -t untracked < <(git ls-files -z --others --exclude-standard -- "${paths[@]}")
 if ((${#untracked[@]})) && [[ "$include_untracked" != true ]]; then
   { echo "ERROR: 未追跡ファイルがあります。--include-untracked で追加するか .gitignore に入れてください:"
     printf '  %s\n' "${untracked[@]}"; } >&2
   exit 1
 fi
 
-# 対象 = パスの下の変更・削除 (+ 未追跡)。"R old -> new" は両方 (古い側の削除も同じコミットに載せる)、
-# 引用符付きパスは中身を取る。
-mapfile -t files < <(git status --porcelain --untracked-files=all -- "${paths[@]}" \
-  | sed -E 's/^.. //; s/ -> /\n/' | sed -E 's/^"(.*)"$/\1/' | sort -u)
+# 対象 = パスの下の変更・削除 (+ 未追跡)。1 件は "XY <パス>"。改名と写しは、次の項が元のパスで、
+# 改名なら両方を対象にする (古い側の削除も同じコミットに載せる)。
+files=()
+while IFS= read -r -d '' entry; do
+  files+=("${entry:3}")
+  if [[ "${entry:0:2}" == *[RC]* ]]; then
+    IFS= read -r -d '' origin
+    if [[ "${entry:0:2}" == *R* ]]; then files+=("$origin"); fi
+  fi
+done < <(git status --porcelain -z --untracked-files=all -- "${paths[@]}")
+# ここからのパスは、見つけたファイルそのもの (名前の [ や * を模様と読ませない)。
+export GIT_LITERAL_PATHSPECS=1
 ((${#files[@]})) || { echo "コミットする変更がありません" >&2; exit 1; }
 
 bad=()
@@ -72,7 +90,7 @@ for f in "${files[@]}"; do
   fi
   if [[ -f "$f" ]]; then
     size="$(stat -c %s "$f")"
-    (( size > limit )) && bad+=("$f ($((size / 1024 / 1024)) MB > ${max_mb} MB)")
+    if (( size > limit )); then bad+=("$f ($((size / 1024 / 1024)) MB > ${max_mb} MB)"); fi
   fi
 done
 if ((${#bad[@]})); then

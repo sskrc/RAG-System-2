@@ -39,9 +39,17 @@ as_build_user() {
     env -i HOME="$BUILD_HOME" TMPDIR="$BUILD_HOME/tmp" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 "$@"
 }
 
+# The host pushes the archive while this phase runs (run_payload_parallel_phase):
+# a push that failed or a host that went away leaves nothing to wait for.
+REPO_ARCHIVE_WAIT_SECONDS=1800
+
 wait_for_repo_archive() {
-  while [[ ! -s /root/rag-system.tar.gz ]]; do
+  local archive="$1" waited=0
+  while [[ ! -s "$archive" ]]; do
+    (( waited < REPO_ARCHIVE_WAIT_SECONDS )) ||
+      die "ホストから木のアーカイブが ${REPO_ARCHIVE_WAIT_SECONDS} 秒たっても届きません ($archive)。ホストの側の payload-archive のログを見てください"
     sleep 1
+    waited=$(( waited + 1 ))
   done
 }
 
@@ -49,15 +57,15 @@ wait_for_repo_archive() {
 # old tree's files open until they restart, and their binaries, venv and the
 # published frontend are outside the tree, so nothing they use disappears.
 unpack_repo() {
+  local archive=/root/rag-system.tar.gz staging=/opt/rag-system.unpack previous=/opt/rag-system.previous
   log "Waiting for repository archive"
-  wait_for_repo_archive
+  wait_for_repo_archive "$archive"
   mkdir -p /var/lib/rag-system/files "$FS_MOUNT_POINT" /etc/rag-system
   # A dev setup removes its host source mount before this point; swapping a
   # tree that is still the host's repository would delete the repository.
   if mountpoint -q /opt/rag-system; then
     die "/opt/rag-system is a mount point (the dev source mount?); not replacing it"
   fi
-  local archive=/root/rag-system.tar.gz staging=/opt/rag-system.unpack previous=/opt/rag-system.previous
   # The tree holds what root builds and runs (the backend's sources, the
   # support services' compose file), so it belongs to root. GNU tar
   # run by root restores the archive's owners by default, and the archive
@@ -72,12 +80,22 @@ unpack_repo() {
   rm -rf "$staging" "$previous"
   mkdir -p "$staging"
   log "Unpacking application into $staging"
-  "${untar[@]}"
+  "${untar[@]}" || { rm -rf "$staging"; die "木のアーカイブを展開できません。前の木 (/opt/rag-system) はそのままです"; }
   umask "$saved_umask"
-  if [[ -e /opt/rag-system ]]; then
-    mv /opt/rag-system "$previous"
+  swap_tree "$staging" /opt/rag-system "$previous"
+}
+
+# Puts <new> in the place of <tree>: the tree that was there goes only once the
+# new one is in, and comes back when it cannot be put there.
+swap_tree() {  # <new> <tree> <where the old one goes meanwhile>
+  local new="$1" tree="$2" previous="$3"
+  if [[ -e "$tree" ]]; then
+    mv "$tree" "$previous" || die "$tree を退かせません"
   fi
-  mv "$staging" /opt/rag-system
+  if ! mv "$new" "$tree"; then
+    if [[ -e "$previous" ]]; then mv "$previous" "$tree"; fi
+    die "新しい木を $tree に置けません。前の木に戻しました"
+  fi
   rm -rf "$previous"
 }
 
@@ -124,7 +142,11 @@ prepare_data_dirs() {
   done
   # The databases themselves too, with their -wal / -shm. Not the blobs under
   # files/: there can be millions, and the directory already shuts them in.
-  find "$dir/metadata" "$dir/system" -maxdepth 1 -type f -perm /077 -exec chmod go-rwx {} +
+  # A -wal or a temporary file that a running service removes meanwhile fails
+  # the chmod, which is no harm: what counts is that none is left open.
+  find "$dir/metadata" "$dir/system" -maxdepth 1 -ignore_readdir_race -type f -perm /077 -exec chmod go-rwx {} + || true
+  [[ -z "$(find "$dir/metadata" "$dir/system" -maxdepth 1 -ignore_readdir_race -type f -perm /077 -print -quit)" ]] ||
+    die "$dir の metadata/ か system/ に、root 以外が読めるファイルが残っています"
 }
 
 # 秘密の写し (0600)。ホストの <設定名>.secrets.env が失われても、次のセットアップが
@@ -143,5 +165,5 @@ write_setup_secrets_copy() {
     done
   } >"$tmp"
   chmod 0600 "$tmp"
-  mv -f "$tmp" "$dir/setup-secrets.env"
+  mv -f "$tmp" "$dir/setup-secrets.env" || { rm -f "$tmp"; die "秘密の写しを置けません ($dir/setup-secrets.env)"; }
 }

@@ -107,7 +107,7 @@ main() {
   run_timed_step "Running archive build and container install in parallel" run_payload_parallel_phase
   run_timed_step "Running container worker phase" run_install_workers
   # The container now has a Caddyfile that reads PROXY headers (PA-164).
-  run_timed_step "Configuring LXD proxy devices (client addresses)" configure_lxd_proxies
+  run_timed_step "Opening the public addresses" configure_lxd_proxies installed
   if [[ "$DEV_MODE" == "true" ]]; then
     run_timed_step "Mounting dev source" mount_dev_source
     run_timed_step "Building and starting from the dev source" run_install_dev

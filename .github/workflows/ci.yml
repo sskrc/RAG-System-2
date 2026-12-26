@@ -24,7 +24,9 @@
 #             settings_table と実装のずれ検査 (bash/awk/grep だけ。
 #             書き込み先の env ファイルと、利用者向けの文書が案内する設定名も見る)。
 #             Collabora の入口の許可表の検査も
-#             README と docs/ の相対リンク (ファイルと見出し) が切れていないかも
+#             README と docs/ の相対リンク (ファイルと見出し) が切れていないかも。
+#             追跡しているファイルに、内部のアドレスや /home/<利用者名> が混ざっていないかも
+# フォークからの PR では、backend と frontend は飛ばす (非公開の資産を読む鍵が渡らない)。
 # cargo fmt --check は現状クリーンでないため載せていない。
 name: CI
 
@@ -52,16 +54,41 @@ jobs:
         working-directory: apps/backend-rs
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: 非公開の資産を読めるか (フォークからの PR には鍵が渡らない)
+        # AI-Router のクレートと画面のパッケージは非公開のリリースにあり、GitHub はフォークからの PR に
+        # 秘密を渡さない。組めないものを失敗と見せないよう、理由を出して残りの段を飛ばす (push と、この
+        # リポジトリのブランチの PR では飛ばさない。鍵が無ければ、資産を取る段で失敗する)。
+        id: assets
+        working-directory: .
+        env:
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$FORK" = true ]; then
+            echo '::notice title=飛ばしました::フォークからの PR では、非公開の資産 (AI-Router の Release) を読む鍵が渡らないので、このジョブの組み立てと試験は流しません。取り込む前に、このリポジトリのブランチで流してください。'
+            echo 'available=false' >>"$GITHUB_OUTPUT"
+          else
+            echo 'available=true' >>"$GITHUB_OUTPUT"
+          fi
       # システムライブラリは不要: ldap3 は tls-rustls (openssl 非依存)、fuser は
       # default-features=false (libfuse 非依存)、rusqlite は bundled、
       # unrar_sys / bzip2-sys / zstd-sys は cc で同梱ソースをビルドする。
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: steps.assets.outputs.available == 'true'
         with:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: steps.assets.outputs.available == 'true'
         with:
           workspaces: apps/backend-rs
+          # The cache is readable by every pull request's workflow, a fork's too: it holds
+          # only what crates.io serves (cargo's registry), and no build output, which has
+          # AI-Router's private crates in it. It is written from main alone.
+          cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: AI-Router の資産 (crates。ai-router-assets.manifest.json)
+        if: steps.assets.outputs.available == 'true'
         # Cargo の path 依存の置き場 (vendor/ai-router-crates)。リポジトリは非公開で、Release の資産だけを読む。
         working-directory: .
         env:
@@ -69,23 +96,33 @@ jobs:
         run: |
           GH_TOKEN="$AI_ROUTER_TOKEN" python3 -I scripts/assets-dist.py ensure ai-router-assets.manifest.json
       - name: ffmpeg・exiftool・ImageMagick (テストが見本の音声・動画を作り、写真の向きを書き換える)
+        if: steps.assets.outputs.available == 'true'
         # 実行時にはセットアップが入れるが、ランナーには無い。ffmpeg で見本を作るテスト
         # (チャットのメディア・写真の回転・字幕・変換の取り消し) が NotFound で落ちていた。
         # 写真の回転は EXIF の向きを exiftool で書くので、そちらも要る (無いと 500)。
         # ImageMagick は、変換器に記述子で渡したファイルを読み書きできることのテスト
         # (common/imagemagick.rs・common/converter_media_tests.rs) が使う。
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg libimage-exiftool-perl imagemagick
+        # それだけは推奨のパッケージも入れる: OpenEXR を読む部品 (libmagickcore-*-extra) が
+        # 推奨の側にあり、無いと .exr のサムネイルの試験が落ちる (セットアップは推奨も入れる)。
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg libimage-exiftool-perl
+          sudo apt-get install -y -qq imagemagick
       - name: cargo test --workspace --lib (飛ばした試験は最後に名前と理由を出す)
+        if: steps.assets.outputs.available == 'true'
         run: ../../scripts/cargo-test-report.sh --workspace --lib --locked
       - name: cargo check --workspace --bins
+        if: steps.assets.outputs.available == 'true'
         # テストが lib をコンパイルするので、bin のラッパだけ型検査する
         # (以前は cargo build で lib をもう一度コンパイルしていた)。rag-core はここで
         # 試験の feature (test-support) 無しで組まれる。
         run: cargo check --workspace --bins --locked
       - name: cargo clippy
+        if: steps.assets.outputs.available == 'true'
         # 警告は 0 件。わざと切っている lint は Cargo.toml の [workspace.lints.clippy] に理由付きで書く。
         run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
       - name: 使われない pub (scripts/dead-pub-scan.sh)
+        if: steps.assets.outputs.available == 'true'
         # lib の `pub` を `pub(crate)` に絞った写しを組み、rustc の dead_code が見つけたものを出す。
         # テストからしか使わないものも出る (消すか #[cfg(test)] にする)。
         # 指摘が残っている (code-quality-review-remaining-2026-12-24.md Q7)。全部消したら
@@ -101,17 +138,37 @@ jobs:
         working-directory: apps/frontend-web
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: 非公開の資産を読めるか (フォークからの PR には鍵が渡らない)
+        # AI-Router のクレートと画面のパッケージは非公開のリリースにあり、GitHub はフォークからの PR に
+        # 秘密を渡さない。組めないものを失敗と見せないよう、理由を出して残りの段を飛ばす (push と、この
+        # リポジトリのブランチの PR では飛ばさない。鍵が無ければ、資産を取る段で失敗する)。
+        id: assets
+        working-directory: .
+        env:
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$FORK" = true ]; then
+            echo '::notice title=飛ばしました::フォークからの PR では、非公開の資産 (AI-Router の Release) を読む鍵が渡らないので、このジョブの組み立てと試験は流しません。取り込む前に、このリポジトリのブランチで流してください。'
+            echo 'available=false' >>"$GITHUB_OUTPUT"
+          else
+            echo 'available=true' >>"$GITHUB_OUTPUT"
+          fi
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        if: steps.assets.outputs.available == 'true'
         # pnpm のバージョンは直下の package.json の packageManager (pnpm@10.30.1+sha512.…) から取る。
         # リポジトリは pnpm の workspace (pnpm-workspace.yaml) で、lockfile は直下の 1 つ
         with:
           package_json_file: package.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.assets.outputs.available == 'true'
         with:
+          # `cache: pnpm` は付けない: 置き場には非公開の画面のパッケージの tarball も入り、
+          # キャッシュはどの PR からも読める。
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - name: AI-Router の資産 (画面のパッケージの tarball。ai-router-assets.manifest.json)
+        if: steps.assets.outputs.available == 'true'
         working-directory: .
         env:
           AI_ROUTER_TOKEN: ${{ secrets.AI_ROUTER_ASSETS_TOKEN }}
@@ -119,13 +176,18 @@ jobs:
           GH_TOKEN="$AI_ROUTER_TOKEN" python3 -I scripts/assets-dist.py ensure ai-router-assets.manifest.json
           python3 -I scripts/vendor-packages.py check
       - name: pnpm install (workspace 全体)
+        if: steps.assets.outputs.available == 'true'
         working-directory: .
         run: pnpm install --frozen-lockfile
       - run: pnpm lint
+        if: steps.assets.outputs.available == 'true'
       - run: pnpm test
+        if: steps.assets.outputs.available == 'true'
       - name: tsc -b (type check; pnpm build の前半と同じ)
+        if: steps.assets.outputs.available == 'true'
         run: pnpm exec tsc -b
       - name: ベンダリングの資産 (git に入れない大きい実行環境。web-assets.manifest.json)
+        if: steps.assets.outputs.available == 'true'
         # リリースの資産が取れ、sha256 が合うことを見る。取るのは約 330MB。
         working-directory: .
         env:
@@ -134,6 +196,7 @@ jobs:
           python3 -I scripts/assets-dist.py ensure web-assets.manifest.json
           python3 -I scripts/assets-dist.py ensure fm-audio-assets.manifest.json
       - name: vite build (pnpm build の後半と同じ)
+        if: steps.assets.outputs.available == 'true'
         run: pnpm exec vite build
 
   mobile:
@@ -144,6 +207,8 @@ jobs:
         working-directory: apps/mobile-app
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           # android/ と ios/ を作ったテンプレートの版 (apps/mobile-app/README.md の「セットアップ」)
@@ -162,12 +227,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: セットアップの構文検査 (async-setup.sh と setup/、コンテナのインストーラ)
         run: |
           bash -n async-setup.sh
           for f in setup/lib/*.sh setup/host/*.sh setup/container/*.sh setup/bundle-container.sh; do bash -n "$f"; done
           setup/bundle-container.sh | bash -n
-      - name: scripts/ の道具の試験 (assets-dist.py の束と資産の取り方・展開、3 つの製品の manifest の形、vendor-packages.py と表の突き合わせ)
+      - name: scripts/ の道具の試験 (assets-dist.py の束と資産の取り方・展開、manifest の形、vendor-packages.py と表の突き合わせ、セットアップの段と失敗の扱い、git-update.sh)
         run: python3 -m unittest discover -s scripts/tests
       - name: shellcheck (追跡しているスクリプトと、束ねたコンテナのインストーラ)
         # 指摘は 2026-10-18 に 0 件にした。わざと残すものは、その行に理由付きの disable を書く。
@@ -193,12 +260,16 @@ jobs:
         run: scripts/check-doc-links.py
       - name: コードが名指す文書と番号 (直した項目の番号は prs の文書を指す)
         run: scripts/check-code-doc-refs.py
+      - name: 内部のアドレスと、利用者の名前の入ったパスが混ざっていないか (公開のリポジトリ)
+        run: scripts/check-private-info.py
 
   audit:
     name: audit (cargo audit / pnpm audit)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
         with:

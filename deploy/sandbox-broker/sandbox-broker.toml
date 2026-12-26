@@ -1,12 +1,11 @@
 # /etc/rag-system/sandbox-broker.toml: the sandbox broker of run_code
 # (chat-product-split-k2-2026-11-08.md, the keys in
 # apps/backend-rs/chat/sandbox-broker/src/config.rs). Root's, not readable by
-# others. The installer writes it (setup/container/65-code-sandbox.sh,
-# chat-product-split-i1-2026-11-12.md); the values below are the defaults but
+# others. The installer writes it (setup/container/65-code-sandbox.sh); the values below are the defaults but
 # `clients`, which has none.
 
-# The users whose processes may ask: the chat server's, root where the installer
-# put it (it reaches the socket as its owner). The socket is open to the group
+# The users whose processes may ask: the backend's, root (it reaches the
+# socket as its owner). The socket is open to the group
 # rag-sandbox-clients besides, and the broker checks the peer's user again.
 clients = ["root"]
 
@@ -14,15 +13,14 @@ clients = ["root"]
 runs_dir = "/run/rag-sandbox"
 
 # Containers at once on this machine (as many more may wait for a place, holding
-# their inputs). The chat server's own count ([harness.sandbox] concurrent) is
-# no more than this.
+# their inputs). The backend's own count (AI_CHAT_SANDBOX_CONCURRENT) is this one.
 concurrent = 2
 
 # How often the containers and run directories no run holds are removed.
 sweep_seconds = 300
 
-# The most one run may ask. A run that asks more of one ([harness.sandbox] of the
-# chat server) is refused, with the field named.
+# The most one run may ask. A run that asks more of one (the backend's
+# AI_CHAT_SANDBOX_*) is refused, with the field named.
 [max]
 timeout_seconds = 600
 memory_mb = 2048

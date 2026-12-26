@@ -1,13 +1,11 @@
 # The socket of the sandbox broker of run_code (chat-product-split-k2-2026-11-08.md):
-# the chat server asks the broker here to run the model's code, and reaches
-# docker's socket in no other way. The installer (I1) puts this unit in
-# /etc/systemd/system as it is.
+# the backend asks the broker here to run the model's code, and reaches
+# docker's socket in no other way. The installer (setup/container/65-code-sandbox.sh)
+# puts this unit in /etc/systemd/system as it is.
 #
 # Open to its owner and the group of the ones that ask, not to every local user:
-# any of them could hold the broker's places. The chat server runs as root and
-# reaches it as its owner, so the installer puts no one in the group
-# (chat-product-split-i1-2026-11-12.md); a chat server of another user would be
-# its one member.
+# any of them could hold the broker's places. The backend runs as root and
+# reaches it as its owner, so the installer puts no one in the group.
 # The broker checks the peer again before it reads a byte of a request
 # (SO_PEERCRED, `clients` of sandbox-broker.toml).
 [Unit]

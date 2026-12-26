@@ -1,0 +1,30 @@
+# scripts/check-private-info.py が許す値。「<パスの模様> <値の模様> # 理由」(* は / も含む)。
+# 実際に使っている機械のアドレスや名前は、ここに足さずに、本文を文書用の値へ替える。
+
+# --- 見本の値 (どこの機械でもない)
+* 100.64.0.*        # 100.64.0.0/10 の先頭。範囲を見分ける試験と、文書用の値に替えた記録
+* 10.0.0.*          # 見本としてだけ書く先頭の番号
+* 192.168.0.0       # 範囲そのもの (192.168.0.0/16) の説明
+* /home/alice       # 試験と文書の、架空の利用者
+* /home/bob         # 同じ
+* /home/user        # 名前でなく「利用者」の意味
+* /home/u           # xschem の見本の回路図の出どころ (架空)
+
+# --- 閉じた網の範囲を扱う試験
+apps/backend-rs/chat/*  192.168.1.1   # 閉じた網へ出さないことの試験
+apps/backend-rs/chat/*  10.1.2.3      # 同じ
+apps/backend-rs/src/api/util.rs           10.1.2.3    # 送信元の決め方の試験
+apps/backend-rs/src/api/webdav_login.rs   100.64.74.* # 送信元ごとの回数の試験 (架空)
+apps/backend-rs/src/common/heavy_read.rs  10.*        # 同じ
+apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/pcap/*  10.*         # 組み立てたパケットのアドレス
+apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/pcap/*  192.168.1.10 # 同じ
+
+# --- ファイルのパス (利用者の名前でない)
+apps/backend-rs/src/api/*                 /home/a*     # WebDAV のフォルダ「home」の下のファイル
+apps/backend-rs/src/stores/photo_store/*  /home/c.jpg  # 同じ
+apps/frontend-web/e2e/scenarios/admin.mjs /home/shared # 模擬の置き場
+
+# --- ほかの人の配布物
+apps/frontend-web/public/lib/v86/libv86.js        192.168.86.*     # v86 の中の仮の網の既定
+apps/frontend-web/public/libs/rhino3dm/*          /home/web_user   # Emscripten の中の仮のホーム
+apps/frontend-web/public/netron/caffe2-metadata.json /home/lonestarr # Netron の同梱する Caffe2 の文書

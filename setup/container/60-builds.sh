@@ -19,7 +19,8 @@ cargo_build() {
   # own, whose git build.rs reads itself.
   local -a build_info=()
   if [[ -f /opt/rag-system/build-info.txt ]]; then
-    mapfile -t build_info < <(grep -E '^RAG_BUILD_[A-Z_]+=' /opt/rag-system/build-info.txt)
+    # A file with no such line leaves the version unnamed, which build.rs says itself.
+    mapfile -t build_info < <(grep -E '^RAG_BUILD_[A-Z_]+=' /opt/rag-system/build-info.txt || true)
   fi
   if [[ "$BUILD_USER" == root ]]; then
     env "${build_info[@]}" CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --locked "$@"
@@ -49,6 +50,23 @@ build_backend() {
   cargo_build --workspace --bins
 }
 
+# What the frontend's build reads, from the tree's root: vite.config.ts writes the
+# policies of deploy/content-security-policies.env into the bundle and takes its proxy
+# from deploy/proxy-routes.json (through vite.proxy.ts).
+FRONTEND_BUILD_INPUTS=(
+  apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html
+  apps/frontend-web/vite.config.ts apps/frontend-web/vite.proxy.ts apps/frontend-web/package.json
+  apps/frontend-web/tsconfig.json apps/frontend-web/tsconfig.app.json apps/frontend-web/tsconfig.node.json
+  deploy/content-security-policies.env deploy/proxy-routes.json
+  package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc
+)
+
+# One hash of their names and contents (run at the tree's root). An input that is not
+# there is a failure: left out without a word, a change of it would never build again.
+frontend_inputs_hash() {
+  find "${FRONTEND_BUILD_INPUTS[@]}" ./*.manifest.json -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}'
+}
+
 # The frontend of a production tree (INSTALL_FRONTEND), published as the site
 # Caddy serves. The tree is one pnpm workspace (pnpm-workspace.yaml, one
 # pnpm-lock.yaml at its root; pnpm-workspace-2026-11-01.md): the install is the
@@ -68,16 +86,12 @@ build_web_apps() {
   # the bundle depends on (git is not available in the container, so hash the
   # files themselves). The manifests at the root pin the bundles that are
   # unpacked into the tree (the vendored runtimes, and vendor/: the crates and
-  # screen packages of AI-Router, the chat and the screen kit), so a new one
-  # changes the hash.
+  # the screen package of AI-Router), so a new one changes the hash.
   local web_hash web_marker=/var/lib/rag-system/frontend-build.sha256
-  web_hash="$(find apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html \
-    apps/frontend-web/vite.config.ts apps/frontend-web/package.json apps/frontend-web/tsconfig*.json \
-    package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./*.manifest.json \
-    -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
+  web_hash="$(frontend_inputs_hash)" || die "画面のビルドの入力 (FRONTEND_BUILD_INPUTS) を読めません"
   # The bundle is kept outside the source tree (PA-168), so an unchanged
   # frontend is not rebuilt after the tree is replaced.
-  if [[ -f "$FRONTEND_STATE_DIR/bundle/index.html" && -n "$web_hash" && "$web_hash" == "$(cat "$web_marker" 2>/dev/null || true)" ]]; then
+  if [[ -f "$FRONTEND_STATE_DIR/bundle/index.html" && "$web_hash" == "$(cat "$web_marker" 2>/dev/null || true)" ]]; then
     log "Frontend build is up to date; skipping pnpm install/build"
   else
     # dist may be the link to the published site left by an earlier run on
@@ -106,11 +120,19 @@ build_frontend_site() {  # <content hash> <marker file>
   [[ -f apps/frontend-web/dist/index.html ]] \
     || die "画面のビルドが index.html を作りませんでした。前のサイトはそのままで、ビルドの印は書いていません"
   rm -rf "$bundle.new" "$bundle.old"
-  cp -a apps/frontend-web/dist "$bundle.new"
-  [[ -e "$bundle" ]] && mv "$bundle" "$bundle.old"
+  cp -a apps/frontend-web/dist "$bundle.new" ||
+    { rm -rf "$bundle.new"; die "画面のビルドを写せませんでした ($bundle.new)。前のサイトはそのままで、ビルドの印は書いていません"; }
+  if [[ -e "$bundle" ]]; then mv "$bundle" "$bundle.old"; fi
   mv "$bundle.new" "$bundle"
   rm -rf "$bundle.old"
   printf '%s\n' "$1" >"$2"
+}
+
+# <directory>'s files into the new site <site>, whole or not at all: a disk that
+# filled half way must not become the site.
+site_tree_copy() {  # <directory> <site>
+  cp -al "$1/." "$2/" 2>/dev/null || cp -a "$1/." "$2/" ||
+    { rm -rf "$2"; die "公開するサイトに $1 を写せませんでした。前のサイトはそのままです"; }
 }
 
 # Publish the bundle plus public/ (vite.config.ts sets copyPublicDir=false) as a
@@ -122,12 +144,15 @@ publish_frontend_site() {
   local bundle="$FRONTEND_STATE_DIR/bundle" site
   site="$(mktemp -d "$FRONTEND_STATE_DIR/site.XXXXXX")"
   chmod 0755 "$site"
-  cp -al "$bundle/." "$site/" 2>/dev/null || cp -a "$bundle/." "$site/"
+  site_tree_copy "$bundle" "$site"
   if [[ -d apps/frontend-web/public ]]; then
-    cp -al apps/frontend-web/public/. "$site/" 2>/dev/null || cp -a apps/frontend-web/public/. "$site/"
+    site_tree_copy apps/frontend-web/public "$site"
   fi
-  ln -sfn "$site" "$FRONTEND_STATE_DIR/current.new"
-  mv -T "$FRONTEND_STATE_DIR/current.new" "$FRONTEND_STATE_DIR/current"
+  if ! { ln -sfn "$site" "$FRONTEND_STATE_DIR/current.new" &&
+    mv -T "$FRONTEND_STATE_DIR/current.new" "$FRONTEND_STATE_DIR/current"; }; then
+    rm -rf "$site"
+    die "公開するサイトを替えられませんでした。前のサイトはそのままです"
+  fi
   find "$FRONTEND_STATE_DIR" -mindepth 1 -maxdepth 1 -name 'site.*' ! -path "$site" -exec rm -rf {} +
 }
 

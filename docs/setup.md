@@ -39,7 +39,7 @@
 ./async-setup.sh settings --toml
 ```
 
-`apply-config` は、入れたコンテナに設定だけを当て直します。コンテナのインストーラを `--phase config` で動かし、設定から作るファイル (各サービスの env ファイル・Caddyfile・systemd のユニット・compose・SSSD と Samba の設定・ループバックの守りの表など) を書き直して、中身が変わったファイルを読むものだけを再起動 (Caddy は再読み込み、compose は `up -d`) します。中身が同じファイルは置き換えません。途中で止まった回 (書き出しや再起動の失敗) が書いたファイルは「処理中」として残り (`/var/lib/rag-system/apply-config.pending`)、次の `apply-config` がその読み手も再起動します。木 (ソース) も束 (web-assets) も送りません。何を入れるか (`INSTALL_*`・dev かどうか) が前の設定と違うときは、入れ直しが要るので止まります。`render` は同じファイルを、LXD を使わずにホストのディレクトリへ書き出します。利用者の uid・Docker のネットワーク・まだ無い秘密は仮の値になります (試験も、この出力を読んで生成物の性質を確かめます)。
+`apply-config` は、入れたコンテナに設定だけを当て直します。コンテナのインストーラを `--phase config` で動かし、設定から作るファイル (各サービスの env ファイル・Caddyfile・systemd のユニット・compose・SSSD と Samba の設定・ループバックの守りの表など) を書き直して、中身が変わったファイルを読むものだけを再起動 (Caddy とループバックの守りは再読み込み、compose は `up -d`) します。中身が同じファイルは置き換えません。途中で止まった回 (書き出しや再起動の失敗) が書いたファイルは「処理中」として残り (`/var/lib/rag-system/apply-config.pending`)、次の `apply-config` がその読み手も再起動します。木 (ソース) も束 (web-assets) も送りません。何を入れるか (`INSTALL_*`・dev かどうか) が前の設定と違うときは、入れ直しが要るので止まります。`render` は同じファイルを、LXD を使わずにホストのディレクトリへ書き出します。利用者の uid・Docker のネットワーク・まだ無い秘密は仮の値になります (試験も、この出力を読んで生成物の性質を確かめます)。
 
 リポジトリ直下の設定ファイル (`*.toml`・`*.env` と、その `.bak` などの写し) は、名前を問わず鍵やトークンを持つものとして扱います。`.gitignore` で無視し、`git-update.sh` は追加を断り、コンテナへ送るペイロードにも入れません。追跡するのは `*.example` だけです (security-review-2026-10-07.md SC-78)。
 
@@ -60,8 +60,8 @@
 
 1. 設定ファイルの検証と、シークレットの自動生成・永続化 (Authentik 認証情報、内部 API トークン、WOPI シークレット、Qdrant API キーなど)
 2. LXD コンテナの起動または再利用 (`RECREATE_CONTAINER` で再作成)
-3. GPU パススルー — `lxc query /1.0/resources` で GPU を検出し、NVIDIA / AMD / Intel の CDI デバイスを自動設定 (`ENABLE_GPU=auto`)。動画の変換 (ffmpeg の NVENC・VAAPI) のためで、AI のためではありません
-4. データディレクトリのマウントと、アプリ・Authentik ポートの LXD proxy デバイス設定
+3. GPU パススルー — `lxc query /1.0/resources` で GPU を検出し、NVIDIA / AMD / Intel の CDI デバイスを自動設定 (`ENABLE_GPU=auto`)。動画の変換 (ffmpeg の NVENC・VAAPI) のためで、AI のためではありません。動いているコンテナを止めるのは、GPU か `security.*` の構成が変わるときだけです。止めるときは、中のサービスが終わるのを 120 秒まで待ち、終わらなければ強制します
+4. データディレクトリのマウントと、アプリ・Authentik ポートの LXD proxy デバイス設定。初めてのセットアップでは、コンテナの Caddy が送信元を読めるようになるまで公開のアドレスを開けず、最後に開けます
 5. コンテナへの転送とコンテナ内セットアップの実行。木 (ソース) は git が追跡するファイルだけを送り、直下の `*.manifest.json` の束とファイル (`web-assets.manifest.json` のフロントエンドのランタイム、`ai-router-assets.manifest.json` の crate と画面のパッケージ。取るのはホストだけで、コンテナはトークンを持たない) は、コンテナのキャッシュに無いものだけを送ります ([assets-distribution.md](assets-distribution.md))
 6. (開発モード) ホストのソースをマウントし、インストーラの dev の段が本番と同じビルド (バックエンド・pnpm) を、ビルド用の利用者 `rag-dev-build` で `/var/lib/rag-system/dev/` に作ってから、サービスを起動。付けた木はコンテナの uid 1000 が書けるので、木の中のものを root では動かさない
 
@@ -98,7 +98,15 @@
    ```
 
 2. `APP_PUBLIC_URL` と `AUTHENTIK_PUBLIC_URL` を、そのプロキシの `https://` の URL にします
-3. セットアップを流し直します。Cookie に Secure が付き、Caddy は HSTS のヘッダを送ります
+3. `FRONT_PROXY_ADDRESSES` に、そのプロキシの、このホストから見た送信元のアドレスを書きます (例: `FRONT_PROXY_ADDRESSES = "192.0.2.10"`。複数ならカンマ区切り。範囲は書けません)。書かないと、すべての利用者がプロキシのアドレス 1 つに見え、ログインの失敗の回数などの、送信元ごとの制限を全員で分け合います
+4. セットアップを流し直します。Cookie に Secure が付き、Caddy は HSTS のヘッダを送ります
+
+`FRONT_PROXY_ADDRESSES` の注意:
+
+- Caddy は、書いたアドレスから来た要求の `X-Forwarded-For` だけを読みます。右から見て、書いたアドレスでない最初のものを利用者のアドレスとし、バックエンドと Authentik にはそれ 1 つだけを渡します。書いていないところから来た `X-Forwarded-For` は捨てます
+- 書くのは、`X-Forwarded-For` を付けるプロキシだけにします。付けないプロキシを書くと、利用者が自分で付けた値がそのまま通ります
+- プロキシが同じホストにあるときの送信元は、ふつう `PUBLIC_BIND_ADDRESS` と同じアドレスです (ループバックで待たせているなら `127.0.0.1`)。このとき、そのホストにログインできる人は、プロキシを通さずに直に繋いで、送信元のアドレスを偽れます
+- 初回のセットアップの API (`/api/setup`) は、プロキシを通った要求 (`X-Forwarded-For` のあるもの) を断ります。サーバーの上か SSH のトンネルで、アプリの口を直に開いてください
 
 ## Docker サポートサービス
 
@@ -159,6 +167,7 @@ AI のユニット (AI-Router・AI サービス・Ollama・埋め込みサーバ
 - `[env]` セクションだけは特別で、設定表に無い環境変数を自由に伝搬できます (例: `SOME_ENV_VARIABLE = "value"`)。どのサービスの env ファイルにも書くので、鍵は入れないでください
 - 秘密 (パスワード・トークン・鍵) は初回の実行で自動生成し、`<設定ファイル名>.secrets.env` に分けて保存します
 - 秘密の写しはコンテナのデータディレクトリ (`system/setup-secrets.env`、0600) にも置き、ホストのファイルが無くなったときは次のセットアップがそこから読み戻します。ただし Authentik のデータベースはこの値で作られているので、**ホストの `.secrets.env` も保管してください**
+- 秘密を自分で決めるときは TOML に書きます。使われるのは、TOML・環境変数・`.secrets.env`・コンテナの写し・自動生成の順で、初めに見つかったものです。前と違う値を書くと、セットアップはその値に替え、`.secrets.env` の行も書き直します。ただし `AUTHENTIK_PG_PASS` は、データベースがもうあれば止まり、替え方を出します (PostgreSQL はこの値を、データベースを作るときにしか読みません)。`AUTHENTIK_BOOTSTRAP_PASSWORD` も Authentik が最初の起動でしか読まないので、警告を出します。`OIDC_CLIENT_SECRET` と `AUTHENTIK_LDAP_BIND_PASSWORD` は `apply-config` では替えられません
 
 全設定の定義は [setup/host/10-settings.sh](../setup/host/10-settings.sh) の `settings_table` に一元化されており (名前・書き込み先・デフォルト・説明)、`./async-setup.sh settings` で一覧できます。コミット済みのリファレンスは [docs/settings-reference.toml](settings-reference.toml)。
 
@@ -194,13 +203,13 @@ RAG-System は AI を動かしません。LLM・埋め込み・OCR・顔認識�
 
 AI-Router のコンテナの作り方・トークンの作り方 (`./ai-router-setup.sh tokens --env`)・GPU の扱いは AI-Router のリポジトリの文書 (`docs/connect-rag-system.md`) にあります。
 
-**同じホストの別の LXD コンテナ同士** (dev の確認で使った経路、2026-11-07): AI-Router の側が、公開のアドレス (`PUBLIC_BIND_ADDRESS`) を LXD のブリッジのゲートウェイ (`lxdbr0` の `10.172.186.1`) にして、LXD の proxy をそこで待たせます。RAG-System の設定は、その URL と平文の許可だけです。経路の設定は AI-Router の側の `PUBLIC_BIND_ADDRESS` 1 つで、RAG-System のインストーラは LXD のネットワークも proxy も nftables も触りません。
+**同じホストの別の LXD コンテナ同士** (dev の確認で使った経路、2026-11-07): AI-Router の側が、公開のアドレス (`PUBLIC_BIND_ADDRESS`) を LXD のブリッジのゲートウェイ (`lxdbr0` のアドレス。下の例では `192.0.2.1`。`lxc network get lxdbr0 ipv4.address` で見る) にして、LXD の proxy をそこで待たせます。RAG-System の設定は、その URL と平文の許可だけです。経路の設定は AI-Router の側の `PUBLIC_BIND_ADDRESS` 1 つで、RAG-System のインストーラは LXD のネットワークも proxy も nftables も触りません。
 
 ```toml
-# AI-Router の設定 (ai-router-dev.toml): [deploy]
-PUBLIC_BIND_ADDRESS = "10.172.186.1"
+# AI-Router の設定: [deploy]
+PUBLIC_BIND_ADDRESS = "192.0.2.1"
 # RAG-System の設定 (rag-dev.toml): [ai]。トークンは AI-Router のインストーラが出したもの (値は記録・ログ・git に残さない)
-AI_ROUTER_URL = "http://10.172.186.1:28190"
+AI_ROUTER_URL = "http://192.0.2.1:28190"
 AI_ROUTER_ALLOW_PLAINTEXT = true   # ブリッジの中だけの平文
 AI_ROUTER_TOKEN = "..."
 AI_ROUTER_WORKER_TOKEN = "..."
@@ -230,7 +239,7 @@ AI_ROUTER_WORKER_TOKEN = "..."
 | バックエンドの口 (`FS_API_PORT`、既定 3000)。無認証になれる構成だけ | root・caddy・rag-index。変換器・dev のビルドと Vite は繋げない |
 | Caddy のアプリの口 (`APP_SERVICE_PORT`)。無認証になれる構成だけ | root (LXD の proxy・バックエンドの Office への呼び出し)。Docker のブリッジからの Collabora の戻りは、この規則の外 |
 
-表を読み込めなかったときは、サービスを黙って開けたままにせず、セットアップを止めます。利用者の uid はセットアップのときに書くので、利用者を足したら `apply-config` で書き直します。
+表を読み込めなかったときは、サービスを黙って開けたままにせず、セットアップを止めます。利用者の uid はセットアップのときに書くので、利用者を足したら `apply-config` で書き直します。規則の入れ替えは 1 回の読み込みで済み、その間も規則は途切れません。バックエンドと Caddy は、このユニットが動いていないと起動しません (手で `systemctl restart rag-loopback-guard` とすると、2 つも起動し直されます。規則だけなら `reload` を使います)。
 
 Caddy の公開のポート (`APP_SERVICE_PORT`・`AUTHENTIK_SERVICE_PORT`) は、PROXY ヘッダを読みません。LXD の proxy は送信元を PROXY ヘッダで渡しますが、その先は 18401・18402 の専用の口で、ここだけが 127.0.0.1 からのヘッダを読みます。この 2 つの番号を公開のポートに使うと、セットアップが止まります。
 
@@ -244,7 +253,7 @@ Caddy の公開のポート (`APP_SERVICE_PORT`・`AUTHENTIK_SERVICE_PORT`) は�
 
 RAG-System の GPU は動画の変換のためだけです (AI の GPU は AI-Router のコンテナのものです)。
 
-- LXD — NVIDIA / AMD / Intel GPU を検出して CDI デバイスとしてパススルー (`ENABLE_GPU`)。GPU を足したり外したりしたら、セットアップを流し直してください
+- LXD — NVIDIA / AMD / Intel GPU を検出して CDI デバイスとしてパススルー (`ENABLE_GPU`)。GPU を足したり外したりしたら、セットアップを流し直してください (構成が変わるので、コンテナが 1 度止まって起動し直します)
 - ffmpeg — 変換のハードウェア加速は、NVIDIA なら CUDA (NVENC)、AMD と Intel ならその GPU の描画ノードで VAAPI を、バックエンドが実際に動かして確かめてから使います (`RAG_FFMPEG_HWACCEL`)。GPU の一覧を別に調べるファイルはありません
 
 ## 固定した版とハッシュの更新
@@ -259,8 +268,9 @@ RAG-System の GPU は動画の変換のためだけです (AI の GPU は AI-Ro
 | Docker のイメージ | settings_table の `QDRANT_IMAGE` `COLLABORA_IMAGE` `AUTHENTIK_IMAGE` `AUTHENTIK_POSTGRES_IMAGE` の既定値 | `docker buildx imagetools inspect <イメージ>:<タグ>` の `Digest:` (アーキテクチャごとの像を束ねた索引のダイジェスト)。`<イメージ>:<タグ>@sha256:<ダイジェスト>` の形で書く |
 | LDAP のアウトポストの像 | settings_table の `AUTHENTIK_OUTPOST_IMAGE` (タグ) と `AUTHENTIK_OUTPOST_IMAGE_DIGEST` (ダイジェスト) の既定値 | 下の手順 |
 | rustup | `setup/container/10-packages.sh` の `RUSTUP_INIT_VERSION` と `RUSTUP_INIT_SHA256` (x86_64・aarch64) | `https://static.rust-lang.org/rustup/archive/<版>/<target>/rustup-init.sha256` |
-| apt のリポジトリの鍵 | `setup/container/10-packages.sh` の `CADDY_REPO_KEY_FINGERPRINT` `DOCKER_REPO_KEY_FINGERPRINT` `APT_FAST_REPO_KEY_FINGERPRINT` | 配布元の文書に載る指紋と、取った鍵の `gpg --show-keys <鍵のファイル>` の指紋が同じこと。鍵のファイルには、その鍵 1 つだけが入っていなければならない |
+| apt のリポジトリの鍵 | `setup/container/10-packages.sh` の `CADDY_REPO_KEY_FINGERPRINT` `DOCKER_REPO_KEY_FINGERPRINT` `GVISOR_REPO_KEY_FINGERPRINT` | 配布元の文書に載る指紋と、取った鍵の `gpg --show-keys <鍵のファイル>` の指紋が同じこと。鍵のファイルには、その鍵 1 つだけが入っていなければならない |
 | チャットのブラウザ (Chromium) | `setup/container/10-packages.sh` の `RAG_BROWSER_VERSION` と `RAG_BROWSER_SHA256` (linux64・linux-arm64)。`THIRD_PARTY_NOTICES.md` の版と sha256 も合わせる | `https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json` の Stable の版。zip は `https://storage.googleapis.com/chrome-for-testing-public/<版>/<platform>/chrome-headless-shell-<platform>.zip` で、`sha256sum` を取る。もう 1 か所は Playwright の写し `https://cdn.playwright.dev/builds/cft/<版>/<platform>/chrome-headless-shell-<platform>.zip` (同じ大きさ・同じ sha256 であること)。**ページを描くプログラムなので、Stable が進んだら上げる** (古い版は知られた穴を持つ) |
+| `run_code` の像の土台 | `deploy/code-sandbox/Dockerfile` の `FROM` のダイジェスト (中の Python のパッケージは `scripts/hashed-locks.py`) | Docker のイメージと同じ |
 | pnpm | リポジトリ直下の `package.json` の `packageManager` (`pnpm@<版>+sha512.<16 進>`。リポジトリは pnpm の workspace で、版はここだけに書く) | `npm pack pnpm@<版>` で取った tarball の `sha512sum`。`npm view pnpm@<版> dist.integrity` (base64) と同じ値であることを確かめる |
 
 - 設定ファイルにダイジェストの無いイメージ (例: `AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.6"`) を書くと、タグの指す中身をそのまま pull し、セットアップが警告を出します

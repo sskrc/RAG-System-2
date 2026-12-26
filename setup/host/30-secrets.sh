@@ -7,6 +7,25 @@ host_secrets_file() {
   printf '%s\n' "${CONFIG_FILE%.toml}.secrets.env"
 }
 
+# サイドカーの値。HOST_SECRETS に名前ごとに取り、まだ値の無い設定だけをそれで埋める。
+declare -gA HOST_SECRETS=()
+
+read_host_secrets() {  # <サイドカー>
+  local name names value
+  HOST_SECRETS=()
+  [[ -f "$1" ]] || return 0
+  names="$(sed -n 's/^\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$1" | sort -u)"
+  for name in $names; do
+    # The file is the shell's (set_host_secret quotes for it): read by a shell of its
+    # own, so that nothing but the one value comes out of it.
+    # shellcheck disable=SC1090
+    value="$(unset "$name"; source "$1" >/dev/null && printf '%s' "${!name-}")" || die "$1 を読めません"
+    [[ -n "$value" ]] || continue
+    HOST_SECRETS[$name]="$value"
+    if [[ -z "${!name:-}" ]]; then printf -v "$name" '%s' "$value"; fi
+  done
+}
+
 # 秘密のコンテナ側の写し (0600)。データと同じディスクに置くので、Authentik の
 # PostgreSQL など、その秘密で作ったデータと一緒に残る (PA-166)。
 container_secrets_file() {
@@ -47,20 +66,43 @@ read_container_secret_copy() {
 # 秘密をそろえる (PA-166)。コンテナとデータのマウントの後に呼ぶ。
 #  1. 値が無いものは、コンテナの写し (前回のセットアップが残したもの) から読み戻す
 #  2. それでも無いものだけを作る
-#  3. 1〜2 で埋めたものをホストの秘密ファイルに書く (運用者が書いた値は触らない)
+#  3. 1〜2 で埋めたものと、運用者が前と違う値を書いたものをホストの秘密ファイルに書く
+#     (古い値を残すと、設定から行を消したときに黙って戻る)
+# 運用者の値が、前のセットアップの値 (ホストの秘密ファイル、無ければコンテナの写し) と
+# 違うときは、その秘密で作ったデータがあるものだけ止める (refuse_secret_change)。
 # コンテナの写しは、コンテナ側のインストールスクリプトが毎回書き直す。
 resolve_setup_secrets() {
   local target name value copy b64 length
-  local -a keep=() filled=()
+  local -a keep=() filled=() changed=()
+  local -A copied=()
   target="$(host_secrets_file)"
   mapfile -t keep < <(settings_secret_names)
 
   copy="$(read_container_secret_copy)"
+  for name in "${keep[@]}"; do
+    b64="$(awk -F'\t' -v key="$name" '$1 == key { print $2; exit }' <<<"$copy")"
+    # A line that is no base64 is as good as none.
+    copied[$name]="$(printf '%s' "$b64" | base64 -d 2>/dev/null || true)"
+  done
+
+  for name in "${keep[@]}"; do
+    if [[ -n "${!name:-}" ]]; then
+      value="${HOST_SECRETS[$name]:-${copied[$name]}}"
+      if [[ -n "$value" && "$value" != "${!name}" ]]; then changed+=("$name"); fi
+    fi
+  done
+  # Before anything is written: a run that is refused leaves the old value on record.
+  for name in "${changed[@]}"; do
+    refuse_secret_change "$name" "$target"
+  done
+  for name in "${changed[@]}"; do
+    log "$name: 設定に書いた値に替えます (前の値は $target から消えます)"
+  done
 
   for name in "${keep[@]}"; do
     [[ -z "${!name:-}" ]] || continue
-    b64="$(awk -F'\t' -v key="$name" '$1 == key { print $2; exit }' <<<"$copy")"
-    if [[ -n "$b64" ]] && value="$(printf '%s' "$b64" | base64 -d 2>/dev/null)" && [[ -n "$value" ]]; then
+    value="${copied[$name]}"
+    if [[ -n "$value" ]]; then
       log "Read back $name from the container copy ($(container_secrets_file))"
     else
       length="$(settings_secret_length "$name")"
@@ -70,9 +112,35 @@ resolve_setup_secrets() {
     filled+=("$name")
   done
 
-  for name in "${filled[@]}"; do
+  for name in "${filled[@]}" "${changed[@]}"; do
     set_host_secret "$target" "$name" "${!name}"
   done
-  [[ -f "$target" ]] && chmod 600 "$target" 2>/dev/null
+  if [[ -f "$target" ]]; then chmod 600 "$target"; fi
   RAG_SECRET_NAMES="${keep[*]}"
+}
+
+# Stops where a secret the operator changed would no longer open what was made with the
+# old one; the rest take effect with this run.
+refuse_secret_change() {  # <name> <the host's secrets file>
+  local database
+  case "$1" in
+    AUTHENTIK_PG_PASS)
+      # PostgreSQL takes POSTGRES_PASSWORD only when it makes the database.
+      database="$(lxc exec -T "$LXD_CONTAINER_NAME" -- sh -c 'if [ -e "$1/identity/postgresql/PG_VERSION" ]; then echo yes; else echo no; fi' _ "$RAG_CONTAINER_DATA_DIR")" ||
+        die "コンテナ $LXD_CONTAINER_NAME の中を見られないので、AUTHENTIK_PG_PASS を替えてよいか決められません"
+      [[ "$database" == yes ]] || return 0
+      die "AUTHENTIK_PG_PASS が、Authentik のデータベースを作ったときの値と違います。このまま進めると Authentik がデータベースに入れず、誰もログインできなくなります。
+  替えないなら: $CONFIG_FILE (か環境変数) から AUTHENTIK_PG_PASS を消してください
+  替えるなら: 先にコンテナの中の PostgreSQL (compose の authentik-postgresql) で ALTER USER authentik のパスワードを新しい値にし、
+    $2 の AUTHENTIK_PG_PASS の行も同じ値にしてから、流し直してください"
+      ;;
+    AUTHENTIK_LDAP_BIND_PASSWORD | OIDC_CLIENT_SECRET)
+      # Authentik's own copy is written by configure_authentik, which only the install runs.
+      [[ "${COMMAND:-setup}" != apply-config ]] ||
+        die "$1 は Authentik の側も書き換えるので、apply-config では替えられません。./async-setup.sh で流し直してください"
+      ;;
+    AUTHENTIK_BOOTSTRAP_PASSWORD)
+      log "WARNING: AUTHENTIK_BOOTSTRAP_PASSWORD は Authentik が最初の起動でだけ読みます。もう動いている Authentik の管理者のパスワードは、Authentik の画面で替えてください"
+      ;;
+  esac
 }
