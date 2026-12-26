@@ -304,13 +304,13 @@ impl Sources {
     }
 
     /// A new empty file, `inode` named `parent/name` (the mount's create).
-    pub fn create_empty_file(&self, inode: Arc<Inode>, parent: &Inode, name: &str) -> Result<Arc<Inode>, FsError> {
+    pub fn create_empty_file(&self, inode: Arc<Inode>, parent: &Inode, name: &str, writer: u32) -> Result<Arc<Inode>, FsError> {
         if self.writes_whole_files(parent.mount_id) {
             return Err(FsError::ReadOnly);
         }
         match self.place(parent)? {
             Place::Native => {
-                self.native.create_empty_file(inode.clone(), parent.id, name).map_err(FsError::from_store)?;
+                self.native.create_empty_file(inode.clone(), parent.id, name, writer).map_err(FsError::from_store)?;
                 Ok(self.tree.get_inode(inode.id).map_err(FsError::from_store)?.unwrap_or(inode))
             }
             Place::Local { dir, rel } => {

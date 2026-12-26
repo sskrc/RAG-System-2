@@ -11,9 +11,6 @@ import { sniffRegText } from './hive';
 // `.pdb` a molecule or a PalmDoc book, `.class` a Mach-O fat binary, `.map` a source map,
 // `.core` plain text, `.reg` an INI-like file, `.pf` a PF firewall rule file, `.asl` anything.
 
-/** The extensions `sniffDevForensic` decides. */
-export const DEV_FORENSIC_SHARED_EXTENSIONS = ['dmp', 'pdb', 'class', 'map', 'core', 'reg', 'pf', 'asl'];
-
 export function sniffDevForensic(head: Uint8Array, filename: string): boolean {
     const ext = (filename.split('.').pop() ?? '').toLowerCase();
     switch (ext) {

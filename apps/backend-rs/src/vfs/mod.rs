@@ -1,4 +1,6 @@
 mod attr;
+#[cfg(test)]
+mod bench;
 pub mod def;
 mod dir;
 mod file;

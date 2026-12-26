@@ -7,8 +7,6 @@ const head = (bytes: Uint8Array, n = 8192): string => {
     return s;
 };
 
-export const CAE_MESH_SHARED_EXTENSIONS = ['cas', 'unv', 'inp', 'bdf'] as const;
-
 const NASTRAN_CARD = /^(GRID\*?|CQUAD4|CTRIA3|CTETRA|CHEXA|CPENTA|CBAR|CBEAM|CROD|BEGIN\s+BULK|CEND|MAT1|PSHELL|PSOLID|PARAM|SOL\s+\d+|ENDDATA|INCLUDE|SUBCASE)\b/im;
 
 export function sniffCaeMesh(bytes: Uint8Array, filename: string): boolean {

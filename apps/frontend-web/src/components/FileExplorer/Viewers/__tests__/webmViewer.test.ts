@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { chooseViewer } from '../Registry';
 import type { RichMetadata } from '../../richMetadata';
 import { backendBytes } from '../../../../__tests__/backendSource';
+import { loadSniffTests } from '../sniffLoader';
+
+// The sniffs are read apart from the table (sniffLoader.ts).
+await loadSniffTests();
 
 // webm-audio-only-2026-12-15.md: a `.webm` of sound alone opens in the audio player, as an mp3
 // does, by its head; one with a picture stays the video (no viewer: the overlay's own player).

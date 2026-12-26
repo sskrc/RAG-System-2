@@ -34,6 +34,7 @@ mod mounts;
 mod names;
 mod numbers;
 mod paths;
+mod recent;
 mod rows;
 mod sizes;
 mod visibility;
@@ -91,6 +92,10 @@ pub struct TreeStore {
     /// Where the folders whose visibility set changed are announced, as
     /// `AclUpdated` (the pages listing them look again).
     visibility_events: std::sync::OnceLock<Arc<crate::common::event::EventBus>>,
+    recent: recent::Recent,
+    /// Inode numbers taken from the sequence and not given out yet
+    /// ([`Self::next_inode`]).
+    numbers: parking_lot::Mutex<std::ops::Range<u64>>,
 }
 
 
@@ -120,6 +125,8 @@ impl TreeStore {
         let store = Self {
             db,
             visibility_events: std::sync::OnceLock::new(),
+            recent: Default::default(),
+            numbers: Default::default(),
         };
 
         if store.get_inode(ROOT_INODE)?.is_none() {
@@ -162,6 +169,8 @@ impl TreeStore {
     }
 
     pub fn set_next_inode(&self, next: u64) -> Result<(), BoxError> {
+        let mut numbers = self.numbers.lock();
+        *numbers = 0..0;
         let conn = self.writer();
         conn.execute(
             "INSERT INTO inode_sequence (id, next) VALUES (1, ?1)

@@ -5,9 +5,6 @@
 
 import { looksLikeAnsysBinary } from './inspect';
 
-/** Extensions another format uses as well. */
-export const CAE2D_SHARED_EXTENSIONS = ['rst', 'sfc', 'p21', 'dsn'] as const;
-
 const head = (bytes: Uint8Array, n = 4096): string => {
     let s = '';
     for (let i = 0; i < Math.min(bytes.length, n); i++) s += String.fromCharCode(bytes[i]);

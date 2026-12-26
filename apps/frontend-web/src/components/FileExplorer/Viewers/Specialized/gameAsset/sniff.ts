@@ -94,8 +94,6 @@ const looksLikeTic = (head: Uint8Array): boolean => {
     return n > 0;
 };
 
-/** Extensions of the retro-archive row that need the look. The rest (`.pk3`, `.d64`, `.t64`, `.adf`, `.msa`, `.d88`, `.hdm`) are taken unseen. */
-export const RETRO_ARCHIVE_SNIFF_EXTENSIONS = ['wad', 'pck', 'vpk', 'st', 'xdf', 'atr', 'dim', 'fdi'] as const;
 export function sniffRetroArchive(head: Uint8Array, filename: string): boolean {
     switch (extOf(filename)) {
         case 'wad': return looksLikeWad(head);
@@ -110,8 +108,6 @@ export function sniffRetroArchive(head: Uint8Array, filename: string): boolean {
     }
 }
 
-/** `.bsp` `.mdl` `.vtf`: each by its signature. `.mdl` must be asked before the Vensim row. */
-export const SOURCE_ASSET_SNIFF_EXTENSIONS = ['bsp', 'mdl', 'vtf'] as const;
 export function sniffSourceAsset(head: Uint8Array, filename: string): boolean {
     switch (extOf(filename)) {
         case 'bsp': return looksLikeBsp(head);
@@ -121,8 +117,6 @@ export function sniffSourceAsset(head: Uint8Array, filename: string): boolean {
     }
 }
 
-/** The report viewer's extensions that any text or binary could carry: `.scn`, the patches, the binary movies, `.lmp`. */
-export const GAME_REPORT_SNIFF_EXTENSIONS = ['scn', 'ips', 'bps', 'ups', 'ppf', 'xdelta', 'vcdiff', 'm64', 'smv', 'vbm', 'lmp'] as const;
 export function sniffGameReport(head: Uint8Array, filename: string): boolean {
     const ext = extOf(filename);
     if (ext === 'scn') return looksLikeGodotBinary(head);
@@ -130,6 +124,4 @@ export function sniffGameReport(head: Uint8Array, filename: string): boolean {
     return looksLikeReplay(head, ext);
 }
 
-/** `.tic` is TIC-80 only when its chunks add up. */
-export const FANTASY_SNIFF_EXTENSIONS = ['tic'] as const;
 export const sniffFantasyConsole = (head: Uint8Array, filename: string): boolean => extOf(filename) !== 'tic' || looksLikeTic(head);

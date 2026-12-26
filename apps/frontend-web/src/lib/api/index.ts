@@ -24,3 +24,4 @@ export {
     onAuthFailure,
 } from './client';
 export type { ApiRequestConfig } from './client';
+export { askEarly, takeEarly } from './early';

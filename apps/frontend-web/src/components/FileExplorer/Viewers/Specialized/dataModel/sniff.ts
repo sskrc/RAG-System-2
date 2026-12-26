@@ -7,9 +7,6 @@ import { looksLikeUml } from './uml';
 // `.lmdb` are text (a package manager's list), not a database. `.mdb` reaches this viewer only as LMDB's
 // `data.mdb` (a registry file name), and an Access database of that name is not LMDB.
 
-/** The extensions `sniffDataModel` decides. */
-export const DATA_MODEL_SHARED_EXTENSIONS = ['mat', 'uml', 'lmdb', 'mdb'];
-
 export function sniffDataModel(head: Uint8Array, filename: string): boolean {
     const ext = (filename.split('.').pop() ?? '').toLowerCase();
     switch (ext) {

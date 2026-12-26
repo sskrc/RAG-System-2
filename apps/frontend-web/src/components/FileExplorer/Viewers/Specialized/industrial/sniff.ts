@@ -5,9 +5,6 @@ import { latin1 } from './types';
 // file: `.src` is also plain source, `.mod` a tracker module, `.mdl` Vensim's model and the
 // Half-Life model, `.mo` a gettext catalog, `.ls` a listing, `.bag` a baggage file, `.ccsds` anything.
 
-/** The extensions `sniffIndustrial` decides. */
-export const INDUSTRIAL_SHARED_EXTENSIONS = ['bag', 'src', 'mod', 'ls', 'mdl', 'mo', 'ccsds'];
-
 export function sniffIndustrial(head: Uint8Array, filename: string): boolean {
     const ext = (filename.split('.').pop() ?? '').toLowerCase();
     const text = latin1(head, 0, Math.min(head.length, PREVIEW_SNIFF_BYTES));

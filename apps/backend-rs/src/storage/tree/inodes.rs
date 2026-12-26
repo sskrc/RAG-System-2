@@ -5,8 +5,15 @@ use super::*;
 
 impl TreeStore {
     pub fn get_inode(&self, ino: u64) -> Result<Option<Arc<Inode>>, BoxError> {
-        let conn = self.reader();
-        Ok(Self::load_inode(&conn, ino)?.map(Arc::new))
+        let as_of = self.db.settled();
+        if let Some(inode) = as_of.and_then(|now| self.recent.inode(now, ino)) {
+            return Ok(Some(inode));
+        }
+        let inode = Self::load_inode(&self.reader(), ino)?.map(Arc::new);
+        if let (Some(as_of), Some(inode)) = (as_of, &inode) {
+            self.recent.keep_inode(as_of, inode);
+        }
+        Ok(inode)
     }
 
     pub fn get_inode_by_uuid(&self, uuid: &str) -> Result<Option<Arc<Inode>>, BoxError> {
@@ -36,9 +43,9 @@ impl TreeStore {
     pub fn save_inode(&self, inode: Arc<Inode>) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
+        let before = Self::principals_of(&tx, inode.id)?;
         Self::save_inode_in(&tx, &inode)?;
-        // Its owner and ACL may be new: the folders it is named in look again.
-        let changed = Self::visibility_after_change(&tx, Self::parents_of(&tx, inode.id)?)?;
+        let changed = Self::visibility_after_change(&tx, inode.id, &before)?;
         tx.commit()?;
         drop(conn);
         self.announce_visibility(changed);
@@ -50,11 +57,11 @@ impl TreeStore {
     pub fn update_inode(&self, ino: u64, update: &crate::common::metadata::InodeUpdate) -> Result<bool, BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
+        let before = (update.owner_uid.is_some() || update.acl.is_some()).then(|| Self::principals_of(&tx, ino)).transpose()?;
         let found = Self::update_inode_in(&tx, ino, update)?;
-        let changed = if update.owner_uid.is_some() || update.acl.is_some() {
-            Self::visibility_after_change(&tx, Self::parents_of(&tx, ino)?)?
-        } else {
-            Vec::new()
+        let changed = match before {
+            Some(before) => Self::visibility_after_change(&tx, ino, &before)?,
+            None => Vec::new(),
         };
         tx.commit()?;
         drop(conn);
@@ -107,7 +114,13 @@ impl TreeStore {
     /// children comes from where the folder's does (a mount's root is made
     /// by `create_mount_root`).
     pub fn create_linked_inode(&self, inode: Arc<Inode>, parent: u64, name: &str) -> Result<(), BoxError> {
-        self.create_linked(inode, parent, name, None)
+        self.create_linked(inode, parent, name, None, None)
+    }
+
+    /// [`Self::create_linked_inode`] for a file `writer` makes: the last
+    /// writer of its content ([`Self::note_content_writer`]) from the start.
+    pub fn create_linked_file(&self, inode: Arc<Inode>, parent: u64, name: &str, writer: u32) -> Result<(), BoxError> {
+        self.create_linked(inode, parent, name, None, Some(writer))
     }
 
     /// [`Self::create_linked_inode`] for an entry of a mount's source, with
@@ -120,10 +133,17 @@ impl TreeStore {
         key: &str,
         version: &str,
     ) -> Result<(), BoxError> {
-        self.create_linked(inode, parent, name, Some((key, version)))
+        self.create_linked(inode, parent, name, Some((key, version)), None)
     }
 
-    fn create_linked(&self, inode: Arc<Inode>, parent: u64, name: &str, external: Option<(&str, &str)>) -> Result<(), BoxError> {
+    fn create_linked(
+        &self,
+        inode: Arc<Inode>,
+        parent: u64,
+        name: &str,
+        external: Option<(&str, &str)>,
+        writer: Option<u32>,
+    ) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
@@ -133,6 +153,9 @@ impl TreeStore {
         let mut inode = (*inode).clone();
         inode.mount_id = mount as u64;
         Self::save_inode_in(&tx, &inode)?;
+        if let Some(writer) = writer {
+            Self::set_content_writer_in(&tx, inode.id, writer)?;
+        }
         if let Some((key, version)) = external {
             Self::record_external_in(&tx, inode.id, mount, key, version)?;
         }
@@ -149,8 +172,12 @@ impl TreeStore {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let parents = Self::parents_of(&tx, ino)?;
+        let put_in = Self::principals_of(&tx, ino)?;
         tx.cached_execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
-        let changed = Self::visibility_after_change(&tx, parents)?;
+        let mut changed = Vec::new();
+        for parent in parents {
+            changed.extend(Self::visibility_after_leaving(&tx, parent, &put_in)?);
+        }
         tx.commit()?;
         drop(conn);
         self.announce_visibility(changed);

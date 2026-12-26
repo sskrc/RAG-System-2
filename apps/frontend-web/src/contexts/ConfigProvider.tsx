@@ -1,5 +1,5 @@
 import React, { useState, useEffect, type ReactNode, useCallback, useMemo, useRef } from 'react';
-import { apiClient, isApiError, apiUrl, routes } from '../lib/api';
+import { takeEarly, isApiError, apiUrl, routes } from '../lib/api';
 import type { ShellConfig } from '../types/config';
 import { defaultShellConfig, normalizeShellConfig } from '../types/config';
 import { DEFAULT_EXTERNAL_SERVICES, ExternalServicesContext, resolveExternalService } from '../config';
@@ -28,7 +28,7 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         }
         setError(null);
         try {
-            const response = await apiClient.get(apiUrl(routes.shellConfig));
+            const response = await takeEarly(apiUrl(routes.shellConfig));
             setConfig(normalizeShellConfig(response.data));
             hasLoadedConfigRef.current = true;
         } catch (error) {

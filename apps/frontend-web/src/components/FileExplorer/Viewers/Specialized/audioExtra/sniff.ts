@@ -11,9 +11,6 @@ import { sniffLab } from './annotations';
 const isWaveOrAiff = (h: Uint8Array) =>
     (startsWithTag(h, 'RIFF') && startsWithTag(h, 'WAVE', 8)) || startsWithTag(h, 'RF64') || (startsWithTag(h, 'FORM') && (startsWithTag(h, 'AIFF', 8) || startsWithTag(h, 'AIFC', 8)));
 
-/** Game and research audio: taken when the head has the format's own mark. */
-export const GAME_AUDIO_SHARED_EXTENSIONS = ['bnk', 'acb', 'awb', 'sph', 'avr', 'paf', 'adx'];
-
 export function sniffGameAudio(head: Uint8Array, filename: string): boolean {
     const ext = filename.toLowerCase().split('.').pop() ?? '';
     switch (ext) {
@@ -28,12 +25,6 @@ export function sniffGameAudio(head: Uint8Array, filename: string): boolean {
     }
 }
 
-/** Impulse responses: only those that hold a WAVE or AIFF. */
-export const IMPULSE_SHARED_EXTENSIONS = ['ir', 'ki', 'sdir'];
-
 export const sniffImpulse = (head: Uint8Array): boolean => isWaveOrAiff(head);
-
-/** `.lab` is taken when the head is `start end label` lines. */
-export const ANNOTATION_SHARED_EXTENSIONS = ['lab'];
 
 export const sniffAnnotation = (head: Uint8Array): boolean => sniffLab(head);

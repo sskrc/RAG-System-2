@@ -9,6 +9,7 @@ import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import type { PreviewViewerContext } from '../../Preview/previewTypes';
 import { chooseViewer, resolveViewerProps, type ViewerDefinition } from '../Registry';
+import { loadSniffTests } from '../sniffLoader';
 import styles from './GzipPreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
 
@@ -70,6 +71,8 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
                 const name = innerNameOf(filename);
                 const ext = name.split('.').pop()?.toLowerCase() || '';
 
+                if (chooseViewer(name, null, null).kind === 'needs-head') await loadSniffTests();
+                if (signal.aborted) return;
                 const choice = chooseViewer(name, null, decompressed);
                 if (choice.kind === 'viewer' && choice.viewer.fromBytes) {
                     setInner({ kind: 'viewer', viewer: choice.viewer, bytes: decompressed });

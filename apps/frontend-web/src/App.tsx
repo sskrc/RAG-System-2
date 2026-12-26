@@ -1,14 +1,12 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { ShortcutHelp, ShortcutProvider } from './shortcuts';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { ThemeProvider } from './theme';
 import { ConfigProvider } from './contexts/ConfigProvider';
 import { useOptionalConfig } from './contexts/ConfigContext';
 import { followViewport } from './hooks/useViewportMetrics';
-import { loadPage } from './appPage';
+import { Page } from './appPage';
 import i18n, { applyUiLanguage } from './i18n';
-
-const Page = lazy(loadPage);
 
 // The pointer's half; the keyboard's (Ctrl/Cmd with + - 0) is the shortcut
 // dispatcher's, the one keydown listener (ShortcutProvider).

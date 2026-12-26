@@ -77,7 +77,7 @@ impl TreeStore {
                 continue;
             }
             Self::unlink_entry_in(&tx, *parent, name)?;
-            changed.extend(Self::visibility_after_change(&tx, [*parent])?);
+            changed.extend(Self::recompute_visibility(&tx, [*parent])?);
         }
         if let Some((parent, name)) = at {
             if !named.iter().any(|(from, from_name)| *from == parent && from_name == name) {

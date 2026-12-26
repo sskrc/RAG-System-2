@@ -7,6 +7,7 @@ import { useConfig } from '../contexts/ConfigContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useModalLayer } from '../hooks/useModalLayer';
 import { ShortcutModalScope } from '../shortcuts';
+import { tabPages } from '../tabPages';
 import { TABS, openTab, type TabAccess, type TabId, type TabRoute } from '../router';
 import { BREAKPOINT } from '../theme/breakpoints';
 import { useApiResource } from '../hooks/useApiResource';
@@ -66,6 +67,9 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, access, isOpen, setIsOpen 
                     openTab(tab.id);
                     setIsOpen(false); // Auto-close on mobile
                 }}
+                // Its code is on the way before the click is made.
+                onPointerEnter={() => void tabPages[tab.id].prepare()}
+                onFocus={() => void tabPages[tab.id].prepare()}
                 className={`ui-nav-item${isActive ? ' is-active' : ''}`}
             >
                 <Icon size={18} color={isActive ? 'var(--accent-primary)' : 'currentColor'} />

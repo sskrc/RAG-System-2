@@ -257,6 +257,7 @@ const TESTS = {
       const two = await evaluate(cdp, selectedIds);
       await click(cdp, rowOf(101), { modifiers: CTRL });
       const one = await evaluate(cdp, selectedIds);
+      await sleep(400); // two clicks on one row within 300 ms are a double click, which opens the file
       await click(cdp, rowOf(101));
       await click(cdp, rowOf(104), { modifiers: SHIFT });
       const range = await evaluate(cdp, selectedIds);

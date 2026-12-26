@@ -99,7 +99,7 @@ impl FileOps {
             },
         });
         let made = match node {
-            Node::File => self.sources().create_empty_file(inode, &parent, name)?,
+            Node::File => self.sources().create_empty_file(inode, &parent, name, ctx.actor.author())?,
             _ => {
                 let id = inode.id;
                 self.metadata().create_linked_inode(inode.clone(), parent.id, name).map_err(FsError::from_store)?;

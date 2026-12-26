@@ -3,10 +3,27 @@
 
 use super::*;
 
+/// Inode numbers taken from the sequence in one commit.
+const NUMBERS_AT_ONCE: u64 = 64;
+
 impl TreeStore {
     // --- Inode numbers ----------------------------------------------------
 
+    /// A number no inode has had. Taken from the sequence [`NUMBERS_AT_ONCE`]
+    /// at a time: a commit for each was one of the six that making a file
+    /// took (performance-2026-12-26.md). What is left when the server stops is
+    /// skipped, not given out again.
     pub fn next_inode(&self) -> Result<u64, BoxError> {
+        let mut numbers = self.numbers.lock();
+        // An inode saved with a number of its caller's choosing may be in the
+        // range, or past it.
+        if numbers.is_empty() || numbers.start <= self.highest_inode()? {
+            *numbers = self.take_numbers()?;
+        }
+        numbers.next().ok_or_else(|| "the inode numbers ran out".into())
+    }
+
+    fn take_numbers(&self) -> Result<std::ops::Range<u64>, BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let current: Option<i64> = tx
@@ -29,10 +46,10 @@ impl TreeStore {
         tx.cached_execute(
             "INSERT INTO inode_sequence (id, next) VALUES (1, ?1)
              ON CONFLICT(id) DO UPDATE SET next = excluded.next",
-            params![(next + 1) as i64],
+            params![(next + NUMBERS_AT_ONCE) as i64],
         )?;
         tx.commit()?;
-        Ok(next)
+        Ok(next..next + NUMBERS_AT_ONCE)
     }
 
     /// The highest inode number in use: how many inodes there are, near

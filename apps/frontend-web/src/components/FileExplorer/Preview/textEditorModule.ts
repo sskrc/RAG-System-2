@@ -1,4 +1,5 @@
 import { withViewerWords } from '../../../i18n';
+import { whenIdle } from '../../../utils/whenIdle';
 
 /** The text editor's code (and Monaco's) and its words: the one import `PreviewTextEditor` waits for. */
 export const loadTextEditor = () => withViewerWords(() => import('../Viewers/Code/TextEditor'));
@@ -22,11 +23,5 @@ export const preloadTextEditor = () => {
 
 /** `preloadTextEditor` when the page has nothing else to do; returns the cancel. */
 export const preloadTextEditorWhenIdle = (): (() => void) => {
-    if (preloaded) return () => undefined;
-    if (typeof window.requestIdleCallback === 'function') {
-        const handle = window.requestIdleCallback(preloadTextEditor, { timeout: 5_000 });
-        return () => window.cancelIdleCallback(handle);
-    }
-    const timer = window.setTimeout(preloadTextEditor, 1_000);
-    return () => window.clearTimeout(timer);
+    return preloaded ? () => undefined : whenIdle(preloadTextEditor);
 };

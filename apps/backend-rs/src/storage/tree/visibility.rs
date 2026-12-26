@@ -30,7 +30,7 @@ impl TreeStore {
     /// What `child` puts into its folder's set: its owner, its ACL's readers,
     /// and what can be seen below it ([`Self::compute_visibility`] for one
     /// child).
-    fn principals_of(conn: &Connection, child: u64) -> rusqlite::Result<BTreeSet<String>> {
+    pub(super) fn principals_of(conn: &Connection, child: u64) -> rusqlite::Result<BTreeSet<String>> {
         let mut stmt = conn.prepare_cached(&format!(
             "{} UNION SELECT principal FROM inode_visibility WHERE ino = ?1",
             crate::common::acl::readers_sql("?1")
@@ -70,9 +70,70 @@ impl TreeStore {
         Ok(changed)
     }
 
-    /// Something left `starts` or changed what it puts in (an owner, an ACL):
-    /// recompute their sets and, where one changed, the folders above.
+    /// Whether an entry of `folder` puts `principal` into its set. Stops at
+    /// the first that does.
+    fn puts_in(conn: &Connection, folder: u64, principal: &str) -> rusqlite::Result<bool> {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT 1 FROM dir_entries d
+             WHERE d.parent_ino = ?1
+               AND ?2 IN ({} UNION SELECT v.principal FROM inode_visibility v WHERE v.ino = d.child_ino)
+             LIMIT 1",
+            crate::common::acl::readers_sql("d.child_ino")
+        ))?;
+        stmt.exists(params![folder as i64, principal])
+    }
+
+    /// Entries that put `principals` in left `parent`. Its set is recomputed
+    /// only when none of those left puts one of them in: as a rule the next
+    /// entry is the same owner's, and reading them all made each rename and
+    /// each removal cost as much as its folder is large
+    /// (performance-2026-12-26.md).
+    pub(super) fn visibility_after_leaving(
+        tx: &Transaction<'_>,
+        parent: u64,
+        principals: &BTreeSet<String>,
+    ) -> rusqlite::Result<Vec<(u64, u64)>> {
+        for principal in principals {
+            if !Self::puts_in(tx, parent, principal)? {
+                return Self::recompute_visibility(tx, [parent]);
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    /// `child` went from a name in `from` to one in `to`.
+    pub(super) fn visibility_after_move(tx: &Transaction<'_>, child: u64, from: u64, to: u64) -> rusqlite::Result<Vec<(u64, u64)>> {
+        if from == to {
+            return Ok(Vec::new());
+        }
+        let mut changed = Self::visibility_after_leaving(tx, from, &Self::principals_of(tx, child)?)?;
+        changed.extend(Self::visibility_after_naming(tx, to, child)?);
+        Ok(changed)
+    }
+
+    /// `child`'s owner or ACL was changed; it put `before` into each folder
+    /// it is named in.
     pub(super) fn visibility_after_change(
+        tx: &Transaction<'_>,
+        child: u64,
+        before: &BTreeSet<String>,
+    ) -> rusqlite::Result<Vec<(u64, u64)>> {
+        let now = Self::principals_of(tx, child)?;
+        if now == *before {
+            return Ok(Vec::new());
+        }
+        let gone: BTreeSet<String> = before.difference(&now).cloned().collect();
+        let mut changed = Vec::new();
+        for parent in Self::parents_of(tx, child)? {
+            changed.extend(Self::visibility_after_leaving(tx, parent, &gone)?);
+            changed.extend(Self::visibility_after_naming(tx, parent, child)?);
+        }
+        Ok(changed)
+    }
+
+    /// Recompute the sets of `starts` and, where one changed, the folders
+    /// above.
+    pub(super) fn recompute_visibility(
         tx: &Transaction<'_>,
         starts: impl IntoIterator<Item = u64>,
     ) -> rusqlite::Result<Vec<(u64, u64)>> {

@@ -5,8 +5,6 @@ import { looksLikeLdraw } from './ldraw';
 // is a zip here but other things elsewhere. LDraw is text whose every line begins with a line type
 // 0-5; Studio's and LDD's are zip files (`PK\x03\x04`); an LXFML is XML with an `<LXFML` root.
 
-export const LEGO_SHARED_EXTENSIONS = ['ldr', 'mpd', 'io', 'lxf', 'lxfml'];
-
 const isZip = (head: Uint8Array) => head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4;
 
 export function sniffLego(head: Uint8Array, filename: string): boolean {

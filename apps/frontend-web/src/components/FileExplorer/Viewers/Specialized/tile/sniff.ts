@@ -8,7 +8,5 @@ import { isNesSystemPalette } from './chr';
  */
 const looksLikeNesPalette = (head: Uint8Array): boolean => isNesSystemPalette(head) && !isRiffPal(head) && !isJascPal(head);
 
-/** The tile row's shared extensions: `.pal` by its size, `.chr` by not being a Borland BGI font. */
-export const TILE_SNIFF_EXTENSIONS = ['pal', 'chr'] as const;
 export const sniffTile = (head: Uint8Array, filename: string): boolean =>
     /\.chr$/i.test(filename) ? looksLikeNesChr(head) : looksLikeNesPalette(head);

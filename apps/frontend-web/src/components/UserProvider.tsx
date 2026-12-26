@@ -1,6 +1,6 @@
 import React, { useState, useEffect, type ReactNode } from 'react';
 
-import { apiClient, isApiError, onAuthFailure, apiUrl, routes } from '../lib/api';
+import { takeEarly, isApiError, onAuthFailure, apiUrl, routes } from '../lib/api';
 import { UserContext, type User } from './UserContext';
 
 const getCurrentReturnTo = () => {
@@ -58,7 +58,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const fetchUserInfo = React.useCallback(async () => {
         setIsLoading(true);
         try {
-            const response = await apiClient.get(apiUrl(routes.userInfo));
+            const response = await takeEarly(apiUrl(routes.userInfo));
             setUser(response.data);
             setIsAuthenticated(true);
             setIsOffline(false);

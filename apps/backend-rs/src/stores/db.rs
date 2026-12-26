@@ -164,8 +164,8 @@ impl From<std::io::Error> for DatabaseError {
 /// if they are not queued behind a single mutex: with one read connection per
 /// store, a FUSE `read` (one `get_inode` each), a directory listing's
 /// recursive size sum and a photo API full scan all serialized on the
-/// metadata store's one reader. The pool is round-robin
-/// with `try_lock`, so a long read on one connection does not block the
+/// metadata store's one reader. A caller takes the
+/// first idle one, so a long read on one connection does not block the
 /// others.
 ///
 /// Do not hold the writer guard while calling into another store: they all
@@ -180,6 +180,9 @@ pub struct Database {
     wal_frames: Arc<AtomicU64>,
     readers: Vec<Mutex<Connection>>,
     next_reader: AtomicUsize,
+    /// How often the writer was taken and given back: odd while someone has
+    /// it ([`Database::settled`]).
+    writer_turns: AtomicU64,
     /// Set by [`Database::open_temp`]: the directory to remove on drop.
     temp_dir: Option<PathBuf>,
     /// Stopped first on drop, before the file can go away under it.
@@ -361,6 +364,14 @@ pub fn writer_hold_stats() -> WriterHoldSnapshot {
     writer_hold().snapshot()
 }
 
+/// Every place that took the writer, how often and for how many
+/// microseconds in all, for the measurement in `vfs::bench`.
+#[cfg(test)]
+pub fn writer_holds_by_site() -> Vec<(String, u64, u64)> {
+    let sites = writer_hold().sites.lock();
+    sites.iter().map(|(at, site)| (format!("{}:{}", at.file(), at.line()), site.count, site.total_us)).collect()
+}
+
 /// A cheap log2-bucketed histogram of durations.
 ///
 /// One writer connection means one queue: while the photo scan commits a batch
@@ -534,6 +545,7 @@ pub struct WriterGuard<'a> {
     conn: MutexGuard<'a, Connection>,
     acquired: Instant,
     at: &'static Location<'static>,
+    turns: &'a AtomicU64,
 }
 
 impl Deref for WriterGuard<'_> {
@@ -551,6 +563,8 @@ impl DerefMut for WriterGuard<'_> {
 
 impl Drop for WriterGuard<'_> {
     fn drop(&mut self) {
+        // The mutex is still held: it is let go after this.
+        self.turns.fetch_add(1, Ordering::SeqCst);
         let held = self.acquired.elapsed();
         writer_hold().record(held, self.at);
         if held >= SLOW_WRITER_WAIT {
@@ -618,6 +632,7 @@ impl Database {
             wal_frames,
             readers,
             next_reader: AtomicUsize::new(0),
+            writer_turns: AtomicU64::new(0),
             temp_dir: None,
             checkpointer: Some(checkpointer),
         })
@@ -653,7 +668,7 @@ impl Database {
         let at = Location::caller();
         if let Some(conn) = self.writer.try_lock() {
             writer_wait().record(Duration::ZERO);
-            return WriterGuard { conn, acquired: Instant::now(), at };
+            return self.lend(conn, at);
         }
         let started = Instant::now();
         let conn = self.writer.lock();
@@ -667,23 +682,38 @@ impl Database {
                  stalling other writers (FUSE metadata writes included)"
             );
         }
-        WriterGuard { conn, acquired: Instant::now(), at }
+        self.lend(conn, at)
+    }
+
+    fn lend<'a>(&'a self, conn: MutexGuard<'a, Connection>, at: &'static Location<'static>) -> WriterGuard<'a> {
+        self.writer_turns.fetch_add(1, Ordering::SeqCst);
+        WriterGuard { conn, acquired: Instant::now(), at, turns: &self.writer_turns }
+    }
+
+    /// A number that stays the same for as long as nothing is written, or
+    /// `None` while someone has the writer. What was read from the database
+    /// after one answer still holds while the answer is the same: whoever
+    /// writes takes the writer first and gives it back after the commit.
+    pub fn settled(&self) -> Option<u64> {
+        let turns = self.writer_turns.load(Ordering::SeqCst);
+        turns.is_multiple_of(2).then_some(turns)
     }
 
 
 
-    /// A read-only connection from the pool. Prefers an idle connection
-    /// (round-robin `try_lock`); when every reader is busy, waits on the
-    /// next one in turn. Never waits on the writer.
+    /// A read-only connection from the pool: the first idle one, or, when
+    /// every reader is busy, the next one in turn. Never waits on the writer.
+    ///
+    /// The first and not the next: a connection throws its page cache away
+    /// when it finds a commit since its last read, and read in turn, each of
+    /// the eight did that after every commit and filled it again
+    /// (performance-2026-12-26.md).
     pub fn reader(&self) -> MutexGuard<'_, Connection> {
-        let n = self.readers.len();
-        let start = self.next_reader.fetch_add(1, Ordering::Relaxed) % n;
-        for offset in 0..n {
-            if let Some(guard) = self.readers[(start + offset) % n].try_lock() {
-                return guard;
-            }
+        if let Some(guard) = self.readers.iter().find_map(|reader| reader.try_lock()) {
+            return guard;
         }
-        self.readers[start].lock()
+        let turn = self.next_reader.fetch_add(1, Ordering::Relaxed) % self.readers.len();
+        self.readers[turn].lock()
     }
 
     #[cfg(test)]

@@ -35,7 +35,7 @@ impl Native {
     /// Make `inode` (a new, empty file with its uuid) as `parent/name`, with
     /// an empty blob on every mirror: FUSE's create and mknod. Every file
     /// has its blob from the start, so every reader can open it.
-    pub fn create_empty_file(&self, inode: Arc<Inode>, parent: u64, name: &str) -> BackendResult<()> {
+    pub fn create_empty_file(&self, inode: Arc<Inode>, parent: u64, name: &str, writer: u32) -> BackendResult<()> {
         let uuid = inode.file_uuid.clone();
         let paths = self.storage.allocate_write_paths(&uuid);
         if paths.is_empty() {
@@ -51,7 +51,7 @@ impl Native {
             self.storage.delete_physical_file(&uuid);
             return Err(error.into());
         }
-        if let Err(error) = self.metadata.create_linked_inode(inode, parent, name) {
+        if let Err(error) = self.metadata.create_linked_file(inode, parent, name, writer) {
             self.storage.delete_physical_file(&uuid);
             return Err(error);
         }

@@ -26,9 +26,6 @@ const looksLikeKeras = (head: Uint8Array): boolean => {
     return KERAS_MARKS.some((mark) => text.includes(mark));
 };
 
-/** The extensions the registry's sniff applies to; the others (`nwb`, `snirf`, `h5ad`, ...) are taken unseen. */
-export const HDF5_SHARED_EXTENSIONS = ['nc', 'nc4', 'mat', 'set', 'h5', 'hdf5', 'hd5'];
-
 export function sniffHdf5(head: Uint8Array, filename: string): boolean {
     if (!hasHdf5Signature(head)) return false;
     return /\.(?:h5|hdf5|hd5)$/i.test(filename) ? !looksLikeKeras(head) : true;

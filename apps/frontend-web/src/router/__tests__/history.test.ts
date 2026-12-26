@@ -10,7 +10,8 @@ import {
     replaceEntry,
     setQuery,
 } from '../history';
-import { isTabAvailable, openTab, tabFromPath, type TabAccess } from '../tabs';
+import { isTabAvailable, openTab, type TabAccess } from '../tabs';
+import { tabFromPath } from '../tabNames';
 
 // architecture-review-router-2026-10-18.md
 

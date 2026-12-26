@@ -170,7 +170,26 @@ impl FuseDispatcher {
     }
 }
 
+/// Background requests (readahead, and writes and reads of asynchronous I/O)
+/// the kernel sends before it holds the next ones back. fuser asks for 16,
+/// which a handful of files read in sequence at once use up, each waiting for
+/// the others' (performance-2026-12-26.md).
+const MAX_BACKGROUND: u16 = 64;
+
 impl Filesystem for FuseDispatcher {
+    fn init(&mut self, _req: &Request, config: &mut fuser::KernelConfig) -> Result<(), libc::c_int> {
+        // Lookups and listings of one folder side by side: without it the
+        // kernel sends the requests of a folder one after another. They only
+        // read here, and the lanes run them beside each other already.
+        if let Err(missing) = config.add_capabilities(fuser::consts::FUSE_PARALLEL_DIROPS) {
+            tracing::info!(missing, "the kernel asks for a folder's names one at a time");
+        }
+        if let Err(nearest) = config.set_max_background(MAX_BACKGROUND) {
+            tracing::warn!(nearest, "the kernel's background requests stay at fuser's number");
+        }
+        Ok(())
+    }
+
     #[instrument(level = "debug", skip(self, req, reply))]
     fn lookup(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEntry) {
         let caller = Caller::from(req);

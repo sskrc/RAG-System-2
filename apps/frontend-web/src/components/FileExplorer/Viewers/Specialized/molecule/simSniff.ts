@@ -16,8 +16,6 @@ const looksLikeAmberNc = (head: Uint8Array): boolean => {
 const looksLikeXtc = (head: Uint8Array): boolean =>
     head.length >= 8 && head[0] === 0 && head[1] === 0 && head[2] === 0x07 && head[3] === 0xcb && (head[4] & 0x80) === 0;
 
-export const SIM_SNIFF_EXTENSIONS = ['nc', 'xtc', 'out'] as const;
-
 export const sniffMoleculeSim = (head: Uint8Array, filename: string): boolean => {
     const ext = (/\.([^./\\]+)$/.exec(filename)?.[1] ?? '').toLowerCase();
     switch (ext) {

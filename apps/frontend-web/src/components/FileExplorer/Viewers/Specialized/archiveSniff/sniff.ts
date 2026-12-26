@@ -8,8 +8,6 @@
  * cramfs, romfs or JFFS2 (a partitioned disk's `.img` is not read: only one that starts with a file system).
  */
 
-export const ARCHIVE_SNIFF_EXTENSIONS = ['arc', 'pak', 'mdf', 'img', 'iso'] as const;
-
 /** Where an ISO 9660 volume descriptor's `CD001` stands (block 16) for each way a sector sits in the file: 2048 bytes of data alone, a raw 2352-byte sector with a 16 or 24-byte head, a 2336-byte one with an 8-byte head. */
 const ISO_SIGNATURE_AT = [16 * 2048 + 1, 16 * 2352 + 16 + 1, 16 * 2352 + 24 + 1, 16 * 2336 + 8 + 1] as const;
 

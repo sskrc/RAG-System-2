@@ -775,6 +775,101 @@ fn descendant_visibility_follows_every_change_of_the_tree() {
     assert!(store.verify_visibility().unwrap().is_empty());
 }
 
+/// The sets are kept without reading every entry of a folder
+/// (performance-2026-12-26.md): after any change they are still what all of
+/// the entries give.
+#[test]
+fn the_sets_are_what_a_full_look_gives_after_any_change() {
+    use crate::common::metadata::InodeUpdate;
+    let store = store();
+    // A fixed sequence (xorshift), the same in every run.
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut pick = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n as u64) as usize
+    };
+    let principals = ["1001", "1002", "*"];
+    let mut folders = vec![ROOT_INODE];
+    // Every name: its folder, itself, what it names, whether that is a folder.
+    let mut names: Vec<(u64, String, u64, bool)> = Vec::new();
+    for step in 0..600u64 {
+        let folder = folders[pick(folders.len())];
+        match pick(8) {
+            0 | 1 => {
+                let is_folder = pick(3) == 0;
+                let ino = 100 + step;
+                let mut inode = if is_folder { create_test_dir(ino) } else { create_test_inode(ino) };
+                inode.owner_uid = 1000 + pick(3) as u32;
+                if pick(2) == 0 {
+                    inode.acl.entries.insert(principals[pick(3)].to_string(), vec![Permission::Read]);
+                }
+                let name = format!("n{step}");
+                add(&store, inode, folder, &name);
+                names.push((folder, name, ino, is_folder));
+                if is_folder {
+                    folders.push(ino);
+                }
+            }
+            2 if !names.is_empty() => {
+                let (_, _, ino, _) = names[pick(names.len())];
+                let entries = (pick(2) == 0).then(|| (principals[pick(3)].to_string(), vec![Permission::Read]));
+                let acl = Acl { entries: entries.into_iter().collect(), ..Acl::default() };
+                let update = InodeUpdate { acl: Some(acl), owner_uid: Some(1000 + pick(3) as u32), ..Default::default() };
+                store.update_inode(ino, &update).unwrap();
+            }
+            3 | 4 if !names.is_empty() => {
+                let at = pick(names.len());
+                let (from, name, ino, _) = names[at].clone();
+                let to = format!("m{step}");
+                // Refused for a folder into itself: nothing changes then.
+                if let Ok(RenameOutcome::Renamed { .. }) = store.rename_entry_if(from, &name, ino, folder, &to, None) {
+                    names[at].0 = folder;
+                    names[at].1 = to;
+                }
+            }
+            5 if names.len() > 1 => {
+                // A file over another file of any folder.
+                let (at, over) = (pick(names.len()), pick(names.len()));
+                let (from, name, ino, is_folder) = names[at].clone();
+                let (to, to_name, target, target_is_folder) = names[over].clone();
+                if !is_folder && !target_is_folder && ino != target {
+                    store.rename_entry_if(from, &name, ino, to, &to_name, Some(target)).unwrap();
+                    names[at].0 = to;
+                    names[at].1 = to_name;
+                    names.remove(over);
+                }
+            }
+            6 if !names.is_empty() => {
+                let at = pick(names.len());
+                let (from, name, ino, is_folder) = names[at].clone();
+                let gone = if is_folder {
+                    store.remove_empty_directory(from, &name, ino).unwrap() == RemoveDirOutcome::Removed
+                } else {
+                    store.unlink_files_if(from, &[(&name, ino)]).unwrap();
+                    true
+                };
+                if gone {
+                    names.remove(at);
+                    folders.retain(|folder| *folder != ino);
+                }
+            }
+            7 if !names.is_empty() => {
+                let (_, _, ino, is_folder) = names[pick(names.len())].clone();
+                if !is_folder {
+                    let name = format!("l{step}");
+                    store.link_child(folder, &name, ino).unwrap();
+                    names.push((folder, name, ino, false));
+                }
+            }
+            _ => {}
+        }
+        assert_eq!(store.verify_visibility().unwrap(), Vec::<u64>::new(), "after step {step}");
+    }
+    assert!(names.len() > 20 && folders.len() > 5, "the walk kept something: {} {}", names.len(), folders.len());
+}
+
 /// SD-55: a file named in two folders. Read taken away from it is taken
 /// out of both folders and everything above them, not only from the
 /// folder of its first name.
@@ -935,6 +1030,78 @@ fn next_inode_never_reuses_an_existing_id() {
     store.save_inode(Arc::new(create_test_inode(500))).unwrap();
     assert_eq!(store.next_inode().unwrap(), 501);
     assert_eq!(store.next_inode().unwrap(), 502);
+}
+
+/// The numbers taken together are given out one by one, past an inode saved
+/// in the middle of them, and none comes back after a restart.
+#[test]
+fn next_inode_goes_past_a_number_taken_meanwhile_and_a_restart() {
+    let db = Arc::new(Database::open_temp().unwrap());
+    let store = TreeStore::new(db.clone()).unwrap();
+    let first = store.next_inode().unwrap();
+    assert_eq!(store.next_inode().unwrap(), first + 1);
+    store.save_inode(Arc::new(create_test_inode(first + 5))).unwrap();
+    let past = store.next_inode().unwrap();
+    assert!(past > first + 5);
+    drop(store);
+    assert!(TreeStore::new(db).unwrap().next_inode().unwrap() > past);
+}
+
+/// performance-2026-12-26.md: rows and names are kept between writes, and
+/// the first read after any write sees it, by whichever store it was made.
+#[test]
+fn what_was_read_is_kept_until_something_is_written() {
+    use crate::common::metadata::InodeUpdate;
+    let db = Arc::new(Database::open_temp().unwrap());
+    let store = TreeStore::new(db.clone()).unwrap();
+    assert_eq!(store.lookup(ROOT_INODE, "a").unwrap(), None);
+    let file = add(&store, create_test_inode(10), ROOT_INODE, "a");
+    assert_eq!(store.lookup(ROOT_INODE, "a").unwrap(), Some(file));
+
+    let read = store.get_inode(file).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&read, &store.get_inode(file).unwrap().unwrap()), "read again with nothing written");
+    let shared = Acl { entries: HashMap::from([("1001".to_string(), vec![Permission::Read])]), ..Acl::default() };
+    store.update_inode(file, &InodeUpdate { acl: Some(shared), ..Default::default() }).unwrap();
+    assert_eq!(store.get_inode(file).unwrap().unwrap().acl.entries.len(), 1);
+
+    // Another store's write, on the same writer.
+    db.writer().execute("UPDATE inodes SET size = 7 WHERE ino = ?1", params![file as i64]).unwrap();
+    assert_eq!(store.get_inode(file).unwrap().unwrap().size, 7);
+
+    // While the writer is out, nothing is given out and nothing kept.
+    {
+        let writer = db.writer();
+        assert_eq!(db.settled(), None);
+        writer.execute("UPDATE inodes SET size = 8 WHERE ino = ?1", params![file as i64]).unwrap();
+        assert_eq!(store.get_inode(file).unwrap().unwrap().size, 8);
+    }
+    store.unlink_child(ROOT_INODE, "a").unwrap();
+    assert_eq!(store.lookup(ROOT_INODE, "a").unwrap(), None);
+    store.remove_inode(file).unwrap();
+    assert!(store.get_inode(file).unwrap().is_none());
+}
+
+/// A change no writer of this process made is seen within a second.
+#[test]
+fn a_change_made_around_the_store_is_seen_soon() {
+    let db = Arc::new(Database::open_temp().unwrap());
+    let store = TreeStore::new(db.clone()).unwrap();
+    let file = add(&store, create_test_inode(10), ROOT_INODE, "a");
+    store.get_inode(file).unwrap();
+    db.open_connection().unwrap().execute("UPDATE inodes SET size = 9 WHERE ino = ?1", params![file as i64]).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    assert_eq!(store.get_inode(file).unwrap().unwrap().size, 9);
+}
+
+/// A row too large to hold thousands of is read each time.
+#[test]
+fn a_large_row_is_not_kept() {
+    let store = store();
+    let mut file = create_test_inode(10);
+    file.xattrs.insert("user.big".to_string(), vec![0; 10_000]);
+    let file = add(&store, file, ROOT_INODE, "big");
+    let read = store.get_inode(file).unwrap().unwrap();
+    assert!(!Arc::ptr_eq(&read, &store.get_inode(file).unwrap().unwrap()));
 }
 
 #[test]

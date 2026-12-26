@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePart } from '../../../utils/lazyPart';
 import ErrorBoundary from '../../common/ErrorBoundary';
 import { resolveViewerProps, type ViewerDefinition } from '../Viewers/Registry';
 import type { PreviewViewerContext } from './previewTypes';
@@ -18,17 +19,21 @@ interface RegistryViewerHostProps {
    * what is open in it.
    */
   bytesVersion?: number;
+  /** Shown while the viewer's code is read. */
+  loading: React.ReactNode;
 }
 
 /** Whether the viewer may write the file it shows: its row gives it `readOnly` to hold it back. */
 const viewerMayWrite = (props: object): boolean => 'readOnly' in props;
 
 /** A dedicated viewer from the registry, inside its own error boundary. */
-const RegistryViewerHost: React.FC<RegistryViewerHostProps> = ({ viewer, context, fileKey, bytesVersion }) => {
+const RegistryViewerHost: React.FC<RegistryViewerHostProps> = ({ viewer, context, fileKey, bytesVersion, loading }) => {
   const { t } = useTranslation();
   const ViewerComp = viewer.component;
+  const codeIsHere = usePart(ViewerComp);
   const props = resolveViewerProps(viewer, context);
   const bytesKey = viewerMayWrite(props) ? '' : String(bytesVersion ?? '');
+  if (!codeIsHere) return loading;
   return (
     <div className={styles.registryViewer} data-viewer={viewer.id}>
       {/* Viewers parse arbitrary binaries; a throw here must not

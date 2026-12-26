@@ -44,12 +44,6 @@ const looksLikeMsx = (h: Uint8Array): boolean => [0, 0x4000].some((at) => h.leng
 /** Extensions of the row that are taken without a look: JSON, and scripts that are plain text. */
 const UNSEEN = new Set(['uproject', 'uplugin', 'ks', 'tjs', 'rpy']);
 
-export const GAME_DATA_SNIFF_EXTENSIONS = [
-    'uasset', 'umap', 'unitypackage', 'unity3d', 'assets', 'bundle', 'ab', 'rpgmvp', 'png_', 'rvdata2', 'rvdata', 'rxdata', 'lmu', 'ldb', 'lmt', 'xp3', 'rpa', 'nsa', 'sar',
-    'nds', '3ds', 'cci', 'cia', 'nsp', 'xci', 'gcm', 'wbfs', 'rvz', 'vb', 'mcr', 'mcd', 'gci', 'vmp', 'ps2', 'srm', 'sram', 'sav', 'xtc',
-    'a78', 'lnx', 'col', 'vec', 'rom',
-] as const;
-
 /** `.3ds` must be asked before the 3D row, `.sav` and `.xtc` are refused to SPSS and GROMACS by their own marks. */
 export function sniffGameData(head: Uint8Array, filename: string): boolean {
     const ext = extOf(filename);

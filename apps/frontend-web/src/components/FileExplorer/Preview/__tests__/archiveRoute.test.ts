@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { FILE_KIND_EXTENSIONS } from '../../../../utils/fileExtensions';
 import { chooseViewer } from '../../Viewers/Registry';
 import { canOpenAsEmulator, routeArchive, type ArchiveRouteInput } from '../archiveRoute';
+import { loadSniffTests } from '../../Viewers/sniffLoader';
+
+// The sniffs are read apart from the table (sniffLoader.ts).
+await loadSniffTests();
 
 const route = (filename: string, extra: Partial<ArchiveRouteInput> = {}) =>
   routeArchive({ filename, archiveType: null, detectedZipSystem: null, ...extra });

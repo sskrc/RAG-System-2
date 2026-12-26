@@ -13,9 +13,6 @@ import { sniffWfdbAnnotation } from './wfdb';
 import { sniffWin } from './win';
 import { sniffXdf } from './xdf';
 
-/** Extensions the registry's sniff applies to; the rest of the family is taken unseen. */
-export const BIOSIGNAL_SHARED_EXTENSIONS = ['gdf', 'xdf', 'atr', 'nex', 'win', 'win32', 'bdf'];
-
 export function sniffBiosignal(head: Uint8Array, filename: string): boolean {
     const name = filename.toLowerCase();
     if (name.endsWith('.gdf')) return sniffGdf(head, name);

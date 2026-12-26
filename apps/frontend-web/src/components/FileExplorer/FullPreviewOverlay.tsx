@@ -9,6 +9,7 @@ import type { PhotoAssetDetail, PhotoFace } from '../Photos/photoTypes';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
 import { chooseViewer, type ViewerDefinition } from './Viewers/Registry';
+import { useSniffTests } from './Viewers/sniffLoader';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
 import { toFiniteNumber } from './utils/ocrRegions';
 import ErrorBoundary from '../common/ErrorBoundary';
@@ -175,7 +176,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         archiveRoute: archiveRouting.route,
         bytesOnly,
     };
-    const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null, { bytesOnly, served, isFolder }), head: 'unread' });
+    const unreadChoice = chooseViewer(actualFilename, richMetadata, null, { bytesOnly, served, isFolder });
+    const unreadPlan = planPreviewBody({ ...bodyInput, viewer: unreadChoice, head: 'unread' });
+    // The sniffs' code comes beside the head, for a file that a viewer has to look at.
+    const sniffsReady = useSniffTests(unreadChoice.kind === 'needs-head');
     // How the file opened before it had a viewer of its own: the text editor is this body.
     const legacyUnreadPlan = planPreviewBody({ ...bodyInput, viewer: { kind: 'none' }, head: 'unread' });
     const headRead = usePreviewHead({
@@ -187,8 +191,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const headBytes = headRead.head?.bytes ?? null;
     // useMemo keeps the viewer's identity across renders.
     const viewerChoice = React.useMemo(
-        () => chooseViewer(actualFilename, richMetadata, headBytes, { bytesOnly, served, isFolder }),
-        [actualFilename, richMetadata, headBytes, bytesOnly, served, isFolder]
+        () => chooseViewer(actualFilename, richMetadata, sniffsReady ? headBytes : null, { bytesOnly, served, isFolder }),
+        [actualFilename, richMetadata, headBytes, sniffsReady, bytesOnly, served, isFolder]
     );
     const headState = headRead.failed ? 'failed' : (headBytes ?? 'unread');
     const viewerPlan = planPreviewBody({ ...bodyInput, viewer: viewerChoice, head: headState });
@@ -539,7 +543,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             case 'read-failed':
                 return <StatusPane tone="error">{t('preview.contentLoadFailed')}</StatusPane>;
             case 'viewer':
-                return <RegistryViewerHost viewer={body.viewer} context={viewerContext} fileKey={actualFileUuid || actualFilename} bytesVersion={bytesVersion} />;
+                return <RegistryViewerHost viewer={body.viewer} context={viewerContext} fileKey={actualFileUuid || actualFilename} bytesVersion={bytesVersion} loading={spinner(<Globe size={48} />)} />;
             case 'archive-loading':
                 return spinner(<Clock size={48} />);
             case 'gerber-archive':

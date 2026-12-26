@@ -64,7 +64,11 @@ impl TreeStore {
         if self.get_content_writer(ino)? == Some(uid) {
             return Ok(());
         }
-        self.writer().cached_execute(
+        Ok(Self::set_content_writer_in(&self.writer(), ino, uid)?)
+    }
+
+    pub(super) fn set_content_writer_in(conn: &Connection, ino: u64, uid: u32) -> rusqlite::Result<()> {
+        conn.cached_execute(
             "UPDATE inodes SET content_writer_uid = ?1 WHERE ino = ?2",
             params![i64::from(uid), ino as i64],
         )?;

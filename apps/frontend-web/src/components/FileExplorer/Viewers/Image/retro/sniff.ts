@@ -19,9 +19,6 @@ const looksLikeMagOrMaki = (head: Uint8Array): boolean => {
 /** `.ff` is farbfeld: its `farbfeld` signature and a header. */
 const looksLikeFarbfeld = (head: Uint8Array): boolean => head.length >= 16 && String.fromCharCode(...head.subarray(0, 8)) === 'farbfeld';
 
-/** The extensions of this family that other formats use too: the sniff below is asked of these only. */
-export const RETRO_IMAGE_SNIFF_EXTENSIONS = ['bw', 'rgb', 'rgba', 'ase', 'pic', 'pi', 'ff'] as const;
-
 /**
  * The registry's single test for this family's shared extensions: `.bw` / `.rgb` / `.rgba` by the SGI magic,
  * `.ase` by Aseprite's, `.pic` / `.pi` by the Japanese formats' signatures, `.ff` by farbfeld's.

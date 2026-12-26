@@ -20,10 +20,9 @@ export {
     TABS,
     isTabAvailable,
     openTab,
-    tabFromPath,
     tabPath,
     useActiveTab,
     type TabAccess,
-    type TabId,
     type TabRoute,
 } from './tabs';
+export { tabFromPath, type TabId } from './tabNames';

@@ -222,7 +222,7 @@ class ContainerFiles(SetupTest):
 class FrontendInputs(SetupTest):
     def test_the_hash_follows_every_input_and_a_missing_one_is_a_failure(self):
         inputs = self.container('printf "%s\\n" "${FRONTEND_BUILD_INPUTS[@]}"').stdout.split()
-        for needed in ("deploy/content-security-policies.env", "deploy/proxy-routes.json", "apps/frontend-web/vite.proxy.ts"):
+        for needed in ("deploy/content-security-policies.env", "deploy/proxy-routes.json", "apps/frontend-web/vite.proxy.ts", "apps/frontend-web/vite.chunks.ts"):
             self.assertIn(needed, inputs)
         tree = self.dir / "tree"
         for name in inputs:
@@ -248,7 +248,7 @@ class FrontendInputs(SetupTest):
     def test_what_vite_reads_from_deploy_is_an_input(self):
         inputs = self.container('printf "%s\\n" "${FRONTEND_BUILD_INPUTS[@]}"').stdout.split()
         import re
-        for config in ("vite.config.ts", "vite.proxy.ts"):
+        for config in ("vite.config.ts", "vite.proxy.ts", "vite.chunks.ts"):
             for name in re.findall(r"['\"/](deploy/[\w.-]+\.\w+)", (ROOT / "apps/frontend-web" / config).read_text()):
                 self.assertIn(name, inputs, config)
 

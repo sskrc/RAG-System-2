@@ -4,6 +4,7 @@ import { fileURLToPath, URL } from 'node:url'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { chunkOf } from './vite.chunks'
 import { buildProxy, type ProxyRoute } from './vite.proxy'
 
 const DWV_WORKER_FILES = [
@@ -483,6 +484,13 @@ export default defineConfig(({ mode }) => {
       copyPublicDir: false,
       // Matches tsconfig.app.json; Vite's default would down-level for nothing.
       target: 'es2022',
+      rollupOptions: {
+        output: {
+          manualChunks: chunkOf(),
+          // The files named there hold those modules, not all they import.
+          onlyExplicitManualChunks: true,
+        },
+      },
     },
     plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), chatSimulationPagesPlugin(), themeInitPlugin(), ruffleCorsPlugin(), fmSourceOfferPlugin(), spaPolicyMetaPlugin()],
     define: {

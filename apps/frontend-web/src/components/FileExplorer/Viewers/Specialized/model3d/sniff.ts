@@ -1,7 +1,8 @@
 // Which files the 3D viewer takes besides its original formats, and the
 // extensions it shares with something else (checked on the first bytes).
 
-import { CAE_MESH_SHARED_EXTENSIONS, sniffCaeMesh } from './caeSniff';
+import { sniffCaeMesh } from './caeSniff';
+import { CAE_MESH_SHARED_EXTENSIONS } from '../../sniffExtensions';
 
 const EXTENSIONS = [
     'mqo', 'mqoz', 'x', 'md2', 'md3', 'md5mesh', 'md5anim', 'iqm', 'b3d', 'ms3d', 'off', 'smf', 'msh', 'amf',
@@ -14,13 +15,6 @@ const EXTENSION_SET = new Set<string>(EXTENSIONS);
 
 /** The extensions `ThreeDPreview` hands to the readers of this folder. */
 export const isModel3dExtension = (ext: string): boolean => EXTENSION_SET.has(ext.toLowerCase());
-
-/**
- * Extensions another format uses as well: `.amf` is also a tracker module,
- * `.smf` a Standard MIDI file, `.msh` and `.off` and `.x` are in use for
- * other things, `.annot` is also a text table of annotations. The viewer takes the file only when the head is this format's.
- */
-export const MODEL3D_SHARED_EXTENSIONS = ['amf', 'msh', 'x', 'off', 'smf', 'annot', 'curv', ...CAE_MESH_SHARED_EXTENSIONS];
 
 const UTF8_BOM = String.fromCharCode(0xef, 0xbb, 0xbf);
 

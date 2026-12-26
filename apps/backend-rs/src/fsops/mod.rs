@@ -184,6 +184,7 @@ mod tests {
         "remove_inode_data",
         "note_content_writer",
         "create_linked_inode",
+        "create_linked_file",
         "link_child",
         "link_existing_child",
         "unlink_child_if",

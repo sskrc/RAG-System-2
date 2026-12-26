@@ -44,6 +44,7 @@ import { useRowSwipeActions } from './utils/useRowSwipeActions';
 import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
 import type { OpenAs } from './Preview/archiveRoute';
 import { preloadTextEditorWhenIdle } from './Preview/textEditorModule';
+import { preparePreviewWhenIdle } from './previewPart';
 import styles from './FileExplorer.module.css';
 import LazyPreviewOverlay from './LazyPreviewOverlay';
 
@@ -97,6 +98,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     // still starts it as the file opens.
     const preloadsEditor = !loading && !isMobile;
     useEffect(() => (preloadsEditor ? preloadTextEditorWhenIdle() : undefined), [preloadsEditor]);
+    // The viewer around it is small, and any file needs it: on a phone too.
+    useEffect(() => (loading ? undefined : preparePreviewWhenIdle()), [loading]);
     const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles } = useExplorerView(files, showHidden);
     const scrollContainerRef = React.useRef<HTMLDivElement>(null);
     const fileNavigatorRef = React.useRef<HTMLDivElement>(null);

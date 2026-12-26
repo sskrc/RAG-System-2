@@ -55,7 +55,7 @@ build_backend() {
 # from deploy/proxy-routes.json (through vite.proxy.ts).
 FRONTEND_BUILD_INPUTS=(
   apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html
-  apps/frontend-web/vite.config.ts apps/frontend-web/vite.proxy.ts apps/frontend-web/precompress.mjs apps/frontend-web/package.json
+  apps/frontend-web/vite.config.ts apps/frontend-web/vite.proxy.ts apps/frontend-web/vite.chunks.ts apps/frontend-web/precompress.mjs apps/frontend-web/package.json
   apps/frontend-web/tsconfig.json apps/frontend-web/tsconfig.app.json apps/frontend-web/tsconfig.node.json
   deploy/content-security-policies.env deploy/proxy-routes.json
   package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc

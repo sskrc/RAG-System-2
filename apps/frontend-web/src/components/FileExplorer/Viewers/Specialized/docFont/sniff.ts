@@ -8,12 +8,6 @@ import { asciiAt } from './model';
 // biosignals, Nastran), `.hlp` (plain-text help), `.fnt`, `.one`, `.lit`,
 // `.dvi`.
 
-/** The extensions `sniffDocFormat` decides. */
-export const DOC_FORMAT_SHARED_EXTENSIONS = ['pdb', 'prc', 'hlp', 'one', 'lit', 'dvi'];
-
-/** The extensions `sniffGlyphFont` decides. */
-export const GLYPH_FONT_SHARED_EXTENSIONS = ['bdf', 'fnt', 'pfa', 'pfb', 'afm', 'sfd', 'glyphs', 'pcf'];
-
 export function sniffDocFormat(head: Uint8Array, filename: string): boolean {
     const name = filename.toLowerCase();
     if (name.endsWith('.pdb') || name.endsWith('.prc')) return palmKind(head) !== null;

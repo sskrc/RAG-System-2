@@ -1,7 +1,6 @@
 import React from 'react';
-import { withViewerWords } from '../../i18n';
-
-const FullPreviewOverlay = React.lazy(() => withViewerWords(() => import('./FullPreviewOverlay')));
+import { usePart } from '../../utils/lazyPart';
+import { previewPart as FullPreviewOverlay } from './previewPart';
 
 /**
  * The file viewer, its code and its words read when a file is first opened: the one way in for every page that opens
@@ -10,9 +9,11 @@ const FullPreviewOverlay = React.lazy(() => withViewerWords(() => import('./Full
  * and `viewerWords.test.ts` from reaching it without its words.
  */
 const LazyPreviewOverlay: React.FC<React.ComponentProps<typeof FullPreviewOverlay> & { loading?: React.ReactNode }> = ({ loading = null, ...props }) => (
-    <React.Suspense fallback={loading}>
-        <FullPreviewOverlay {...props} />
-    </React.Suspense>
+    usePart(FullPreviewOverlay) ? (
+        <React.Suspense fallback={loading}>
+            <FullPreviewOverlay {...props} />
+        </React.Suspense>
+    ) : loading
 );
 
 export default LazyPreviewOverlay;

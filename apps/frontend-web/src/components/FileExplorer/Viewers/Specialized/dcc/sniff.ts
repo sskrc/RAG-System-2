@@ -5,9 +5,6 @@ import { PREVIEW_SNIFF_BYTES } from '../../../utils/previewText';
 // `Ogawa`), `.usd` and `.usdc` are USD's text (`#usda`) or crate (`PXR-USDC`) form, `.ma` and `.mb` and `.hip` and `.sbs` are in use for other
 // things (proof scripts, a megabyte count, HIP C++ source, Rockbox skins).
 
-/** The extensions `sniffDcc` decides. */
-export const DCC_SHARED_EXTENSIONS = ['abc', 'ma', 'mb', 'hip', 'sbs', 'usd', 'usdc'];
-
 const ascii = (head: Uint8Array, from: number, to: number): string => {
     let s = '';
     for (let i = from; i < Math.min(to, head.length); i++) s += String.fromCharCode(head[i]);

@@ -105,6 +105,8 @@ mod tests {
     /// - `src/api/editor_collab/tests.rs`: the test that measures how many blocks
     ///   and how much memory a saved state of replaced words takes prints the
     ///   measurement, which is where the limit's comment gets its numbers.
+    /// - `src/vfs/bench.rs`: a measurement run by hand, whose table is what it
+    ///   is run for.
     #[test]
     fn source_tree_logs_through_tracing_not_the_console() {
         // Built at runtime so this file's own allowlist does not match.
@@ -117,6 +119,7 @@ mod tests {
             ("src/api/editor_collab/tests.rs", 1),
             ("src/common/archive.rs", 1),
             ("src/common/pe_icon.rs", 2),
+            ("src/vfs/bench.rs", 2),
         ];
 
         let root = std::path::Path::new(crate::source_scan::BACKEND_DIR);

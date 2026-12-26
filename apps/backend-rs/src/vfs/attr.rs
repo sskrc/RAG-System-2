@@ -1,10 +1,11 @@
 use crate::fsops::attributes::AttrChange;
 use crate::vfs::def::VirtualFS;
-use crate::common::inode::FileKind;
+use crate::common::inode::{FileKind, Inode};
 use crate::vfs::kernel::ttl_for;
-use fuser::{ReplyAttr, ReplyEntry, TimeOrNow};
+use fuser::{FileAttr, ReplyAttr, ReplyEntry, TimeOrNow};
 use crate::vfs::def::Caller;
 use libc::{EACCES, ENOENT, ENOTDIR};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 impl VirtualFS {
@@ -15,83 +16,63 @@ impl VirtualFS {
         name: &std::ffi::OsStr,
         reply: ReplyEntry,
     ) {
-        let name_str = match crate::vfs::def::name_of(name) {
-            Ok(name) => name,
-            Err(errno) => {
-                reply.error(errno);
-                return;
-            }
-        };
-
-        // Ok(None) or Err falls through to the final error.
-        if let Ok(Some(parent_inode)) = self.metadata.get_inode(parent) {
-            if parent_inode.kind != FileKind::Directory {
-                reply.error(ENOTDIR);
-                return;
-            }
-
-            // Search on the parent: granted, or a folder seen through what
-            // is below it (ghost traversal); its owner by the x bit.
-            if let Err(errno) = self.searches(req, &parent_inode) {
-                reply.error(errno);
-                return;
-            }
-
-            if name_str == "." {
-                let attr = self.file_attr(req, parent, &parent_inode);
-                reply.entry(&ttl_for(&parent_inode), &attr, 0);
-                return;
-            }
-
-            if name_str == ".." {
-                if let Ok(Some(parent_of_parent_inode)) =
-                    self.metadata.get_inode(parent_inode.parent_id)
-                {
-                    let attr = self.file_attr(req, parent_inode.parent_id, &parent_of_parent_inode);
-                    reply.entry(&ttl_for(&parent_of_parent_inode), &attr, 0);
-                    return;
-                } else {
-                    reply.error(ENOENT);
-                    return;
-                }
-            }
-
-            // A name of an external mount the tree does not know yet may be
-            // one its source made: asked for first (段 S13d).
-            if parent_inode.mount_id != crate::common::inode::NATIVE_MOUNT
-                && matches!(self.metadata.lookup(parent, name_str), Ok(None))
-            {
-                self.files.reconcile_name(&parent_inode, name_str);
-            }
-            if let Ok(Some(child_ino)) = self.metadata.lookup(parent, name_str) {
-                // Before the row (see `pending_size`).
-                let pending = self.pending_size(child_ino);
-                if let Ok(Some(child_inode)) = self.metadata.get_inode(child_ino) {
-                    // Visibility Check
-                    if self.is_visible(&child_inode, req.uid(), req.gid()) {
-                        let attr = self.file_attr_with_pending(req, child_ino, &child_inode, pending);
-                        reply.entry(&ttl_for(&child_inode), &attr, 0);
-                        return;
-                    }
-                }
-            }
+        match self.lookup_inner(req, parent, name) {
+            Ok((inode, attr)) => reply.entry(&ttl_for(&inode), &attr, 0),
+            Err(errno) => reply.error(errno),
         }
-        // If parent not found, or child not found, or child not visible:
-        reply.error(ENOENT);
+    }
+
+    /// `lookup`'s work, answering with the inode and what `req` is told of
+    /// it, or the errno, instead of a reply (the tests call this). A parent
+    /// or a child that is not there, or that `req` does not see, is ENOENT.
+    pub(super) fn lookup_inner(&self, req: &Caller, parent: u64, name: &std::ffi::OsStr) -> Result<(Arc<Inode>, FileAttr), i32> {
+        let name = crate::vfs::def::name_of(name)?;
+        let found = |inode: Result<Option<Arc<Inode>>, _>| inode.ok().flatten().ok_or(ENOENT);
+
+        let folder = found(self.metadata.get_inode(parent))?;
+        if folder.kind != FileKind::Directory {
+            return Err(ENOTDIR);
+        }
+
+        // Search on the parent: granted, or a folder seen through what
+        // is below it (ghost traversal); its owner by the x bit.
+        self.searches(req, &folder)?;
+
+        if name == "." {
+            let attr = self.file_attr(req, parent, &folder);
+            return Ok((folder, attr));
+        }
+        if name == ".." {
+            let above = found(self.metadata.get_inode(folder.parent_id))?;
+            let attr = self.file_attr(req, folder.parent_id, &above);
+            return Ok((above, attr));
+        }
+
+        // A name of an external mount the tree does not know yet may be
+        // one its source made: asked for first (段 S13d).
+        if folder.mount_id != crate::common::inode::NATIVE_MOUNT && matches!(self.metadata.lookup(parent, name), Ok(None)) {
+            self.files.reconcile_name(&folder, name);
+        }
+        let ino = self.metadata.lookup(parent, name).ok().flatten().ok_or(ENOENT)?;
+        self.attr_of(req, ino)
+    }
+
+    /// The inode `ino`, seen by `req`, with the attributes it is told.
+    fn attr_of(&self, req: &Caller, ino: u64) -> Result<(Arc<Inode>, FileAttr), i32> {
+        // Before the row (see `pending_size`).
+        let pending = self.pending_size(ino);
+        let inode = self.metadata.get_inode(ino).ok().flatten().ok_or(ENOENT)?;
+        if !req.may_stat_mount_root(ino) && !self.is_visible(&inode, req.uid(), req.gid()) {
+            return Err(ENOENT);
+        }
+        let attr = self.file_attr_with_pending(req, ino, &inode, pending);
+        Ok((inode, attr))
     }
 
     pub fn getattr(&self, req: &Caller, ino: u64, reply: ReplyAttr) {
-        // Before the row (see `pending_size`).
-        let pending = self.pending_size(ino);
-        if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
-            if req.may_stat_mount_root(ino) || self.is_visible(&inode, req.uid(), req.gid()) {
-                let attr = self.file_attr_with_pending(req, ino, &inode, pending);
-                reply.attr(&ttl_for(&inode), &attr);
-            } else {
-                reply.error(ENOENT);
-            }
-        } else {
-            reply.error(ENOENT);
+        match self.attr_of(req, ino) {
+            Ok((inode, attr)) => reply.attr(&ttl_for(&inode), &attr),
+            Err(errno) => reply.error(errno),
         }
     }
 

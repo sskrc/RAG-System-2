@@ -699,7 +699,8 @@ const TESTS = {
       if (process.env.NARROW) { await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await sleep(800); }
       await evaluate(cdp, CONTROLLED_STREAM);
       const chip = `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`;
-      await waitFor(cdp, `!!(${chip})`, 8000);
+      await waitFor(cdp, `!!(${chip})?.querySelector('[class*=chipEffort]')`, 8000);
+      await sleep(300); // the first answers are still arriving, and a menu opened within milliseconds of the chip closes again
       // The chip grows and shrinks with the depth's word, but the buttons on
       // the bar's left stay where they are (chat-composer-narrow-bar-2026-10-29.md).
       const icons = `[...document.querySelectorAll('[class*=composerBar] > [class*="_composerIcon_"], [class*=composerBar] > [class*="_modeChip_"]')].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(':'); }).join(' ')`;

@@ -3,79 +3,38 @@ import * as utils from '../../../utils/fileUtils';
 import {
     FILE_KIND_EXTENSIONS, FILE_NAME_KINDS, basenameOf, suffixesOf, type FileKind,
 } from '../../../utils/fileExtensions';
+import { lazyPart, type Readable } from '../../../utils/lazyPart';
 import type { RichMetadata } from '../richMetadata';
 import type { PreviewViewerContext } from '../Preview/previewTypes';
-import { looksLikeGameBoyRom } from './Specialized/sequence/gbSniff';
-import { looksLikeEagle, looksLikeEagleBin, looksLikeXschem, sniffKicad } from './Specialized/ic/ecadSniff';
-import { looksLikeCevioTalk } from './Audio/voiceProject';
-import { looksLikeVensimMdl } from './Specialized/vensim/mdlSniff';
-import { GAME_AUDIO_SHARED_EXTENSIONS, sniffGameAudio, IMPULSE_SHARED_EXTENSIONS, sniffImpulse, ANNOTATION_SHARED_EXTENSIONS, sniffAnnotation } from './Specialized/audioExtra/sniff';
-import {
-    FANTASY_SNIFF_EXTENSIONS, GAME_REPORT_SNIFF_EXTENSIONS, RETRO_ARCHIVE_SNIFF_EXTENSIONS, SOURCE_ASSET_SNIFF_EXTENSIONS,
-    sniffFantasyConsole, sniffGameReport, sniffRetroArchive, sniffSourceAsset,
-} from './Specialized/gameAsset/sniff';
-import { looksLikeAbcScore } from './Specialized/abcScore/abcSniff';
-import { LEGO_SHARED_EXTENSIONS, sniffLego } from './Specialized/lego/sniff';
-import { SER_SHARED_EXTENSIONS, sniffSer } from './Specialized/ser/sniff';
-import { BIOSIGNAL_SHARED_EXTENSIONS, sniffBiosignal } from './Specialized/edf/biosignalSniff';
-import { looksLikeRetroImage, RETRO_IMAGE_SNIFF_EXTENSIONS } from './Image/retro/sniff';
-import { looksLikeSpssSav } from './Specialized/dataTable/spssCommon';
-import { looksLikeBigTrack, looksLikeAlignmentFile } from './Specialized/genomics/sniff';
-import { isGramsSpc, isLasWellLog } from './Specialized/signalPlot/sniff';
-import { sniffGeoExtra } from './Specialized/geo';
-import { sniffOpenSim } from './Specialized/model3dExtra/opensim';
-import { sniffMicroscopy } from './Specialized/microscopy/sniff';
-import { DATA_MODEL_SHARED_EXTENSIONS, sniffDataModel } from './Specialized/dataModel/sniff';
-import { DEV_FORENSIC_SHARED_EXTENSIONS, sniffDevForensic } from './Specialized/devForensic/sniff';
-import { sniffEvt } from './Specialized/devArtifact/evt';
-import { GAME_DATA_SNIFF_EXTENSIONS, sniffGameData } from './Specialized/gameData/sniff';
-import { sniffEarthSci } from './Specialized/earthSci/sniff';
-import { ARCHIVE_SNIFF_EXTENSIONS, sniffArchive } from './Specialized/archiveSniff/sniff';
-import { sniffDemGrid } from './Specialized/geo/usgsDem';
-import { sniffScSheet } from './Specialized/scSheet/parse';
-import { sniffIon } from './Specialized/binaryJson/sniff';
-import { looksLikePgpArmor } from './Specialized/secureData/pgp';
-import {
-    looksLikeCanDbc, looksLikeClinicalDocument, looksLikeFreeMind, looksLikeGCodeText, looksLikeKeePass1,
-    looksLikeMagicaVoxel, looksLikeMavlinkLog, looksLikeMelcoEmbroidery, looksLikeMusicMml, looksLikeOpenIoc,
-    looksLikePacketCapture, looksLikePdbText, looksLikePemText, looksLikeResinCtb, looksLikeTrackerModule, looksLikeTrackVis,
-    looksLikeZipPackage,
-} from './Specialized/headSniff';
-import { MODEL3D_SHARED_EXTENSIONS, sniffModel3d } from './Specialized/model3d/sniff';
-import { isAudioOnlyWebmHead } from '../utils/webmSniff';
-import { CAE2D_SHARED_EXTENSIONS, sniffCae2d } from './Specialized/cae2d/sniff';
-import { DCC_SHARED_EXTENSIONS, sniffDcc } from './Specialized/dcc/sniff';
-import { looksLikeEmbeddedThumb } from './Specialized/embeddedThumb/sniff';
-import { sniffLcov } from './Specialized/devArtifact/coverage';
-import { looksLikeSnapGeneFile } from './Specialized/lifeSci/snapgene';
-import { SIM_SNIFF_EXTENSIONS, sniffMoleculeSim } from './Specialized/molecule/simSniff';
-import { sniffTap } from './Specialized/devArtifact/testReport';
-import { looksLikeManPage } from './Specialized/docMarkup/roff';
-import { looksLikeHobbyData } from './Specialized/hobbyData/sniff';
-import { looksLikeSwatchFile } from './Specialized/palette/sniff';
-import { sniffTile, TILE_SNIFF_EXTENSIONS } from './Specialized/tile/sniff';
-import { looksLikeCubeLut } from './Specialized/lut/parse';
-import { looksLikeSmiles } from './Specialized/chemDraw/sniff';
-import { looksLikeChordPro, sniffCaption, sniffRhythmChart } from './Specialized/chartScore/sniff';
-import { looksLikeGraphText } from './Specialized/graphDiagram/textGraphs';
-import { looksLikeIntelHex } from './Specialized/embedded/memoryImage';
-import { looksLikeDeviceTree } from './Specialized/embedded/deviceTree';
-import { looksLikePeakTrace, looksLikeVectorAsc } from './Specialized/embedded/canLog';
-import { looksLikeSdfModel } from './Specialized/embedded/robot';
-import { isGerberLayer } from './Specialized/circuitFab/gerberSniff';
-import { isCircuitDoc } from './Specialized/circuitFab/open';
-import { isLogicCapture } from './Specialized/circuitFab/sigrok';
-import { chooseFmEngine, enginesFor, sharedFmExtensions } from './Audio/FmMusic/fmEngines';
-import { looksLikePmd } from './Audio/FmMusic/pmdSniff';
-import { INDUSTRIAL_SHARED_EXTENSIONS, sniffIndustrial } from './Specialized/industrial/sniff';
-import { isInstrumentSignal } from './Specialized/signalPlot/industrial';
-import { looksLikeDirector, looksLikeGimpBrush, looksLikeScribus } from './Specialized/media2/sniff';
-import { sniffAudioProject, sniffRecomposer } from './Specialized/audioProject/sniff';
-import { DOC_FORMAT_SHARED_EXTENSIONS, GLYPH_FONT_SHARED_EXTENSIONS, sniffDocFormat, sniffGlyphFont } from './Specialized/docFont/sniff';
-import { looksLikeGuitarProGpx, looksLikeLottieJson } from './Specialized/animScore/sniff';
-import { looksLikeArrowIpc, looksLikeDuckDb, looksLikeJetDatabase, looksLikeRootFile, looksLikeVegaJson } from './Specialized/dataEngine/sniff';
-import { HDF5_SHARED_EXTENSIONS, sniffHdf5 } from './Specialized/hdf5/sniff';
+import { enginesFor, sharedFmExtensions } from './Audio/FmMusic/fmEngines';
 import { folderExitProps, folderViewerProps, siblingViewerProps } from './folderFormats';
+import {
+    ANNOTATION_SHARED_EXTENSIONS,
+    ARCHIVE_SNIFF_EXTENSIONS,
+    BIOSIGNAL_SHARED_EXTENSIONS,
+    CAE2D_SHARED_EXTENSIONS,
+    DATA_MODEL_SHARED_EXTENSIONS,
+    DCC_SHARED_EXTENSIONS,
+    DEV_FORENSIC_SHARED_EXTENSIONS,
+    DOC_FORMAT_SHARED_EXTENSIONS,
+    FANTASY_SNIFF_EXTENSIONS,
+    GAME_AUDIO_SHARED_EXTENSIONS,
+    GAME_DATA_SNIFF_EXTENSIONS,
+    GAME_REPORT_SNIFF_EXTENSIONS,
+    GLYPH_FONT_SHARED_EXTENSIONS,
+    HDF5_SHARED_EXTENSIONS,
+    IMPULSE_SHARED_EXTENSIONS,
+    INDUSTRIAL_SHARED_EXTENSIONS,
+    LEGO_SHARED_EXTENSIONS,
+    MODEL3D_SHARED_EXTENSIONS,
+    RETRO_ARCHIVE_SNIFF_EXTENSIONS,
+    RETRO_IMAGE_SNIFF_EXTENSIONS,
+    SER_SHARED_EXTENSIONS,
+    SIM_SNIFF_EXTENSIONS,
+    SOURCE_ASSET_SNIFF_EXTENSIONS,
+    TILE_SNIFF_EXTENSIONS,
+} from './sniffExtensions';
+import { sniffTests } from './sniffLoader';
 
 /**
  * What every viewer is given, whatever its row says: the file, and the share
@@ -109,18 +68,17 @@ interface ViewerMatch {
     fileNames?: readonly string[];
     test: (filename: string, richMetadata?: RichMetadata | null) => boolean;
     /**
-     * For extensions other formats share: whether the file's head (its first
-     * `PREVIEW_SNIFF_BYTES`) is this viewer's format
+     * For extensions other formats share: the file's head (its first
+     * `PREVIEW_SNIFF_BYTES`) says whether it is this viewer's format, by the
+     * row's test in `sniffTests.ts`
      * (architecture-review-viewer-sniff-2026-10-18.md). The overlay reads the
      * head once and asks the candidates in order (`chooseViewer`); a file
      * none of them takes opens as text, or as hex when the head is binary.
      * `extensions`, when given, are the row's extensions that need the look;
-     * the others are taken without reading.
+     * the others are taken without reading. The tests are not here because
+     * they bring the formats' parsers, which the table is read without.
      */
-    sniff?: {
-        extensions?: readonly string[];
-        test: (head: Uint8Array, filename: string) => boolean;
-    };
+    sniff?: { extensions?: readonly string[] };
     /** The viewer can draw the file from bytes in hand (`ViewerBytesProps`): the gzip wrapper's payload. */
     fromBytes?: boolean;
     /**
@@ -158,7 +116,7 @@ export interface ViewerBytesProps {
 
 /** A registry row, as the preview uses it (`defineViewer` makes them). */
 export interface ViewerDefinition extends ViewerMatch {
-    component: React.ComponentType<Record<string, unknown>>;
+    component: React.ComponentType<Record<string, unknown>> & Readable;
     /** The viewer's own props, beyond `ViewerFileProps`, from what the preview knows. */
     props: (context: PreviewViewerContext) => object;
 }
@@ -189,7 +147,7 @@ type TakesBytes<L> = 'bytes' extends keyof LazyProps<L>
  * `React.FC<any>` and `(common: any) => any`, and 65 of 66 rows wrote out
  * the same `fileUuid: c.actualFileUuid`.
  */
-const defineViewer = <L extends { readonly _result: unknown }>(
+const defineViewer = <L extends { readonly _result: unknown } & Readable>(
     row: ViewerMatch & { component: L } & RowProps<L> & TakesFileProps<L> & TakesBytes<L>,
 ): ViewerDefinition => ({
     id: row.id,
@@ -201,7 +159,7 @@ const defineViewer = <L extends { readonly _result: unknown }>(
     takes: row.takes,
     needsServer: row.needsServer,
     folderOnly: row.folderOnly,
-    component: row.component as unknown as React.ComponentType<Record<string, unknown>>,
+    component: row.component as unknown as ViewerDefinition['component'],
     props: (row as { props?: (context: PreviewViewerContext) => object }).props ?? (() => ({})),
 });
 
@@ -213,9 +171,6 @@ export const resolveViewerProps = (viewer: ViewerDefinition, context: PreviewVie
     shareParentUuid: context.shareParentUuid,
     ...viewer.props(context),
 });
-
-/** The head as text, for the sniffs that look for a signature in it. */
-const headText = (head: Uint8Array) => new TextDecoder().decode(head);
 
 /** The file's size, for viewers that read only part of it. */
 const fileSize = (c: PreviewViewerContext) => ({ fileSizeBytes: c.fileSizeBytes });
@@ -242,199 +197,199 @@ const fileNamesOfKinds = (...kinds: FileKind[]): readonly string[] =>
         .map(([name]) => name);
 
 // Lazy-loaded components
-const DatabasePreview = React.lazy(() => import('./Code/DatabasePreview'));
-const AnkiPreview = React.lazy(() => import('./Specialized/AnkiPreview'));
-const MailArchivePreview = React.lazy(() => import('./Specialized/MailArchivePreview'));
-const ArchiveListingPreview = React.lazy(() => import('./Specialized/ArchiveListingPreview'));
-const ZarrPreview = React.lazy(() => import('./Specialized/ZarrPreview'));
-const FolderDocPreview = React.lazy(() => import('./Specialized/FolderDocPreview'));
-const ResolveArchivePreview = React.lazy(() => import('./Specialized/ResolveArchivePreview'));
-const OpenFoamPreview = React.lazy(() => import('./Specialized/OpenFoamPreview'));
-const GdbPreview = React.lazy(() => import('./Specialized/GdbPreview'));
-const FolderDataPreview = React.lazy(() => import('./Specialized/FolderDataPreview'));
-const SlideFolderPreview = React.lazy(() => import('./Specialized/SlideFolderPreview'));
-const ThreeDPreview = React.lazy(() => import('./Specialized/ThreeDPreview'));
-const PhotometricPreview = React.lazy(() => import('./Specialized/PhotometricPreview'));
-const SecureDataPreview = React.lazy(() => import('./Specialized/SecureDataPreview'));
-const CapturePreview = React.lazy(() => import('./Specialized/CapturePreview'));
-const MessagePreview = React.lazy(() => import('./Specialized/MessagePreview'));
-const GCodeViewer = React.lazy(() => import('./Specialized/GCodeViewer'));
-const PsdPreview = React.lazy(() => import('./Image/PsdPreview'));
-const MidiDAWPlayer = React.lazy(() => import('./Audio/MidiDAWPlayer'));
-const AudioAnalysisPlayer = React.lazy(() => import('./Audio/AudioAnalysisPlayer'));
-const DicomPreview = React.lazy(() => import('./Specialized/DicomPreview'));
-const DocumentPreview = React.lazy(() => import('./Specialized/DocumentPreview'));
-const PdfPreview = React.lazy(() => import('./Specialized/PdfPreview'));
-const DrawioPreview = React.lazy(() => import('./Specialized/DrawioPreview'));
-const XcfPreview = React.lazy(() => import('./Image/XcfPreview'));
-const FontPreview = React.lazy(() => import('./Specialized/FontPreview'));
-const MMDPreview = React.lazy(() => import('./Specialized/MMDPreview'));
-const ScratchPreview = React.lazy(() => import('./Specialized/ScratchPreview'));
-const IpynbPreview = React.lazy(() => import('./Code/IpynbPreview'));
-const VocaloidPreview = React.lazy(() => import('./Audio/VocaloidPreview'));
-const VoiceProjectPreview = React.lazy(() => import('./Audio/VoiceProjectPreview'));
-const UrlPreview = React.lazy(() => import('./Specialized/UrlPreview'));
-const X3dPreview = React.lazy(() => import('./Specialized/X3dPreview'));
-const StepPreview = React.lazy(() => import('./Specialized/StepPreview'));
-const MotionCapturePreview = React.lazy(() => import('./Specialized/MotionCapturePreview'));
-const SplatPreview = React.lazy(() => import('./Specialized/SplatPreview'));
-const DocMarkupPreview = React.lazy(() => import('./Specialized/DocMarkupPreview'));
-const BibliographyPreview = React.lazy(() => import('./Specialized/BibliographyPreview'));
-const JsonCanvasPreview = React.lazy(() => import('./Specialized/JsonCanvasPreview'));
-const MindMapPreview = React.lazy(() => import('./Specialized/MindMapPreview'));
-const XpsPreview = React.lazy(() => import('./Specialized/XpsPreview'));
-const XbmPreview = React.lazy(() => import('./Image/XbmPreview'));
-const XpmPreview = React.lazy(() => import('./Image/XpmPreview'));
-const NetpbmPreview = React.lazy(() => import('./Image/NetpbmPreview'));
-const NetronPreview = React.lazy(() => import('./Specialized/NetronPreview'));
-const TgaPreview = React.lazy(() => import('./Image/TgaPreview'));
-const AniPreview = React.lazy(() => import('./Image/AniPreview'));
-const TorrentPreview = React.lazy(() => import('./Specialized/TorrentPreview'));
-const MusicXmlViewer = React.lazy(() => import('./Specialized/MusicXmlViewer'));
-const AbcScoreViewer = React.lazy(() => import('./Specialized/AbcScoreViewer'));
-const SerPreview = React.lazy(() => import('./Specialized/SerPreview'));
-const LegoPreview = React.lazy(() => import('./Specialized/LegoPreview'));
-const V86Preview = React.lazy(() => import('./Specialized/V86Preview'));
-const EpubPreview = React.lazy(() => import('./Specialized/EpubPreview'));
-const GeoMapPreview = React.lazy(() => import('./Specialized/GeoMapPreview'));
-const DemPreview = React.lazy(() => import('./Specialized/DemPreview'));
-const GenomicsTrackPreview = React.lazy(() => import('./Specialized/GenomicsTrackPreview'));
-const PhylogenyPreview = React.lazy(() => import('./Specialized/PhylogenyPreview'));
-const AlignmentPreview = React.lazy(() => import('./Specialized/AlignmentPreview'));
-const SignalPlotPreview = React.lazy(() => import('./Specialized/SignalPlotPreview'));
-const ProfilePreview = React.lazy(() => import('./Specialized/ProfilePreview'));
-const CoveragePreview = React.lazy(() => import('./Specialized/CoveragePreview'));
-const TestReportPreview = React.lazy(() => import('./Specialized/TestReportPreview'));
-const DevArtifactPreview = React.lazy(() => import('./Specialized/DevArtifactPreview'));
-const DataModelPreview = React.lazy(() => import('./Specialized/DataModelPreview'));
-const DevForensicPreview = React.lazy(() => import('./Specialized/DevForensicPreview'));
-const PerfettoPreview = React.lazy(() => import('./Specialized/PerfettoPreview'));
-const GameDataPreview = React.lazy(() => import('./Specialized/GameDataPreview'));
-const ComicViewer = React.lazy(() => import('./Specialized/ComicViewer'));
-const EmbeddedImagePreview = React.lazy(() => import('./Image/EmbeddedImagePreview'));
-const EmbeddedThumbPreview = React.lazy(() => import('./Specialized/EmbeddedThumbPreview'));
-const Cae2dPreview = React.lazy(() => import('./Specialized/Cae2dPreview'));
-const DccPreview = React.lazy(() => import('./Specialized/DccPreview'));
-const SwfPreview = React.lazy(() => import('./Specialized/SwfPreview'));
-const TrackerPlayer = React.lazy(() => import('./Audio/TrackerPlayer'));
-const FmMusicSource = React.lazy(() => import('./Audio/FmMusic/FmMusicSource'));
-const EmailPreview = React.lazy(() => import('./Specialized/EmailPreview'));
-const CalendarContactPreview = React.lazy(() => import('./Specialized/CalendarContactPreview'));
-const CertificatePreview = React.lazy(() => import('./Specialized/CertificatePreview'));
-const ParquetPreview = React.lazy(() => import('./Code/ParquetPreview'));
-const VoxPreview = React.lazy(() => import('./Specialized/VoxPreview'));
-const DxfPreview = React.lazy(() => import('./Specialized/DxfPreview'));
-const AiPdfPreview = React.lazy(() => import('./Specialized/AiPdfPreview'));
-const PlaylistPreview = React.lazy(() => import('./Specialized/PlaylistPreview'));
-const MhtmlPreview = React.lazy(() => import('./Specialized/MhtmlPreview'));
-const MsgPreview = React.lazy(() => import('./Specialized/MsgPreview'));
-const GzipPreview = React.lazy(() => import('./Specialized/GzipPreview'));
-const GenealogyPreview = React.lazy(() => import('./Specialized/GenealogyPreview'));
-const TimetablePreview = React.lazy(() => import('./Specialized/TimetablePreview'));
-const EmbroideryPreview = React.lazy(() => import('./Specialized/EmbroideryPreview'));
-const HobbyDataPreview = React.lazy(() => import('./Specialized/HobbyDataPreview'));
-const MetafilePreview = React.lazy(() => import('./Specialized/MetafilePreview'));
-const PalettePreview = React.lazy(() => import('./Specialized/PalettePreview'));
-const IccProfilePreview = React.lazy(() => import('./Specialized/IccProfilePreview'));
-const StereoPhotoPreview = React.lazy(() => import('./Specialized/StereoPhotoPreview'));
-const LivePhotoPreview = React.lazy(() => import('./Specialized/LivePhotoPreview'));
-const TilePreview = React.lazy(() => import('./Specialized/TilePreview'));
-const LutPreview = React.lazy(() => import('./Specialized/LutPreview'));
-const SlicePreview = React.lazy(() => import('./Specialized/SlicePreview'));
-const EbookPreview = React.lazy(() => import('./Specialized/EbookPreview'));
-const ExcalidrawPreview = React.lazy(() => import('./Specialized/ExcalidrawPreview'));
-const DjvuPreview = React.lazy(() => import('./Specialized/DjvuPreview'));
-const PlistPreview = React.lazy(() => import('./Code/PlistPreview'));
-const HarPreview = React.lazy(() => import('./Code/HarPreview'));
-const MpegtsPlayer = React.lazy(() => import('./Video/MpegtsPlayer'));
-const VensimPreview = React.lazy(() => import('./Specialized/VensimPreview'));
-const SoundBankPreview = React.lazy(() => import('./Specialized/SoundBankPreview'));
-const GameAudioPreview = React.lazy(() => import('./Specialized/GameAudioPreview'));
-const ImpulseResponsePreview = React.lazy(() => import('./Specialized/ImpulseResponsePreview'));
-const AnnotationTierPreview = React.lazy(() => import('./Specialized/AnnotationTierPreview'));
-const GameReportPreview = React.lazy(() => import('./Specialized/GameReportPreview'));
-const TileMapPreview = React.lazy(() => import('./Specialized/TileMapPreview'));
-const RetroArchivePreview = React.lazy(() => import('./Specialized/RetroArchivePreview'));
-const VoxelPreview = React.lazy(() => import('./Specialized/VoxelPreview'));
-const SourceAssetPreview = React.lazy(() => import('./Specialized/SourceAssetPreview'));
-const FantasyConsolePreview = React.lazy(() => import('./Specialized/FantasyConsolePreview'));
-const IcLayoutPreview = React.lazy(() => import('./Specialized/IcLayoutPreview'));
-const EcadPreview = React.lazy(() => import('./Specialized/EcadPreview'));
-const XschemPreview = React.lazy(() => import('./Specialized/XschemPreview'));
-const VcdPreview = React.lazy(() => import('./Specialized/VcdPreview'));
-const FitsPreview = React.lazy(() => import('./Specialized/FitsPreview'));
-const TouchstonePreview = React.lazy(() => import('./Specialized/TouchstonePreview'));
-const NiftiPreview = React.lazy(() => import('./Specialized/NiftiPreview'));
-const TractographyPreview = React.lazy(() => import('./Specialized/TractographyPreview'));
-const ProjectTimelinePreview = React.lazy(() => import('./Specialized/ProjectTimelinePreview'));
-const NukePreview = React.lazy(() => import('./Specialized/NukePreview'));
-const CdlPreview = React.lazy(() => import('./Specialized/CdlPreview'));
-const GerberLayerPreview = React.lazy(() => import('./Specialized/GerberLayerPreview'));
-const CircuitDocPreview = React.lazy(() => import('./Specialized/CircuitDocPreview'));
-const LogicCapturePreview = React.lazy(() => import('./Specialized/LogicCapturePreview'));
-const ChemDrawingPreview = React.lazy(() => import('./Specialized/ChemDrawingPreview'));
-const SciDataPreview = React.lazy(() => import('./Specialized/SciDataPreview'));
-const FirmwarePreview = React.lazy(() => import('./Specialized/FirmwarePreview'));
-const FpgaPreview = React.lazy(() => import('./Specialized/FpgaPreview'));
-const HwDescPreview = React.lazy(() => import('./Specialized/HwDescPreview'));
-const AutomotivePreview = React.lazy(() => import('./Specialized/AutomotivePreview'));
-const RobotPreview = React.lazy(() => import('./Specialized/RobotPreview'));
-const FlightLogPreview = React.lazy(() => import('./Specialized/FlightLogPreview'));
-const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
-const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
-const MicroscopyPreview = React.lazy(() => import('./Specialized/MicroscopyPreview'));
-const EarthSciPreview = React.lazy(() => import('./Specialized/EarthSciPreview'));
-const ReadAlignmentPreview = React.lazy(() => import('./Specialized/ReadAlignmentPreview'));
-const IndustrialPreview = React.lazy(() => import('./Specialized/IndustrialPreview'));
-const Media2ImagePreview = React.lazy(() => import('./Specialized/Media2ImagePreview'));
-const BrushPreview = React.lazy(() => import('./Specialized/BrushPreview'));
-const LayoutDocPreview = React.lazy(() => import('./Specialized/LayoutDocPreview'));
-const ProjectTreePreview = React.lazy(() => import('./Specialized/ProjectTreePreview'));
-const AudioProjectPreview = React.lazy(() => import('./Specialized/AudioProjectPreview'));
-const RecomposerPreview = React.lazy(() => import('./Specialized/RecomposerPreview'));
-const PmdSongPreview = React.lazy(() => import('./Specialized/PmdSongPreview'));
-const DocFormatPreview = React.lazy(() => import('./Specialized/DocFormatPreview'));
-const GlyphFontPreview = React.lazy(() => import('./Specialized/GlyphFontPreview'));
-const MassSpecPreview = React.lazy(() => import('./Specialized/MassSpecPreview'));
-const NmrPreview = React.lazy(() => import('./Specialized/NmrPreview'));
-const PlasmidMapPreview = React.lazy(() => import('./Specialized/PlasmidMapPreview'));
-const RetroImagePreview = React.lazy(() => import('./Image/RetroImagePreview'));
-const DataTablePreview = React.lazy(() => import('./Specialized/DataTablePreview'));
-const BinaryJsonPreview = React.lazy(() => import('./Specialized/BinaryJsonPreview'));
-const TableauPreview = React.lazy(() => import('./Specialized/TableauPreview'));
-const BoardGamePreview = React.lazy(() => import('./Specialized/BoardGamePreview'));
-const PcapPreview = React.lazy(() => import('./Specialized/PcapPreview'));
-const SequencePreview = React.lazy(() => import('./Specialized/SequencePreview'));
-const ChordProPreview = React.lazy(() => import('./Specialized/ChordProPreview'));
-const RhythmChartPreview = React.lazy(() => import('./Specialized/RhythmChartPreview'));
-const ScoreTablePreview = React.lazy(() => import('./Specialized/ScoreTablePreview'));
-const CdgPreview = React.lazy(() => import('./Specialized/CdgPreview'));
-const CaptionPreview = React.lazy(() => import('./Specialized/CaptionPreview'));
-const NetworkGraphPreview = React.lazy(() => import('./Specialized/NetworkGraphPreview'));
-const DiagramPreview = React.lazy(() => import('./Specialized/DiagramPreview'));
-const LottiePreview = React.lazy(() => import('./Specialized/LottiePreview'));
-const RivePreview = React.lazy(() => import('./Specialized/RivePreview'));
-const ScriptPreview = React.lazy(() => import('./Specialized/ScriptPreview'));
-const TwinePreview = React.lazy(() => import('./Specialized/TwinePreview'));
-const LedgerPreview = React.lazy(() => import('./Specialized/LedgerPreview'));
-const IdlPreview = React.lazy(() => import('./Specialized/IdlPreview'));
-const ProtoWirePreview = React.lazy(() => import('./Specialized/ProtoWirePreview'));
-const MinecraftPackPreview = React.lazy(() => import('./Specialized/MinecraftPackPreview'));
-const ScSheetPreview = React.lazy(() => import('./Specialized/ScSheetPreview'));
-const SeamlyPreview = React.lazy(() => import('./Specialized/SeamlyPreview'));
-const Jbig2Preview = React.lazy(() => import('./Specialized/Jbig2Preview'));
-const SvgaPreview = React.lazy(() => import('./Specialized/SvgaPreview'));
-const GuitarProPreview = React.lazy(() => import('./Specialized/GuitarProPreview'));
-const DataEnginePreview = React.lazy(() => import('./Specialized/DataEnginePreview'));
-const VegaPreview = React.lazy(() => import('./Specialized/VegaPreview'));
-const RootPreview = React.lazy(() => import('./Specialized/RootPreview'));
-const Cad3dPreview = React.lazy(() => import('./Specialized/Cad3dPreview'));
-const Hdf5Preview = React.lazy(() => import('./Specialized/Hdf5Preview'));
-const TypstPreview = React.lazy(() => import('./Specialized/TypstPreview'));
-const HwpPreview = React.lazy(() => import('./Specialized/HwpPreview'));
-const ChmPreview = React.lazy(() => import('./Specialized/ChmPreview'));
-const D2Preview = React.lazy(() => import('./Specialized/D2Preview'));
-const LogContainerPreview = React.lazy(() => import('./Specialized/LogContainerPreview'));
+const DatabasePreview = lazyPart(() => import('./Code/DatabasePreview'));
+const AnkiPreview = lazyPart(() => import('./Specialized/AnkiPreview'));
+const MailArchivePreview = lazyPart(() => import('./Specialized/MailArchivePreview'));
+const ArchiveListingPreview = lazyPart(() => import('./Specialized/ArchiveListingPreview'));
+const ZarrPreview = lazyPart(() => import('./Specialized/ZarrPreview'));
+const FolderDocPreview = lazyPart(() => import('./Specialized/FolderDocPreview'));
+const ResolveArchivePreview = lazyPart(() => import('./Specialized/ResolveArchivePreview'));
+const OpenFoamPreview = lazyPart(() => import('./Specialized/OpenFoamPreview'));
+const GdbPreview = lazyPart(() => import('./Specialized/GdbPreview'));
+const FolderDataPreview = lazyPart(() => import('./Specialized/FolderDataPreview'));
+const SlideFolderPreview = lazyPart(() => import('./Specialized/SlideFolderPreview'));
+const ThreeDPreview = lazyPart(() => import('./Specialized/ThreeDPreview'));
+const PhotometricPreview = lazyPart(() => import('./Specialized/PhotometricPreview'));
+const SecureDataPreview = lazyPart(() => import('./Specialized/SecureDataPreview'));
+const CapturePreview = lazyPart(() => import('./Specialized/CapturePreview'));
+const MessagePreview = lazyPart(() => import('./Specialized/MessagePreview'));
+const GCodeViewer = lazyPart(() => import('./Specialized/GCodeViewer'));
+const PsdPreview = lazyPart(() => import('./Image/PsdPreview'));
+const MidiDAWPlayer = lazyPart(() => import('./Audio/MidiDAWPlayer'));
+const AudioAnalysisPlayer = lazyPart(() => import('./Audio/AudioAnalysisPlayer'));
+const DicomPreview = lazyPart(() => import('./Specialized/DicomPreview'));
+const DocumentPreview = lazyPart(() => import('./Specialized/DocumentPreview'));
+const PdfPreview = lazyPart(() => import('./Specialized/PdfPreview'));
+const DrawioPreview = lazyPart(() => import('./Specialized/DrawioPreview'));
+const XcfPreview = lazyPart(() => import('./Image/XcfPreview'));
+const FontPreview = lazyPart(() => import('./Specialized/FontPreview'));
+const MMDPreview = lazyPart(() => import('./Specialized/MMDPreview'));
+const ScratchPreview = lazyPart(() => import('./Specialized/ScratchPreview'));
+const IpynbPreview = lazyPart(() => import('./Code/IpynbPreview'));
+const VocaloidPreview = lazyPart(() => import('./Audio/VocaloidPreview'));
+const VoiceProjectPreview = lazyPart(() => import('./Audio/VoiceProjectPreview'));
+const UrlPreview = lazyPart(() => import('./Specialized/UrlPreview'));
+const X3dPreview = lazyPart(() => import('./Specialized/X3dPreview'));
+const StepPreview = lazyPart(() => import('./Specialized/StepPreview'));
+const MotionCapturePreview = lazyPart(() => import('./Specialized/MotionCapturePreview'));
+const SplatPreview = lazyPart(() => import('./Specialized/SplatPreview'));
+const DocMarkupPreview = lazyPart(() => import('./Specialized/DocMarkupPreview'));
+const BibliographyPreview = lazyPart(() => import('./Specialized/BibliographyPreview'));
+const JsonCanvasPreview = lazyPart(() => import('./Specialized/JsonCanvasPreview'));
+const MindMapPreview = lazyPart(() => import('./Specialized/MindMapPreview'));
+const XpsPreview = lazyPart(() => import('./Specialized/XpsPreview'));
+const XbmPreview = lazyPart(() => import('./Image/XbmPreview'));
+const XpmPreview = lazyPart(() => import('./Image/XpmPreview'));
+const NetpbmPreview = lazyPart(() => import('./Image/NetpbmPreview'));
+const NetronPreview = lazyPart(() => import('./Specialized/NetronPreview'));
+const TgaPreview = lazyPart(() => import('./Image/TgaPreview'));
+const AniPreview = lazyPart(() => import('./Image/AniPreview'));
+const TorrentPreview = lazyPart(() => import('./Specialized/TorrentPreview'));
+const MusicXmlViewer = lazyPart(() => import('./Specialized/MusicXmlViewer'));
+const AbcScoreViewer = lazyPart(() => import('./Specialized/AbcScoreViewer'));
+const SerPreview = lazyPart(() => import('./Specialized/SerPreview'));
+const LegoPreview = lazyPart(() => import('./Specialized/LegoPreview'));
+const V86Preview = lazyPart(() => import('./Specialized/V86Preview'));
+const EpubPreview = lazyPart(() => import('./Specialized/EpubPreview'));
+const GeoMapPreview = lazyPart(() => import('./Specialized/GeoMapPreview'));
+const DemPreview = lazyPart(() => import('./Specialized/DemPreview'));
+const GenomicsTrackPreview = lazyPart(() => import('./Specialized/GenomicsTrackPreview'));
+const PhylogenyPreview = lazyPart(() => import('./Specialized/PhylogenyPreview'));
+const AlignmentPreview = lazyPart(() => import('./Specialized/AlignmentPreview'));
+const SignalPlotPreview = lazyPart(() => import('./Specialized/SignalPlotPreview'));
+const ProfilePreview = lazyPart(() => import('./Specialized/ProfilePreview'));
+const CoveragePreview = lazyPart(() => import('./Specialized/CoveragePreview'));
+const TestReportPreview = lazyPart(() => import('./Specialized/TestReportPreview'));
+const DevArtifactPreview = lazyPart(() => import('./Specialized/DevArtifactPreview'));
+const DataModelPreview = lazyPart(() => import('./Specialized/DataModelPreview'));
+const DevForensicPreview = lazyPart(() => import('./Specialized/DevForensicPreview'));
+const PerfettoPreview = lazyPart(() => import('./Specialized/PerfettoPreview'));
+const GameDataPreview = lazyPart(() => import('./Specialized/GameDataPreview'));
+const ComicViewer = lazyPart(() => import('./Specialized/ComicViewer'));
+const EmbeddedImagePreview = lazyPart(() => import('./Image/EmbeddedImagePreview'));
+const EmbeddedThumbPreview = lazyPart(() => import('./Specialized/EmbeddedThumbPreview'));
+const Cae2dPreview = lazyPart(() => import('./Specialized/Cae2dPreview'));
+const DccPreview = lazyPart(() => import('./Specialized/DccPreview'));
+const SwfPreview = lazyPart(() => import('./Specialized/SwfPreview'));
+const TrackerPlayer = lazyPart(() => import('./Audio/TrackerPlayer'));
+const FmMusicSource = lazyPart(() => import('./Audio/FmMusic/FmMusicSource'));
+const EmailPreview = lazyPart(() => import('./Specialized/EmailPreview'));
+const CalendarContactPreview = lazyPart(() => import('./Specialized/CalendarContactPreview'));
+const CertificatePreview = lazyPart(() => import('./Specialized/CertificatePreview'));
+const ParquetPreview = lazyPart(() => import('./Code/ParquetPreview'));
+const VoxPreview = lazyPart(() => import('./Specialized/VoxPreview'));
+const DxfPreview = lazyPart(() => import('./Specialized/DxfPreview'));
+const AiPdfPreview = lazyPart(() => import('./Specialized/AiPdfPreview'));
+const PlaylistPreview = lazyPart(() => import('./Specialized/PlaylistPreview'));
+const MhtmlPreview = lazyPart(() => import('./Specialized/MhtmlPreview'));
+const MsgPreview = lazyPart(() => import('./Specialized/MsgPreview'));
+const GzipPreview = lazyPart(() => import('./Specialized/GzipPreview'));
+const GenealogyPreview = lazyPart(() => import('./Specialized/GenealogyPreview'));
+const TimetablePreview = lazyPart(() => import('./Specialized/TimetablePreview'));
+const EmbroideryPreview = lazyPart(() => import('./Specialized/EmbroideryPreview'));
+const HobbyDataPreview = lazyPart(() => import('./Specialized/HobbyDataPreview'));
+const MetafilePreview = lazyPart(() => import('./Specialized/MetafilePreview'));
+const PalettePreview = lazyPart(() => import('./Specialized/PalettePreview'));
+const IccProfilePreview = lazyPart(() => import('./Specialized/IccProfilePreview'));
+const StereoPhotoPreview = lazyPart(() => import('./Specialized/StereoPhotoPreview'));
+const LivePhotoPreview = lazyPart(() => import('./Specialized/LivePhotoPreview'));
+const TilePreview = lazyPart(() => import('./Specialized/TilePreview'));
+const LutPreview = lazyPart(() => import('./Specialized/LutPreview'));
+const SlicePreview = lazyPart(() => import('./Specialized/SlicePreview'));
+const EbookPreview = lazyPart(() => import('./Specialized/EbookPreview'));
+const ExcalidrawPreview = lazyPart(() => import('./Specialized/ExcalidrawPreview'));
+const DjvuPreview = lazyPart(() => import('./Specialized/DjvuPreview'));
+const PlistPreview = lazyPart(() => import('./Code/PlistPreview'));
+const HarPreview = lazyPart(() => import('./Code/HarPreview'));
+const MpegtsPlayer = lazyPart(() => import('./Video/MpegtsPlayer'));
+const VensimPreview = lazyPart(() => import('./Specialized/VensimPreview'));
+const SoundBankPreview = lazyPart(() => import('./Specialized/SoundBankPreview'));
+const GameAudioPreview = lazyPart(() => import('./Specialized/GameAudioPreview'));
+const ImpulseResponsePreview = lazyPart(() => import('./Specialized/ImpulseResponsePreview'));
+const AnnotationTierPreview = lazyPart(() => import('./Specialized/AnnotationTierPreview'));
+const GameReportPreview = lazyPart(() => import('./Specialized/GameReportPreview'));
+const TileMapPreview = lazyPart(() => import('./Specialized/TileMapPreview'));
+const RetroArchivePreview = lazyPart(() => import('./Specialized/RetroArchivePreview'));
+const VoxelPreview = lazyPart(() => import('./Specialized/VoxelPreview'));
+const SourceAssetPreview = lazyPart(() => import('./Specialized/SourceAssetPreview'));
+const FantasyConsolePreview = lazyPart(() => import('./Specialized/FantasyConsolePreview'));
+const IcLayoutPreview = lazyPart(() => import('./Specialized/IcLayoutPreview'));
+const EcadPreview = lazyPart(() => import('./Specialized/EcadPreview'));
+const XschemPreview = lazyPart(() => import('./Specialized/XschemPreview'));
+const VcdPreview = lazyPart(() => import('./Specialized/VcdPreview'));
+const FitsPreview = lazyPart(() => import('./Specialized/FitsPreview'));
+const TouchstonePreview = lazyPart(() => import('./Specialized/TouchstonePreview'));
+const NiftiPreview = lazyPart(() => import('./Specialized/NiftiPreview'));
+const TractographyPreview = lazyPart(() => import('./Specialized/TractographyPreview'));
+const ProjectTimelinePreview = lazyPart(() => import('./Specialized/ProjectTimelinePreview'));
+const NukePreview = lazyPart(() => import('./Specialized/NukePreview'));
+const CdlPreview = lazyPart(() => import('./Specialized/CdlPreview'));
+const GerberLayerPreview = lazyPart(() => import('./Specialized/GerberLayerPreview'));
+const CircuitDocPreview = lazyPart(() => import('./Specialized/CircuitDocPreview'));
+const LogicCapturePreview = lazyPart(() => import('./Specialized/LogicCapturePreview'));
+const ChemDrawingPreview = lazyPart(() => import('./Specialized/ChemDrawingPreview'));
+const SciDataPreview = lazyPart(() => import('./Specialized/SciDataPreview'));
+const FirmwarePreview = lazyPart(() => import('./Specialized/FirmwarePreview'));
+const FpgaPreview = lazyPart(() => import('./Specialized/FpgaPreview'));
+const HwDescPreview = lazyPart(() => import('./Specialized/HwDescPreview'));
+const AutomotivePreview = lazyPart(() => import('./Specialized/AutomotivePreview'));
+const RobotPreview = lazyPart(() => import('./Specialized/RobotPreview'));
+const FlightLogPreview = lazyPart(() => import('./Specialized/FlightLogPreview'));
+const EdfPreview = lazyPart(() => import('./Specialized/EdfPreview'));
+const MoleculePreview = lazyPart(() => import('./Specialized/MoleculePreview'));
+const MicroscopyPreview = lazyPart(() => import('./Specialized/MicroscopyPreview'));
+const EarthSciPreview = lazyPart(() => import('./Specialized/EarthSciPreview'));
+const ReadAlignmentPreview = lazyPart(() => import('./Specialized/ReadAlignmentPreview'));
+const IndustrialPreview = lazyPart(() => import('./Specialized/IndustrialPreview'));
+const Media2ImagePreview = lazyPart(() => import('./Specialized/Media2ImagePreview'));
+const BrushPreview = lazyPart(() => import('./Specialized/BrushPreview'));
+const LayoutDocPreview = lazyPart(() => import('./Specialized/LayoutDocPreview'));
+const ProjectTreePreview = lazyPart(() => import('./Specialized/ProjectTreePreview'));
+const AudioProjectPreview = lazyPart(() => import('./Specialized/AudioProjectPreview'));
+const RecomposerPreview = lazyPart(() => import('./Specialized/RecomposerPreview'));
+const PmdSongPreview = lazyPart(() => import('./Specialized/PmdSongPreview'));
+const DocFormatPreview = lazyPart(() => import('./Specialized/DocFormatPreview'));
+const GlyphFontPreview = lazyPart(() => import('./Specialized/GlyphFontPreview'));
+const MassSpecPreview = lazyPart(() => import('./Specialized/MassSpecPreview'));
+const NmrPreview = lazyPart(() => import('./Specialized/NmrPreview'));
+const PlasmidMapPreview = lazyPart(() => import('./Specialized/PlasmidMapPreview'));
+const RetroImagePreview = lazyPart(() => import('./Image/RetroImagePreview'));
+const DataTablePreview = lazyPart(() => import('./Specialized/DataTablePreview'));
+const BinaryJsonPreview = lazyPart(() => import('./Specialized/BinaryJsonPreview'));
+const TableauPreview = lazyPart(() => import('./Specialized/TableauPreview'));
+const BoardGamePreview = lazyPart(() => import('./Specialized/BoardGamePreview'));
+const PcapPreview = lazyPart(() => import('./Specialized/PcapPreview'));
+const SequencePreview = lazyPart(() => import('./Specialized/SequencePreview'));
+const ChordProPreview = lazyPart(() => import('./Specialized/ChordProPreview'));
+const RhythmChartPreview = lazyPart(() => import('./Specialized/RhythmChartPreview'));
+const ScoreTablePreview = lazyPart(() => import('./Specialized/ScoreTablePreview'));
+const CdgPreview = lazyPart(() => import('./Specialized/CdgPreview'));
+const CaptionPreview = lazyPart(() => import('./Specialized/CaptionPreview'));
+const NetworkGraphPreview = lazyPart(() => import('./Specialized/NetworkGraphPreview'));
+const DiagramPreview = lazyPart(() => import('./Specialized/DiagramPreview'));
+const LottiePreview = lazyPart(() => import('./Specialized/LottiePreview'));
+const RivePreview = lazyPart(() => import('./Specialized/RivePreview'));
+const ScriptPreview = lazyPart(() => import('./Specialized/ScriptPreview'));
+const TwinePreview = lazyPart(() => import('./Specialized/TwinePreview'));
+const LedgerPreview = lazyPart(() => import('./Specialized/LedgerPreview'));
+const IdlPreview = lazyPart(() => import('./Specialized/IdlPreview'));
+const ProtoWirePreview = lazyPart(() => import('./Specialized/ProtoWirePreview'));
+const MinecraftPackPreview = lazyPart(() => import('./Specialized/MinecraftPackPreview'));
+const ScSheetPreview = lazyPart(() => import('./Specialized/ScSheetPreview'));
+const SeamlyPreview = lazyPart(() => import('./Specialized/SeamlyPreview'));
+const Jbig2Preview = lazyPart(() => import('./Specialized/Jbig2Preview'));
+const SvgaPreview = lazyPart(() => import('./Specialized/SvgaPreview'));
+const GuitarProPreview = lazyPart(() => import('./Specialized/GuitarProPreview'));
+const DataEnginePreview = lazyPart(() => import('./Specialized/DataEnginePreview'));
+const VegaPreview = lazyPart(() => import('./Specialized/VegaPreview'));
+const RootPreview = lazyPart(() => import('./Specialized/RootPreview'));
+const Cad3dPreview = lazyPart(() => import('./Specialized/Cad3dPreview'));
+const Hdf5Preview = lazyPart(() => import('./Specialized/Hdf5Preview'));
+const TypstPreview = lazyPart(() => import('./Specialized/TypstPreview'));
+const HwpPreview = lazyPart(() => import('./Specialized/HwpPreview'));
+const ChmPreview = lazyPart(() => import('./Specialized/ChmPreview'));
+const D2Preview = lazyPart(() => import('./Specialized/D2Preview'));
+const LogContainerPreview = lazyPart(() => import('./Specialized/LogContainerPreview'));
 
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
@@ -479,7 +434,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'genomics-track',
         extensions: fromKinds('genomicsVariant', 'genomicsTrack'),
         test: (name) => utils.isGenomicsVariantFile(name) || utils.isGenomicsTrackFile(name),
-        sniff: { extensions: ['bw', 'bb'], test: (head) => looksLikeBigTrack(head) },
+        sniff: { extensions: ['bw', 'bb'] },
         component: GenomicsTrackPreview,
     }),
     // Q13: before 'doc-format', 'fm-music' and 'molecule' (`.dmp` is also an FM voice, `.pdb` a molecule or PalmDoc, `.class` a Mach-O fat binary, `.map` a source map): the head decides, and a file this sniff refuses goes on to those rows or to text
@@ -489,7 +444,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('devForensic'),
         fileNames: fileNamesOfKinds('devForensic'),
         test: (name) => utils.isDevForensicFile(name),
-        sniff: { extensions: DEV_FORENSIC_SHARED_EXTENSIONS, test: sniffDevForensic },
+        sniff: { extensions: DEV_FORENSIC_SHARED_EXTENSIONS },
         component: DevForensicPreview,
     }),
     // Q11: before 'molecule' (`.pdb`: a PalmDoc / eReader database goes here, a text PDB falls through) and before every row that shares hlp / one / lit / dvi
@@ -497,7 +452,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'doc-format',
         extensions: fromKinds('docFormat', 'docFormatShared'),
         test: (name) => utils.isDocFormatFile(name),
-        sniff: { extensions: DOC_FORMAT_SHARED_EXTENSIONS, test: sniffDocFormat },
+        sniff: { extensions: DOC_FORMAT_SHARED_EXTENSIONS },
         component: DocFormatPreview,
     }),
     // Q11: before 'edf' (`.bdf`: STARTFONT is a font; anything else falls through to EDF / Nastran) and before 'font'
@@ -505,7 +460,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'glyph-font',
         extensions: fromKinds('glyphFont'),
         test: (name) => utils.isGlyphFontFile(name),
-        sniff: { extensions: GLYPH_FONT_SHARED_EXTENSIONS, test: sniffGlyphFont },
+        sniff: { extensions: GLYPH_FONT_SHARED_EXTENSIONS },
         component: GlyphFontPreview,
     }),
     // before edf (`.set`, which it takes unseen), data-model (a MATLAB v7.3 `.mat`), netron (`.h5`, which it takes unseen), molecule-sim and earthSci (`.nc`):
@@ -514,7 +469,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'hdf5',
         extensions: fromKinds('hdf5'),
         test: (name) => utils.isHdf5File(name),
-        sniff: { extensions: HDF5_SHARED_EXTENSIONS, test: (head, name) => sniffHdf5(head, name) },
+        sniff: { extensions: HDF5_SHARED_EXTENSIONS },
         component: Hdf5Preview,
         props: fileSize,
     }),
@@ -524,7 +479,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('edf'),
         test: (name) => utils.isEdfFile(name),
         // `.gdf` (GUESS graph), `.xdf` (X68000 disk), `.atr` (Atari disk): taken when the head carries the biosignal mark
-        sniff: { extensions: BIOSIGNAL_SHARED_EXTENSIONS, test: (head, name) => sniffBiosignal(head, name) },
+        sniff: { extensions: BIOSIGNAL_SHARED_EXTENSIONS },
         component: EdfPreview,
     }),
     defineViewer({
@@ -532,7 +487,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('motionCapture'),
         test: (name) => utils.isMotionCaptureFile(name),
         // `.trc` is also a Vector CAN trace, `.sto` a Stockholm alignment: taken when the head is OpenSim's
-        sniff: { extensions: ['trc', 'sto'], test: (head, name) => sniffOpenSim(head, name) },
+        sniff: { extensions: ['trc', 'sto'] },
         component: MotionCapturePreview,
     }),
     defineViewer({
@@ -545,7 +500,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'msa-alignment',
         extensions: fromKinds('msaAlignment'),
         test: (name) => utils.isMsaAlignmentFile(name),
-        sniff: { extensions: ['maf', 'sto'], test: (head) => looksLikeAlignmentFile(head) },
+        sniff: { extensions: ['maf', 'sto'] },
         component: AlignmentPreview,
     }),
     defineViewer({
@@ -553,7 +508,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('retroImage'),
         test: (name) => utils.isRetroImageFile(name),
         // `.bw` is also bigWig, `.ase` Adobe's swatch file, and `.pic` / `.pi` / `.ff` / `.rgb` anything: only a file with the format's mark is this viewer's
-        sniff: { extensions: [...RETRO_IMAGE_SNIFF_EXTENSIONS], test: looksLikeRetroImage },
+        sniff: { extensions: [...RETRO_IMAGE_SNIFF_EXTENSIONS] },
         component: RetroImagePreview,
     }),
     defineViewer({
@@ -573,7 +528,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('embroidery'),
         test: (name) => utils.isEmbroideryFile(name),
         // `.exp` is also MSVC's export file (a COFF object) and `.xxx` can be anything: only a file that is neither COFF, `ar` nor text is Melco's
-        sniff: { extensions: ['exp', 'xxx'], test: looksLikeMelcoEmbroidery },
+        sniff: { extensions: ['exp', 'xxx'] },
         component: EmbroideryPreview,
     }),
     defineViewer({
@@ -581,7 +536,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('hobbyData'),
         test: (name) => utils.isHobbyDataFile(name),
         // `.mmf` is also Yamaha SMAF audio; `.cp`, `.recipe` and `.cal` are names other tools use: only text that reads as Meal-Master / crease lines / a schema.org Recipe / a vCalendar is this viewer's.
-        sniff: { extensions: ['mmf', 'cp', 'recipe', 'cal'], test: looksLikeHobbyData },
+        sniff: { extensions: ['mmf', 'cp', 'recipe', 'cal'] },
         component: HobbyDataPreview,
     }),
     defineViewer({
@@ -595,7 +550,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'palette',
         extensions: fromKinds('palette'),
         test: (name) => utils.isPaletteFile(name),
-        sniff: { extensions: ['ase', 'pal'], test: (head, name) => looksLikeSwatchFile(head, name) },
+        sniff: { extensions: ['ase', 'pal'] },
         component: PalettePreview,
     }),
     defineViewer({
@@ -621,7 +576,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('tileGraphics'),
         test: (name) => utils.isTileGraphicsFile(name),
         // `.pal` is also a RIFF / JASC palette and `.chr` a Borland BGI font: the head tells them apart
-        sniff: { extensions: [...TILE_SNIFF_EXTENSIONS], test: sniffTile },
+        sniff: { extensions: [...TILE_SNIFF_EXTENSIONS] },
         component: TilePreview,
     }),
     // before the code editor's volume preview: `.cube` is a LUT here when it has LUT_*_SIZE, a Gaussian cube there when it does not
@@ -629,7 +584,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'lut',
         extensions: fromKinds('lut'),
         test: (name) => utils.isLutFile(name),
-        sniff: { extensions: ['cube'], test: (head) => looksLikeCubeLut(head) },
+        sniff: { extensions: ['cube'] },
         component: LutPreview,
     }),
     defineViewer({
@@ -637,7 +592,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('sliceFile'),
         test: (name) => utils.isSliceFile(name),
         // `.ctb` is also an AutoCAD plot style table
-        sniff: { extensions: ['ctb'], test: looksLikeResinCtb },
+        sniff: { extensions: ['ctb'] },
         component: SlicePreview,
     }),
     defineViewer({
@@ -645,7 +600,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('dataTable'),
         test: (name) => utils.isDataTableFile(name),
         // `.sav` is also a game's save file: only a file that starts `$FL2` / `$FL3` is SPSS's.
-        sniff: { extensions: ['sav'], test: (head) => looksLikeSpssSav(head) },
+        sniff: { extensions: ['sav'] },
         component: DataTablePreview,
         props: fileSize,
     }),
@@ -656,7 +611,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         fileNames: ['data.mdb'],
         test: (name) => utils.isDataModelFile(name) || basenameOf(name) === 'data.mdb',
         // `.mat` is also a Unity material and plain text, `.uml` PlantUML source, `.lmdb` often a text list: taken when the head is this family's
-        sniff: { extensions: DATA_MODEL_SHARED_EXTENSIONS, test: sniffDataModel },
+        sniff: { extensions: DATA_MODEL_SHARED_EXTENSIONS },
         component: DataModelPreview,
     }),
     defineViewer({
@@ -664,7 +619,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('binaryJson'),
         test: (name) => utils.isBinaryJsonFile(name),
         // `.ion` is also the Ion shell's script: taken when the head is the Ion version marker
-        sniff: { extensions: ['ion'], test: (head) => sniffIon(head) },
+        sniff: { extensions: ['ion'] },
         component: BinaryJsonPreview,
         props: fileSize,
     }),
@@ -711,7 +666,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('embeddedPreview'),
         test: (name) => utils.isEmbeddedPreviewFile(name),
         // `.key` is Keynote's zip, and also a PEM private key (the certificate row below, which sniffs the other way)
-        sniff: { extensions: ['key'], test: looksLikeZipPackage },
+        sniff: { extensions: ['key'] },
         component: EmbeddedImagePreview,
     }),
     defineViewer({
@@ -719,7 +674,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('embeddedThumb'),
         test: (name) => utils.isEmbeddedThumbFile(name),
         // `.pub` is also an SSH public key, `.max` OrCAD's, `.fig` MATLAB's and xfig's; `.mxd` is taken the same way (an OLE file or not): a head that is not the format falls through to text or hex
-        sniff: { extensions: ['pub', 'max', 'fig', 'mxd'], test: looksLikeEmbeddedThumb },
+        sniff: { extensions: ['pub', 'max', 'fig', 'mxd'] },
         component: EmbeddedThumbPreview,
         props: fileSize,
     }),
@@ -736,7 +691,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'brush-tip',
         extensions: fromKinds('brushTip'),
         test: (name) => utils.isBrushTipFile(name),
-        sniff: { extensions: ['gbr'], test: (head) => looksLikeGimpBrush(head) },
+        sniff: { extensions: ['gbr'] },
         component: BrushPreview,
     }),
     // `.sla` is also an ASCII STL: only a Scribus head is this viewer's
@@ -744,7 +699,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'layout-doc',
         extensions: fromKinds('layoutDoc'),
         test: (name) => utils.isLayoutDocFile(name),
-        sniff: { extensions: ['sla'], test: (head) => looksLikeScribus(head) },
+        sniff: { extensions: ['sla'] },
         component: LayoutDocPreview,
     }),
     // `.dcr` is also Kodak RAW and `.dir` is a name for anything: only a RIFX / XFIR head is this viewer's
@@ -752,7 +707,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'project-tree',
         extensions: fromKinds('projectTree'),
         test: (name) => utils.isProjectTreeFile(name),
-        sniff: { extensions: ['dcr', 'dir'], test: (head) => looksLikeDirector(head) },
+        sniff: { extensions: ['dcr', 'dir'] },
         component: ProjectTreePreview,
     }),
     // the next three go before every row that shares one of their extensions (fm-music `.gbs`, molecule `.sdf`, testReport `.tap`, demgrid and secureData `.asc`, and the media `.raw` / `.sr`): a sniff that says no falls through to those
@@ -761,7 +716,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('gerberLayer'),
         test: (name) => utils.isGerberLayerFile(name),
         // `.gbr` is also a GIMP brush and `.gbs` a Game Boy sound file: only Gerber text is this viewer's
-        sniff: { extensions: ['gbr', 'gbs'], test: (head, name) => isGerberLayer(head, name) },
+        sniff: { extensions: ['gbr', 'gbs'] },
         component: GerberLayerPreview,
     }),
     defineViewer({
@@ -769,7 +724,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('circuitDoc'),
         test: (name) => utils.isCircuitDocFile(name),
         // `.asc` (PGP / ASCII grid / CAN), `.raw` (audio), `.def` (module definition), `.sdf` (molecules), `.tap` (TAP reports), `.plt` (gnuplot), `.epro` (zsh headers), `.eprj`: only the circuit formats are this viewer's
-        sniff: { extensions: ['asc', 'raw', 'def', 'sdf', 'tap', 'plt', 'epro', 'eprj'], test: (head, name) => isCircuitDoc(head, name) },
+        sniff: { extensions: ['asc', 'raw', 'def', 'sdf', 'tap', 'plt', 'epro', 'eprj'] },
         component: CircuitDocPreview,
     }),
     defineViewer({
@@ -777,7 +732,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('logicCapture'),
         test: (name) => utils.isLogicCaptureFile(name),
         // `.sr` is also an image / media extension: only a zip with sigrok's `metadata` entry is a capture
-        sniff: { extensions: ['sr'], test: (head, name) => isLogicCapture(head, name) },
+        sniff: { extensions: ['sr'] },
         component: LogicCapturePreview,
     }),
     // P9b: before every row that shares one of their extensions (binary `.hex`, audio `.dts`, molecule `.sdf`, demgrid and secureData `.asc`); a sniff that says no falls through to those. `.asc` is asked of circuit-doc (LTspice), then here, then demgrid and PGP: the four are exclusive
@@ -786,7 +741,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('firmwareImage'),
         test: (name) => utils.isFirmwareImageFile(name),
         // `.hex` is also a plain binary dump: only Intel HEX lines are this viewer's
-        sniff: { extensions: ['hex'], test: (head) => looksLikeIntelHex(head) },
+        sniff: { extensions: ['hex'] },
         component: FirmwarePreview,
     }),
     defineViewer({
@@ -800,7 +755,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('hwDescription'),
         test: (name) => utils.isHwDescriptionFile(name),
         // `.dts` is also DTS audio: only a device tree is this viewer's
-        sniff: { extensions: ['dts'], test: (head) => looksLikeDeviceTree(head) },
+        sniff: { extensions: ['dts'] },
         component: HwDescPreview,
     }),
     // Q8: before automotive (`.trc`) and the built-in binary / ROM bodies (`.bin`, `.dat`): the head decides, a sniff that says no falls through. `.trc` is also an OpenSim marker file (the motionCapture row above sniffs first; the two are exclusive) and a PEAK trace; `.mdf` is also an archive
@@ -809,7 +764,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('industrial'),
         test: (name) => utils.isIndustrialFile(name),
         // `.mod` is also a tracker module, `.mdl` a Vensim / Half-Life model, `.mo` a gettext catalog, `.src` / `.ls` / `.bag` / `.ccsds` anything: taken when the head is this family's
-        sniff: { extensions: INDUSTRIAL_SHARED_EXTENSIONS, test: (head, name) => sniffIndustrial(head, name) },
+        sniff: { extensions: INDUSTRIAL_SHARED_EXTENSIONS },
         component: IndustrialPreview,
     }),
     // before fm-music: a GRAMS `.spc` is this viewer's by its head, and an SNES-SPC700 `.spc` goes on to the FM-music row
@@ -817,7 +772,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'signalPlot',
         extensions: fromKinds('signalSanger', 'signalFcs', 'signalJcamp', 'signalSpc', 'signalSeismic', 'signalWellLog', 'signalInstrument'),
         test: (name) => utils.isSignalPlotFile(name),
-        sniff: { extensions: ['spc', 'las', 'isf', 'mf4', 'mdf', 'dat', 'trc', 'bin', 'wfm'], test: (head, name) => isGramsSpc(head, name) || isLasWellLog(head, name) || isInstrumentSignal(head, name) },
+        sniff: { extensions: ['spc', 'las', 'isf', 'mf4', 'mdf', 'dat', 'trc', 'bin', 'wfm'] },
         component: SignalPlotPreview,
     }),
     defineViewer({
@@ -825,10 +780,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('automotive'),
         test: (name) => utils.isAutomotiveFile(name),
         // `.trc` (other trace formats), `.asc` (LTspice / DEM / PGP) and `.dbc` (Visual FoxPro): only a PEAK trace, a Vector ASCII log or a CAN database in text is this viewer's
-        sniff: {
-            extensions: ['trc', 'asc', 'dbc'],
-            test: (head, name) => (/\.trc$/i.test(name) ? looksLikePeakTrace(head) : /\.dbc$/i.test(name) ? looksLikeCanDbc(head) : looksLikeVectorAsc(head)),
-        },
+        sniff: { extensions: ['trc', 'asc', 'dbc'] },
         component: AutomotivePreview,
     }),
     defineViewer({
@@ -836,7 +788,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('robotModel'),
         test: (name) => utils.isRobotModelFile(name),
         // `.sdf` is also MDL molecules and delay files: only `<sdf` is this viewer's
-        sniff: { extensions: ['sdf'], test: (head) => looksLikeSdfModel(head) },
+        sniff: { extensions: ['sdf'] },
         component: RobotPreview,
     }),
     defineViewer({
@@ -844,7 +796,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('flightLog'),
         test: (name) => utils.isFlightLogFile(name),
         // `.tlog` is also a plain log: only an 8-byte time and a MAVLink packet start (0xFE / 0xFD) is this viewer's
-        sniff: { extensions: ['tlog'], test: looksLikeMavlinkLog },
+        sniff: { extensions: ['tlog'] },
         component: FlightLogPreview,
     }),
     defineViewer({
@@ -852,7 +804,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('chemDrawing'),
         test: (name) => utils.isChemDrawingFile(name),
         // `.smi` is also SAMI, a subtitle format: only a file that reads as SMILES is this viewer's
-        sniff: { extensions: ['smi'], test: (head) => looksLikeSmiles(head) },
+        sniff: { extensions: ['smi'] },
         component: ChemDrawingPreview,
     }),
     defineViewer({
@@ -860,7 +812,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('chordPro'),
         test: (name) => utils.isChordProFile(name),
         // `.pro` is also a Qt project, Prolog and IDL: only ChordPro's directives / chord lines are this viewer's
-        sniff: { extensions: ['pro'], test: looksLikeChordPro },
+        sniff: { extensions: ['pro'] },
         component: ChordProPreview,
     }),
     defineViewer({
@@ -868,7 +820,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('rhythmChart', 'rhythmChartShared'),
         test: (name) => utils.isRhythmChartFile(name),
         // `.sm` `.sus` `.usc` `.chart` have other uses, so the head decides; the rest are taken by name
-        sniff: { extensions: ['sm', 'sus', 'usc', 'chart'], test: sniffRhythmChart },
+        sniff: { extensions: ['sm', 'sus', 'usc', 'chart'] },
         component: RhythmChartPreview,
     }),
     defineViewer({
@@ -876,7 +828,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('scoreTable'),
         test: (name) => utils.isScoreTableFile(name),
         // `.mml` is also MathML (XML)
-        sniff: { extensions: ['mml'], test: looksLikeMusicMml },
+        sniff: { extensions: ['mml'] },
         component: ScoreTablePreview,
     }),
     defineViewer({
@@ -890,7 +842,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('caption', 'captionShared'),
         test: (name) => utils.isCaptionFile(name),
         // `.smi` is SMILES too (chemDrawing, which sniffs the other way), `.sub` is a CD image / VobSub, `.idx` and `.sup` are generic: the head decides
-        sniff: { extensions: ['smi', 'sub', 'idx', 'sup'], test: sniffCaption },
+        sniff: { extensions: ['smi', 'sub', 'idx', 'sup'] },
         component: CaptionPreview,
     }),
     defineViewer({
@@ -898,7 +850,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('networkGraph'),
         test: (name) => utils.isNetworkGraphFile(name),
         // `.gml` is also CityGML (geomap) and `.gdf` BioSig (edf); the sniffs are exclusive (`graph [` / `nodedef>` only)
-        sniff: { extensions: ['gml', 'gdf'], test: looksLikeGraphText },
+        sniff: { extensions: ['gml', 'gdf'] },
         component: NetworkGraphPreview,
     }),
     defineViewer({
@@ -919,7 +871,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('audioProject', 'audioProjectShared'),
         test: (name) => utils.isAudioProjectFile(name),
         // the extensions other formats share: the head decides (an ordinary `.wav` or a DSD `.dsf` goes on to the audio player); the rest (vstpreset, aaf, bwf, amb, the PSF family ...) are taken unseen
-        sniff: { extensions: fromKinds('audioProjectShared'), test: sniffAudioProject },
+        sniff: { extensions: fromKinds('audioProjectShared') },
         component: AudioProjectPreview,
     }),
     defineViewer({
@@ -927,7 +879,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('recomposer'),
         test: (name) => utils.isRecomposerFile(name),
         // `.rcp` is also an Emacs package recipe
-        sniff: { extensions: ['rcp'], test: (head) => sniffRecomposer(head) },
+        sniff: { extensions: ['rcp'] },
         component: RecomposerPreview,
     }),
     // before 'mmd': a `.pmd` is a PMD song (PC-98 FM music) when its head is one; MikuMikuDance's model goes on to the mmd row
@@ -935,7 +887,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'pmd-song',
         extensions: ['pmd'],
         test: (name) => name.toLowerCase().endsWith('.pmd'),
-        sniff: { test: (head) => looksLikePmd(head) },
+        sniff: {},
         component: PmdSongPreview,
         props: fileSize,
     }),
@@ -946,7 +898,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('fmMusic', 'fmMusicShared'),
         test: (name) => enginesFor(name).length > 0,
         // an extension other formats share (`.m` is MATLAB too) is taken when an engine says the head is its format; the rest are taken unseen
-        sniff: { extensions: sharedFmExtensions(), test: (head, name) => chooseFmEngine(name, head) !== null },
+        sniff: { extensions: sharedFmExtensions() },
         component: FmMusicSource,
         props: fileSize,
     }),
@@ -955,7 +907,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'amf3d',
         extensions: ['amf'],
         test: (name) => name.toLowerCase().endsWith('.amf'),
-        sniff: { test: sniffModel3d },
+        sniff: {},
         component: ThreeDPreview,
         takes: ['view'],
         props: (c) => ({ view: c.openAt?.view, still: c.still }),
@@ -965,7 +917,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('trackerAudio'),
         test: (name) => utils.isTrackerAudioFile(name),
         // `.mod` is also `go.mod` and Modula-2 source: a tracker module is binary
-        sniff: { extensions: ['mod'], test: looksLikeTrackerModule },
+        sniff: { extensions: ['mod'] },
         component: TrackerPlayer,
     }),
     defineViewer({
@@ -985,7 +937,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: [...fromKinds('certificate'), 'key'],
         // `.key` is taken only for PEM text (a private key, listed without its contents); Keynote's zip is the embedded-image row's
         test: (name) => utils.isCertificateFile(name) || /\.key$/i.test(name),
-        sniff: { extensions: ['key'], test: looksLikePemText },
+        sniff: { extensions: ['key'] },
         component: CertificatePreview,
     }),
     defineViewer({
@@ -1000,7 +952,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('vox'),
         test: (name) => utils.isVoxFile(name),
         // `.vox` is also Dialogic ADPCM audio: MagicaVoxel starts `VOX `
-        sniff: { extensions: ['vox'], test: looksLikeMagicaVoxel },
+        sniff: { extensions: ['vox'] },
         component: VoxPreview,
         takes: ['view'],
         props: (c) => ({ view: c.openAt?.view, still: c.still }),
@@ -1022,7 +974,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('gameAudio'),
         test: (name) => utils.isGameAudioFile(name),
         // `.bnk` (FM voice bank), `.acb` (Adobe colour book), `.awb`, `.sph`, `.avr`, `.paf`, `.adx` (ECU definition): taken when the head carries the format's own mark
-        sniff: { extensions: GAME_AUDIO_SHARED_EXTENSIONS, test: (head, name) => sniffGameAudio(head, name) },
+        sniff: { extensions: GAME_AUDIO_SHARED_EXTENSIONS },
         component: GameAudioPreview,
     }),
     defineViewer({
@@ -1030,7 +982,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('impulseResponse'),
         test: (name) => utils.isImpulseResponseFile(name),
         // `.ir` `.ki` `.sdir` carry vendor data too: taken only when the head is a WAVE or AIFF
-        sniff: { extensions: IMPULSE_SHARED_EXTENSIONS, test: (head) => sniffImpulse(head) },
+        sniff: { extensions: IMPULSE_SHARED_EXTENSIONS },
         component: ImpulseResponsePreview,
     }),
     defineViewer({
@@ -1038,7 +990,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('phoneticAnnotation'),
         test: (name) => utils.isPhoneticAnnotationFile(name),
         // `.lab` is also plain text / a colour book: taken when the head is `start end label` lines
-        sniff: { extensions: ANNOTATION_SHARED_EXTENSIONS, test: (head) => sniffAnnotation(head) },
+        sniff: { extensions: ANNOTATION_SHARED_EXTENSIONS },
         component: AnnotationTierPreview,
     }),
     defineViewer({
@@ -1046,14 +998,14 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('sourceAsset'),
         test: (name) => utils.isSourceAssetFile(name),
         // Before vensim: `.mdl` is taken here only for a Quake `IDPO` head
-        sniff: { extensions: [...SOURCE_ASSET_SNIFF_EXTENSIONS], test: sniffSourceAsset },
+        sniff: { extensions: [...SOURCE_ASSET_SNIFF_EXTENSIONS] },
         component: SourceAssetPreview,
     }),
     defineViewer({
         id: 'game-report',
         extensions: fromKinds('gameReport'),
         test: (name) => utils.isGameReportFile(name),
-        sniff: { extensions: [...GAME_REPORT_SNIFF_EXTENSIONS], test: sniffGameReport },
+        sniff: { extensions: [...GAME_REPORT_SNIFF_EXTENSIONS] },
         component: GameReportPreview,
     }),
     defineViewer({
@@ -1067,7 +1019,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('retroArchive'),
         test: (name) => utils.isRetroArchiveFile(name),
         // `.xdf` and `.atr` are shared with edf: taken only for a disk's boot sector
-        sniff: { extensions: [...RETRO_ARCHIVE_SNIFF_EXTENSIONS], test: sniffRetroArchive },
+        sniff: { extensions: [...RETRO_ARCHIVE_SNIFF_EXTENSIONS] },
         component: RetroArchivePreview,
     }),
     defineViewer({
@@ -1080,7 +1032,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'fantasy-console',
         extensions: fromKinds('fantasyConsole'),
         test: (name) => utils.isFantasyConsoleFile(name),
-        sniff: { extensions: [...FANTASY_SNIFF_EXTENSIONS], test: sniffFantasyConsole },
+        sniff: { extensions: [...FANTASY_SNIFF_EXTENSIONS] },
         component: FantasyConsolePreview,
     }),
     defineViewer({
@@ -1088,7 +1040,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('vensimModel'),
         test: (name) => utils.isVensimModelFile(name),
         // `.mdl` is also an older Simulink model: that one opens as text.
-        sniff: { test: (head) => looksLikeVensimMdl(head) },
+        sniff: {},
         component: VensimPreview,
         props: (c) => ({ ...saving(c), contentVersion: c.file?.content_version }),
     }),
@@ -1117,7 +1069,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('serVideo'),
         test: (name) => utils.isSerVideoFile(name),
         // `.ser` is also a Java serialized object; SER video begins `LUCAM-RECORDER`
-        sniff: { extensions: SER_SHARED_EXTENSIONS, test: sniffSer },
+        sniff: { extensions: SER_SHARED_EXTENSIONS },
         component: SerPreview,
     }),
     defineViewer({
@@ -1125,7 +1077,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('lego'),
         test: (name) => utils.isLegoFile(name),
         // `.io` `.mpd` `.ldr` `.lxf` are other formats' too: LDraw is text of line types 0-5, Studio's and LDD's are zip files
-        sniff: { extensions: LEGO_SHARED_EXTENSIONS, test: sniffLego },
+        sniff: { extensions: LEGO_SHARED_EXTENSIONS },
         component: LegoPreview,
     }),
     defineViewer({
@@ -1145,7 +1097,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('tractography'),
         test: (name) => utils.isTractographyFile(name),
         // `.trk` is also other track files: TrackVis starts `TRACK` and has a 1000-byte header
-        sniff: { extensions: ['trk'], test: looksLikeTrackVis },
+        sniff: { extensions: ['trk'] },
         component: TractographyPreview,
     }),
     defineViewer({
@@ -1153,7 +1105,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('microscopy'),
         test: (name) => utils.isMicroscopyFile(name),
         // `.lif` is also a Life pattern, `.fda` a floppy image, `.fds` a fire simulation input / Famicom disk, `.scn` a Godot scene (TIFF only here), `.oif` any ini: the reader's own mark decides
-        sniff: { extensions: ['lif', 'fda', 'fds', 'scn', 'oif', 'bif'], test: sniffMicroscopy },
+        sniff: { extensions: ['lif', 'fda', 'fds', 'scn', 'oif', 'bif'] },
         component: MicroscopyPreview,
     }),
     defineViewer({
@@ -1180,7 +1132,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         fileNames: fileNamesOfKinds('molecule'),
         test: (name) => utils.isMoleculeFile(name),
         // `.pdb` is also an MSVC program database and a Palm database (binary)
-        sniff: { extensions: ['pdb'], test: looksLikePdbText },
+        sniff: { extensions: ['pdb'] },
         component: MoleculePreview,
     }),
     defineViewer({
@@ -1188,7 +1140,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('pcap'),
         test: (name) => utils.isPcapFile(name),
         // `.cap` is also NetMon / Airodump captures: only a pcap or pcapng header is this viewer's
-        sniff: { extensions: ['cap'], test: looksLikePacketCapture },
+        sniff: { extensions: ['cap'] },
         fromBytes: true,
         component: PcapPreview,
     }),
@@ -1198,7 +1150,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isBioSequenceFile(name),
         // `.gb` is a GenBank file to a biologist and a Game Boy ROM to everyone
         // else: a ROM goes on to the emulator, the overlay's own body for ROMs.
-        sniff: { extensions: ['gb'], test: (head) => !looksLikeGameBoyRom(head) },
+        sniff: { extensions: ['gb'] },
         fromBytes: true,
         component: SequencePreview,
     }),
@@ -1219,11 +1171,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'eda-ecad',
         extensions: fromKinds('edaSchematic', 'xschem'),
         test: (name) => utils.isEdaSchematicFile(name) || utils.isXschemFile(name),
-        sniff: {
-            test: (head, name) => looksLikeEagleBin(head)
-                || sniffKicad(name, headText(head)) !== null
-                || looksLikeEagle(headText(head)),
-        },
+        sniff: {},
         fromBytes: true,
         component: EcadPreview,
         props: (c) => ({ parentIno: c.file?.parent_id }),
@@ -1232,7 +1180,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'eda-xschem',
         extensions: fromKinds('edaSchematic', 'xschem'),
         test: (name) => utils.isEdaSchematicFile(name) || utils.isXschemFile(name),
-        sniff: { test: (head) => looksLikeXschem(headText(head)) },
+        sniff: {},
         fromBytes: true,
         component: XschemPreview,
     }),
@@ -1268,7 +1216,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('coverage'),
         test: (name) => utils.isCoverageFile(name),
         // `.info` is a common extension: only a head that starts `TN:` or `SF:` is lcov
-        sniff: { extensions: ['info'], test: (head) => sniffLcov(head) },
+        sniff: { extensions: ['info'] },
         component: CoveragePreview,
     }),
     defineViewer({
@@ -1276,7 +1224,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('testReport'),
         test: (name) => utils.isTestReportFile(name),
         // `.tap` is also NC machining data: only a TAP stream is a test report
-        sniff: { extensions: ['tap'], test: (head) => sniffTap(head) },
+        sniff: { extensions: ['tap'] },
         component: TestReportPreview,
     }),
     defineViewer({
@@ -1284,7 +1232,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('devArtifact'),
         test: (name) => utils.isDevArtifactFile(name),
         // `.evt` is also used by other formats: only the old Windows event log (`LfLe`) is this viewer's
-        sniff: { extensions: ['evt'], test: (head) => sniffEvt(head) },
+        sniff: { extensions: ['evt'] },
         component: DevArtifactPreview,
     }),
     defineViewer({
@@ -1341,7 +1289,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'guitar-pro',
         extensions: fromKinds('guitarPro'),
         test: (name) => utils.isGuitarProFile(name),
-        sniff: { extensions: ['gpx'], test: (head) => looksLikeGuitarProGpx(head) },
+        sniff: { extensions: ['gpx'] },
         component: GuitarProPreview,
     }),
     defineViewer({
@@ -1350,7 +1298,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isGeoMapFile(name) || utils.isGeoTrackExtraFile(name) || utils.isGeoEarthFile(name) || utils.isGeoTilesFile(name),
         fromBytes: true,
         // `.tif` / `.tiff` are an image unless a GeoTIFF's GeoKeys are in the head; `.pbf` / `.mvt` only a vector tile, `.gpkg` / `.pmtiles` only their own header
-        sniff: { extensions: ['gml', 'obs', 'nav', 'sim', 'crs', 'apa', 'osm', '000', 'xml', 'mif', 'gpkg', 'pbf', 'mvt', 'pmtiles', 'tif', 'tiff', 'geotiff', 'cog'], test: (head, name) => sniffGeoExtra(head, name) },
+        sniff: { extensions: ['gml', 'obs', 'nav', 'sim', 'crs', 'apa', 'osm', '000', 'xml', 'mif', 'gpkg', 'pbf', 'mvt', 'pmtiles', 'tif', 'tiff', 'geotiff', 'cog'] },
         component: GeoMapPreview,
     }),
     defineViewer({
@@ -1358,7 +1306,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('demGrid'),
         test: (name) => utils.isDemGridFile(name),
         // `.dem` is also a game's demo recording: only a USGS ASCII DEM's type A record is this viewer's
-        sniff: { extensions: ['asc', 'dem'], test: (head, name) => sniffDemGrid(head, name) },
+        sniff: { extensions: ['asc', 'dem'] },
         component: DemPreview,
     }),
     // after the demgrid row: both sniff `.asc` by its first line (`ncols`, `-----BEGIN PGP`)
@@ -1368,10 +1316,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         fileNames: fileNamesOfKinds('secureData'),
         test: (name) => utils.isSecureDataFile(name) || name.toLowerCase().endsWith('.asc'),
         // `.ioc` is also STM32CubeMX's text and `.kdb` anything: only OpenIOC XML and KeePass 1's signature are this viewer's
-        sniff: {
-            extensions: ['asc', 'ioc', 'kdb'],
-            test: (head, name) => (/\.ioc$/i.test(name) ? looksLikeOpenIoc(head) : /\.kdb$/i.test(name) ? looksLikeKeePass1(head) : looksLikePgpArmor(head)),
-        },
+        sniff: { extensions: ['asc', 'ioc', 'kdb'] },
         component: SecureDataPreview,
     }),
     defineViewer({
@@ -1386,7 +1331,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         fileNames: fileNamesOfKinds('healthMessage'),
         test: (name) => utils.isHealthMessageFile(name),
         // `.cda` is also a CD Audio shortcut (RIFF `CDDA`)
-        sniff: { extensions: ['cda'], test: looksLikeClinicalDocument },
+        sniff: { extensions: ['cda'] },
         component: MessagePreview,
     }),
     defineViewer({
@@ -1426,7 +1371,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('cae2d'),
         test: (name) => utils.isCae2dFile(name),
         // .rst (reStructuredText) .sfc (SNES ROM) .p21 .dsn (OrCAD): only a file whose head is this format is taken
-        sniff: { extensions: [...CAE2D_SHARED_EXTENSIONS], test: sniffCae2d },
+        sniff: { extensions: [...CAE2D_SHARED_EXTENSIONS] },
         component: Cae2dPreview,
     }),
     // ODB++'s layer file is named `features` and has no extension: a file merely so named is taken only when its head is ODB++ (every file needs the look)
@@ -1435,14 +1380,14 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: [],
         fileNames: fileNamesOfKinds('cae2d'),
         test: (name) => utils.isCae2dFile(name),
-        sniff: { test: sniffCae2d },
+        sniff: {},
         component: Cae2dPreview,
     }),
     defineViewer({
         id: 'docMarkup',
         extensions: fromKinds('docMarkup', 'manSection'),
         test: (name) => utils.isDocMarkupFile(name) || utils.isManSectionFile(name),
-        sniff: { extensions: fromKinds('manSection'), test: (head) => looksLikeManPage(head) },
+        sniff: { extensions: fromKinds('manSection') },
         component: DocMarkupPreview,
     }),
     defineViewer({
@@ -1462,7 +1407,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('mindMap'),
         test: (name) => utils.isMindMapFile(name),
         // `.mm` is also Objective-C++: only `<map version=...` is FreeMind's
-        sniff: { extensions: ['mm'], test: looksLikeFreeMind },
+        sniff: { extensions: ['mm'] },
         component: MindMapPreview,
     }),
     defineViewer({
@@ -1476,7 +1421,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'game-data',
         extensions: fromKinds('gameData'),
         test: (name) => utils.isGameDataFile(name),
-        sniff: { extensions: [...GAME_DATA_SNIFF_EXTENSIONS], test: sniffGameData },
+        sniff: { extensions: [...GAME_DATA_SNIFF_EXTENSIONS] },
         component: GameDataPreview,
     }),
     defineViewer({
@@ -1484,7 +1429,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('threeD'),
         test: (name) => utils.is3DFile(name),
         // formats other things use too (`.x`, `.off`, `.smf`, `.msh`) are taken when the head is the 3D format's
-        sniff: { extensions: MODEL3D_SHARED_EXTENSIONS.filter((e) => e !== 'amf'), test: sniffModel3d },
+        sniff: { extensions: MODEL3D_SHARED_EXTENSIONS.filter((e) => e !== 'amf') },
         component: ThreeDPreview,
         takes: ['view'],
         props: (c) => ({ view: c.openAt?.view, still: c.still }),
@@ -1497,7 +1442,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('plasmidMap'),
         test: (name) => utils.isPlasmidMapFile(name),
         // `.dna` is also any other DNA-named file: only SnapGene's packet header is this viewer's
-        sniff: { extensions: ['dna'], test: (head) => looksLikeSnapGeneFile(head) },
+        sniff: { extensions: ['dna'] },
         component: PlasmidMapPreview,
     }),
     defineViewer({
@@ -1505,7 +1450,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('moleculeSim'),
         test: (name) => utils.isMoleculeSimFile(name),
         // `.nc` is also G-code and any NetCDF (Amber has Conventions=AMBER), `.xtc` XTrackCAD (text), `.out` any program's output or a binary (Gaussian / ORCA logs only)
-        sniff: { extensions: [...SIM_SNIFF_EXTENSIONS], test: sniffMoleculeSim },
+        sniff: { extensions: [...SIM_SNIFF_EXTENSIONS] },
         component: MoleculePreview,
     }),
     // after molecule-sim (Amber `.nc` stays there), before gcode / midi / text / ui: the sniff is exclusive, so what it refuses goes on to those rows
@@ -1515,7 +1460,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isEarthSciFile(name),
         // `.nc`/`.cdf` only by the CDF\x01 / \x02 mark (G-code, Amber and NetCDF-4 keep their routes), `.las` only LASF (well-log text keeps its own),
         // `.ptx`/`.pts` only point rows (Pro Tools keeps its own), `.mid` only when it is not MThd, `.tab` only a MapInfo definition, `.qml` only a QGIS style
-        sniff: { extensions: ['nc', 'nc4', 'cdf', 'las', 'ptx', 'pts', 'mid', 'tab', 'qml'], test: (head, name) => sniffEarthSci(head, name) },
+        sniff: { extensions: ['nc', 'nc4', 'cdf', 'las', 'ptx', 'pts', 'mid', 'tab', 'qml'] },
         component: EarthSciPreview,
     }),
     // D2a-D2d: viewers that read with a bundled library (Lottie's and Vega's `.json` rows follow Netron's)
@@ -1527,10 +1472,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isDuckdbDatabaseFile(name) || utils.isArrowTableFile(name) || utils.isAccessDatabaseFile(name),
         // `.mdb` is also Mono's debug-symbol file: Access's own files start 00 01 00 00 "Standard Jet DB" / "Standard ACE DB".
         // `.ddb` is DuckDB only with `DUCK` at offset 8, `.ipc` Arrow only with `ARROW1` or an IPC stream's head
-        sniff: {
-            extensions: ['mdb', 'eap', 'eapx', 'ddb', 'ipc'],
-            test: (head, name) => (/\.ddb$/i.test(name) ? looksLikeDuckDb(head) : /\.ipc$/i.test(name) ? looksLikeArrowIpc(head) : looksLikeJetDatabase(head)),
-        },
+        sniff: { extensions: ['mdb', 'eap', 'eapx', 'ddb', 'ipc'] },
         component: DataEnginePreview,
         props: fileSize,
     }),
@@ -1538,7 +1480,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'root',
         extensions: fromKinds('rootFile'),
         test: (name) => utils.isRootFile(name),
-        sniff: { extensions: ['root'], test: (head) => looksLikeRootFile(head) },
+        sniff: { extensions: ['root'] },
         component: RootPreview,
     }),
     defineViewer({ id: 'cad3d', extensions: fromKinds('cad3d'), test: (name) => utils.isCad3dFile(name), component: Cad3dPreview }),
@@ -1552,7 +1494,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('gCode'),
         test: (name) => utils.isGCodeFile(name),
         // `.nc` is also NetCDF
-        sniff: { extensions: ['nc'], test: looksLikeGCodeText },
+        sniff: { extensions: ['nc'] },
         component: GCodeViewer,
     }),
     defineViewer({
@@ -1569,7 +1511,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         // `.xml` is also pom.xml and every config file. Those used to land here,
         // fail to render as a score, and leave a CODE tab that could not save
         // (PA-190). `.musicxml` / `.mxl` are scores whatever their head.
-        sniff: { extensions: ['xml'], test: (head) => /<score-(partwise|timewise)\b/.test(headText(head)) },
+        sniff: { extensions: ['xml'] },
         fromBytes: true,
         component: MusicXmlViewer,
         props: saving,
@@ -1581,7 +1523,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'abc-score',
         extensions: fromKinds('abcScore'),
         test: (name) => utils.isAbcScoreFile(name),
-        sniff: { test: (head) => looksLikeAbcScore(head) },
+        sniff: {},
         fromBytes: true,
         component: AbcScoreViewer,
         props: saving,
@@ -1591,7 +1533,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('dcc'),
         test: (name) => utils.isDccFile(name),
         // `.abc` is also a score in ABC notation (Alembic starts `Ogawa`; the abc-score row above sniffs the other way); `.ma` `.mb` `.hip` `.sbs` are used for other things too
-        sniff: { extensions: [...DCC_SHARED_EXTENSIONS], test: sniffDcc },
+        sniff: { extensions: [...DCC_SHARED_EXTENSIONS] },
         component: DccPreview,
     }),
     defineViewer({
@@ -1610,7 +1552,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         // that lists its streams is only there once the file is indexed, and a chat's file has none.
         // One the metadata says has a picture is not looked at; one the head does not show is a video.
         test: (name, meta) => name.toLowerCase().endsWith('.webm') && !utils.webmHasVideoStream(meta),
-        sniff: { test: (head) => isAudioOnlyWebmHead(head) },
+        sniff: {},
         component: AudioAnalysisPlayer,
         takes: ['seconds'],
         props: (c) => ({ startSeconds: c.openAt?.seconds, handoff: c.openAt?.handoff }),
@@ -1734,7 +1676,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         // and also the YAML sidecar Unity writes next to every asset, which
         // Netron cannot read (PA-270): YAML goes on to the text editor and its
         // Unity view.
-        sniff: { extensions: ['meta'], test: (head) => !/^\uFEFF?\s*(%YAML|fileFormatVersion:)/.test(headText(head)) },
+        sniff: { extensions: ['meta'] },
         component: NetronPreview,
         props: fileSize,
     }),
@@ -1744,7 +1686,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'lottie',
         extensions: [...fromKinds('lottie'), 'json'],
         test: (name) => utils.isLottieFile(name) || (name.toLowerCase().endsWith('.json') && !utils.isVegaSpecFile(name)),
-        sniff: { extensions: ['json'], test: (head) => looksLikeLottieJson(head) },
+        sniff: { extensions: ['json'] },
         component: LottiePreview,
     }),
     defineViewer({
@@ -1752,7 +1694,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: [...fromKinds('vegaSpec'), 'json'],
         test: (name) => utils.isVegaSpecFile(name) || name.toLowerCase().endsWith('.json'),
         // `.vl.json` / `.vg.json` name the format themselves (taken unseen); a plain `.json` only with a vega.github.io `$schema`
-        sniff: { extensions: ['json'], test: (head) => looksLikeVegaJson(head) },
+        sniff: { extensions: ['json'] },
         component: VegaPreview,
     }),
     // W3b: small formats (their extensions are taken by name, `.sc` by its head)
@@ -1767,7 +1709,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('scSheet'),
         test: (name) => utils.isScSheetFile(name),
         // `.sc` is also a Scala worksheet and a SuperCollider file: taken when the head is sc's commands (`let A0 = ...`, `format A 12 2 0`, the generator comment)
-        sniff: { extensions: ['sc'], test: (head) => sniffScSheet(head) },
+        sniff: { extensions: ['sc'] },
         component: ScSheetPreview,
     }),
     defineViewer({ id: 'seamly', extensions: fromKinds('seamly'), test: (name) => utils.isSeamlyFile(name), component: SeamlyPreview }),
@@ -1801,7 +1743,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'cevioTalk',
         extensions: fromKinds('cevioTalk'),
         test: (name) => utils.isCevioTalkFile(name),
-        sniff: { extensions: ['ccs'], test: (head) => looksLikeCevioTalk(headText(head)) },
+        sniff: { extensions: ['ccs'] },
         component: VoiceProjectPreview,
     }),
     defineViewer({
@@ -1861,7 +1803,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'archive-listing',
         extensions: fromKinds('sniffedArchive'),
         test: (name) => utils.isSniffedArchiveFile(name),
-        sniff: { extensions: [...ARCHIVE_SNIFF_EXTENSIONS], test: sniffArchive },
+        sniff: { extensions: [...ARCHIVE_SNIFF_EXTENSIONS] },
         component: ArchiveListingPreview,
         props: fileSize,
         needsServer: true,
@@ -1931,7 +1873,8 @@ export type ViewerChoice =
  * The viewer for this file (architecture-review-viewer-sniff-2026-10-18.md):
  * the first candidate that takes it without looking, or whose sniff passes on
  * `head`. `head` is null until the overlay has read it, and a candidate that
- * has to look then answers `needs-head`. Two components used to decide this
+ * has to look then answers `needs-head`, as it does until the sniffs are read
+ * (`loadSniffTests`). Two components used to decide this
  * for their extensions by downloading the whole file (the `.gb` and the
  * `.sch`/`.lib` dispatchers), and the overlay read the text for a third rule
  * (`acceptsText`).
@@ -1947,8 +1890,9 @@ export const chooseViewer = (
         // unless its owner serves it to that viewer (`served`: a conversation's file to Collabora).
         if (bytesOnly && viewer.needsServer && !served.includes(viewer.id)) continue;
         if (!sniffsHead(viewer, filename)) return { kind: 'viewer', viewer };
-        if (!head) return { kind: 'needs-head' };
-        if (viewer.sniff?.test(head, filename)) return { kind: 'viewer', viewer };
+        const tests = sniffTests();
+        if (!head || !tests) return { kind: 'needs-head' };
+        if (tests[viewer.id](head, filename)) return { kind: 'viewer', viewer };
     }
     return { kind: 'none' };
 };

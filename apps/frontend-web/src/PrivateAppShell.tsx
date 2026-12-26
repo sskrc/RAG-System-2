@@ -11,17 +11,20 @@ import { useFileUploadGlobal } from './contexts/FileUploadContext';
 import { useConfig, type ConfigLoadError } from './contexts/ConfigContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { isTabAvailable, navigate, tabPath, useActiveTab, type TabAccess, type TabId } from './router';
+import { tabPages } from './tabPages';
+import { usePart } from './utils/lazyPart';
 import styles from './PrivateAppShell.module.css';
 
-const Dashboard = lazy(() => import('./components/Dashboard/Dashboard'));
-const FileExplorer = lazy(() => import('./components/FileExplorer/FileExplorer'));
-const PhotoExplorer = lazy(() => import('./components/Photos/PhotoExplorer'));
-const LogViewer = lazy(() => import('./components/LogViewer/LogViewer'));
-const ChatInterface = lazy(() => import('./components/RagSystemChat/RagSystemChat'));
-const Settings = lazy(() => import('./components/Settings/Settings'));
 const SetupWizard = lazy(() => import('./components/SetupWizard'));
 const BackendOffline = lazy(() => import('./components/BackendOffline'));
 const AppJobMonitor = lazy(() => import('./components/AppJobMonitor'));
+
+const FileExplorer = tabPages.explorer;
+const PhotoExplorer = tabPages.photos;
+const ChatInterface = tabPages.chat;
+const Dashboard = tabPages.dashboard;
+const LogViewer = tabPages.logs;
+const Settings = tabPages.settings;
 
 const isSetupRequiredError = (error: ConfigLoadError | null) => {
   if (!error?.status) return false;
@@ -95,6 +98,7 @@ const AppContent = () => {
     aiEnabled: config?.ai_processing_enabled === true,
   };
   const activeTab: TabId = !ready || isTabAvailable(urlTab, access) ? urlTab : 'explorer';
+  const tabIsHere = usePart(tabPages[activeTab]);
   const redirected = ready && activeTab !== urlTab;
   useEffect(() => {
     if (redirected) navigate(tabPath('explorer'), { replace: true });
@@ -135,6 +139,7 @@ const AppContent = () => {
     onMenuClick: () => setIsSidebarOpen(true)
   };
 
+  const tabLoading = <div className="ui-loading-note">{t('common.loading')}</div>;
   const pages: Record<TabId, () => ReactNode> = {
     explorer: () => <FileExplorer {...commonProps} />,
     photos: () => <PhotoExplorer {...commonProps} />,
@@ -154,9 +159,9 @@ const AppContent = () => {
       />
       <main className={`flex-1 flex flex-col overflow-hidden app-main ${styles.tabContent}`}>
         <ErrorBoundary label={`tab:${activeTab}`} resetKey={activeTab}>
-          <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
-            {pages[activeTab]()}
-          </Suspense>
+          {tabIsHere ? (
+            <Suspense fallback={tabLoading}>{pages[activeTab]()}</Suspense>
+          ) : tabLoading}
         </ErrorBoundary>
       </main>
     </div>

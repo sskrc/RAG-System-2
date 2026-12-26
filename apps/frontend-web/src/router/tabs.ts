@@ -1,5 +1,6 @@
 import { FolderTree, Images, LayoutDashboard, MessageSquare, ScrollText, Settings, type LucideIcon } from 'lucide-react';
 import { navigate, useLocationValue } from './history';
+import { tabFromPath, type TabId } from './tabNames';
 
 /**
  * The app's pages (tabs), in one table: the path, the sidebar's entry and who
@@ -9,8 +10,6 @@ import { navigate, useLocationValue } from './history';
  * while the settings were still loading, and a page someone could not open
  * kept its URL for some pages and was put back to the explorer for others.
  */
-
-export type TabId = 'explorer' | 'photos' | 'chat' | 'dashboard' | 'logs' | 'settings';
 
 /** What decides which pages someone can open. */
 export interface TabAccess {
@@ -39,12 +38,6 @@ export const TABS: readonly TabRoute[] = [
 
 /** Where a page opens, and the start of every link into it. */
 export const tabPath = (id: TabId) => `/${id}`;
-
-/** The page a path names; anything else (`/` among them) is the explorer. */
-export const tabFromPath = (pathname: string): TabId => {
-    const segment = pathname.split('/')[1]?.toLowerCase() ?? '';
-    return TABS.find((tab) => tab.id === segment)?.id ?? 'explorer';
-};
 
 export const isTabAvailable = (id: TabId, access: TabAccess) => (
     TABS.find((tab) => tab.id === id)?.available(access) ?? false

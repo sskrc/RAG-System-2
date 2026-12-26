@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
     VIEWER_REGISTRY,
@@ -10,6 +11,12 @@ import type { PreviewOpenAt, PreviewViewerContext } from '../../Preview/previewT
 import { FILE_KIND_EXTENSIONS } from '../../../../utils/fileExtensions';
 import { mdxSong, mdxTextCorpus } from '../Audio/FmMusic/__tests__/mdxSniffCorpus';
 import { pmdSong, textCorpus } from '../Audio/FmMusic/__tests__/pmdSniffCorpus';
+import { SNIFF_TESTS } from '../sniffTests';
+import { loadSniffTests, sniffTests } from '../sniffLoader';
+
+/** Before the sniffs are read, a file that has to be looked at waits, its head in hand or not. */
+const beforeTheSniffs = sniffTests() === null ? chooseViewer('scan.asc', null, new Uint8Array(8)).kind : 'already read';
+await loadSniffTests();
 
 /** The first viewer a name claims, before any head is read; as a folder, which is what the rows that read a folder by its name (`folderOnly`) take. */
 const findViewer = (filename: string, richMetadata?: RichMetadata | null) =>
@@ -432,5 +439,23 @@ describe('what a viewer takes of where to open it', () => {
         const dicom = VIEWER_REGISTRY.find((viewer) => viewer.id === 'dicom');
         expect(dicom?.takes).toEqual(['page']);
         expect(dicom?.props(context({ page: 4 }))).toEqual({ slice: 4 });
+    });
+});
+
+describe('the sniffs, read apart from the table', () => {
+    it('has one for each row that looks at the head, and no other', () => {
+        const rows = VIEWER_REGISTRY.filter((viewer) => viewer.sniff).map((viewer) => viewer.id);
+        expect(Object.keys(SNIFF_TESTS).sort()).toEqual(rows.sort());
+    });
+
+    it('is waited for by a file that has to be looked at', () => {
+        expect(beforeTheSniffs).toBe('needs-head');
+    });
+
+    // The parsers were 70% of what opening any file read (performance-2026-12-26.md).
+    it('leaves the parsers out of the table', () => {
+        const source = readFileSync(new URL('../Registry.tsx', import.meta.url), 'utf8');
+        const eager = [...source.matchAll(/^(?:import|\}) .*from '(\.\/(?:Specialized|Image|Audio|Code|Video)\/[^']+)';/gm)].map((m) => m[1]);
+        expect(eager).toEqual(['./Audio/FmMusic/fmEngines']);
     });
 });

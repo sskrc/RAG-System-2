@@ -14,8 +14,9 @@ impl TreeStore {
         if Self::entry_child(&tx, parent, name)? != Some(expected) {
             return Ok(false);
         }
+        let put_in = Self::principals_of(&tx, expected)?;
         Self::unlink_entry_in(&tx, parent, name)?;
-        let changed = Self::visibility_after_change(&tx, [parent])?;
+        let changed = Self::visibility_after_leaving(&tx, parent, &put_in)?;
         tx.commit()?;
         drop(conn);
         self.announce_visibility(changed);
@@ -55,8 +56,15 @@ impl TreeStore {
     // --- Directory tree ---------------------------------------------------
 
     pub fn lookup(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
-        let conn = self.reader();
-        Ok(Self::entry_child(&conn, parent, name)?)
+        let as_of = self.db.settled();
+        if let Some(child) = as_of.and_then(|now| self.recent.name(now, parent, name)) {
+            return Ok(child);
+        }
+        let child = Self::entry_child(&self.reader(), parent, name)?;
+        if let Some(as_of) = as_of {
+            self.recent.keep_name(as_of, parent, name, child);
+        }
+        Ok(child)
     }
 
     pub fn readdir(&self, parent: u64) -> Result<Vec<DirEntry>, BoxError> {
@@ -81,8 +89,9 @@ impl TreeStore {
         let Some(child) = Self::entry_child(&tx, parent, name)? else {
             return Ok(None);
         };
+        let put_in = Self::principals_of(&tx, child)?;
         Self::unlink_entry_in(&tx, parent, name)?;
-        let changed = Self::visibility_after_change(&tx, [parent])?;
+        let changed = Self::visibility_after_leaving(&tx, parent, &put_in)?;
         tx.commit()?;
         drop(conn);
         self.announce_visibility(changed);
@@ -105,11 +114,12 @@ impl TreeStore {
         {
             return Ok(UnlinkOutcome::NotEmpty);
         }
+        let put_in = Self::principals_of(&tx, expected)?;
         Self::unlink_entry_in(&tx, parent, name)?;
         // Counted after the name went, in the same transaction: a name added
         // or removed by anything else is in the number or cannot be.
         let last_name = Self::names_of(&tx, expected)? == 0;
-        let changed = Self::visibility_after_change(&tx, [parent])?;
+        let changed = Self::visibility_after_leaving(&tx, parent, &put_in)?;
         tx.commit()?;
         drop(conn);
         self.announce_visibility(changed);
@@ -125,15 +135,17 @@ impl TreeStore {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let mut outcomes = Vec::with_capacity(files.len());
+        let mut put_in = BTreeSet::new();
         for (name, expected) in files {
             if Self::entry_child(&tx, parent, name)? != Some(*expected) {
                 outcomes.push(UnlinkOutcome::NameChanged);
                 continue;
             }
+            put_in.extend(Self::principals_of(&tx, *expected)?);
             Self::unlink_entry_in(&tx, parent, name)?;
             outcomes.push(UnlinkOutcome::Removed { last_name: Self::names_of(&tx, *expected)? == 0 });
         }
-        let changed = Self::visibility_after_change(&tx, [parent])?;
+        let changed = Self::visibility_after_leaving(&tx, parent, &put_in)?;
         tx.commit()?;
         drop(conn);
         self.announce_visibility(changed);
@@ -157,9 +169,10 @@ impl TreeStore {
         if Self::entries_of(&tx, expected)? > 0 {
             return Ok(RemoveDirOutcome::NotEmpty);
         }
+        let put_in = Self::principals_of(&tx, expected)?;
         Self::unlink_entry_in(&tx, parent, name)?;
         Self::delete_inode_row(&tx, expected)?;
-        let changed = Self::visibility_after_change(&tx, [parent])?;
+        let changed = Self::visibility_after_leaving(&tx, parent, &put_in)?;
         tx.commit()?;
         drop(conn);
         self.announce_visibility(changed);
@@ -186,7 +199,7 @@ impl TreeStore {
             return Err(crate::common::fs_error::FsError::already_exists(new_name).into());
         }
         Self::rename_in(&tx, child, (old_parent, old_name), (new_parent, new_name))?;
-        let changed = Self::visibility_after_change(&tx, [old_parent, new_parent])?;
+        let changed = Self::visibility_after_move(&tx, child, old_parent, new_parent)?;
         tx.commit()?;
         drop(conn);
         self.announce_visibility(changed);
@@ -211,6 +224,7 @@ impl TreeStore {
             return Ok(RenameOutcome::Renamed { replaced: None });
         }
         let mut replaced = None;
+        let mut replaced_put_in = BTreeSet::new();
         if let Some(target) = Self::entry_child(&tx, new_parent, new_name)? {
             if replaces != Some(target) {
                 return Ok(RenameOutcome::TargetTaken);
@@ -223,6 +237,7 @@ impl TreeStore {
             if is_directory && Self::entries_of(&tx, target)? > 0 {
                 return Ok(RenameOutcome::TargetNotEmpty);
             }
+            replaced_put_in = Self::principals_of(&tx, target)?;
             Self::unlink_entry_in(&tx, new_parent, new_name)?;
             let last_name = if is_directory {
                 Self::delete_inode_row(&tx, target)?;
@@ -241,7 +256,8 @@ impl TreeStore {
             }
             Err(error) => return Err(error),
         }
-        let changed = Self::visibility_after_change(&tx, [old_parent, new_parent])?;
+        let mut changed = Self::visibility_after_move(&tx, expected, old_parent, new_parent)?;
+        changed.extend(Self::visibility_after_leaving(&tx, new_parent, &replaced_put_in)?);
         tx.commit()?;
         drop(conn);
         self.announce_visibility(changed);
