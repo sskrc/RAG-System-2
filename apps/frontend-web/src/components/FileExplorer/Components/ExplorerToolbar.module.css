@@ -99,6 +99,12 @@
 }
 
 @media (max-width: 1024px) {
+  /* The share page still draws this row here, with its own actions in it. */
+  .desktopActions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+  }
+
   .menuTrigger {
     min-width: var(--control-4);
     padding-inline: var(--space-4);

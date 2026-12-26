@@ -310,10 +310,10 @@
   --on-media-scrim: rgba(0, 0, 0, 0.8);
   --on-media-track: rgba(255, 255, 255, 0.2);
   /* The "this control is on" accent for a plate. --accent-primary cannot do
-     this job: it inverts to #4f46e5 in light, which on a near-black plate is
+     this job: it turns to #1868db in light, which on a near-black plate is
      dark-on-dark. Caught in the light theme by the class gallery, where the
      selected speed in the video player's menu became unreadable. */
-  --on-media-accent: #a5b4fc;
+  --on-media-accent: #8fb8f6;
   /* The backdrop of the full-screen preview: a lightbox, so it is near-black
      in every theme. Not `--overlay-scrim`, which is a 40% slate wash in light
      and would leave the app legible behind the photograph instead of getting
@@ -377,7 +377,7 @@
   --diff-del-fg: #fecaca;
   --diff-hunk-bg: rgba(56, 189, 248, 0.12);
   --diff-hunk-fg: #bae6fd;
-  --diff-meta-bg: rgba(99, 102, 241, 0.12);
+  --diff-meta-bg: rgba(102, 157, 241, 0.12);
   --diff-meta-fg: #c7d2fe;
 
 
@@ -463,7 +463,7 @@
   --on-media-border: rgba(255, 255, 255, 0.12);
   --on-media-scrim: rgba(0, 0, 0, 0.8);
   --on-media-track: rgba(255, 255, 255, 0.2);
-  --on-media-accent: #a5b4fc;
+  --on-media-accent: #8fb8f6;
   /* The backdrop of the full-screen preview: a lightbox, so it is near-black
      in every theme. Not `--overlay-scrim`, which is a 40% slate wash in light
      and would leave the app legible behind the photograph instead of getting
@@ -509,7 +509,7 @@
   --diff-del-fg: #82071e;
   --diff-hunk-bg: rgba(9, 105, 218, 0.1);
   --diff-hunk-fg: #0550ae;
-  --diff-meta-bg: rgba(79, 70, 229, 0.08);
+  --diff-meta-bg: rgba(24, 104, 219, 0.08);
   --diff-meta-fg: #3730a3;
 
 

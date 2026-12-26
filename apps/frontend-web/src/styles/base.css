@@ -675,7 +675,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 /* Fill, so `--accent-solid` and not `--accent-primary`. The two are the same
    value in light; in dark `--accent-primary` is the INK for a dark ground
-   (#818cf8, 5.26:1 on the page) and a white label on it measured 2.98:1 - the
+   (a light blue) and a white label on it falls under AA. It was the
    app's main button, under AA, for as long as both themes have existed.
    `contrast.test.ts` had the pair at min 2, which is what let it stand. */
 
