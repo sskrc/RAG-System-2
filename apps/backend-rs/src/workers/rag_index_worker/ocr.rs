@@ -45,7 +45,7 @@ impl Default for OcrOutcome {
 pub(super) async fn ocr_image_payload(
     backend: &BackendClient,
     router: &ai_router_client::RouterClient,
-    options: &ai_router_client::CallOptions,
+    turn: &crate::workers::stage_batch::WindowTurn,
     file_uuid: &str,
     filename: &str,
     payload: &[u8],
@@ -58,10 +58,11 @@ pub(super) async fn ocr_image_payload(
     // The picture is sent as it was prepared; the router reads what it is
     // from the bytes, so its type and name are not asked.
     let _ = mime;
-    match tokio::time::timeout(Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS), router.ocr(ai_router_client::services::Upload::bytes(filename, payload.to_vec()), device, None, options))
+    let (picture, options) = (ai_router_client::services::Upload::bytes(filename, payload.to_vec()), turn.options());
+    let ask = || within(Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS), "the OCR", router.ocr(picture.clone(), device, None, &options));
+    match crate::services::index_router::with_a_place(|| turn.must_stop(), ask)
         .await
-        .map_err(|_| "AI-Router did not answer the OCR in time".to_string())
-        .and_then(|answer| answer.map_err(|error| error.to_string()))
+        .map_err(|error| error.to_string())
     {
         Ok(value) => match serde_json::from_value::<ImageOcrResponse>(value.clone()) {
             Ok(response) => {
@@ -151,7 +152,7 @@ pub(super) async fn process_yomitoku_batch(backend: &BackendClient, tasks: &[Tas
                     let mut ocr = ocr_image_payload(
                         backend,
                         router,
-                        &turn.options(),
+                        turn,
                         &file_uuid,
                         &filename,
                         &payload.bytes,

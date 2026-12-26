@@ -12,8 +12,8 @@ pub(super) async fn transcribe_through_router(flags: &RemoteFlags, audio: &Path)
         return Err("no window for the transcription".to_string());
     };
     let bytes = tokio::fs::read(audio).await.map_err(|error| format!("could not read the extracted audio: {error}"))?;
-    let answer = router
-        .transcribe(ai_router_client::services::Upload::bytes("audio.flac", bytes), None, &turn.options())
+    let (audio, options) = (ai_router_client::services::Upload::bytes("audio.flac", bytes), turn.options());
+    let answer = crate::services::index_router::with_a_place(|| turn.must_stop(), || router.transcribe(audio.clone(), None, &options))
         .await
         .map_err(|error| format!("transcription failed: {error}"))?;
     Ok(TranscriptionResult {

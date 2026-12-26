@@ -99,6 +99,11 @@ pub(super) async fn router_answers(flags: &RemoteFlags, kind: ServiceKind) -> bo
     let Some(router) = &flags.router else {
         return false;
     };
+    // The window was asked back, maybe while the call waited for a place
+    // (`index_router::with_a_place`): it goes again under the next one.
+    if must_stop(flags) {
+        return false;
+    }
     matches!(tokio::time::timeout(Duration::from_secs(5), router.capabilities()).await, Ok(Ok(capabilities)) if capabilities.answers(kind))
 }
 
@@ -286,7 +291,7 @@ mod tests {
         under("chat");
 
         let backend = backend_that_takes_anything().await;
-        let ocr = ocr_image_payload(&backend, flags.router.as_ref().unwrap(), &flags.turn.as_ref().unwrap().options(), "u1", "a.png", b"png", "image/png", "auto", 1).await;
+        let ocr = ocr_image_payload(&backend, flags.router.as_ref().unwrap(), flags.turn.as_ref().unwrap(), "u1", "a.png", b"png", "image/png", "auto", 1).await;
         assert!(ocr.failure.is_none(), "{:?}", ocr.warnings);
         assert_eq!(ocr.text, "a page of words");
         under("ocr");

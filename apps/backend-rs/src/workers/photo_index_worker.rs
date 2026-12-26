@@ -110,11 +110,14 @@ struct PhotoIndexTaskContext {
     modified_at: Option<i64>,
 }
 
-/// How long a request the router has no place for (`429`: the token's other
-/// requests are running) is asked again before it counts as failed. The
-/// pictures are not at fault, and the place is free in a moment
-/// (performance-2026-12-26.md).
-const PHOTO_BUSY_LIMIT: Duration = Duration::from_secs(60);
+/// Why a request brought no results.
+#[derive(Debug)]
+struct AnalyzeFailure {
+    detail: String,
+    /// The token had no place for the request the whole time it waited: the
+    /// pictures were not looked at.
+    unsent: bool,
+}
 
 /// The face or clip service a photo batch runs on: AI-Router's, under the
 /// window of the batch (`X-AI-Window`).
@@ -123,18 +126,24 @@ struct PhotoIndexAiClient {
     router: RouterClient,
     options: CallOptions,
     kind: ServiceKind,
+    /// The batch's window; none in a test that has only its name.
+    turn: Option<Arc<WindowTurn>>,
 }
 
 impl PhotoIndexAiClient {
+    fn under(router: RouterClient, turn: Arc<WindowTurn>, stage: Stage) -> Self {
+        Self { turn: Some(turn.clone()), ..Self::new(router, turn.options(), stage) }
+    }
+
     fn new(router: RouterClient, options: CallOptions, stage: Stage) -> Self {
-        Self { router, options, kind: if stage == Stage::Face { ServiceKind::Faces } else { ServiceKind::Clip } }
+        Self { router, options, turn: None, kind: if stage == Stage::Face { ServiceKind::Faces } else { ServiceKind::Clip } }
     }
 
     /// The analysis of `stage` for each input, in requests of at most
     /// `PHOTO_ANALYZE_BATCH_SIZE` images and `PHOTO_ANALYZE_BATCH_MAX_BYTES`
     /// bytes: the face service's faces, or the clip service's embedding and
     /// perceptual hash. An input that failed carries its `error`.
-    async fn analyze_images(&self, stage: Stage, inputs: &[&PhotoAnalyzeInput]) -> Result<Vec<PhotoAnalyzeResponse>, String> {
+    async fn analyze_images(&self, stage: Stage, inputs: &[&PhotoAnalyzeInput]) -> Result<Vec<PhotoAnalyzeResponse>, AnalyzeFailure> {
         let mut results = Vec::with_capacity(inputs.len());
         let mut start = 0;
         while start < inputs.len() {
@@ -146,24 +155,20 @@ impl PhotoIndexAiClient {
             }
             let chunk = &inputs[start..end];
             let times: Vec<Option<i64>> = chunk.iter().map(|input| input.frame_ms).collect();
-            let given_up = tokio::time::Instant::now() + PHOTO_BUSY_LIMIT;
-            let part: Vec<PhotoAnalyzeResponse> = loop {
-                let uploads: Vec<ai_router_client::services::Upload> =
-                    chunk.iter().enumerate().map(|(index, input)| ai_router_client::services::Upload::bytes(&format!("image-{index}"), input.bytes.clone())).collect();
-                let answer = match stage {
-                    Stage::Face => self.router.faces(uploads, &times, &self.options).await,
-                    _ => self.router.clip_images(uploads, &times, true, &self.options).await,
-                };
-                match answer {
-                    Ok(part) => break part,
-                    Err(ai_router_client::Error::Status { status: 429, retry_after_seconds, .. }) if tokio::time::Instant::now() < given_up => {
-                        sleep(Duration::from_secs(retry_after_seconds.unwrap_or(1).clamp(1, 10))).await;
-                    }
-                    Err(error) => return Err(format!("photo analysis failed: {error}")),
+            let uploads: Vec<ai_router_client::services::Upload> =
+                chunk.iter().enumerate().map(|(index, input)| ai_router_client::services::Upload::bytes(&format!("image-{index}"), input.bytes.clone())).collect();
+            let ask = || async {
+                match stage {
+                    Stage::Face => self.router.faces(uploads.clone(), &times, &self.options).await,
+                    _ => self.router.clip_images(uploads.clone(), &times, true, &self.options).await,
                 }
             };
+            let must_stop = || self.turn.as_ref().is_some_and(|turn| turn.must_stop());
+            let part: Vec<PhotoAnalyzeResponse> = crate::services::index_router::with_a_place(must_stop, ask)
+                .await
+                .map_err(|error| AnalyzeFailure { unsent: crate::services::index_router::has_no_place(&error), detail: format!("photo analysis failed: {error}") })?;
             if part.len() != chunk.len() {
-                return Err(format!("photo analysis failed: {} result(s) for {} image(s)", part.len(), chunk.len()));
+                return Err(AnalyzeFailure { detail: format!("photo analysis failed: {} result(s) for {} image(s)", part.len(), chunk.len()), unsent: false });
             }
             results.extend(part);
             start = end;
@@ -172,7 +177,7 @@ impl PhotoIndexAiClient {
     }
 
     /// One input's analysis (the one-by-one retry after a batch failed).
-    async fn analyze_image(&self, stage: Stage, input: &PhotoAnalyzeInput) -> Result<PhotoAnalyzeResponse, String> {
+    async fn analyze_image(&self, stage: Stage, input: &PhotoAnalyzeInput) -> Result<PhotoAnalyzeResponse, AnalyzeFailure> {
         let mut results = self.analyze_images(stage, &[input]).await?;
         Ok(results.remove(0))
     }
@@ -846,7 +851,7 @@ fn clip_child_result(
 struct IndividualAnalysis {
     /// 送った入力の結果 (入力と同じ順)。
     results: Vec<PhotoAnalyzeResponse>,
-    /// この位置から後ろの入力は、サービスが落ちていて送らなかった。
+    /// この位置から後ろの入力は送らなかった (サービスが落ちていたか、同時の数の空きが出なかった)。
     unsent_from: Option<usize>,
     /// この位置の入力のリクエストの直後に、サービスが応答しなくなった
     /// (= その入力が落とした疑いがある)。
@@ -881,9 +886,13 @@ async fn analyze_inputs_individually(
         let result = ai_client.analyze_image(stage, input).await;
         match result {
             Ok(result) => analysis.results.push(result),
-            Err(error) => {
+            Err(failure) if failure.unsent => {
+                analysis.unsent_from = Some(index);
+                break;
+            }
+            Err(failure) => {
                 analysis.results.push(PhotoAnalyzeResponse {
-                    error: Some(error),
+                    error: Some(failure.detail),
                     ..Default::default()
                 });
                 if !ai_client.reachable().await {
@@ -1138,7 +1147,7 @@ async fn release_photo_tasks(queue: &dyn QueueClient, tasks: &[Task], reason: &s
 struct PhotoAnalysisRound {
     /// 送った入力の結果 (入力と同じ順)。
     results: Vec<PhotoAnalyzeResponse>,
-    /// この位置から後ろの入力は送らなかった (サービスが落ちていた)。
+    /// この位置から後ろの入力は送らなかった (サービスが落ちていたか、同時の数の空きが出なかった)。
     unsent_from: Option<usize>,
     /// この位置の入力のリクエストの直後に、サービスが応答しなくなった。
     lost_at: Option<usize>,
@@ -1194,11 +1203,13 @@ async fn analyze_prepared_photo_tasks(
                     lost_at: None,
                 };
             }
-            Err(detail) => {
+            // One by one they would wait for the same place: they all go back.
+            Err(failure) if failure.unsent => return PhotoAnalysisRound { results: Vec::new(), unsent_from: Some(0), lost_at: None },
+            Err(failure) => {
                 tracing::warn!(
                     queue = %stage,
                     images = inputs.len(),
-                    detail,
+                    detail = failure.detail,
                     "photo batch failed; retrying the images individually"
                 );
                 wait_for_photo_service(ai_client, recovery_wait).await;
@@ -1242,7 +1253,7 @@ async fn settle_photo_results(
             release_photo_tasks(
                 queue,
                 &batch[prepared_task.batch_index..],
-                &format!("{stage} service was unreachable before the task was sent"),
+                &format!("{stage} service was unreachable, or had no place, before the task was sent"),
             )
             .await;
             return true;
@@ -1484,7 +1495,7 @@ impl StageProcessor for PhotoStages {
             release_photo_tasks(self.queue.as_ref(), &batch, "no AI-Router is set").await;
             return;
         };
-        let task_ai_client = PhotoIndexAiClient::new(router, turn.options(), stage);
+        let task_ai_client = PhotoIndexAiClient::under(router, turn.clone(), stage);
 
         // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界
         // で行う (1 バッチは最大 PHOTO_ANALYZE_BATCH_SIZE 枚)。
@@ -1643,7 +1654,7 @@ clip_child_result, combine_child_results,
         );
         let input = super::PhotoAnalyzeInput { frame_ms: None, bytes: b"image".to_vec() };
         let error = client.analyze_images(crate::stores::task_kind::Stage::Face, &[&input]).await.unwrap_err();
-        assert!(error.contains("larger than"), "{error}");
+        assert!(error.detail.contains("larger than") && !error.unsent, "{error:?}");
     }
 
     fn switches(face: bool, similarity: bool, semantic_search: bool, video: bool) -> PhotoIndexSwitches {
@@ -2238,6 +2249,26 @@ mod photo_service_loss_tests {
         assert_eq!(results.len(), 2);
         assert!(started.elapsed() >= Duration::from_secs(2), "it waited what it was told to");
         assert_eq!(*service.sent.lock().unwrap(), ["batch"]);
+    }
+
+    /// A batch that waits for a place when the router asks its window back was
+    /// not looked at: all of it is unsent, and no picture is failed for it.
+    #[tokio::test]
+    async fn a_batch_that_found_no_place_is_unsent() {
+        let fake = crate::services::fake_router::FakeRouter::start().await;
+        let work = ai_router_client::windows::WindowWork::Row("clip".to_string());
+        let window = crate::services::index_router::HeldWindow::open(&fake.client(), &work, Default::default(), Duration::ZERO, Duration::from_millis(20)).await.unwrap().unwrap();
+        let turn = Arc::new(WindowTurn::new(window, Stage::Clip));
+        {
+            let mut script = fake.script.lock();
+            (script.fail_with, script.fail_code, script.yield_windows) = (Some(429), Some("too_many_running".to_string()), true);
+        }
+        let client = PhotoIndexAiClient::under(fake.client(), turn.clone(), Stage::Clip);
+        let picture = || PhotoAnalyzeInput { frame_ms: None, bytes: b"fine-image".to_vec() };
+        let failure = client.analyze_images(Stage::Clip, &[&picture()]).await.unwrap_err();
+        assert!(failure.unsent && turn.must_stop(), "{failure:?}");
+        let one_by_one = analyze_inputs_individually(&client, Stage::Clip, &[&picture(), &picture()]).await;
+        assert_eq!((one_by_one.results.len(), one_by_one.unsent_from, one_by_one.lost_at), (0, Some(0), None));
     }
 
     #[tokio::test]

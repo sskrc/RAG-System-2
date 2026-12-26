@@ -357,7 +357,7 @@ impl EmbeddingRuntime {
             // The window is looked at before every request: one the router
             // asked back in the middle of a file is asked for again, not sent to.
             let window = self.window(&router, &row, patient).await?;
-            let made = index_router::embed(&router, &row, batch, &window.options()).await.map_err(|error| EmbedError::Failed(error.to_string()))?;
+            let made = index_router::embed_under(&window, &router, &row, batch).await.map_err(|error| EmbedError::Failed(error.to_string()))?;
             self.hold_to_the_record(&made).await.map_err(EmbedError::Failed)?;
             embeddings.extend(made.vectors);
         }

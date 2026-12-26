@@ -125,7 +125,17 @@ pub struct Embedded {
 /// Embed `texts` with the router's row `row`. The vectors are the router's
 /// model's; `options` carries the class (and the window of a background call).
 pub async fn embed(client: &RouterClient, row: &EmbeddingRow, texts: &[String], options: &CallOptions) -> Result<Embedded, EmbedFailure> {
-    let answer = client.embed(&row.id, texts, options).await.map_err(|error| {
+    embedded(client.embed(&row.id, texts, options).await)
+}
+
+/// [`embed`] of the index: under its window, when the token has a place for it ([`with_a_place`]).
+pub async fn embed_under(window: &HeldWindow, client: &RouterClient, row: &EmbeddingRow, texts: &[String]) -> Result<Embedded, EmbedFailure> {
+    let options = window.options();
+    embedded(with_a_place(|| window.must_stop(), || client.embed(&row.id, texts, &options)).await)
+}
+
+fn embedded(answer: Result<ai_router_client::services::Embedded, ai_router_client::Error>) -> Result<Embedded, EmbedFailure> {
+    let answer = answer.map_err(|error| {
         if error.is_temporary() || matches!(error.code(), Some("model_down" | "model_not_found")) {
             EmbedFailure::Unavailable(error.to_string())
         } else {
@@ -327,6 +337,48 @@ impl HeldWindow {
     }
 }
 
+/// How long a call waits for a place among the token's running calls. The calls that hold the places
+/// end by themselves (a caption in seconds, a long recording in minutes); this is for one that does not.
+const PLACE_WAIT: Duration = Duration::from_secs(600);
+
+/// Whether the router refused a call because the token has as many running in the class as it may.
+pub fn has_no_place(error: &ai_router_client::Error) -> bool {
+    error.code() == Some("too_many_running")
+}
+
+/// Send a background call, waiting for its place. A token may have so many `batch` calls running at
+/// once, and the router refuses the next (`429 too_many_running`) instead of keeping it: the waiting is
+/// the caller's. The stages of both index workers share one token, so five of them at once pass a limit
+/// of four although each sends one call at a time (performance-2026-12-26.md).
+///
+/// Only that refusal is waited out; it is the answer when `must_stop` says the window is asked back, or
+/// after [`PLACE_WAIT`]. Any other error is the call's own.
+pub async fn with_a_place<T, F>(must_stop: impl Fn() -> bool, mut ask: impl FnMut() -> F) -> Result<T, ai_router_client::Error>
+where
+    F: std::future::Future<Output = Result<T, ai_router_client::Error>>,
+{
+    let started = tokio::time::Instant::now();
+    let mut refusals = 0u32;
+    loop {
+        let answer = ask().await;
+        let pause = match &answer {
+            Err(ai_router_client::Error::Status { retry_after_seconds, .. }) if answer.as_ref().is_err_and(has_no_place) => Duration::from_secs(retry_after_seconds.unwrap_or(1).clamp(1, 10)),
+            _ => {
+                if refusals > 0 {
+                    tracing::info!(refusals, waited_ms = started.elapsed().as_millis() as u64, "a background call waited for a place among the token's running calls");
+                }
+                return answer;
+            }
+        };
+        refusals += 1;
+        if must_stop() || started.elapsed() + pause > PLACE_WAIT {
+            tracing::warn!(refusals, waited_ms = started.elapsed().as_millis() as u64, "a background call found no place among the token's running calls");
+            return answer;
+        }
+        tokio::time::sleep(pause).await;
+    }
+}
+
 impl Drop for HeldWindow {
     fn drop(&mut self) {
         self.keeper.abort();
@@ -470,6 +522,36 @@ mod tests {
         fake.script.lock().grant_windows = false;
         let none = HeldWindow::open(&fake.client(), &WindowWork::Row("bge".to_string()), Demand::default(), Duration::ZERO, Duration::from_secs(20)).await.unwrap();
         assert!(none.is_none(), "204: none free");
+    }
+
+    fn refusal(code: &str) -> ai_router_client::Error {
+        ai_router_client::Error::Status { status: 429, code: code.to_string(), retry_after_seconds: Some(1) }
+    }
+
+    /// A call the token has no place for is sent again until it has one; another 429 is the caller's at
+    /// once, and so is the refusal when the window is asked back or the wait is over.
+    #[tokio::test(start_paused = true)]
+    async fn a_call_waits_for_its_place_and_for_nothing_else() {
+        let sent = std::cell::Cell::new(0u32);
+        let ask = |answers_at: u32, code: &'static str| {
+            sent.set(sent.get() + 1);
+            let answer = if sent.get() >= answers_at { Ok(sent.get()) } else { Err(refusal(code)) };
+            async move { answer }
+        };
+        assert_eq!(with_a_place(|| false, || ask(3, "too_many_running")).await.unwrap(), 3);
+
+        sent.set(0);
+        assert_eq!(with_a_place(|| false, || ask(3, "window_required")).await.unwrap_err().code(), Some("window_required"));
+        assert_eq!(sent.get(), 1, "not this one's to wait for");
+
+        sent.set(0);
+        assert!(has_no_place(&with_a_place(|| sent.get() >= 2, || ask(9, "too_many_running")).await.unwrap_err()));
+        assert_eq!(sent.get(), 2, "the window was asked back");
+
+        sent.set(0);
+        let started = tokio::time::Instant::now();
+        assert!(has_no_place(&with_a_place(|| false, || ask(u32::MAX, "too_many_running")).await.unwrap_err()));
+        assert!(started.elapsed() <= PLACE_WAIT && started.elapsed() + Duration::from_secs(2) > PLACE_WAIT);
     }
 
     #[test]

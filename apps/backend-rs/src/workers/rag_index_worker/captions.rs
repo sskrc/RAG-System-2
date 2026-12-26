@@ -89,6 +89,11 @@ pub(super) fn build_image_caption_prompt(language: crate::common::language::Lang
     }
 }
 
+/// `call`, given up after `limit`: a router that does not answer in time is one that is away.
+pub(super) async fn within<T>(limit: Duration, what: &str, call: impl std::future::Future<Output = Result<T, ai_router_client::Error>>) -> Result<T, ai_router_client::Error> {
+    tokio::time::timeout(limit, call).await.unwrap_or_else(|_| Err(ai_router_client::Error::Unreachable(format!("no answer to {what} in time"))))
+}
+
 /// Caption one image with the row the batch's window holds.
 pub(super) async fn analyze_image(
     flags: &RemoteFlags,
@@ -112,11 +117,12 @@ pub(super) async fn analyze_image(
         ],
     })];
     // The model's own way of thinking (a thinking model that leaves its answer empty is a failed caption).
-    match tokio::time::timeout(Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS), router.chat(model, &messages, true, None, &turn.options())).await {
-        Ok(Ok(text)) if !text.trim().is_empty() => Ok(text),
-        Ok(Ok(_)) => Err("AI-Router's vision response contained no caption text".to_string()),
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err("AI-Router did not answer the caption in time".to_string()),
+    let options = turn.options();
+    let ask = || within(Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS), "the caption", router.chat(model, &messages, true, None, &options));
+    match crate::services::index_router::with_a_place(|| turn.must_stop(), ask).await {
+        Ok(text) if !text.trim().is_empty() => Ok(text),
+        Ok(_) => Err("AI-Router's vision response contained no caption text".to_string()),
+        Err(error) => Err(error.to_string()),
     }
 }
 
