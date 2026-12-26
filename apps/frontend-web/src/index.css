@@ -716,6 +716,14 @@
    glyph it sits right next to plain FileIcons of the same size - other rows of
    a list, other tiles of the grid - and a half-transparent one of those does
    not read as "no preview available", it reads as a disabled item. */
+.thumbnail-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .thumbnail-image {
   width: 100%;
   height: 100%;

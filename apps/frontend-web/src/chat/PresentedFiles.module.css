@@ -79,7 +79,9 @@
   justify-content: center;
   border: none;
   border-radius: var(--chat-x-radius-pill);
-  padding: var(--chat-x-space-2);
+  width: var(--chat-x-control-1);
+  height: var(--chat-x-control-1);
+  padding: 0;
   background: var(--chat-x-on-media-plate);
   color: var(--chat-x-on-media-text);
   cursor: pointer;
@@ -162,7 +164,9 @@
   flex-shrink: 0;
   border: none;
   background: transparent;
-  padding: var(--chat-x-space-1);
+  width: var(--chat-x-control-1);
+  height: var(--chat-x-control-1);
+  padding: 0;
   color: var(--chat-x-accent-primary);
   cursor: pointer;
 }

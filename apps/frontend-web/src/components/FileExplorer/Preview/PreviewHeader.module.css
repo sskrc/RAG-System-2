@@ -47,8 +47,6 @@
 }
 
 .shareDownloadButton {
-  padding: var(--space-4) var(--space-7);
-  display: flex;
   text-decoration: none;
   flex-shrink: 0;
 }

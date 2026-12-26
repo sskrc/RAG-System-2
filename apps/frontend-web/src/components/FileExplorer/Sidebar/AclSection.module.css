@@ -27,7 +27,9 @@
 }
 
 .editButton {
-  padding: var(--space-2) var(--space-4);
+  width: var(--control-2);
+  height: var(--control-2);
+  padding: 0;
   border-radius: var(--radius-1);
   cursor: pointer;
   background: var(--surface-hover);

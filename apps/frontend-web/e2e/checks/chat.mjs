@@ -500,7 +500,7 @@ const TESTS = {
         && steps.narrow?.line === firstLine && steps.narrow.end === firstLine.length && steps.narrow.aligned
         && steps.third?.row === 'つぎの行' && steps.third.aligned
         && steps.over?.row === '三つめの行' && steps.over.aligned
-        && looks.user.border === '1px' && looks.answer.border === '0px' && looks.answer.background === 'rgba(0, 0, 0, 0)' && looks.answerReachesEnd;
+        && looks.user.background !== 'rgba(0, 0, 0, 0)' && looks.answer.border === '0px' && looks.answer.background === 'rgba(0, 0, 0, 0)' && looks.answerReachesEnd;
       return { ok, detail: { ...steps, looks } };
     } finally { cdp.close(); }
   },

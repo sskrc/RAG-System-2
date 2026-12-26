@@ -171,7 +171,7 @@ const TESTS = {
   },
 
   // Switching between a file whose details overflow the panel and one whose details fit: the panel's body never gives
-  // width to a scrollbar (the centred name stays put on every frame), and the overlay thumb stays down -- even under a
+  // width to a scrollbar (the name stays put on every frame), and the overlay thumb stays down -- even under a
   // resting pointer -- until the pointer moves or the body is scrolled.
   'sidebar-scrollbar': async () => {
     const inodes = { 1: makeInodes([
@@ -203,9 +203,9 @@ const TESTS = {
           const b = document.querySelector('.sidebar-info-body');
           const name = document.querySelector('.sidebar-info h4');
           if (b && name) {
-            // The text itself, which is centred: the h4 is as wide as the body whatever the body's width.
+            // Where the name starts, and the width the body has for its content.
             const range = document.createRange(); range.selectNodeContents(name);
-            window.__lefts.add(Math.round((range.getBoundingClientRect().left + range.getBoundingClientRect().right) / 2 - b.getBoundingClientRect().left));
+            window.__lefts.add(Math.round(range.getBoundingClientRect().left - b.getBoundingClientRect().left) + '/' + b.clientWidth);
             window.__gutters.add(b.offsetWidth - b.clientWidth);
           }
           if (document.querySelector('.ui-oscroll-thumb.is-visible') && !window.__thumbSeen) window.__thumbSeen = window.__phase || true;
