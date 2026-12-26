@@ -54,6 +54,13 @@ class FakePhotos {
   final Map<String, List<String>> albums = {};
   bool allowed = true;
   bool listingFails = false;
+
+  /// Pages from this one on cannot be read.
+  int? pagesFailFrom;
+
+  int sizesAsked = 0;
+  int sizesRunning = 0;
+  int sizesAtOnce = 0;
   final List<List<String>> deleteRequests = [];
   int countsRunning = 0;
   int countsAtOnce = 0;
@@ -93,6 +100,9 @@ class FakePhotos {
         return _in(args['id'] as String).length;
       case 'getAssetListPaged':
         final page = args['page'] as int, size = args['size'] as int;
+        if (page >= (pagesFailFrom ?? page + 1)) {
+          throw PlatformException(code: 'page');
+        }
         return {
           'data': [
             for (final p in _in(args['id'] as String).skip(page * size).take(size))
@@ -100,6 +110,11 @@ class FakePhotos {
           ],
         };
       case 'getFileSize':
+        sizesAsked++;
+        sizesRunning++;
+        if (sizesRunning > sizesAtOnce) sizesAtOnce = sizesRunning;
+        await Future<void>.delayed(Duration.zero);
+        sizesRunning--;
         return photo().size ?? photo().file.lengthSync();
       case 'getTitleAsync':
         return photo().title;

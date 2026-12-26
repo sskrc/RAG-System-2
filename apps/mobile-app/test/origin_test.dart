@@ -4,7 +4,7 @@ import 'package:rag_photo_sync/services/origin.dart';
 
 import 'support/fake_http.dart';
 
-const server = 'http://100.89.33.65:28080';
+const server = 'http://192.0.2.10:28080';
 const cookie = 'rag_session=secret';
 
 void main() {
@@ -12,13 +12,13 @@ void main() {
     test('scheme, host and port must all agree', () {
       final base = Uri.parse(server);
       expect(sameOrigin(Uri.parse('$server/api/fs/files/x/a.pdf'), base), isTrue);
-      expect(sameOrigin(Uri.parse('HTTP://100.89.33.65:28080/x'), base), isTrue);
-      expect(sameOrigin(Uri.parse('http://100.89.33.65:28081/x'), base), isFalse);
-      expect(sameOrigin(Uri.parse('https://100.89.33.65:28080/x'), base), isFalse);
+      expect(sameOrigin(Uri.parse('HTTP://192.0.2.10:28080/x'), base), isTrue);
+      expect(sameOrigin(Uri.parse('http://192.0.2.10:28081/x'), base), isFalse);
+      expect(sameOrigin(Uri.parse('https://192.0.2.10:28080/x'), base), isFalse);
       expect(sameOrigin(Uri.parse('http://attacker.example:28080/x'), base),
           isFalse);
       // A host that only starts like the server's.
-      expect(sameOrigin(Uri.parse('http://100.89.33.65.attacker.example:28080/'),
+      expect(sameOrigin(Uri.parse('http://192.0.2.10.attacker.example:28080/'),
           base), isFalse);
     });
 
@@ -43,7 +43,7 @@ void main() {
       expect(api.cookieFor(Uri.parse('$server/api/fs/user/info')), cookie);
       expect(api.cookieFor(Uri.parse('https://attacker.example/report.pdf')),
           isNull);
-      expect(api.cookieFor(Uri.parse('http://100.89.33.65:9980/x')), isNull);
+      expect(api.cookieFor(Uri.parse('http://192.0.2.10:9980/x')), isNull);
       expect(ApiClient(baseUrl: server).cookieFor(Uri.parse('$server/x')),
           isNull);
     });
@@ -69,6 +69,50 @@ void main() {
         throwsArgumentError,
       );
       expect(http.requests, isEmpty);
+    });
+  });
+
+  group('the gallery stays on the server\'s pages', () {
+    GalleryNavigation go(String url, {bool isRedirect = false}) =>
+        galleryNavigation(Uri.parse(server), Uri.parse(url),
+            isRedirect: isRedirect);
+
+    test('pages of the server open in it', () {
+      expect(go('$server/photos'), GalleryNavigation.allow);
+      expect(go('$server/api/fs/files/x/a.pdf'), GalleryNavigation.allow);
+      expect(go('$server/', isRedirect: true), GalleryNavigation.allow);
+      expect(go('about:blank'), GalleryNavigation.allow);
+      expect(go('blob:$server/1234'), GalleryNavigation.allow);
+    });
+
+    test('other sites open in the browser', () {
+      expect(go('https://attacker.example/login'), GalleryNavigation.external);
+      // The same host on another port is another site.
+      expect(go('http://192.0.2.10:9980/'), GalleryNavigation.external);
+      expect(go('http://192.0.2.10:28080@attacker.example/'),
+          GalleryNavigation.external);
+      expect(go('mailto:a@example.com'), GalleryNavigation.external);
+    });
+
+    test('what neither shows is refused', () {
+      for (final url in [
+        'blob:https://attacker.example/1',
+        'data:text/html,x',
+        'javascript:1',
+        'file:///etc/hosts',
+        'intent://x#Intent;end',
+      ]) {
+        expect(go(url), GalleryNavigation.block, reason: url);
+      }
+    });
+
+    test('the login and the logout are the app\'s', () {
+      expect(go('$server/api/auth/login?return_to=%2Fphotos'),
+          GalleryNavigation.login);
+      expect(go('$server/api/auth/logout'), GalleryNavigation.logout);
+      // Android, after the logout's form: the way to the provider's page.
+      expect(go('https://idp.example/end-session', isRedirect: true),
+          GalleryNavigation.serverRedirect);
     });
   });
 }

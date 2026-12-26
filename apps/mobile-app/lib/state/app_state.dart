@@ -182,6 +182,16 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// サーバーが、アプリのセッションをもう受け付けないか。確かめられなければ false。
+  Future<bool> sessionEnded() async {
+    try {
+      await api?.userInfo();
+      return false;
+    } on ApiException catch (e) {
+      return e.isAuthError;
+    }
+  }
+
   /// WebView の Cookie を全部消す処理 (アプリのセッションも IdP のセッションも)。
   /// テストで差し替える。
   @visibleForTesting

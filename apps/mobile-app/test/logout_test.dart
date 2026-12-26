@@ -57,4 +57,15 @@ void main() {
     expect(app.api, isNull);
     expect(await SessionStore.read(), isNull);
   });
+
+  test('the session counts as ended only when the server says so', () async {
+    var status = 200;
+    final app = await signedIn(
+        FakeHttp((_) => FakeHttp.json({'uid': 1}, status: status)));
+    expect(await app.sessionEnded(), isFalse);
+    status = 401;
+    expect(await app.sessionEnded(), isTrue);
+    status = 502;
+    expect(await app.sessionEnded(), isFalse);
+  });
 }

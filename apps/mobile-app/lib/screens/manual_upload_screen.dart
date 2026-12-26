@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:provider/provider.dart';
 
+import '../services/progress_throttle.dart';
 import '../services/sync_engine.dart';
 import '../services/sync_service.dart';
 import '../services/sync_store.dart';
@@ -57,6 +58,7 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
   bool _uploading = false;
   bool _cancelRequested = false;
   SyncOutcome? _progress;
+  final _progressThrottle = ProgressThrottle(const Duration(milliseconds: 200));
 
   int _gridColumns = _defaultGridColumns;
   bool _geometryRefreshScheduled = false;
@@ -64,6 +66,9 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
 
   bool _sweepActive = false;
   String? _sweepAnchorId;
+
+  /// Where the sweep last took the selection to.
+  int? _sweepIndex;
   bool _sweepRemoveMode = false;
   Set<String> _sweepBaseSelection = {};
   Timer? _sweepAutoScrollTimer;
@@ -89,6 +94,7 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
 
   @override
   void dispose() {
+    _progressThrottle.stop();
     _sweepAutoScrollTimer?.cancel();
     _scrollController.dispose();
     super.dispose();
@@ -182,14 +188,17 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
     }
   }
 
-  /// For the badge only: the record's server and creation time agree. The
-  /// upload itself also compares the size (SyncEngine.syncedAssetIds).
+  /// The same rule as the upload's (SyncEngine.upToDateIds), so a photo edited
+  /// since can be picked again; except that the size, which the upload asks
+  /// for where the times are not known, is not asked for here.
   bool _isUploaded(AssetEntity asset) {
     final server = _server;
     if (server == null) return false;
-    return _store?.candidate(asset.id,
-            server: server, created: SyncEngine.createdSecond(asset)) !=
-        null;
+    return _store?.unchanged(asset.id,
+            server: server,
+            created: SyncEngine.createdSecond(asset),
+            modified: SyncEngine.modifiedSecond(asset)) ??
+        false;
   }
 
   bool _isSelectable(AssetEntity asset) => !_isUploaded(asset);
@@ -248,6 +257,7 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
     setState(() {
       _sweepActive = true;
       _sweepAnchorId = asset.id;
+      _sweepIndex = _assetIndexById[asset.id];
       _sweepRemoveMode = alreadySelected;
       _sweepBaseSelection = base;
       _sweepLastGlobalPosition = details.globalPosition;
@@ -273,6 +283,8 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
     final anchorIndex = _assetIndexById[_sweepAnchorId!];
     final currentIndex = _assetIndexById[currentId];
     if (anchorIndex == null || currentIndex == null) return;
+    if (currentIndex == _sweepIndex) return;
+    _sweepIndex = currentIndex;
 
     final lo = math.min(anchorIndex, currentIndex);
     final hi = math.max(anchorIndex, currentIndex);
@@ -520,6 +532,9 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
   }
 
   void _handlePointerMove(PointerMoveEvent event) {
+    // The one place the sweep follows the pointer. The tile's own long press
+    // would say the same moves again, and ends when the tile scrolls away.
+    if (_sweepActive && !_pinching) _updateSweep(event.position);
     if (event.kind != PointerDeviceKind.touch) return;
     _touchPoints[event.pointer] = event.position;
 
@@ -537,26 +552,9 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
         }
       }
     }
-
-    if (_sweepActive && !_pinching) {
-      _updateSweep(event.position);
-    }
   }
 
-  void _handlePointerUp(PointerUpEvent event) {
-    if (event.kind != PointerDeviceKind.touch) return;
-    _touchPoints.remove(event.pointer);
-    if (_touchPoints.length < 2) {
-      _pinching = false;
-      _pinchStartDistance = 0;
-    }
-    if (_sweepActive) {
-      _finishSweep();
-    }
-  }
-
-  void _handlePointerCancel(PointerCancelEvent event) {
-    if (event.kind != PointerDeviceKind.touch) return;
+  void _handlePointerEnd(PointerEvent event) {
     _touchPoints.remove(event.pointer);
     if (_touchPoints.length < 2) {
       _pinching = false;
@@ -595,10 +593,11 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
       targets,
       shouldCancel: () => _cancelRequested,
       onProgress: (o) {
-        if (mounted) setState(() => _progress = o);
+        if (!mounted) return;
+        _progressThrottle(() => setState(() => _progress = o));
       },
     );
-    // エンジンは自前の SyncStore を持つため、バッジ表示用に読み直す
+    _progressThrottle.stop();
     final store = await SyncStore.open();
     if (!mounted) return;
     setState(() {
@@ -693,8 +692,8 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
       behavior: HitTestBehavior.translucent,
       onPointerDown: _handlePointerDown,
       onPointerMove: _handlePointerMove,
-      onPointerUp: _handlePointerUp,
-      onPointerCancel: _handlePointerCancel,
+      onPointerUp: _handlePointerEnd,
+      onPointerCancel: _handlePointerEnd,
       child: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
           if (notification.metrics.extentAfter < 1200 && _hasMore) {
@@ -736,8 +735,6 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
                     selected: _selected.contains(asset.id),
                     onTap: _toggle,
                     onLongPressStart: _beginSweep,
-                    onLongPressMoveUpdate: (asset, details) =>
-                        _updateSweep(details.globalPosition),
                     onLongPressEnd: (_, __) => _finishSweep(),
                     onLongPressCancel: _finishSweep,
                     onRegisterGeometryReporter: _registerTileGeometryReporter,
@@ -983,7 +980,6 @@ class _SelectableAssetTile extends StatefulWidget {
     required this.selected,
     required this.onTap,
     required this.onLongPressStart,
-    required this.onLongPressMoveUpdate,
     required this.onLongPressEnd,
     required this.onLongPressCancel,
     required this.onRegisterGeometryReporter,
@@ -999,8 +995,6 @@ class _SelectableAssetTile extends StatefulWidget {
     AssetEntity asset,
     LongPressStartDetails details,
   ) onLongPressStart;
-  final void Function(AssetEntity asset, LongPressMoveUpdateDetails details)
-      onLongPressMoveUpdate;
   final void Function(AssetEntity asset, LongPressEndDetails details)
       onLongPressEnd;
   final VoidCallback onLongPressCancel;
@@ -1058,8 +1052,6 @@ class _SelectableAssetTileState extends State<_SelectableAssetTile> {
       onTap: () => widget.onTap(widget.asset),
       onLongPressStart: (details) =>
           widget.onLongPressStart(widget.asset, details),
-      onLongPressMoveUpdate: (details) =>
-          widget.onLongPressMoveUpdate(widget.asset, details),
       onLongPressEnd: (details) => widget.onLongPressEnd(widget.asset, details),
       onLongPressCancel: widget.onLongPressCancel,
       child: Stack(

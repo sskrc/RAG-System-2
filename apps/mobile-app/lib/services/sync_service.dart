@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../state/app_state.dart';
 import 'cleanup_service.dart';
+import 'progress_throttle.dart';
 import 'sync_engine.dart';
 import 'sync_notification_service.dart';
 import 'sync_store.dart';
@@ -73,6 +74,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _disposed = true;
+    _screen.stop();
+    _notification.stop();
     _autoTimer?.cancel();
     app.removeListener(_rescheduleAutoSync);
     WidgetsBinding.instance.removeObserver(this);
@@ -92,6 +96,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   final List<String> errors = [];
 
   bool _cancelRequested = false;
+  bool _disposed = false;
+
+  final _screen = ProgressThrottle(const Duration(milliseconds: 200));
+  final _notification =
+      ProgressThrottle(SyncNotificationService.progressInterval);
 
   bool get running =>
       phase == SyncPhase.preparing || phase == SyncPhase.running;
@@ -113,11 +122,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       ..clear()
       ..addAll(outcome.errors);
     notifyListeners();
-    SyncNotificationService.showProgress(
-      processed: outcome.processed,
-      total: outcome.total,
-      currentName: outcome.currentName,
-    );
+  }
+
+  void _progress(SyncOutcome outcome) {
+    if (_disposed) return;
+    _screen(() => _apply(outcome));
+    _notification(() => SyncNotificationService.showProgress(
+          processed: outcome.processed,
+          total: outcome.total,
+          currentName: outcome.currentName,
+        ));
   }
 
   Future<void> start() async {
@@ -149,8 +163,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final outcome = await SyncEngine().run(
       config,
       shouldCancel: () => _cancelRequested,
-      onProgress: _apply,
+      onProgress: _progress,
     );
+    _screen.stop();
+    _notification.stop();
     _apply(outcome);
 
     if (outcome.abortReason == SyncAbortReason.auth) {

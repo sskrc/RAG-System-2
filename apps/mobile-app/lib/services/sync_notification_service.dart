@@ -12,6 +12,9 @@ class SyncNotificationService {
   static const _channelName = '写真の同期';
   static const _notificationId = 1001;
 
+  /// 進捗の通知を更新する間隔 (ProgressThrottle に渡す)。
+  static const progressInterval = Duration(seconds: 1);
+
   static final _plugin = FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
 

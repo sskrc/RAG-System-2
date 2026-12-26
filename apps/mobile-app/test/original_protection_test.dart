@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:photo_manager/photo_manager.dart';
 import 'package:rag_photo_sync/models/server_identity.dart';
 import 'package:rag_photo_sync/services/api_client.dart';
 import 'package:rag_photo_sync/services/app_settings.dart';
@@ -20,6 +22,10 @@ const identity = ServerIdentity(uid: 1000, rootCreatedMs: 1700000000000);
 class FakeServer {
   final Map<String, ({int ino, Uint8List bytes})> month = {};
   int uploads = 0;
+  final List<String> chunked = [];
+
+  /// Answers a chunk instead of the server.
+  FutureOr<ResponseBody> Function(int index)? onChunk;
 
   void put(String name, List<int> bytes) =>
       month[name] = (ino: 100 + month.length, bytes: Uint8List.fromList(bytes));
@@ -38,7 +44,7 @@ class FakeServer {
         'file_uuid': 'u${month[name]!.ino}',
       };
 
-  ResponseBody respond(RequestOptions o) {
+  FutureOr<ResponseBody> respond(RequestOptions o) {
     final path = o.path;
     if (path == '/api/fs/user/info') return FakeHttp.json({'uid': 1000});
     if (path == '/api/fs/metadata/1') {
@@ -59,6 +65,16 @@ class FakeServer {
       final name = form.files.single.value.filename!;
       put(name, sent[name] ?? List.filled(form.files.single.value.length, 0));
       return FakeHttp.json(_file(name));
+    }
+    if (path.startsWith('/api/fs/fs/upload/')) {
+      final step = path.split('/')[5];
+      chunked.add(step);
+      if (step == 'init') return FakeHttp.json({'upload_id': 's1'});
+      if (step == 'chunk') {
+        return onChunk?.call(o.queryParameters['index'] as int) ??
+            FakeHttp.json({});
+      }
+      if (step == 'abort') return ResponseBody.fromString('', 204);
     }
     for (final name in month.keys) {
       final f = month[name]!;
@@ -116,15 +132,20 @@ void main() {
     return p;
   }
 
-  Future<SyncOutcome> sync({
-    AlbumScope scope = AlbumScope.all,
-    List<String> albums = const [],
-  }) =>
-      SyncEngine(
+  /// On iOS what `originFile` hands out is a copy, removed after the upload.
+  SyncEngine engine({bool isIOS = false}) => SyncEngine(
         api: (_) => api,
-        originFile: (a) async =>
-            phone.photos.firstWhere((p) => p.id == a.id).file,
-      ).run(SyncConfig(
+        isIOS: isIOS,
+        originFile: (a) async {
+          final file = phone.photos.firstWhere((p) => p.id == a.id).file;
+          return isIOS ? file.copy('${file.path}.copy') : file;
+        },
+      );
+
+  SyncConfig config(
+          [AlbumScope scope = AlbumScope.all,
+          List<String> albums = const []]) =>
+      SyncConfig(
         serverUrl: 'http://server',
         sessionCookie: null,
         destinationIno: 10,
@@ -135,7 +156,16 @@ void main() {
         wifiOnly: false,
         allowedSsids: const [],
         autoSync: false,
-      ));
+      );
+
+  Future<SyncOutcome> sync({
+    AlbumScope scope = AlbumScope.all,
+    List<String> albums = const [],
+    bool Function()? shouldCancel,
+    bool isIOS = false,
+  }) =>
+      engine(isIOS: isIOS)
+          .run(config(scope, albums), shouldCancel: shouldCancel);
 
   Future<CleanupResult> cleanup({
     AlbumScope scope = AlbumScope.all,
@@ -247,5 +277,142 @@ void main() {
     expect(phone.deleteRequests, [
       ['b']
     ]);
+  });
+
+  test('an edit that keeps the size is sent, and what was sent before stays',
+      () async {
+    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
+    server.sent['IMG_1 (1).DNG'] = [5, 6, 7, 8];
+    final p = photo('a', [1, 2, 3, 4]);
+    await sync();
+    p.file.writeAsBytesSync([5, 6, 7, 8]);
+    p.modified++;
+
+    final again = await sync();
+    expect((again.uploaded, again.skipped, again.failed), (1, 0, 0));
+    expect(server.month['IMG_1.DNG']!.bytes, [1, 2, 3, 4]);
+    expect(server.month['IMG_1 (1).DNG']!.bytes, [5, 6, 7, 8]);
+    expect((await sync()).skipped, 1);
+  });
+
+  test('a changed time alone is compared, not sent again', () async {
+    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
+    photo('a', [1, 2, 3, 4]);
+    await sync();
+    phone.photos.single.modified++;
+    final again = await sync();
+    expect((again.uploaded, again.skipped, server.uploads), (0, 1, 1));
+  });
+
+  test('on iOS the original on the server does not let an edited photo go',
+      () async {
+    // The edit is not in the file iOS sends, and happens to have its size.
+    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
+    photo('a', [1, 2, 3, 4]);
+    await sync(isIOS: true);
+    phone.photos.single.modified++;
+    for (var i = 0; i < 2; i++) {
+      expect((await sync(isIOS: true)).skipped, 1);
+      await cleanup();
+      expect(phone.deleteRequests, isEmpty);
+      phone.photos.single.modified++;
+    }
+  });
+
+  test('a photo that has not changed is not asked for its size', () async {
+    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
+    photo('a', [1, 2, 3, 4]);
+    await sync();
+    phone.sizesAsked = 0;
+    expect((await sync()).skipped, 1);
+    expect(phone.sizesAsked, 0);
+    // The auto-delete does ask.
+    phone.photos.single.size = 5;
+    await cleanup();
+    expect(phone.sizesAsked, 1);
+    expect(phone.deleteRequests, isEmpty);
+  });
+
+  test('sizes are asked for a hundred at a time', () async {
+    final store = await SyncStore.openFile(File('${dir.path}/s.json'));
+    final assets = [
+      for (var i = 0; i < 250; i++)
+        AssetEntity(
+            id: '$i', typeInt: 1, width: 1, height: 1, createDateSecond: 7),
+    ];
+    for (final asset in assets) {
+      photo(asset.id, [1]);
+      await store.markSynced(
+          asset.id,
+          SyncRecord(
+              server: identity.key, ino: 1, size: 1, mtime: 1, ctime: 1,
+              localSize: 1, created: 7, modified: 0, path: 'x'));
+    }
+    final ids = await SyncEngine.upToDateIds(store, identity.key, assets);
+    expect(ids, hasLength(250));
+    expect(phone.sizesAtOnce, 100);
+  });
+
+  test('a cancelled sync is not the last sync', () async {
+    photo('a', [1, 2, 3, 4]);
+    final outcome = await sync(shouldCancel: () => true);
+    expect((outcome.cancelled, outcome.processed), (true, 0));
+    expect(await SyncEngine.lastSyncAt(), isNull);
+    await sync();
+    expect(await SyncEngine.lastSyncAt(), isNotNull);
+  });
+
+  test('an unexpected end keeps the records made before it', () async {
+    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
+    photo('a', [1, 2, 3, 4]);
+    phone.pagesFailFrom = 1;
+    expect((await sync()).fatalError, contains('エラー'));
+    final onDisk =
+        await SyncStore.openFile(File('${dir.path}/sync_state.json'));
+    expect(onDisk.recordFor('a'), isNotNull);
+  });
+
+  test('a photo another isolate has sent meanwhile is not sent again',
+      () async {
+    photo('a', [1, 2, 3, 4]);
+    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
+    await sync();
+    final other = await SyncStore.openFile(File('${dir.path}/sync_state.json'));
+    final record = other.recordFor('a')!;
+    await SyncStore.clear();
+    // Recorded between the look at the page and the photo's turn.
+    final outcome = await engine().run(config(), onProgress: (o) async {
+      if (o.currentName == null && o.processed == 0) {
+        await other.markSynced('a', record);
+        await other.flush();
+      }
+    });
+    expect((outcome.skipped, server.uploads), (1, 1));
+  });
+
+  group('a photo sent in parts', () {
+    setUp(() => photo('big', List.filled(9 * 1024 * 1024, 1)));
+
+    test('gives the session up when a part fails', () async {
+      server.onChunk = (index) => index == 0
+          ? FakeHttp.json({})
+          : FakeHttp.json({'error': 'x'}, status: 500);
+      final outcome = await sync();
+      expect((outcome.failed, outcome.uploaded), (1, 0));
+      expect(server.chunked, ['init', 'chunk', 'chunk', 'abort']);
+    });
+
+    test('stops in the middle of a part when cancelled', () async {
+      var cancelled = false;
+      server.onChunk = (_) {
+        cancelled = true;
+        return Completer<ResponseBody>().future; // never answers
+      };
+      final outcome = await sync(shouldCancel: () => cancelled);
+      expect((outcome.cancelled, outcome.failed, outcome.processed),
+          (true, 0, 0));
+      expect(outcome.errors, isEmpty);
+      expect(server.chunked, ['init', 'chunk', 'abort']);
+    });
   });
 }

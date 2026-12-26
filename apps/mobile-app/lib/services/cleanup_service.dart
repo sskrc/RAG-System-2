@@ -277,10 +277,12 @@ class CleanupService {
   /// now. On iOS the upload is the original still image: the video of a Live
   /// Photo is not in it, and for an edited photo the size of the current
   /// resource (localSize) is not that of the original (size). An edit since
-  /// the record moves the modification time. Unknown times are not trusted.
+  /// the record moves the modification time, and one the asset was recorded
+  /// again after is in [SyncRecord.edited]. Unknown times are not trusted.
   @visibleForTesting
   static bool sentWhole(AssetEntity asset, SyncRecord record) =>
       !asset.isLivePhoto &&
+      !record.edited &&
       record.localSize == record.size &&
       record.modified > 0 &&
       SyncEngine.modifiedSecond(asset) == record.modified;

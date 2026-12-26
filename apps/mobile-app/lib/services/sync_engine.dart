@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -124,11 +127,14 @@ class SyncEngine {
   SyncEngine({
     @visibleForTesting ApiClient Function(SyncConfig config)? api,
     @visibleForTesting Future<File?> Function(AssetEntity asset)? originFile,
+    @visibleForTesting bool? isIOS,
   })  : _api = api ?? _connect,
-        _originFile = originFile ?? ((asset) => asset.originFile);
+        _originFile = originFile ?? ((asset) => asset.originFile),
+        _isIOS = isIOS ?? Platform.isIOS;
 
   final ApiClient Function(SyncConfig config) _api;
   final Future<File?> Function(AssetEntity asset) _originFile;
+  final bool _isIOS;
 
   static ApiClient _connect(SyncConfig config) => ApiClient(
         baseUrl: config.serverUrl,
@@ -138,6 +144,9 @@ class SyncEngine {
   static const int _chunkSize = 4 * 1024 * 1024;
   static const int _chunkThreshold = 8 * 1024 * 1024;
   static const int _pageSize = 100;
+
+  /// How often a request under way looks whether the user has cancelled.
+  static const Duration _cancelPoll = Duration(milliseconds: 200);
 
   /// 同期対象のアルバム一覧を解決する (CleanupService と共通のルール)。
   /// 「すべての写真」は [AlbumScope.all] のときだけ。選ばれていなければ空を返す。
@@ -181,9 +190,10 @@ class SyncEngine {
   static int modifiedSecond(AssetEntity asset) => asset.modifiedDateSecond ?? 0;
 
   /// The ids of [assets] that [store] has a matching record for on [server]:
-  /// same asset id, creation time and size (PA-174). Only the assets whose
-  /// record already agrees on the first two are asked for their size, all
-  /// of them at once.
+  /// same asset id, creation time and size (PA-174). This is what the
+  /// auto-delete goes by; whether a sync has to send an asset is
+  /// [upToDateIds]. Only the assets whose record already agrees on the first
+  /// two are asked for their size, [_pageSize] of them at once.
   static Future<Set<String>> syncedAssetIds(
     SyncStore store,
     String server,
@@ -196,16 +206,50 @@ class SyncEngine {
             null)
           asset,
     ];
-    final sizes = await Future.wait(candidates.map((a) => a.fileSize));
-    return {
-      for (var i = 0; i < candidates.length; i++)
+    final synced = <String>{};
+    for (var i = 0; i < candidates.length; i += _pageSize) {
+      final batch = candidates.sublist(
+          i, math.min(i + _pageSize, candidates.length));
+      final sizes = await Future.wait(batch.map((a) => a.fileSize));
+      for (var j = 0; j < batch.length; j++) {
         if (store.matches(
-          candidates[i].id,
+          batch[j].id,
           server: server,
-          created: createdSecond(candidates[i]),
-          localSize: sizes[i],
-        ))
-          candidates[i].id,
+          created: createdSecond(batch[j]),
+          localSize: sizes[j],
+        )) {
+          synced.add(batch[j].id);
+        }
+      }
+    }
+    return synced;
+  }
+
+  /// The ids of [assets] a sync leaves alone: recorded on [server] with the
+  /// modification time the asset has now. An edit that keeps the size moves
+  /// that time, so the size is asked for (a platform call per asset) only
+  /// where neither the asset nor its record has one.
+  static Future<Set<String>> upToDateIds(
+    SyncStore store,
+    String server,
+    List<AssetEntity> assets,
+  ) async {
+    final unchanged = [
+      for (final asset in assets)
+        if (store.unchanged(asset.id,
+            server: server,
+            created: createdSecond(asset),
+            modified: modifiedSecond(asset)))
+          asset,
+    ];
+    final undated = [
+      for (final asset in unchanged)
+        if (modifiedSecond(asset) <= 0) asset,
+    ];
+    return {
+      for (final asset in unchanged)
+        if (modifiedSecond(asset) > 0) asset.id,
+      if (undated.isNotEmpty) ...await syncedAssetIds(store, server, undated),
     };
   }
 
@@ -284,7 +328,7 @@ class SyncEngine {
           final assets =
               await album.getAssetListPaged(page: page, size: _pageSize);
           if (assets.isEmpty) break;
-          final synced = await syncedAssetIds(store, server.key, assets);
+          final synced = await upToDateIds(store, server.key, assets);
           for (final asset in assets) {
             if (cancelled()) break;
             if (!seenThisRun.add(asset.id) || synced.contains(asset.id)) {
@@ -293,22 +337,25 @@ class SyncEngine {
               continue;
             }
             await _syncOne(api, config, server, folders, store, asset, outcome,
-                report);
+                report, cancelled);
           }
         }
       }
 
       await store.flush();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('lastSyncAt', DateTime.now().toIso8601String());
       outcome.cancelled = cancelled();
+      if (!outcome.cancelled) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('lastSyncAt', DateTime.now().toIso8601String());
+      }
       outcome.currentName = null;
       report();
       return outcome;
     } on _SyncAbort catch (e) {
-      await store?.flush();
+      await _keepRecords(store);
       return fail(e.message, e.reason);
     } catch (e) {
+      await _keepRecords(store);
       return fail('同期中にエラーが発生しました: $e');
     }
   }
@@ -347,7 +394,7 @@ class SyncEngine {
       outcome.total = assets.length;
       report();
 
-      final synced = await syncedAssetIds(store, server.key, assets);
+      final synced = await upToDateIds(store, server.key, assets);
       for (final asset in assets) {
         if (cancelled()) break;
         if (synced.contains(asset.id)) {
@@ -357,7 +404,8 @@ class SyncEngine {
           continue;
         }
         await _syncOne(
-            api, config, server, folders, store, asset, outcome, report);
+            api, config, server, folders, store, asset, outcome, report,
+            cancelled);
       }
 
       await store.flush();
@@ -366,10 +414,21 @@ class SyncEngine {
       report();
       return outcome;
     } on _SyncAbort catch (e) {
-      await store?.flush();
+      await _keepRecords(store);
       return fail(e.message, e.reason);
     } catch (e) {
+      await _keepRecords(store);
       return fail('アップロード中にエラーが発生しました: $e');
+    }
+  }
+
+  /// Writes what a run that ends in an error has recorded so far. That this
+  /// fails too does not replace the error the run ended with.
+  static Future<void> _keepRecords(SyncStore? store) async {
+    try {
+      await store?.flush();
+    } catch (e) {
+      debugPrint('同期の記録を書けませんでした: $e');
     }
   }
 
@@ -426,6 +485,7 @@ class SyncEngine {
 
   /// 1 アセットをアップロードして (またはサーバーに既にあると確かめて) 記録する。
   /// Throws [_SyncAbort] when the rest of the run cannot succeed either.
+  /// Cancelled in the middle, it leaves the asset neither recorded nor counted.
   Future<void> _syncOne(
     ApiClient api,
     SyncConfig config,
@@ -435,13 +495,33 @@ class SyncEngine {
     AssetEntity asset,
     SyncOutcome outcome,
     void Function() report,
+    bool Function() cancelled,
   ) async {
+    final cancel = CancelToken();
+    final poll = Timer.periodic(_cancelPoll, (timer) {
+      if (!cancelled()) return;
+      timer.cancel();
+      cancel.cancel();
+    });
     try {
-      final result =
-          await _uploadAsset(api, config, folders, asset, onName: (name) {
+      // The other isolate, or a manual upload, may have sent it since the page
+      // was looked at.
+      await store.refresh();
+      if ((await upToDateIds(store, server.key, [asset])).isNotEmpty) {
+        outcome.skipped++;
+        outcome.processed++;
+        report();
+        return;
+      }
+      final result = await _uploadAsset(api, config, folders, asset, cancel,
+          onName: (name) {
         outcome.currentName = name;
         report();
       });
+      await store.refresh();
+      final earlier = store.candidate(asset.id,
+          server: server.key, created: createdSecond(asset));
+      final modified = modifiedSecond(asset);
       await store.markSynced(
         asset.id,
         SyncRecord(
@@ -452,8 +532,11 @@ class SyncEngine {
           ctime: result.inode.ctime,
           localSize: result.localSize,
           created: createdSecond(asset),
-          modified: modifiedSecond(asset),
+          modified: modified,
           path: result.path,
+          edited: _isIOS &&
+              earlier != null &&
+              (earlier.edited || modified <= 0 || earlier.modified != modified),
         ),
       );
       if (result.uploaded) {
@@ -471,11 +554,15 @@ class SyncEngine {
           SyncAbortReason.forbidden,
         );
       }
+      if (cancel.isCancelled) return;
       outcome.failed++;
       _recordError(outcome, asset, e.toString());
     } catch (e) {
+      if (cancel.isCancelled) return;
       outcome.failed++;
       _recordError(outcome, asset, e.toString());
+    } finally {
+      poll.cancel();
     }
     outcome.processed++;
     report();
@@ -489,7 +576,8 @@ class SyncEngine {
     ApiClient api,
     SyncConfig config,
     RemoteFolderCache folders,
-    AssetEntity asset, {
+    AssetEntity asset,
+    CancelToken cancel, {
     required void Function(String name) onName,
   }) async {
     final localSize = await asset.fileSize;
@@ -498,10 +586,11 @@ class SyncEngine {
       throw Exception('ファイル実体を取得できませんでした (iCloud 未ダウンロード等)');
     }
     try {
-      return await _placeAsset(api, config, folders, asset, file, localSize,
+      return await _placeAsset(
+          api, config, folders, asset, file, localSize, cancel,
           onName: onName);
     } finally {
-      await releaseOriginFile(file);
+      await releaseOriginFile(file, isIOS: _isIOS);
     }
   }
 
@@ -526,7 +615,8 @@ class SyncEngine {
     RemoteFolderCache folders,
     AssetEntity asset,
     File file,
-    int localSize, {
+    int localSize,
+    CancelToken cancel, {
     required void Function(String name) onName,
   }) async {
     var name = await asset.titleAsync;
@@ -553,14 +643,15 @@ class SyncEngine {
         // The times recorded are the listing's, from before the comparison:
         // a write since then shows at the auto-delete (SE-50).
         final uuid = existing.fileUuid;
-        if (uuid == null || !await api.contentEquals(uuid, file)) {
+        if (uuid == null || !await _sameBytes(api, uuid, file, cancel)) {
           others.add(choice.name);
           continue;
         }
         return (inode: existing, uploaded: false, localSize: localSize, path: path);
       }
       try {
-        final inode = await _send(api, config, path, choice.name, file, size);
+        final inode = await _send(
+            api, config, path, choice.name, file, size, cancel);
         if (!inode.isFile || inode.size != size) {
           throw Exception(
               'サーバーのファイルの大きさ (${inode.size}) が送った大きさ ($size) と違います');
@@ -576,6 +667,23 @@ class SyncEngine {
     throw Exception('同じ名前のファイルが続けて作られたため送れませんでした');
   }
 
+  /// [ApiClient.contentEquals], stopped by [cancel]. The comparison cancels
+  /// its own token when it finds a difference, and the upload that follows
+  /// still needs [cancel].
+  static Future<bool> _sameBytes(
+      ApiClient api, String uuid, File file, CancelToken cancel) async {
+    final reading = CancelToken();
+    unawaited(cancel.whenCancel.then((_) => reading.cancel()));
+    final same = await api.contentEquals(uuid, file, cancel: reading);
+    _stopIfCancelled(cancel);
+    return same;
+  }
+
+  static void _stopIfCancelled(CancelToken cancel) {
+    final error = cancel.cancelError;
+    if (error != null) throw error;
+  }
+
   Future<Inode> _send(
     ApiClient api,
     SyncConfig config,
@@ -583,13 +691,16 @@ class SyncEngine {
     String name,
     File file,
     int size,
+    CancelToken cancel,
   ) async {
+    _stopIfCancelled(cancel);
     if (size <= _chunkThreshold) {
       return api.uploadFile(
         parentId: config.destinationIno,
         relPath: relPath,
         filename: name,
         file: file,
+        cancel: cancel,
       );
     }
     final uploadId = await api.uploadInit(
@@ -597,25 +708,45 @@ class SyncEngine {
       parentId: config.destinationIno,
       relPath: relPath,
     );
-    final raf = await file.open();
-    var chunks = 0;
     try {
-      while (true) {
-        final bytes = await raf.read(_chunkSize);
-        if (bytes.isEmpty) break;
-        await api.uploadChunk(uploadId, chunks, bytes);
-        chunks++;
+      final raf = await file.open();
+      var chunks = 0;
+      try {
+        while (true) {
+          _stopIfCancelled(cancel);
+          final bytes = await raf.read(_chunkSize);
+          if (bytes.isEmpty) break;
+          await api.uploadChunk(uploadId, chunks, bytes, cancel: cancel);
+          chunks++;
+        }
+      } finally {
+        await raf.close();
       }
-    } finally {
-      await raf.close();
+      _stopIfCancelled(cancel);
+      // Not cancelled any more: the whole file is there, and the server puts
+      // it in its place whether or not anybody waits for the answer.
+      return await api.uploadFinish(
+        uploadId: uploadId,
+        filename: name,
+        parentId: config.destinationIno,
+        totalChunks: chunks,
+        relPath: relPath,
+      );
+    } catch (_) {
+      await _abandon(api, uploadId);
+      rethrow;
     }
-    return api.uploadFinish(
-      uploadId: uploadId,
-      filename: name,
-      parentId: config.destinationIno,
-      totalChunks: chunks,
-      relPath: relPath,
-    );
+  }
+
+  /// Tells the server to drop what a failed or cancelled upload has sent. The
+  /// session ends by itself in time, so that this fails too is no matter (and
+  /// after a refused finish it is already gone).
+  static Future<void> _abandon(ApiClient api, String uploadId) async {
+    try {
+      await api.uploadAbort(uploadId);
+    } catch (e) {
+      debugPrint('送りかけのアップロードを片付けられませんでした: $e');
+    }
   }
 
   void _recordError(SyncOutcome outcome, AssetEntity asset, String message) {

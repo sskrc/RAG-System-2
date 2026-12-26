@@ -133,7 +133,7 @@ class _ServerWebScreenState extends State<ServerWebScreen>
     final url = request.url.uriValue;
     if (!sameOrigin(url, Uri.parse(serverUrl))) {
       if (url.isScheme('http') || url.isScheme('https')) {
-        await InAppBrowser.openWithSystemBrowser(url: request.url);
+        await _openOutside(request.url);
       } else {
         _showMessage('このダウンロードはアプリでは保存できません');
       }
@@ -157,6 +157,64 @@ class _ServerWebScreenState extends State<ServerWebScreen>
     } catch (e) {
       if (!mounted) return;
       _showMessage('ダウンロードに失敗しました: $e');
+    }
+  }
+
+  /// Keeps the WebView on the server's pages ([galleryNavigation]). A link
+  /// that asks for a new window comes here too: the plugin opens it in this
+  /// WebView (Android at once, iOS after asking about it as no frame's).
+  Future<NavigationActionPolicy> _answerNavigation(
+    Uri server,
+    NavigationAction action,
+  ) async {
+    final target = action.request.url;
+    if (!action.isForMainFrame || target == null) {
+      return NavigationActionPolicy.ALLOW;
+    }
+    final decision = galleryNavigation(server, target.uriValue,
+        isRedirect: action.isRedirect ?? false);
+    if (decision == GalleryNavigation.allow) {
+      return NavigationActionPolicy.ALLOW;
+    }
+    unawaited(_leave(decision, target));
+    return NavigationActionPolicy.CANCEL;
+  }
+
+  Future<void> _leave(GalleryNavigation decision, WebUri target) async {
+    if (!mounted) return;
+    final app = context.read<AppState>();
+    switch (decision) {
+      case GalleryNavigation.allow:
+        break;
+      case GalleryNavigation.login:
+        // The gallery loads with the app: a refusal that only the WebView gets
+        // must not take the sync back to the login each time.
+        if (await app.sessionEnded()) {
+          app.markSessionExpired();
+        } else {
+          _showMessage('ギャラリーを開けませんでした。アプリを開き直してください');
+        }
+      case GalleryNavigation.logout:
+        await app.logout();
+      case GalleryNavigation.serverRedirect:
+        // The Web UI's logout has ended the session the app uses as well.
+        if (await app.sessionEnded()) {
+          await app.logout();
+        } else {
+          await _openOutside(target);
+        }
+      case GalleryNavigation.external:
+        await _openOutside(target);
+      case GalleryNavigation.block:
+        _showMessage('このリンクはアプリでは開けません');
+    }
+  }
+
+  Future<void> _openOutside(WebUri url) async {
+    try {
+      await InAppBrowser.openWithSystemBrowser(url: url);
+    } catch (_) {
+      _showMessage('このリンクを開けるアプリがありません');
     }
   }
 
@@ -193,11 +251,14 @@ class _ServerWebScreenState extends State<ServerWebScreen>
                 initialSettings: InAppWebViewSettings(
                   thirdPartyCookiesEnabled: true,
                   useOnDownloadStart: true,
+                  useShouldOverrideUrlLoading: true,
                   // The chat's camera preview plays in the page (iOS
                   // otherwise opens it full screen).
                   allowsInlineMediaPlayback: true,
                 ),
                 onWebViewCreated: (controller) => _controller = controller,
+                shouldOverrideUrlLoading: (_, action) =>
+                    _answerNavigation(Uri.parse(url), action),
                 onPermissionRequest: (_, request) =>
                     _answerPermissionRequest(Uri.parse(url), request),
                 onDownloadStartRequest: (_, request) {

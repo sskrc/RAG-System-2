@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:workmanager/workmanager.dart';
 
+import 'progress_throttle.dart';
 import 'sync_engine.dart';
 import 'sync_notification_service.dart';
 
@@ -23,14 +24,17 @@ void backgroundSyncDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     final config = await SyncConfig.fromPrefs();
     if (config == null || !config.autoSync) return true;
+    final throttle =
+        ProgressThrottle(SyncNotificationService.progressInterval);
     final outcome = await SyncEngine().run(
       config,
-      onProgress: (o) => SyncNotificationService.showProgress(
-        processed: o.processed,
-        total: o.total,
-        currentName: o.currentName,
-      ),
+      onProgress: (o) => throttle(() => SyncNotificationService.showProgress(
+            processed: o.processed,
+            total: o.total,
+            currentName: o.currentName,
+          )),
     );
+    throttle.stop();
     await SyncNotificationService.showResult(
       title: outcome.ok
           ? (outcome.cancelled ? '同期をキャンセルしました' : '同期が完了しました')

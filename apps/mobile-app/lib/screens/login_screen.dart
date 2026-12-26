@@ -98,7 +98,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     autocorrect: false,
                     decoration: const InputDecoration(
                       labelText: 'サーバー URL',
-                      hintText: 'http://192.168.1.10:28080',
+                      hintText: 'http://192.0.2.10:28080',
                       border: OutlineInputBorder(),
                     ),
                     onSubmitted: (_) => _busy ? null : _connect(),

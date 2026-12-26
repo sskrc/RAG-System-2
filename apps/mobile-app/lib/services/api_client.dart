@@ -203,8 +203,11 @@ class ApiClient {
   /// Reads only up to the first difference. A file the server cannot hand
   /// out (404: a row without its content; 403: a folder that can be written
   /// but not read) does not match: nothing was shown to be there.
-  Future<bool> contentEquals(String uuid, File local) async {
-    final cancel = CancelToken();
+  /// [cancel] stops the reading; it is also cancelled here when the answer is
+  /// known before the end of the file, so it is the caller's for this call only.
+  Future<bool> contentEquals(String uuid, File local,
+      {CancelToken? cancel}) async {
+    cancel ??= CancelToken();
     final raf = await local.open();
     try {
       final res = await _dio.get<ResponseBody>(
@@ -293,6 +296,7 @@ class ApiClient {
     required String filename,
     required File file,
     bool overwrite = false,
+    CancelToken? cancel,
   }) async {
     // サーバー仕様: parent_id フィールドは file より前に必要
     final form = FormData();
@@ -308,6 +312,7 @@ class ApiClient {
       final res = await _dio.post(
         '/api/fs/fs/upload',
         data: form,
+        cancelToken: cancel,
         options: Options(sendTimeout: const Duration(minutes: 30)),
       );
       return Inode.fromJson(Map<String, dynamic>.from(res.data as Map));
@@ -333,17 +338,32 @@ class ApiClient {
     }
   }
 
-  Future<void> uploadChunk(String uploadId, int index, Uint8List bytes) async {
+  Future<void> uploadChunk(String uploadId, int index, Uint8List bytes,
+      {CancelToken? cancel}) async {
     try {
       await _dio.post(
         '/api/fs/fs/upload/chunk/$uploadId',
         queryParameters: {'index': index},
         data: Stream<Uint8List>.fromIterable([bytes]),
+        cancelToken: cancel,
         options: Options(
           contentType: 'application/octet-stream',
           headers: {Headers.contentLengthHeader: bytes.length},
           sendTimeout: const Duration(minutes: 10),
         ),
+      );
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
+  /// 送りかけのセッションを終える。呼ばなければ、送ったチャンクは期限
+  /// (FS_UPLOAD_SESSION_TTL_SECONDS) までサーバーに残る。
+  Future<void> uploadAbort(String uploadId) async {
+    try {
+      await _dio.post(
+        '/api/fs/fs/upload/abort/$uploadId',
+        options: Options(receiveTimeout: const Duration(seconds: 15)),
       );
     } on DioException catch (e) {
       _convert(e);
