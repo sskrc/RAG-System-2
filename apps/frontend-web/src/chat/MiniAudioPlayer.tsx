@@ -11,7 +11,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Maximize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { useOwnedAudioContext } from './ui/useOwnedAudioContext';
+import { useOwnedAudioContext } from '../hooks/useOwnedAudioContext';
 import { formatDuration } from './chatAttachments';
 import { controls } from './chatControls';
 import styles from './MiniAudioPlayer.module.css';

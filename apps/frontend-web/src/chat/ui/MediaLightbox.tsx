@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ExternalLink, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { ChatPortal } from '../chatLayer';
 import { useChatModalLayer } from './modalLayer';
-import { useStagePanZoom } from './useStagePanZoom';
+import { useStagePanZoom } from '../../hooks/useStagePanZoom';
 import { controls } from '../chatControls';
 import styles from './MediaLightbox.module.css';
 import './MediaLightbox.skin.css';

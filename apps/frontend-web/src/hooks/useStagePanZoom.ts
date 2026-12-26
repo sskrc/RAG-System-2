@@ -12,7 +12,8 @@ import {
 //
 // `useCanvasViewport` is the same idea for viewers that redraw a canvas
 // themselves; this one moves an element with a CSS transform instead, which
-// is what the layered-image viewers (PSD, XCF) need.
+// is what the layered-image viewers (PSD, XCF) and the chat's enlarged pictures
+// and diagrams need.
 //
 // The transform is written to the element directly rather than through React
 // state. A finger move arrives every frame, and the PSD viewer re-rendering

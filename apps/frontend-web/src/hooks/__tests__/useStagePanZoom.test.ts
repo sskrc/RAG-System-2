@@ -12,6 +12,15 @@ const unproject = (view: StageView, screen: { x: number; y: number }) => ({
     y: (screen.y - view.y) / view.zoom,
 });
 
+describe('fitZoomFor, given what is no number', () => {
+    it('is the zoom of 1 for a limit that is not a number, and for sizes that leave no room', () => {
+        expect(fitZoomFor({ width: 300, height: 300 }, { width: 64, height: 64 }, Number.NaN)).toBe(1);
+        expect(fitZoomFor({ width: 300, height: 300 }, { width: Number.NaN, height: 64 }, 4)).toBe(1);
+        expect(fitZoomFor({ width: 0, height: 300 }, { width: 64, height: 64 }, 4)).toBe(1);
+    });
+});
+
+
 describe('fitZoomFor', () => {
     // architecture-review-stage-hooks-2026-10-18.md: pixel art is enlarged by
     // whole steps, so every source pixel is the same number of screen pixels.
