@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CHAT_TOOLS } from '../../types/chatTools.generated';
 import { resources } from '../index';
+import { askedKeys, pluralBases, pluralProblems } from './pluralKeys';
 
 /**
  * The chat's bundle answers every key the chat asks for, in both languages, so
@@ -48,6 +49,8 @@ const leaves = (tree: unknown, prefix = ''): string[] =>
         : Object.entries(tree as Record<string, unknown>).flatMap(([key, child]) => leaves(child, prefix ? `${prefix}.${key}` : key));
 
 describe('the chat translations', () => {
+    const paths = { en: new Set(leaves(resources.en)), ja: new Set(leaves(resources.ja)) };
+    const plurals = pluralBases(paths.en);
     const asked = sources(SRC).flatMap((path) => [...readFileSync(path, 'utf8').matchAll(KEY)].map((match) => match[2]));
 
     it('read the keys the components ask for', () => {
@@ -55,8 +58,13 @@ describe('the chat translations', () => {
     });
 
     it('define each of them in both languages', () => {
-        const missing = [...new Set(asked)].flatMap((key) => (['en', 'ja'] as const).filter((language) => !has(resources[language], key)).map((language) => `${key} (${language})`));
+        const missing = [...new Set(asked)].flatMap((key) => (['en', 'ja'] as const).filter((language) => !has(resources[language], key) && !(plurals.has(key) && has(resources[language], `${key}_other`))).map((language) => `${key} (${language})`));
         expect(missing).toEqual([]);
+    });
+
+    it('write a sentence that changes with a number in the forms i18next reads', () => {
+        expect(plurals.size).toBeGreaterThan(2);
+        expect(pluralProblems(paths.en, paths.ja)).toEqual([]);
     });
 
     it('ask for nothing outside chat.* and media.blocked.*, so the words of the app (common.*, preview.*, jobs.*, externalServices.*) are never the chat\'s', () => {
@@ -75,7 +83,7 @@ describe('the chat translations', () => {
     });
 
     it('have the same keys in both languages', () => {
-        expect(leaves(resources.en).sort()).toEqual(leaves(resources.ja).sort());
+        expect([...askedKeys(paths.en, plurals)].sort()).toEqual([...askedKeys(paths.ja, plurals)].sort());
     });
 
     // "What it can do" tells of a tool by `chat.capabilities.tools.<name>`, a key

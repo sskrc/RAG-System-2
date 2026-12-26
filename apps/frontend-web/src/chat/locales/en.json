@@ -8,7 +8,6 @@
             "generic_reply": "This reply asked what to do instead of using the tool results, so it was not used as the answer and the model was asked to answer again"
         },
         "title": "AI Assistant",
-        "subtitle": "AI Runtime",
         "modelSwitcher": "Model",
         "answeredBy": "Answered by: {{row}}",
         "generationSpeed": "{{rate}} tok/s",
@@ -54,8 +53,8 @@
         "toolDraft": {
             "writingTo": "Writing to {{path}}…",
             "preparing": "Writing the call…",
-            "lines": "{{count}} line",
-            "lines_plural": "{{count}} lines"
+            "lines_one": "{{count}} line",
+            "lines_other": "{{count}} lines"
         },
         "olderMessages": "Load earlier messages",
         "stageQueueWait": "Waiting for the GPU queue...",
@@ -104,14 +103,6 @@
             "attachments": {
                 "title": "Attachments",
                 "body": "Any file can be attached (images, PDFs, Office documents, text, audio, video and more), up to 5 GiB each."
-            },
-            "models": {
-                "title": "Models you can use",
-                "images": "reads images",
-                "thinking": "thinks before answering",
-                "noTools": "cannot use tools",
-                "external": "external API",
-                "separator": ", "
             },
             "unavailable": {
                 "title": "Not available now",
@@ -256,8 +247,8 @@
             "cancelled": "Cancelled",
             "jobGone": "No longer on the server",
             "jobChecking": "Checking…",
-            "savedFiles": "Saved {{count}} file",
-            "savedFiles_plural": "Saved {{count}} files"
+            "savedFiles_one": "Saved {{count}} file",
+            "savedFiles_other": "Saved {{count}} files"
         },
         "operations": {
             "pending": "Confirmation required",
@@ -311,10 +302,10 @@
             "imageFallback": "Image result",
             "durationMs": "{{value}} ms",
             "durationSeconds": "{{value}} s",
-            "run": "Used a tool {{count}} time",
-            "run_plural": "Used tools {{count}} times",
-            "runFailed": "{{count}} failed",
-            "runFailed_plural": "{{count}} failed",
+            "run_one": "Used a tool {{count}} time",
+            "run_other": "Used tools {{count}} times",
+            "runFailed_one": "{{count}} failed",
+            "runFailed_other": "{{count}} failed",
             "listSeparator": ", ",
             "output": "Output"
         },
@@ -491,7 +482,6 @@
             "deleteHint": "Delete this conversation (Shift+click to skip the confirmation)",
             "open": "Conversation list",
             "loadFailed": "Could not load the conversation",
-            "busy": "This conversation is already answering",
             "search": "Search conversations",
             "searchPlaceholder": "Search conversations…",
             "searchFailed": "The search did not go through. Check the connection.",

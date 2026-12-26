@@ -13,8 +13,8 @@
             "download": "Convert & Download",
             "save": "Convert & Save"
         },
-        "convertingCount": "Converting {{count}} file",
-        "convertingCount_plural": "Converting {{count}} files",
+        "convertingCount_one": "Converting {{count}} file",
+        "convertingCount_other": "Converting {{count}} files",
         "state": {
             "started": "Started",
             "excluded": "Not included (not saved yet)"
@@ -67,13 +67,6 @@
             "end": "End",
             "toTheEnd": "To the end",
             "dropMetadata": "Leave out the title, tags and chapters"
-        },
-        "widget": {
-            "convertingCount": "Converting {{count}} files",
-            "complete": "Conversions complete",
-            "saved": "Saved",
-            "download": "Download",
-            "clear": "Clear Completed"
         }
     },
     "separation": {
@@ -117,11 +110,7 @@
         "defaultModel": "Default",
         "scaleChip": "{{scale}}x",
         "buttons": {
-            "cancel": "Cancel",
-            "download": "Download",
-            "downloading": "Downloading...",
-            "save": "Save",
-            "saving": "Saving..."
+            "cancel": "Cancel"
         },
         "errors": {
             "fetchFailed": "Failed to load image upscaling capabilities.",
@@ -171,12 +160,8 @@
         "file": "File",
         "folder": "Folder",
         "newItem": "New",
-        "newFolder": "New Folder",
         "newFolderCreate": "Create folder",
         "upload": "Upload",
-        "uploadFile": "Upload File",
-        "uploadFiles": "Upload Files",
-        "uploadFolder": "Upload Folder",
         "listView": "List View",
         "viewMode": "View",
         "gridView": "Grid View",
@@ -197,8 +182,6 @@
         "infoTitle": "Info & Permissions",
         "summaryTitle": "Selection Summary",
         "deleteSelected": "Delete Selected",
-        "download": "Download",
-        "downloading": "Downloading...",
         "otherOptions": "Other Options",
         "monoSplit": "Monaural Split Download",
         "utaformatix": "Convert with Utaformatix",
@@ -233,21 +216,12 @@
         "yes": "YES",
         "no": "NO",
         "aiSummary": "AI Index Map",
-        "aiIndexIntro": "This file is stored in Qdrant as multiple points, each with dense vectors and payload metadata.",
-        "aiIndexCompactHint": "Only the important fields are shown first. Click each point to open the full details.",
         "aiIndexShowDetails": "Show details",
         "aiIndexHideDetails": "Hide details",
         "aiIndexCollection": "Collection",
         "aiIndexSchema": "Schema",
         "aiIndexStorage": "Storage",
         "aiIndexPointsLabel": "Points",
-        "aiIndexSourceText": "Source text",
-        "aiIndexDisplayText": "Display text",
-        "aiIndexSearchText": "Search text",
-        "aiIndexEmbeddingText": "Embedding input",
-        "aiIndexPayloadKeys": "Payload keys",
-        "aiIndexCustomMetadata": "Custom metadata",
-        "aiIndexPrimaryContent": "Primary content",
         "aiIndexDetailTexts": "Text fields",
         "aiIndexStoredPayload": "Stored Qdrant payload",
         "aiIndexEmptyPayload": "This point has no payload.",
@@ -257,8 +231,6 @@
         "aiIndexModalTitle": "AI Index Details",
         "aiIndexModalLoadFailed": "Failed to load the full index details.",
         "aiIndexReady": "Index ready",
-        "aiIndexNoData": "No index data available yet.",
-        "aiIndexPointDetails": "Qdrant point details are listed below.",
         "aiIndexStale": "The file changed after it was indexed. Its summary is shown once it is indexed again.",
         "aiIndexUnitTypes": {
             "metadata": "Metadata",
@@ -286,26 +258,20 @@
         "queued": "Queued for indexing",
         "generating": "Building Qdrant index...",
         "noSummary": "No index data available yet.",
-        "preview": "Preview",
-        "loadingContent": "Loading content...",
-        "emptyFile": "Empty file.",
         "previewNotAvailable": "Preview not available",
-        "itemsSelected": "{{count}} item selected",
-        "itemsSelected_plural": "{{count}} items selected",
+        "itemsSelected_one": "{{count}} item selected",
+        "itemsSelected_other": "{{count}} items selected",
         "totalSize": "Total size: {{size}}",
         "downloadZip": "Download Selected (ZIP)",
         "preparingZip": "Preparing ZIP...",
         "selectedItems": "Selected Items:",
         "andMore": "And {{count}} more...",
         "sharing": "Sharing",
-        "createShare": "Create Link",
-        "shareLink": "Share Link",
         "passwordProtection": "Password Protection",
         "optionalPassword": "Optional (leave empty for none)",
         "allowWrite": "Allow write access",
         "allowPhotoMode": "Allow photo mode",
         "expiresIn": "Expires In",
-        "days": "days",
         "noExpiry": "Never expire",
         "createShareLink": "Create Share Link",
         "deleteShare": "Delete share link",
@@ -355,7 +321,6 @@
         "copyText": "Copy Text",
         "copyImage": "Copy Image",
         "ocrSelection": {
-            "title": "OCR Selection",
             "image": "Image",
             "loading": "Loading OCR...",
             "loadFailed": "Failed to load OCR",
@@ -404,13 +369,11 @@
         "volume": "Volume",
         "downloadFile": "Download File",
         "contentLoadFailed": "Failed to load content for editing.",
-        "dicomHint": "Left: Window/Level | Right: Zoom | Middle: Pan",
         "unsavedChangesTitle": "Unsaved Changes",
         "unsavedChangesMessage": "You have unsaved changes. Would you like to save them before closing?",
         "saveAndClose": "Save and Close",
         "saveAndCloseFailed": "Could not save. The preview stays open with your changes.",
         "discardAndClose": "Discard",
-        "unsavedChangesWarning": "You have unsaved changes. Are you sure you want to close?",
         "layers": "Layers",
         "layerVisible": "Show {{name}}",
         "sidePanel": "Side panel",
@@ -418,7 +381,6 @@
         "psdToolCompliant": "PSDTool Compatibility",
         "psdToolCompliantDescription": "Interprets special characters in layer names:\n* : Show only one in group (Radio button)\n! : Always visible (Locked)",
         "x3domHint": "Use mouse to rotate, zoom, and pan",
-        "gerberView": "PCB View",
         "archiveList": "Archive Contents",
         "loadingGerber": "Rendering Gerber layers...",
         "edit": "Edit",
@@ -427,7 +389,6 @@
         "plateMode": "Plate Mode",
         "splitView": "Split",
         "resizeSplit": "Resize split",
-        "classicView": "Classic",
         "collabConnecting": "Connecting…",
         "collabReconnecting": "Reconnecting…",
         "collabUnavailable": "This file cannot be edited collaboratively, so you are editing it on your own (saving works as usual)",
@@ -440,14 +401,9 @@
             "loadOriginal": "Load original",
             "loadHighQuality": "Load high-quality version"
         },
-        "video": {
-            "previewBadge": "Preview",
-            "previewBadgeTooltip": "This is a lower-quality preview."
-        },
         "rotate": {
             "left": "Rotate left 90°",
-            "right": "Rotate right 90°",
-            "failed": "Failed to rotate image"
+            "right": "Rotate right 90°"
         },
         "mediaInfo": {
             "title": "Info",
@@ -476,9 +432,7 @@
             "altitude": "Altitude",
             "people": "People",
             "peopleCount": "{{count}} faces",
-            "unknownFace": "Unknown face",
             "unknownPerson": "Unknown",
-            "jumpToPerson": "Open {{name}} in People",
             "faceActions": {
                 "openMenu": "Open actions for {{name}}",
                 "unnamed": "Name not set",
@@ -497,7 +451,6 @@
                 "noCluster": "This face has no assignable face group"
             },
             "backToImage": "Back to image",
-            "swipeUpHint": "Swipe up, scroll, or drag to see info",
             "mapUnavailable": "Map preview unavailable"
         },
         "geoMap": {
@@ -518,9 +471,7 @@
             "feature": "feature",
             "features": "features",
             "point": "point",
-            "points": "points",
-            "segment": "segment",
-            "segments": "segments"
+            "points": "points"
         },
         "v86": {
             "openDedicatedTab": "Open emulator in new tab (recommended)",
@@ -542,14 +493,11 @@
             "previous": "Previous chapter",
             "next": "Next chapter"
         },
-        "visual": "Visual",
-        "text": "Text",
         "selectToInspect": "Select an object to inspect",
         "code": "Code",
         "daw": "DAW",
         "openAsText": "Open as text",
         "discardChangesConfirm": "Discard unsaved changes?",
-        "whiteBackground": "White background",
         "gerberLoadError": "Failed to load Gerber layers.",
         "gerberNoLayers": "No Gerber layers found.",
         "gerberNoMetadata": "No Gerber metadata available.",
@@ -558,7 +506,6 @@
         "reset": "Reset",
         "saved": "Saved",
         "score": "Score",
-        "renderingEngine": "Rendering Engine",
         "htmlPreview": "HTML Preview",
         "tsxPreview": "TSX Preview",
         "invalidDataStructure": "Invalid data structure",
@@ -610,7 +557,6 @@
         },
         "image": {
             "whiteBackdrop": "White background",
-            "tgaLoading": "Loading TGA...",
             "tgaAlt": "TGA preview",
             "psdFlattened": "This file uses a format the browser cannot read (such as 16 bits per channel), so the image the server drew flat is shown. Layers are not available.",
             "ani": {
@@ -696,20 +642,19 @@
             "mmdDropHint": "Drag VMD/VPD/WAV to apply",
             "traceFlowTitle": "Trace Flow Viewer",
             "moreEvents": "... and {{count}} more events.",
-            "uiTreeTitle": "UI Definition Tree ({{count}})",
             "uiTreeTitleForType": "UI Definition Tree ({{type}})",
             "structuralGraphView": "Structural Graph View",
             "parseErrorEmpty": "Parse error or empty file.",
             "gcodeParsing": "Parsing G-code...",
             "layer": "Layer",
-            "layerCount": "{{count}} layer",
-            "layerCount_plural": "{{count}} layers",
+            "layerCount_one": "{{count}} layer",
+            "layerCount_other": "{{count}} layers",
             "gcodeNoLayers": "No printable layers found in G-code",
             "gcodeLoadFailed": "Failed to load: {{message}}",
             "gcodeNoCuts": "No cutting moves (G1, G2, G3) found in G-code",
             "cutStep": "Step",
-            "cutStepCount": "{{count}} step",
-            "cutStepCount_plural": "{{count}} steps",
+            "cutStepCount_one": "{{count}} step",
+            "cutStepCount_other": "{{count}} steps",
             "showRapidMoves": "Show rapid moves",
             "showTravelMoves": "Show travel moves",
             "netronLoading": "Loading Model...",
@@ -775,7 +720,6 @@
         },
         "audio": {
             "scorePlaybackFailed": "Failed to load score playback",
-            "bootingSynth": "BOOTING SYNTH ENGINE...",
             "bootingMidi": "BOOTING MIDI ENGINE...",
             "setTempo": "Set Tempo",
             "enableAllTracks": "Enable all tracks",
@@ -787,8 +731,8 @@
             "percussion": "Percussion",
             "liteMode": "Lite mode",
             "partialsValue": "Partials: {{count}}",
-            "noteCount": "{{count}} note",
-            "noteCount_plural": "{{count}} notes",
+            "noteCount_one": "{{count}} note",
+            "noteCount_other": "{{count}} notes",
             "forceLite": "Force Lite",
             "spectrumAnalyzer": "Spectrum Analyzer",
             "oscilloscope": "Oscilloscope",
@@ -1445,8 +1389,8 @@
             "loadFailed": "Could not open the model",
             "noEditor": "The WebVensim editor did not start (is public/libs/webvensim unpacked? scripts/assets-dist.py ensure web-assets.manifest.json)",
             "unsupported": "This WebVensim editor speaks {{protocol}}, which this app does not know",
-            "warnings": "{{count}} unsupported part",
-            "warnings_plural": "{{count}} unsupported parts",
+            "warnings_one": "{{count}} unsupported part",
+            "warnings_other": "{{count}} unsupported parts",
             "saving": "Saving…",
             "saveFailed": "Save failed",
             "fullscreen": "Fill the screen",
@@ -1742,7 +1686,6 @@
             "outline": "Color board outline"
         },
         "vcd": {
-            "title": "VCD waveform viewer",
             "loading": "Loading…",
             "parsingProgress": "Parsing waveform… {{percent}}%",
             "notVcd": "This file could not be read as a VCD (Value Change Dump). It may be a different format that shares the extension.",
@@ -2346,7 +2289,6 @@
             "plantUmlError": "PlantUML render error",
             "openPlantUml": "Open PlantUML diagram",
             "plantUmlAlt": "PlantUML diagram",
-            "mermaidAlt": "Mermaid diagram",
             "copyCode": "Copy code"
         },
         "zoomIn": "Zoom in",
@@ -6938,11 +6880,7 @@
         "cameraPlaceholder": "Camera",
         "dateFromPlaceholder": "From",
         "dateToPlaceholder": "To",
-        "placePlaceholder": "Place",
-        "directoryPlaceholder": "Directory inode or UUID",
         "calendar": {
-            "previousMonth": "Previous month",
-            "nextMonth": "Next month",
             "previous": "Previous",
             "next": "Next",
             "zoomOut": "Wider range",
@@ -6986,8 +6924,6 @@
             "newTitle": "Album name",
             "description": "Description (optional)",
             "create": "Create",
-            "back": "Back to albums",
-            "select": "Select",
             "selectedCount": "{{count}} selected",
             "addSelected": "Add {{count}} to album",
             "addToAlbum": "Add to album",
@@ -7017,7 +6953,6 @@
             "title": "Places",
             "count": "{{count}} places",
             "geoCount": "{{count}} photos on map",
-            "back": "Back to places",
             "loadMore": "Load more",
             "empty": "No photos with location info yet",
             "mapCluster": "Selected map area",
@@ -7044,19 +6979,8 @@
         },
         "buttons": {
             "refresh": "Refresh",
-            "scan": "Scan",
-            "folders": "Folders",
             "clearFilters": "Clear filters",
-            "merge": "Merge",
-            "split": "Split",
-            "keep": "Keep",
-            "dismiss": "Dismiss",
-            "deleteDuplicates": "Delete duplicates",
-            "move": "Move",
-            "confirm": "Confirm",
-            "new": "New",
-            "ignore": "Ignore",
-            "notFace": "Not a face"
+            "deleteDuplicates": "Delete duplicates"
         },
         "duplicates": {
             "title": "Delete duplicates",
@@ -7067,7 +6991,6 @@
             "confirm": "Delete unselected"
         },
         "personView": {
-            "back": "Back to people",
             "merge": "Combine with another person",
             "assignToPerson": "Pick an existing person",
             "deleteEmpty": "Delete person with no faces",
@@ -7081,9 +7004,6 @@
             "mergeSearch": "Search people",
             "mergeEmpty": "No matching people",
             "name": "Name",
-            "nameLabel": "Name",
-            "aliases": "Aliases",
-            "faces": "Faces",
             "photosTitle": "Photos",
             "photosCount": "{{count}} photos",
             "noPhotos": "No photos for this person"
@@ -7117,37 +7037,14 @@
             }
         },
         "placeholders": {
-            "name": "Name",
-            "assignTo": "Assign to...",
-            "moveTo": "Move to..."
-        },
-        "sections": {
-            "people": "People",
-            "clusters": "Face Clusters",
-            "faces": "Faces"
+            "name": "Name"
         },
         "counts": {
-            "items": "{{count}} items",
-            "assets": "{{count}} assets"
+            "items": "{{count}} items"
         },
         "unknown": {
             "date": "Unknown date",
-            "camera": "Unknown camera",
-            "location": "No location",
             "face": "Unknown face"
-        },
-        "indexStatus": {
-            "metadata": "Metadata",
-            "queued": "Queued",
-            "ready": "Ready",
-            "error": "Error"
-        },
-        "faceStatus": {
-            "none": "Unreviewed",
-            "moved": "Moved",
-            "ignored": "Ignored",
-            "not_a_face": "Not a face",
-            "confirmed": "Confirmed"
         },
         "reasons": {
             "near_duplicate": "Near duplicate",
@@ -7155,17 +7052,13 @@
             "same_scene": "Same scene"
         },
         "empty": {
-            "noDirectories": "No photo directories",
             "noPhotos": "No photos indexed yet",
             "noPeople": "No named people",
-            "noClusters": "No clusters",
             "noSimilar": "No similar groups",
             "similarityOff": "Grouping similar photos is turned off in the settings",
-            "noFaces": "No faces",
             "noCameraMatches": "No matching cameras"
         },
         "errors": {
-            "loadDirectories": "Failed to load photo directories",
             "loadPeople": "Failed to load people",
             "loadSimilarGroups": "Failed to load similar photos",
             "loadAssets": "Failed to load photo assets",
@@ -7177,10 +7070,6 @@
             "mergePeople": "Failed to merge people",
             "deletePerson": "Failed to delete person",
             "assignCluster": "Failed to assign face cluster",
-            "mergeClusters": "Failed to merge clusters",
-            "updateFace": "Failed to update face",
-            "splitFaces": "Failed to split faces",
-            "updateSimilarGroup": "Failed to update similar group",
             "deleteDuplicates": "Failed to delete duplicate photos",
             "deleteDuplicatesSome": "{{failed}} of {{total}} photos could not be deleted: {{reason}}",
             "regeneratePreview": "Failed to regenerate preview"
@@ -7192,7 +7081,6 @@
     },
     "common": {
         "error": "Error",
-        "success": "Success",
         "copy": "Copy",
         "copied": "Copied!",
         "clipboardFailed": "Could not copy to the clipboard",
@@ -7233,7 +7121,6 @@
         "newFolderDefault": "New Folder",
         "createFileFailed": "Failed to create file",
         "createFolderFailed": "Failed to create folder",
-        "deleteFailed": "Failed to delete some items.",
         "noContent": "File has no content",
         "downloadFailed": "Download failed. Please try again.",
         "renameFailed": "Rename failed",
@@ -7301,18 +7188,14 @@
     },
     "pathPicker": {
         "loading": "Loading folders...",
-        "root": "Root /",
-        "chooseFolder": "Choose a folder",
-        "chooseFile": "Choose a file"
+        "root": "Root /"
     },
     "delete": {
         "chatOperationWarning": "This is a delete operation. Directories are deleted recursively.",
         "title": "Confirm Deletion",
         "message": "Are you sure you want to delete {{count}} items?",
         "message_single": "Are you sure you want to delete \"{{name}}\"?",
-        "warning": "This action cannot be undone.",
-        "confirm": "Delete",
-        "cancel": "Cancel"
+        "warning": "This action cannot be undone."
     },
     "utaformatix": {
         "title": "Format Conversion",
@@ -7418,9 +7301,7 @@
             "runningShort": "Running",
             "failedShort": "Failed",
             "oldestWait": "Oldest",
-            "worker": "Worker",
             "attempt": "attempt {{count}}",
-            "recentFailures": "Recent failures",
             "noTasks": "All queues are idle",
             "queueNames": {
                 "rag_index": "RAG Coordinator",
@@ -7438,7 +7319,6 @@
                 "queued": "Queued",
                 "idle": "Idle"
             },
-            "workerEndpoint": "Worker",
             "emptyQueue": "No tasks",
             "waitingChildren": "Awaiting models",
             "failedAll": "Show all {{count}} failures",
@@ -7516,12 +7396,9 @@
     },
     "settings": {
         "speed_estimated": "estimated by the browser",
-        "title": "Settings",
         "description": "Manage personal preferences and system configuration.",
         "backToExplorer": "Back to Explorer",
         "personal_lang": "Personal Language Setting",
-        "system_lang": "System Default Language",
-        "system_lang_desc": "Default language for the system and AI-generated content.",
         "show_hidden": "Show Hidden Files",
         "show_hidden_desc": "Show files and folders starting with a dot.",
         "webdav": {
@@ -7543,13 +7420,8 @@
             "invalid_password": "Incorrect password.",
             "enable_failed": "Failed to enable SMB access."
         },
-        "security_auth_title": "Security & Authentication",
-        "auth_enabled": "Enable Authentication (OIDC)",
-        "auth_enabled_desc": "Use Authentik for Single Sign-On. If disabled, requests run as a local non-root user.",
         "allow_sharing": "Allow Sharing",
-        "allow_sharing_desc": "Enable share link creation and access. Existing links are revoked while disabled and restored when re-enabled.",
         "allow_publishing": "Allow Publishing",
-        "allow_publishing_desc": "Enable web publish creation and access. Existing pages are revoked while disabled and restored when re-enabled.",
         "audit_level": "FUSE audit log level",
         "audit_level_desc": "How much of the FUSE / SMB activity is written to the audit log. \"All\" also records lookup, open, read and access, i.e. one row per read. Applies immediately after saving.",
         "audit_level_off": "Off",
@@ -7596,24 +7468,6 @@
             "photoPreviewWebpQualityDesc": "Higher values keep more detail and use more space.",
             "photoPreviewVideoQuality": "Video WebM CRF",
             "photoPreviewVideoQualityDesc": "0 to 63. Higher values are lower quality and smaller files; 63 is the smallest.",
-            "providersGroupTitle": "Chat / Caption / Embedding Providers",
-            "providersGroupDescription": "Configure the runtime providers used by the AI worker.",
-            "chatCaptionGroupTitle": "Chat / Caption",
-            "embeddingGroupTitle": "Embedding",
-            "providers": {
-                "chat": "Chat Provider",
-                "caption": "Caption Provider",
-                "embedding": "Embedding Provider",
-                "options": {
-                    "ollama": "Ollama",
-                    "openai": "OpenAI-compatible (llama-server / OpenAI / Gemini / Claude)",
-                    "transformers": "Transformers",
-                    "disabled": "Disabled",
-                    "flagEmbedding": "FlagEmbedding"
-                }
-            },
-            "embeddingModel": "Embedding Model",
-            "embeddingDevice": "Embedding Device",
             "indexingGroupTitle": "RAG Indexing Controls",
             "indexingGroupDescription": "How RAG indexing runs: the OCR device, image size, video frame interval and batch. The AI services it uses are chosen under \"AI backends\".",
             "maxImagePixels": "Max Image Pixels",
@@ -7875,22 +7729,11 @@
                 "ai_chat_engine_files_ttl_seconds": "Keep files for (seconds)"
             }
         },
-        "retry_connection": "Retry Connection",
-        "ai_enabled": "General AI Processing",
-        "ai_enabled_desc": "Enable summary generation and AI chat capabilities.",
-        "image_ai_enabled": "Image AI Processing",
-        "image_ai_enabled_desc": "Enable vision-based analysis for image files.",
-        "ocr_enabled": "Yomitoku OCR",
-        "ocr_enabled_desc": "Extract text from images using the Yomitoku engine.",
         "saving": "Saving...",
         "save": "Save All Changes",
         "save_success": "Settings updated successfully",
         "save_error": "Failed to update settings",
         "changed_elsewhere": "Another admin changed settings you have edited here and not saved ({{keys}}). Saving puts your values over theirs.",
-        "logging_system": "Logging & System",
-        "audit_log": "Audit Log File Path",
-        "storage_pools": "Storage Pool Configuration",
-        "infrastructure": "Infrastructure & Services",
         "network_status": "Network Status",
         "download_speed": "Measured Download Speed",
         "retest": "Test again",
@@ -7997,7 +7840,6 @@
         "errorNoAnswer": "no answer",
         "errorRetrying": "Connecting again…",
         "errorApiDown": "Cannot Connect to Core API",
-        "errorApiDownDesc": "The backend server is not running or there is a network issue. Please check the server status.",
         "errorUserTitle": "System Temporarily Unavailable",
         "errorUserDesc": "There is an issue communicating with the backend server. Please wait a moment and try again.",
         "errorContactAdmin": "If the problem persists, please contact your system administrator.",
@@ -8009,7 +7851,6 @@
             "infra": "Infrastructure & Database",
             "backends": "Storage Backends (Virtual Root)",
             "storage": "Physical Storage (RAID / Storage Pools)",
-            "ai": "Intelligence (AI Worker)",
             "security": "Security & System"
         },
         "fields": {
@@ -8017,41 +7858,22 @@
             "instanceName": "Instance Name",
             "favicon": "Favicon",
             "faviconButton": "Set favicon",
-            "faviconHint": "Square PNG, JPEG, WebP, or ICO files work best.",
             "faviconImmediate": "Applied as soon as it is chosen, apart from the Save button.",
             "faviconUploading": "Uploading favicon...",
-            "faviconSaved": "Favicon updated.",
             "faviconError": "Failed to update favicon.",
             "setupToken": "Setup token",
             "setupTokenHint": "The value in {{file}} on the server, readable by root only (e.g. sudo cat {{file}}).",
             "mountPoint": "VirtualFS Mount Point",
-            "dbConn": "Metadata DB Name (or Connection String)",
-            "backendName": "Backend Name (Display Name)",
-            "backendType": "Backend Type",
             "backendPath": "Physical Path (for Local FS)",
-            "backendDb": "Metadata DB Name (for Object Storage)",
-            "backendDir": "Storage Directory",
             "addBackend": "Add Backend",
-            "storagePath": "Physical Path",
-            "group": "Group (g1, g2...)",
             "addStorage": "Add Storage Pool",
             "removeStorage": "Remove this storage pool",
-            "adminUsers": "Admin Users/UIDs (comma-separated)",
-            "apiPort": "Core API Port",
             "oidc": "Enable External Auth (OIDC / Authentik)",
             "oidcIssuer": "OIDC Issuer URL",
             "oidcClientId": "Client ID",
             "oidcClientSecret": "Client Secret",
             "secretConfigured": "Configured — leave blank to keep",
-            "oidcRedirect": "Redirect URI",
-            "oidcIssuerHint": "e.g., https://authentik.company.local/application/o/app-name/",
-            "oidcRedirectHint": "e.g., http://your-domain.com/api/auth/callback",
-            "oidcClientIdHint": "Copy this from your OIDC provider's application settings"
-        },
-        "validation": {
-            "absPath": "Path must be an absolute path (starting with /)",
-            "mountPointAbs": "Mount point must be an absolute path",
-            "storagePathAbs": "Storage pool path \"{{path}}\" must be an absolute path"
+            "oidcRedirect": "Redirect URI"
         },
         "loading": "Loading setup...",
         "errors": {
@@ -8122,8 +7944,6 @@
         "cancel": "Cancel",
         "cancelAll": "Cancel all",
         "clearAll": "Clear all",
-        "conversionStartFailed": "Failed to start conversion. Check console for details.",
-        "imageUpscaleStartFailed": "Failed to start upscaling. Check console for details.",
         "failedCount": "{{count}} task(s) failed",
         "jobGone": "The server no longer has this job (it may have restarted)",
         "saving": "Confirming the save",
@@ -8168,7 +7988,6 @@
         "loading": "Loading secure share...",
         "securePortal": "File Sharing",
         "expires": "Expires",
-        "gateway": "Gateway",
         "password": {
             "title": "Password Required",
             "subtitle": "This shared link is protected.",
@@ -8204,9 +8023,7 @@
             "directoryContents": "Directory Contents",
             "items": "items",
             "emptyDir": "This directory is empty.",
-            "downloadSelectedFailed": "Failed to download selected items",
-            "deleteFailed": "{{count}} file(s) could not be deleted",
-            "deleteFailedItem": "Delete failed"
+            "downloadSelectedFailed": "Failed to download selected items"
         },
         "table": {
             "name": "Name",
@@ -8505,7 +8322,6 @@
     },
     "chatFiles": {
         "title": "AI files",
-        "open": "Files",
         "loadFailed": "Could not load the conversation files",
         "empty": "No files in your conversations yet",
         "noMatches": "No files match",

@@ -13,7 +13,7 @@
             "download": "PCにダウンロード",
             "save": "保存"
         },
-        "convertingCount": "{{count}} 個のファイルを変換中:",
+        "convertingCount_other": "{{count}} 個のファイルを変換中",
         "state": {
             "started": "開始済み",
             "excluded": "対象外 (保存前のファイル)"
@@ -66,15 +66,7 @@
             "end": "終了",
             "toTheEnd": "最後まで",
             "dropMetadata": "タイトル・タグ・チャプターを引き継がない"
-        },
-        "widget": {
-            "convertingCount": "{{count}} 個のファイルを変換中",
-            "complete": "変換完了",
-            "saved": "保存済み",
-            "download": "ダウンロード",
-            "clear": "完了した項目をクリア"
-        },
-        "convertingCount_plural": "{{count}} 個のファイルを変換中"
+        }
     },
     "separation": {
         "title": "音を分ける",
@@ -117,11 +109,7 @@
         "defaultModel": "既定",
         "scaleChip": "{{scale}}x",
         "buttons": {
-            "cancel": "キャンセル",
-            "download": "ダウンロード",
-            "downloading": "ダウンロード中...",
-            "save": "保存",
-            "saving": "保存中..."
+            "cancel": "キャンセル"
         },
         "errors": {
             "fetchFailed": "高解像度化モデルの情報を取得できませんでした。",
@@ -171,12 +159,8 @@
         "file": "ファイル",
         "folder": "フォルダ",
         "newItem": "新規作成",
-        "newFolder": "新しいフォルダ",
         "newFolderCreate": "フォルダを作成",
         "upload": "アップロード",
-        "uploadFile": "ファイルをアップロード",
-        "uploadFiles": "ファイルをアップロード",
-        "uploadFolder": "フォルダをアップロード",
         "listView": "リスト表示",
         "viewMode": "表示の切り替え",
         "gridView": "グリッド表示",
@@ -197,8 +181,6 @@
         "infoTitle": "情報",
         "summaryTitle": "選択の概要",
         "deleteSelected": "選択した項目を削除",
-        "download": "ダウンロード",
-        "downloading": "ダウンロード中...",
         "otherOptions": "その他のオプション",
         "monoSplit": "モノラル分割ダウンロード",
         "utaformatix": "Utaformatixで変換",
@@ -234,21 +216,12 @@
         "yes": "はい",
         "no": "いいえ",
         "aiSummary": "AIインデックス",
-        "aiIndexIntro": "このファイルは Qdrant に複数の point として保存され、dense vector と payload メタデータで検索できるようになっています。",
-        "aiIndexCompactHint": "重要な項目だけ先に表示しています。各 point をクリックすると詳細を開けます。",
         "aiIndexShowDetails": "詳細を表示",
         "aiIndexHideDetails": "詳細を閉じる",
         "aiIndexCollection": "コレクション",
         "aiIndexSchema": "スキーマ",
         "aiIndexStorage": "保存形式",
         "aiIndexPointsLabel": "point数",
-        "aiIndexSourceText": "元テキスト",
-        "aiIndexDisplayText": "表示用テキスト",
-        "aiIndexSearchText": "検索用テキスト",
-        "aiIndexEmbeddingText": "埋め込み入力",
-        "aiIndexPayloadKeys": "保存フィールド",
-        "aiIndexCustomMetadata": "追加メタデータ",
-        "aiIndexPrimaryContent": "概要",
         "aiIndexDetailTexts": "テキスト詳細",
         "aiIndexStoredPayload": "保存済みQdrant payload",
         "aiIndexEmptyPayload": "このpointにはpayloadがありません。",
@@ -258,8 +231,6 @@
         "aiIndexModalTitle": "AIインデックス詳細",
         "aiIndexModalLoadFailed": "全チャンクの読み込みに失敗しました。",
         "aiIndexReady": "インデックス完了",
-        "aiIndexNoData": "まだインデックス情報がありません。",
-        "aiIndexPointDetails": "Qdrant の point 詳細を下に表示しています。",
         "aiIndexStale": "このファイルは索引の後に書き換えられました。索引し直すまで要約は出しません。",
         "aiIndexUnitTypes": {
             "metadata": "メタデータ",
@@ -287,25 +258,19 @@
         "queued": "インデックス待機中",
         "generating": "Qdrant インデックス作成中...",
         "noSummary": "まだインデックス情報がありません。",
-        "preview": "プレビュー",
-        "loadingContent": "コンテンツを読み込み中...",
-        "emptyFile": "空のファイルです。",
         "previewNotAvailable": "プレビューを利用できません",
-        "itemsSelected": "{{count}} 個の項目を選択中",
+        "itemsSelected_other": "{{count}} 個の項目を選択中",
         "totalSize": "合計サイズ: {{size}}",
         "downloadZip": "選択項目をダウンロード (ZIP)",
         "preparingZip": "ZIPを作成中...",
         "selectedItems": "選択された項目:",
         "andMore": "他 {{count}} 件...",
         "sharing": "共有",
-        "createShare": "リンクを作成",
-        "shareLink": "共有リンク",
         "passwordProtection": "パスワード保護",
         "optionalPassword": "オプション (空で無効化)",
         "allowWrite": "書き込みを許可",
         "allowPhotoMode": "写真モードを許可",
         "expiresIn": "有効期限",
-        "days": "日",
         "noExpiry": "無期限",
         "createShareLink": "共有リンクを作成",
         "deleteShare": "共有リンクを削除",
@@ -317,7 +282,6 @@
         "readyToShare": "共有リンクの準備ができました。",
         "shareEmptyState": "共有リンクは作成されていません",
         "shareByOtherUser": "他のユーザーのリンク",
-        "itemsSelected_plural": "{{count}} 個の項目を選択中",
         "publishWeb": "Webとして公開",
         "inheritedSharePublish": "このファイルは親フォルダの共有/公開に含まれています",
         "webPublished": "Web 公開",
@@ -355,7 +319,6 @@
         "copyText": "テキストをコピー",
         "copyImage": "画像をコピー",
         "ocrSelection": {
-            "title": "OCR選択",
             "image": "画像",
             "loading": "OCRを読み込み中...",
             "loadFailed": "OCRの読み込みに失敗しました",
@@ -404,13 +367,11 @@
         "volume": "音量",
         "downloadFile": "ファイルをダウンロード",
         "contentLoadFailed": "編集用コンテンツの読み込みに失敗しました。",
-        "dicomHint": "左クリック: ウィンドウ調整 | 右クリック: ズーム | 中クリック: 移動",
         "unsavedChangesTitle": "未保存の変更",
         "unsavedChangesMessage": "未保存の変更があります。閉じる前に保存しますか？",
         "saveAndClose": "保存して閉じる",
         "saveAndCloseFailed": "保存できませんでした。編集内容を失わないよう、閉じずにそのままにしています。",
         "discardAndClose": "変更を破棄",
-        "unsavedChangesWarning": "未保存の変更があります。本当に閉じますか？",
         "layers": "レイヤー",
         "layerVisible": "{{name}} を表示",
         "sidePanel": "サイドパネル",
@@ -418,10 +379,7 @@
         "psdToolCompliant": "PSDTool互換動作",
         "psdToolCompliantDescription": "レイヤー名の特殊記号を解釈します：\n* : 同じ階層で1つだけ表示（ラジオボタン）\n! : 常に表示（非表示不可）",
         "x3domHint": "マウスで回転・ズーム・移動できます",
-        "visual": "ビジュアル",
-        "text": "テキスト",
         "selectToInspect": "詳細を表示するオブジェクトを選択してください",
-        "gerberView": "基板ビュー",
         "archiveList": "アーカイブ内ファイル",
         "loadingGerber": "ガーバーレイヤーをレンダリング中...",
         "edit": "編集",
@@ -430,7 +388,6 @@
         "plateMode": "プレートモード",
         "splitView": "分割",
         "resizeSplit": "分割幅を変更",
-        "classicView": "従来",
         "collabConnecting": "接続中…",
         "collabReconnecting": "再接続中…",
         "collabUnavailable": "このファイルは共同編集できないため、ひとりで編集しています (保存はふつうにできます)",
@@ -443,14 +400,9 @@
             "loadOriginal": "オリジナルを読み込む",
             "loadHighQuality": "高品質版を読み込む"
         },
-        "video": {
-            "previewBadge": "プレビュー",
-            "previewBadgeTooltip": "画質を落としたプレビューです"
-        },
         "rotate": {
             "left": "左に90°回転",
-            "right": "右に90°回転",
-            "failed": "画像の回転に失敗しました"
+            "right": "右に90°回転"
         },
         "mediaInfo": {
             "title": "情報",
@@ -479,9 +431,7 @@
             "altitude": "標高",
             "people": "人物",
             "peopleCount": "{{count}} 件の顔",
-            "unknownFace": "不明な顔",
             "unknownPerson": "不明",
-            "jumpToPerson": "人物で{{name}}を開く",
             "faceActions": {
                 "openMenu": "{{name}}の操作メニューを開く",
                 "unnamed": "名前未設定",
@@ -500,7 +450,6 @@
                 "noCluster": "この顔には割り当て可能な顔グループがありません"
             },
             "backToImage": "画像に戻る",
-            "swipeUpHint": "上にスワイプ、スクロール、ドラッグで情報を表示",
             "mapUnavailable": "地図プレビューを表示できません"
         },
         "geoMap": {
@@ -521,9 +470,7 @@
             "feature": "要素",
             "features": "要素",
             "point": "点",
-            "points": "点",
-            "segment": "区間",
-            "segments": "区間"
+            "points": "点"
         },
         "v86": {
             "openDedicatedTab": "エミュレーターを別タブで開く（推奨）",
@@ -549,7 +496,6 @@
         "daw": "DAW",
         "openAsText": "テキストで開く",
         "discardChangesConfirm": "未保存の変更を破棄しますか？",
-        "whiteBackground": "白い背景",
         "gerberLoadError": "ガーバーレイヤーの読み込みに失敗しました。",
         "gerberNoLayers": "ガーバーレイヤーが見つかりません。",
         "gerberNoMetadata": "ガーバーのメタデータがありません。",
@@ -558,7 +504,6 @@
         "reset": "リセット",
         "saved": "保存しました",
         "score": "楽譜",
-        "renderingEngine": "レンダリングエンジン",
         "htmlPreview": "HTML プレビュー",
         "tsxPreview": "TSX プレビュー",
         "invalidDataStructure": "無効なデータ構造です",
@@ -610,7 +555,6 @@
         },
         "image": {
             "whiteBackdrop": "白い背景",
-            "tgaLoading": "TGAを読み込み中...",
             "tgaAlt": "TGA プレビュー",
             "psdFlattened": "このファイルはブラウザでは読めない形式 (チャンネルあたり 16 ビットなど) なので、サーバーで 1 枚の画像に合成して表示しています。レイヤーは表示できません。",
             "ani": {
@@ -696,20 +640,17 @@
             "mmdDropHint": "VMD/VPD/WAV をドラッグして適用",
             "traceFlowTitle": "トレースフロービューア",
             "moreEvents": "...他 {{count}} 件のイベント。",
-            "uiTreeTitle": "UI 定義ツリー ({{count}})",
             "uiTreeTitleForType": "UI 定義ツリー ({{type}})",
             "structuralGraphView": "構造グラフビュー",
             "parseErrorEmpty": "解析エラーまたは空のファイルです。",
             "gcodeParsing": "G-codeを解析中...",
             "layer": "レイヤー",
-            "layerCount": "{{count}} レイヤー",
-            "layerCount_plural": "{{count}} レイヤー",
+            "layerCount_other": "{{count}} レイヤー",
             "gcodeNoLayers": "印刷可能なレイヤーが G-code 内に見つかりません",
             "gcodeLoadFailed": "読み込みに失敗しました: {{message}}",
             "gcodeNoCuts": "切削の送り (G1・G2・G3) が G-code 内に見つかりません",
             "cutStep": "工程",
-            "cutStepCount": "{{count}} 工程",
-            "cutStepCount_plural": "{{count}} 工程",
+            "cutStepCount_other": "{{count}} 工程",
             "showRapidMoves": "早送りを表示",
             "showTravelMoves": "移動パスを表示",
             "netronLoading": "モデルを読み込み中...",
@@ -775,7 +716,6 @@
         },
         "audio": {
             "scorePlaybackFailed": "楽譜再生の読み込みに失敗しました",
-            "bootingSynth": "シンセエンジンを起動中...",
             "bootingMidi": "MIDIエンジンを起動中...",
             "setTempo": "テンポを設定",
             "enableAllTracks": "全トラックを有効にします",
@@ -787,8 +727,7 @@
             "percussion": "パーカッション",
             "liteMode": "Lite モード",
             "partialsValue": "倍音数: {{count}}",
-            "noteCount": "{{count}} ノート",
-            "noteCount_plural": "{{count}} ノート",
+            "noteCount_other": "{{count}} ノート",
             "forceLite": "Lite を強制",
             "spectrumAnalyzer": "スペクトラムアナライザー",
             "oscilloscope": "オシロスコープ",
@@ -1445,8 +1384,7 @@
             "loadFailed": "モデルを開けませんでした",
             "noEditor": "WebVensim のエディタが起動しませんでした (public/libs/webvensim が展開されているか: scripts/assets-dist.py ensure web-assets.manifest.json)",
             "unsupported": "この WebVensim のエディタの取り決め ({{protocol}}) には対応していません",
-            "warnings": "未対応の機能が {{count}} 件あります",
-            "warnings_plural": "未対応の機能が {{count}} 件あります",
+            "warnings_other": "未対応の機能が {{count}} 件あります",
             "saving": "保存中…",
             "saveFailed": "保存に失敗しました",
             "fullscreen": "全画面で表示",
@@ -1742,7 +1680,6 @@
             "outline": "カラー外形"
         },
         "vcd": {
-            "title": "VCD 波形ビューア",
             "loading": "読み込み中…",
             "parsingProgress": "波形を解析中… {{percent}}%",
             "notVcd": "VCD (Value Change Dump) ファイルとして読み取れませんでした。拡張子が同じ別形式のファイルかもしれません。",
@@ -2346,7 +2283,6 @@
             "plantUmlError": "PlantUML のレンダリングエラー",
             "openPlantUml": "PlantUML 図を開く",
             "plantUmlAlt": "PlantUML 図",
-            "mermaidAlt": "Mermaid 図",
             "copyCode": "コードをコピー"
         },
         "zoomIn": "ズームイン",
@@ -6938,11 +6874,7 @@
         "cameraPlaceholder": "カメラ",
         "dateFromPlaceholder": "開始日",
         "dateToPlaceholder": "終了日",
-        "placePlaceholder": "場所",
-        "directoryPlaceholder": "フォルダの inode または UUID",
         "calendar": {
-            "previousMonth": "前の月",
-            "nextMonth": "次の月",
             "previous": "前へ",
             "next": "次へ",
             "zoomOut": "表示範囲を広げる",
@@ -6986,8 +6918,6 @@
             "newTitle": "アルバム名",
             "description": "説明（任意）",
             "create": "作成",
-            "back": "アルバム一覧へ戻る",
-            "select": "選択",
             "selectedCount": "{{count}}件を選択中",
             "addSelected": "{{count}}件をアルバムに追加",
             "addToAlbum": "アルバムに追加",
@@ -7017,7 +6947,6 @@
             "title": "場所",
             "count": "{{count}}件の場所",
             "geoCount": "地図上に{{count}}枚",
-            "back": "場所一覧に戻る",
             "loadMore": "さらに読み込む",
             "empty": "位置情報のある写真がまだありません",
             "mapCluster": "地図で選択した場所",
@@ -7044,19 +6973,8 @@
         },
         "buttons": {
             "refresh": "更新",
-            "scan": "スキャン",
-            "folders": "フォルダ",
             "clearFilters": "条件をクリア",
-            "merge": "統合",
-            "split": "分割",
-            "keep": "保持",
-            "dismiss": "却下",
-            "deleteDuplicates": "重複削除",
-            "move": "移動",
-            "confirm": "確定",
-            "new": "新規",
-            "ignore": "無視",
-            "notFace": "顔ではない"
+            "deleteDuplicates": "重複削除"
         },
         "duplicates": {
             "title": "重複削除",
@@ -7067,7 +6985,6 @@
             "confirm": "選択外を削除"
         },
         "personView": {
-            "back": "人物一覧へ戻る",
             "merge": "別の人物とまとめる",
             "assignToPerson": "登録済みの人物から選ぶ",
             "deleteEmpty": "顔のない人物を削除",
@@ -7081,9 +6998,6 @@
             "mergeSearch": "人物を検索",
             "mergeEmpty": "一致する人物がいません",
             "name": "名前",
-            "nameLabel": "名前",
-            "aliases": "別名",
-            "faces": "顔",
             "photosTitle": "写真",
             "photosCount": "{{count}} 件の写真",
             "noPhotos": "この人物の写真はありません"
@@ -7117,37 +7031,14 @@
             }
         },
         "placeholders": {
-            "name": "名前",
-            "assignTo": "割り当て先...",
-            "moveTo": "移動先..."
-        },
-        "sections": {
-            "people": "人物",
-            "clusters": "顔クラスター",
-            "faces": "顔"
+            "name": "名前"
         },
         "counts": {
-            "items": "{{count}} 件",
-            "assets": "{{count}} 件"
+            "items": "{{count}} 件"
         },
         "unknown": {
             "date": "不明な日付",
-            "camera": "不明なカメラ",
-            "location": "位置情報なし",
             "face": "不明な顔"
-        },
-        "indexStatus": {
-            "metadata": "メタデータ",
-            "queued": "待機中",
-            "ready": "準備完了",
-            "error": "エラー"
-        },
-        "faceStatus": {
-            "none": "未確認",
-            "moved": "移動済み",
-            "ignored": "無視済み",
-            "not_a_face": "顔ではない",
-            "confirmed": "確認済み"
         },
         "reasons": {
             "near_duplicate": "類似重複",
@@ -7155,17 +7046,13 @@
             "same_scene": "同一シーン"
         },
         "empty": {
-            "noDirectories": "写真のフォルダがありません",
             "noPhotos": "まだ写真がインデックスされていません",
             "noPeople": "名前付きの人物がいません",
-            "noClusters": "クラスターなし",
             "noSimilar": "類似グループがありません",
             "similarityOff": "類似写真のまとめは設定で止まっています",
-            "noFaces": "顔がありません",
             "noCameraMatches": "一致するカメラがありません"
         },
         "errors": {
-            "loadDirectories": "写真フォルダの読み込みに失敗しました",
             "loadPeople": "人物の読み込みに失敗しました",
             "loadSimilarGroups": "類似写真の読み込みに失敗しました",
             "loadAssets": "写真アセットの読み込みに失敗しました",
@@ -7177,10 +7064,6 @@
             "mergePeople": "人物の合流に失敗しました",
             "deletePerson": "人物の削除に失敗しました",
             "assignCluster": "顔クラスターの割り当てに失敗しました",
-            "mergeClusters": "クラスターの統合に失敗しました",
-            "updateFace": "顔の更新に失敗しました",
-            "splitFaces": "顔の分割に失敗しました",
-            "updateSimilarGroup": "類似グループの更新に失敗しました",
             "deleteDuplicates": "重複写真の削除に失敗しました",
             "deleteDuplicatesSome": "{{total}} 枚のうち {{failed}} 枚を削除できませんでした: {{reason}}",
             "regeneratePreview": "プレビューの再生成に失敗しました"
@@ -7192,7 +7075,6 @@
     },
     "common": {
         "error": "エラー",
-        "success": "成功",
         "copy": "コピー",
         "copied": "コピーしました！",
         "clipboardFailed": "クリップボードにコピーできませんでした",
@@ -7233,7 +7115,6 @@
         "newFolderDefault": "新しいフォルダ",
         "createFileFailed": "ファイルの作成に失敗しました",
         "createFolderFailed": "フォルダの作成に失敗しました",
-        "deleteFailed": "いくつかの項目の削除に失敗しました。",
         "noContent": "ファイルにコンテンツがありません",
         "downloadFailed": "ダウンロードに失敗しました。もう一度お試しください。",
         "renameFailed": "名前の変更に失敗しました",
@@ -7301,18 +7182,14 @@
     },
     "pathPicker": {
         "loading": "フォルダを読み込み中...",
-        "root": "ルート /",
-        "chooseFolder": "フォルダを選ぶ",
-        "chooseFile": "ファイルを選ぶ"
+        "root": "ルート /"
     },
     "delete": {
         "chatOperationWarning": "削除の操作です。フォルダの場合は中身もすべて削除されます。",
         "title": "削除の確認",
         "message": "{{count}} 個の項目を削除しますか？",
         "message_single": "「{{name}}」を削除しますか？",
-        "warning": "この操作は取り消せません。",
-        "confirm": "削除",
-        "cancel": "キャンセル"
+        "warning": "この操作は取り消せません。"
     },
     "utaformatix": {
         "title": "フォーマット変換",
@@ -7418,9 +7295,7 @@
             "runningShort": "実行中",
             "failedShort": "失敗",
             "oldestWait": "最古",
-            "worker": "ワーカー",
             "attempt": "{{count}}回目",
-            "recentFailures": "最近の失敗",
             "noTasks": "すべてのキューはアイドルです",
             "queueNames": {
                 "rag_index": "RAG統合",
@@ -7438,7 +7313,6 @@
                 "queued": "待機中",
                 "idle": "アイドル"
             },
-            "workerEndpoint": "ワーカー",
             "emptyQueue": "タスクなし",
             "waitingChildren": "モデル待ち",
             "failedAll": "失敗 {{count}} 件をすべて見る",
@@ -7516,12 +7390,9 @@
     },
     "settings": {
         "speed_estimated": "ブラウザーの推定",
-        "title": "設定",
         "description": "個人設定およびシステム構成を管理します。",
         "backToExplorer": "エクスプローラーに戻る",
         "personal_lang": "個人の言語設定",
-        "system_lang": "システムのデフォルト言語",
-        "system_lang_desc": "システム全体のデフォルトおよびAI出力に使用される言語です。",
         "show_hidden": "隠しファイルを表示",
         "show_hidden_desc": "ドット（.）で始まるファイルやフォルダを表示します。",
         "webdav": {
@@ -7543,13 +7414,8 @@
             "invalid_password": "パスワードが正しくありません。",
             "enable_failed": "SMBアクセスの有効化に失敗しました。"
         },
-        "security_auth_title": "セキュリティと認証",
-        "auth_enabled": "認証を有効化 (OIDC)",
-        "auth_enabled_desc": "Authentik によるシングルサインオンを使用します。無効時はローカルの非rootユーザーとして扱われます。",
         "allow_sharing": "共有を許可",
-        "allow_sharing_desc": "共有リンクの作成とアクセスを許可します。無効化中は既存リンクも一時的に無効になります。",
         "allow_publishing": "公開を許可",
-        "allow_publishing_desc": "Web公開の作成とアクセスを許可します。無効化中は既存公開も一時的に無効になります。",
         "audit_level": "FUSE 監査ログの粒度",
         "audit_level_desc": "FUSE / SMB 経由の操作のうち、どこまでを監査ログに残すかを選びます。「すべて」は lookup・open・read・access も記録するため、読み取り 1 回ごとに 1 行増えます。保存すると再起動なしで反映されます。",
         "audit_level_off": "記録しない",
@@ -7596,24 +7462,6 @@
             "photoPreviewWebpQualityDesc": "数値が大きいほど高画質で容量も増えます。",
             "photoPreviewVideoQuality": "動画 WebM の CRF",
             "photoPreviewVideoQualityDesc": "0〜63。数値が大きいほど低画質でファイルサイズは小さくなります (63 が最小)。",
-            "providersGroupTitle": "チャット / キャプション / 埋め込みプロバイダー",
-            "providersGroupDescription": "AI worker が使う実行時プロバイダーを設定します。",
-            "chatCaptionGroupTitle": "チャット / キャプション",
-            "embeddingGroupTitle": "埋め込み",
-            "providers": {
-                "chat": "チャットプロバイダー",
-                "caption": "キャプションプロバイダー",
-                "embedding": "埋め込みプロバイダー",
-                "options": {
-                    "ollama": "Ollama",
-                    "openai": "OpenAI 互換 (llama-server / OpenAI / Gemini / Claude)",
-                    "transformers": "Transformers",
-                    "disabled": "無効",
-                    "flagEmbedding": "FlagEmbedding"
-                }
-            },
-            "embeddingModel": "埋め込みモデル",
-            "embeddingDevice": "埋め込みデバイス",
             "indexingGroupTitle": "RAG インデックス設定",
             "indexingGroupDescription": "RAG インデックスを作るときの実行条件 (OCR のデバイス、画像の大きさ、動画のフレームの間隔、バッチ) を設定します。使う AI サービスは「AI バックエンド」の節で決めます。",
             "maxImagePixels": "最大画像ピクセル数",
@@ -7875,22 +7723,11 @@
                 "ai_chat_engine_files_ttl_seconds": "ファイルの保持時間 (秒)"
             }
         },
-        "retry_connection": "再接続",
-        "ai_enabled": "全般的なAI処理",
-        "ai_enabled_desc": "要約生成とAIチャットを有効にします。",
-        "image_ai_enabled": "画像AI処理",
-        "image_ai_enabled_desc": "画像に対するビジョンベースの解析を有効にします。",
-        "ocr_enabled": "Yomitoku OCR",
-        "ocr_enabled_desc": "Yomitokuを使用して画像からテキストを抽出します。",
         "saving": "保存中...",
         "save": "変更をすべて保存",
         "save_success": "設定を更新しました",
         "save_error": "設定の更新に失敗しました",
         "changed_elsewhere": "ほかの管理者が、ここで変えて保存していない設定 ({{keys}}) を変えました。保存すると、ここでの値で上書きします。",
-        "logging_system": "ログとシステム設定",
-        "audit_log": "操作ログの保存先パス",
-        "storage_pools": "ストレージプールの構成",
-        "infrastructure": "基盤・外部サービス設定",
         "network_status": "ネットワーク状態",
         "download_speed": "実測ダウンロード速度",
         "retest": "再テスト",
@@ -7997,7 +7834,6 @@
         "errorNoAnswer": "応答がありません",
         "errorRetrying": "接続し直しています…",
         "errorApiDown": "Core API に接続できません",
-        "errorApiDownDesc": "バックエンドサーバーが起動していないか、ネットワークに問題があります。サーバーの状態を確認してください。",
         "errorUserTitle": "システムが一時的に利用できません",
         "errorUserDesc": "バックエンドサーバーに接続できません。サーバーが再起動中の可能性があるため、しばらく待ってから「再試行」を押してください。",
         "errorContactAdmin": "問題が解決しない場合は、システム管理者へお問い合わせください。",
@@ -8009,7 +7845,6 @@
             "infra": "インフラ・データベース",
             "backends": "ストレージバックエンド (仮想ルート)",
             "storage": "物理ストレージ (RAID / ストレージプール)",
-            "ai": "インテリジェンス (AI Worker)",
             "security": "セキュリティ・システム"
         },
         "fields": {
@@ -8017,41 +7852,22 @@
             "instanceName": "インスタンス名",
             "favicon": "ファビコン",
             "faviconButton": "ファビコンを設定",
-            "faviconHint": "正方形の PNG / JPEG / WebP / ICO 画像が最適です。",
             "faviconImmediate": "選ぶとすぐに反映されます (保存ボタンとは別)。",
             "faviconUploading": "ファビコンをアップロード中...",
-            "faviconSaved": "ファビコンを更新しました。",
             "faviconError": "ファビコンの更新に失敗しました。",
             "setupToken": "セットアップトークン",
             "setupTokenHint": "サーバーの {{file}} に書かれた値です。root だけが読めます (例: sudo cat {{file}})。",
             "mountPoint": "VirtualFS マウントポイント",
-            "dbConn": "メタデータDB名 (または接続文字列)",
-            "backendName": "バックエンド名 (表示名)",
-            "backendType": "バックエンド・タイプ",
             "backendPath": "物理パス (Local FS用)",
-            "backendDb": "メタデータDB名 (Object Storage用)",
-            "backendDir": "ストレージディレクトリ",
             "addBackend": "バックエンドを追加",
-            "storagePath": "物理パス",
-            "group": "グループ (g1, g2...)",
             "addStorage": "ストレージプールを追加",
             "removeStorage": "このストレージプールを削除",
-            "adminUsers": "管理者ユーザー名/UID (コンマ区切り)",
-            "apiPort": "Core API ポート",
             "oidc": "外部認証 (OIDC / Authentik) を有効化",
             "oidcIssuer": "OIDC プロバイダー (Issuer) URL",
             "oidcClientId": "クライアント ID",
             "oidcClientSecret": "クライアントシークレット",
             "secretConfigured": "設定済み (空欄のままなら変更しない)",
-            "oidcRedirect": "リダイレクト URI",
-            "oidcIssuerHint": "例: https://authentik.company.local/application/o/app-name/",
-            "oidcRedirectHint": "例: http://your-domain.com/api/auth/callback",
-            "oidcClientIdHint": "認証プロバイダーの設定から取得した値を入力してください"
-        },
-        "validation": {
-            "absPath": "パスは絶対パスである必要があります（/ で開始）",
-            "mountPointAbs": "マウントポイントは絶対パスである必要があります",
-            "storagePathAbs": "ストレージパス \"{{path}}\" は絶対パスである必要があります"
+            "oidcRedirect": "リダイレクト URI"
         },
         "loading": "セットアップを読み込み中...",
         "errors": {
@@ -8122,8 +7938,6 @@
         "cancel": "キャンセル",
         "cancelAll": "すべてキャンセル",
         "clearAll": "すべてクリア",
-        "conversionStartFailed": "変換を開始できませんでした。詳細はコンソールを確認してください。",
-        "imageUpscaleStartFailed": "高解像度化を開始できませんでした。詳細はコンソールを確認してください。",
         "failedCount": "{{count}} 件のタスクが失敗しました",
         "jobGone": "サーバーにこのジョブがありません (再起動などで失われました)",
         "saving": "保存を確認中",
@@ -8168,7 +7982,6 @@
         "loading": "共有を読み込み中...",
         "securePortal": "ファイル共有",
         "expires": "有効期限",
-        "gateway": "ゲートウェイ",
         "password": {
             "title": "パスワードが必要です",
             "subtitle": "この共有リンクは保護されています。",
@@ -8204,9 +8017,7 @@
             "directoryContents": "フォルダの内容",
             "items": "個の項目",
             "emptyDir": "このフォルダは空です",
-            "downloadSelectedFailed": "選択項目のダウンロードに失敗しました",
-            "deleteFailed": "{{count}} 件のファイルを削除できませんでした",
-            "deleteFailedItem": "削除に失敗しました"
+            "downloadSelectedFailed": "選択項目のダウンロードに失敗しました"
         },
         "table": {
             "name": "名前",
@@ -8505,7 +8316,6 @@
     },
     "chatFiles": {
         "title": "AI のファイル",
-        "open": "ファイル",
         "loadFailed": "会話のファイルを読めませんでした",
         "empty": "会話にファイルはまだありません",
         "noMatches": "当てはまるファイルはありません",

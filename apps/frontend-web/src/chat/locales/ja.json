@@ -8,7 +8,6 @@
             "generic_reply": "ツールの結果を使わずに用件を聞き返していたので、この返事は回答にせず、モデルに答え直させました"
         },
         "title": "AI アシスタント",
-        "subtitle": "AI ランタイム",
         "modelSwitcher": "モデル",
         "answeredBy": "答えた行: {{row}}",
         "generationSpeed": "{{rate}} tok/s",
@@ -54,8 +53,7 @@
         "toolDraft": {
             "writingTo": "{{path}} に書いています…",
             "preparing": "呼び出しを書いています…",
-            "lines": "{{count}} 行",
-            "lines_plural": "{{count}} 行"
+            "lines_other": "{{count}} 行"
         },
         "olderMessages": "前のメッセージを読み込む",
         "stageQueueWait": "キューで待機中...",
@@ -104,14 +102,6 @@
             "attachments": {
                 "title": "添付ファイル",
                 "body": "画像・PDF・Office の文書・テキスト・音声・動画ほか、どのファイルも 1 件 5 GiB まで添付できます。"
-            },
-            "models": {
-                "title": "使えるモデル",
-                "images": "画像を読める",
-                "thinking": "考えてから答える",
-                "noTools": "道具は使えない",
-                "external": "外部の API",
-                "separator": "・"
             },
             "unavailable": {
                 "title": "いま使えないもの",
@@ -256,8 +246,7 @@
             "cancelled": "キャンセル済み",
             "jobGone": "サーバーに記録がありません",
             "jobChecking": "確認中…",
-            "savedFiles": "{{count}} 個のファイルを保存しました",
-            "savedFiles_plural": "{{count}} 件のファイルを保存しました"
+            "savedFiles_other": "{{count}} 個のファイルを保存しました"
         },
         "operations": {
             "pending": "実行確認が必要です",
@@ -311,10 +300,8 @@
             "imageFallback": "画像結果",
             "durationMs": "{{value}} ms",
             "durationSeconds": "{{value}} 秒",
-            "run": "ツールを {{count}} 回使いました",
-            "run_plural": "ツールを {{count}} 回使いました",
-            "runFailed": "{{count}} 件失敗",
-            "runFailed_plural": "{{count}} 件失敗",
+            "run_other": "ツールを {{count}} 回使いました",
+            "runFailed_other": "{{count}} 件失敗",
             "listSeparator": "、",
             "output": "出力"
         },
@@ -491,7 +478,6 @@
             "deleteHint": "この会話を削除 (Shift+クリックで確認せずに削除)",
             "open": "会話の一覧",
             "loadFailed": "会話を読み込めませんでした",
-            "busy": "この会話は応答中です",
             "search": "会話を検索",
             "searchPlaceholder": "会話を検索…",
             "searchFailed": "検索できませんでした。接続を確かめてください。",
