@@ -199,6 +199,7 @@
             "settings": "設定"
         },
         "userMenu": {
+            "admin": "管理者",
             "logout": "ログアウト"
         },
         "modified": "更新日時",
@@ -827,9 +828,9 @@
         }
     },
     "settings": {
+        "sections": "設定の目次",
         "speed_estimated": "ブラウザーの推定",
         "description": "個人設定およびシステム構成を管理します。",
-        "backToExplorer": "エクスプローラーに戻る",
         "personal_lang": "個人の言語設定",
         "show_hidden": "隠しファイルを表示",
         "show_hidden_desc": "ドット（.）で始まるファイルやフォルダを表示します。",

@@ -21,7 +21,7 @@ const DrawerMenuButton: React.FC<DrawerMenuButtonProps> = ({ onClick, className 
             onClick={onClick}
             aria-label={t('common.openMenu')}
             title={t('common.openMenu')}
-            className={className ? `mobile-only-flex glass ui-drawer-button ${className}` : 'mobile-only-flex glass ui-drawer-button'}
+            className={className ? `mobile-only-flex ui-drawer-button ${className}` : 'mobile-only-flex ui-drawer-button'}
         >
             <Menu size={20} />
         </button>

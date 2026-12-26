@@ -55,13 +55,13 @@
 .timeline {
   display: flex;
   flex-direction: column;
+  gap: var(--space-6);
 }
 
 .dateBar {
   position: sticky;
-  /* Stick 2px above the scrollport edge: sticky + */
-  /* backdrop-filter rounds fractionally in Chromium and */
-  /* otherwise leaves a slit where photos peek through. */
+  /* 2px above the scrollport edge: a fractional scroll offset otherwise */
+  /* leaves a slit where photos peek through. */
   top: -2px;
   z-index: 30;
   display: flex;
@@ -70,13 +70,11 @@
   /* Chrome, not on-media: the labels in this bar are */
   /* --text-primary / --text-muted, so the bar has to */
   /* invert with them even though photos scroll under it. */
-  background: var(--panel-strong);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--bg-color);
 }
 
 .dateLabel {
-  font-size: var(--text-3);
+  font-size: var(--text-4);
   font-weight: var(--weight-bold);
 }
 
@@ -117,4 +115,17 @@
 .candidateGrid {
   display: grid;
   gap: var(--space-4);
+}
+
+@media (max-width: 768px) {
+  .timeline {
+    gap: var(--space-4);
+  }
+
+  /* The photos run to the edges of a phone; what is read does not. */
+  .degradedNotice,
+  .searchStatus,
+  .candidatesSection {
+    margin-inline: var(--space-5);
+  }
 }

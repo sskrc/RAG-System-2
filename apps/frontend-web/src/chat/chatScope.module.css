@@ -9,7 +9,7 @@
    `--chat-x-*` and this is the one sheet that sets them (`x`: outside the contract; an
    app never writes these, and the chat's sheets never write a `--chat-*`).
 
-   Colours. The contract with the app is the 48 `--chat-*` (`CHAT_COLORS`), which the app
+   Colours. The contract with the app is the 47 `--chat-*` (`CHAT_COLORS`), which the app
    writes from its own tokens (styles/chatTheme.css). The scope reads each by an internal
    name, `--chat-x-<role>`, and the shadows are the app's (`--shadow-*`): both follow the
    theme the app is in, so nothing here is a colour of the chat's own.
@@ -40,7 +40,6 @@
   --chat-x-surface-hover: var(--chat-surface-hover);
   --chat-x-surface-active: var(--chat-surface-active);
   --chat-x-bg-elevated: var(--chat-bg-elevated);
-  --chat-x-panel-strong: var(--chat-panel-strong);
   --chat-x-code-bg: var(--chat-code-bg);
   --chat-x-bar-sunken: var(--chat-bar-sunken);
   /* Accent */
@@ -117,11 +116,13 @@
   --chat-x-leading-normal: 1.5;
   --chat-x-leading-loose: 1.7;
   --chat-x-font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  /* The width of the thread and the composer: a line is read, not scanned. */
+  --chat-x-column: 880px;
   /* Corners. */
   --chat-x-radius-1: 4px;
-  --chat-x-radius-2: 8px;
-  --chat-x-radius-3: 12px;
-  --chat-x-radius-4: 16px;
+  --chat-x-radius-2: 6px;
+  --chat-x-radius-3: 8px;
+  --chat-x-radius-4: 12px;
   --chat-x-radius-pill: 999px;
   /* Controls: the height of what is pressed or typed into, the app's steps (styles/tokens.css). */
   --chat-x-control-1: 24px;
@@ -146,7 +147,6 @@
   --chat-x-shadow-sm: var(--shadow-sm);
   --chat-x-shadow-md: var(--shadow-md);
   --chat-x-shadow-lg: var(--shadow-lg);
-  --chat-x-shadow-card: var(--shadow-card);
 }
 
 .scope[data-chat-theme='light'] {

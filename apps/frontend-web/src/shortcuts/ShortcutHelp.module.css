@@ -2,7 +2,6 @@
   position: fixed;
   inset: 0;
   background: var(--overlay-scrim);
-  backdrop-filter: blur(4px);
   z-index: var(--z-help-backdrop);
 }
 
@@ -24,7 +23,7 @@
   max-height: 86vh;
   display: flex;
   flex-direction: column;
-  background: var(--panel-bg);
+  background: var(--bg-elevated);
   border-radius: var(--radius-4);
   border: 1px solid var(--border-color);
   box-shadow: var(--shadow-lg);
@@ -76,8 +75,6 @@
   color: var(--info);
   font-size: var(--text-2);
   font-weight: var(--weight-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .shortcutList {

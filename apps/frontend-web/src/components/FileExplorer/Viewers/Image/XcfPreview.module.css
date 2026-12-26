@@ -9,10 +9,7 @@
 
 .progressFill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
-  /* The glow was the dark theme's --accent-primary written out at 0.5; */
-  /* --accent-border is that same halo strength in both themes. */
-  box-shadow: 0 0 10px var(--accent-border);
+  background: var(--accent-solid);
 }
 
 .loadingStatus {

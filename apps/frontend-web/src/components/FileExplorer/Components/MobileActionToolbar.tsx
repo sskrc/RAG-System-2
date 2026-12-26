@@ -45,7 +45,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                     className={styles.dock}
                 >
                     <div
-                        className={`glass ${styles.actionBar}`}
+                        className={`ui-popup ${styles.actionBar}`}
                     >
                         {selectedFiles.length > 1 && (
                             <div className={styles.selectionCount}>

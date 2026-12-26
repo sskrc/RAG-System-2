@@ -3,7 +3,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--chat-x-space-6);
   max-width: 100%;
   margin: 0;
   width: 100%;
@@ -15,21 +14,15 @@
   display: flex;
   min-height: 0;
   flex: 1;
-  gap: var(--chat-x-space-5);
 }
 
-@media (max-width: 768px) {
-  .withSessions {
-    gap: 0;
-  }
-}
 
-/* The editor's Ctrl+L chat: the list is a drawer, so it takes no column. */
-.withSessions.withSessionsEmbedded {
-  gap: 0;
-}
 
+/* The conversation is the page itself, not a card on it. */
 .conversationPanel {
+  border: none;
+  border-radius: 0;
+  background: transparent;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -43,7 +36,7 @@
   inset: 12px;
   border: 1px dashed var(--chat-x-accent-primary);
   /* Over the conversation, which a tint let through behind the words. */
-  background: var(--chat-x-panel-strong);
+  background: var(--chat-x-bg-elevated);
   border-radius: var(--chat-x-radius-3);
   z-index: 5;
   display: flex;
@@ -72,6 +65,7 @@
 }
 
 .workspace {
+  border-left: 1px solid var(--chat-x-border-color);
   flex: 1;
   min-width: 0;
   min-height: 0;

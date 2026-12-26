@@ -106,7 +106,7 @@ const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, label, items, onClose }
             transition={{ duration: 0.12, ease: 'easeOut' }}
             onContextMenu={(event) => event.preventDefault()}
             onKeyDown={handleMenuKeyDown}
-            className={styles.menu}
+            className={`ui-popup ${styles.menu}`}
             style={{
                 left: position.left,
                 top: position.top,

@@ -3,103 +3,40 @@
 }
 
 .backButton {
-  min-width: var(--control-4);
-  min-height: var(--control-4);
-  justify-content: center;
-  background: var(--surface-color);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-2);
-  padding: var(--space-4);
-  display: flex;
-  align-items: center;
+  width: var(--control-4);
+  height: var(--control-4);
   flex-shrink: 0;
-}
-
-.headingText {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
 }
 
 .mobileActions {
   display: flex;
+  align-items: center;
   gap: var(--space-4);
-  flex: 0 0 auto;
-  justify-content: flex-end;
-  align-items: center;
-  position: relative;
-  z-index: 1;
-}
-
-.createMenuAnchor {
-  position: relative;
-}
-
-.createButton {
-  min-width: var(--control-4);
-  min-height: var(--control-4);
-  padding: var(--space-4);
-  border-radius: var(--radius-2);
-  color: var(--text-primary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface-hover);
-}
-
-.createMenu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  margin-top: var(--space-4);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-2);
-  box-shadow: var(--shadow-md);
-  z-index: 1000;
-  min-width: 132px;
-  overflow: hidden;
-}
-
-.uploadMenuAnchor {
-  position: relative;
-}
-
-.uploadButton {
-  min-width: var(--control-4);
-  min-height: var(--control-4);
-  padding: var(--space-4);
-  border-radius: var(--radius-2);
-  color: var(--text-primary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface-hover);
-}
-
-.uploadMenu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  margin-top: var(--space-4);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-2);
-  box-shadow: var(--shadow-md);
-  z-index: 1000;
-  min-width: 132px;
-  overflow: hidden;
+  flex-shrink: 0;
 }
 
 .desktopActions {
   display: flex;
-  gap: var(--space-4);
   align-items: center;
+  gap: var(--space-4);
   flex-shrink: 0;
+}
+
+.menuAnchor {
+  position: relative;
+}
+
+.menuTrigger {
+  white-space: nowrap;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: 1000;
+  min-width: 180px;
+  padding: var(--space-2);
 }
 
 .searchField {
@@ -108,17 +45,19 @@
 
 .searchIcon {
   position: absolute;
-  left: 12px;
+  left: var(--space-5);
   top: 50%;
   transform: translateY(-50%);
   color: var(--text-muted);
+  pointer-events: none;
 }
 
 .searchInput {
+  min-height: var(--control-4);
   height: var(--control-4);
   padding-block: 0;
   padding-left: var(--space-9);
-  width: 200px;
+  width: 240px;
 }
 
 .viewModeToggle {
@@ -128,15 +67,27 @@
   gap: var(--space-1);
   padding: var(--space-1);
   border-radius: var(--radius-2);
+  background: var(--bg-inset);
 }
 
 .viewModeButton {
+  width: var(--control-3);
   display: grid;
   place-items: center;
   border: none;
-  padding: 0 var(--space-3);
   border-radius: var(--radius-1);
   cursor: pointer;
+}
+
+.viewModeButtonActive {
+  background: var(--segment-active);
+  color: var(--accent-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.viewModeButtonIdle {
+  background: transparent;
+  color: var(--text-muted);
 }
 
 .uploadFileInput {
@@ -147,22 +98,9 @@
   display: none;
 }
 
-.backButtonDisabled {
-  color: var(--text-muted);
-  cursor: not-allowed;
-}
-
-.backButtonEnabled {
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.viewModeButtonActive {
-  background: var(--surface-active);
-  color: var(--accent-primary);
-}
-
-.viewModeButtonIdle {
-  background: transparent;
-  color: var(--text-muted);
+@media (max-width: 1024px) {
+  .menuTrigger {
+    min-width: var(--control-4);
+    padding-inline: var(--space-4);
+  }
 }

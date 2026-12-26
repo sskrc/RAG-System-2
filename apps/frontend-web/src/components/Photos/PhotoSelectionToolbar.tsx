@@ -48,7 +48,7 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
         className={`${styles.toolbarDock} ${alignRight ? styles.toolbarDockRight : styles.toolbarDockCentered}`}
       >
         <div
-          className={`glass ${styles.toolbar}`}
+          className={`ui-popup ${styles.toolbar}`}
         >
           <div
             aria-label={`${selectedCount}`}

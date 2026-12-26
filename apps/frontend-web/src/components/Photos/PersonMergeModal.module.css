@@ -1,5 +1,4 @@
 .backdrop {
-  --backdrop-blur: 10px;
 }
 
 .dialogLayer {
@@ -18,7 +17,7 @@
   width: 100%;
   max-width: 980px;
   max-height: 90vh;
-  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+  background: var(--bg-elevated);
   border-radius: var(--radius-4);
   border: 1px solid var(--border-color);
   box-shadow: var(--shadow-lg);
@@ -48,11 +47,11 @@
   width: 36px;
   height: 36px;
   border-radius: var(--radius-2);
-  background: linear-gradient(135deg, var(--accent-secondary), var(--info-solid));
+  background: var(--accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--on-solid);
+  color: var(--accent-primary);
   flex: 0 0 auto;
 }
 
@@ -113,7 +112,6 @@
 
 .emptyState {
   min-height: 240px;
-  border-radius: var(--radius-3);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -139,7 +137,7 @@
   min-height: 162px;
   transition: all var(--duration-base) var(--ease-standard);
   text-align: center;
-  border-radius: var(--radius-4);
+  border-radius: var(--radius-3);
 }
 
 .candidateInfo {

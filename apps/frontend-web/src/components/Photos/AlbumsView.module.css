@@ -22,7 +22,6 @@
   max-height: min(720px, 90vh);
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-3);
   overflow: hidden;
 }
 
@@ -261,6 +260,7 @@
 
 .listTitle {
   margin: 0;
+  font-size: var(--text-title);
 }
 
 .albumCount {

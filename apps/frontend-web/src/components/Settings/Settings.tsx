@@ -1,11 +1,12 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { apiClient, isApiError, apiUrl, routes } from '../../lib/api';
-import { AlertCircle, ArrowLeft, Check, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
+import { AlertCircle, Check, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Loader2, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
 import { useShowHidden } from '../../hooks/useShowHidden';
 import { useNetworkSpeed } from './useNetworkSpeed';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { BREAKPOINT } from '../../theme/breakpoints';
 import i18n, { setOwnUiLanguage, type UiLanguage } from '../../i18n';
 import AclEditor from '../FileExplorer/Modals/AclEditor';
 import EnableSmbModal from './EnableSmbModal';
@@ -40,9 +41,9 @@ import { describeSettingErrors, getRuntimeConfig, saveRuntimeConfig, settingErro
 import { watchUserNews } from '../../lib/userNews';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import styles from './Settings.module.css';
-import DrawerMenuButton from '../common/DrawerMenuButton';
+import PageHeader from '../common/PageHeader';
+import SectionNav from '../common/SectionNav';
 import { useModalLayer } from '../../hooks/useModalLayer';
-import { openTab } from '../../router';
 
 interface SettingsProps {
   onConfigChange?: () => void | Promise<void>;
@@ -137,7 +138,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   const [smbCopiedAt, setSmbCopiedAt] = useState(0);
   const settingsScrollRef = useRef<HTMLDivElement | null>(null);
 
-  const isMobile = useIsMobile();
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const hasNav = !useIsMobile(BREAKPOINT.WIDE);
   const davUrl = typeof window !== 'undefined' ? new URL('/dav/', window.location.origin).href : '/dav/';
 
   // Read the latest translation without making the one-shot config load re-run
@@ -409,38 +411,19 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
 
   return (
     <div ref={settingsScrollRef} className={`app-gutter ui-oscroll ${styles.page}`}>
-      <div className="settings-header">
-        <div className={styles.headerNav}>
-          {onMenuClick && (
-            <DrawerMenuButton onClick={onMenuClick} />
-          )}
-          {!isMobile && (
-            <button
-              type="button"
-              onClick={() => openTab('explorer')}
-              aria-label={t('settings.backToExplorer')}
-              title={t('settings.backToExplorer')}
-              className={`glass ${styles.backButton}`}
-            >
-              <ArrowLeft size={20} />
-            </button>
-          )}
-        </div>
-        <div className={styles.headerText}>
-          <h2 className={styles.pageTitle}>{t('sidebar.menu.settings')}</h2>
-          <p className={styles.pageDescription}>{t('settings.description')}</p>
-        </div>
-      </div>
+      <PageHeader title={t('sidebar.menu.settings')} description={t('settings.description')} onMenuClick={onMenuClick} />
 
-      <div className={`settings-stack ${styles.sectionStack}`}>
-        <section className="glass settings-card">
+      <div className={styles.layout}>
+      {hasNav && <SectionNav scrollRef={settingsScrollRef} contentRef={contentRef} label={t('settings.sections')} />}
+      <div ref={contentRef} className={`settings-stack ${styles.sectionStack}`}>
+        <section className="settings-card">
           <h3 className={styles.cardTitle}>
-            <Palette size={20} /> {t('settings.appearance.title')}
+            {t('settings.appearance.title')}
           </h3>
           <p className={styles.appearanceDescription}>
             {t('settings.appearance.desc')}
           </p>
-          <div className="ui-tab-group is-stretch" role="radiogroup" aria-label={t('settings.appearance.title')}>
+          <div className={`ui-tab-group is-stretch ${styles.choice}`} role="radiogroup" aria-label={t('settings.appearance.title')}>
             {THEME_PREFERENCES.map((option) => {
               const Icon = THEME_ICONS[option] ?? Palette;
               return (
@@ -470,13 +453,23 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
           </div>
         </section>
 
-        <section className="glass settings-card">
+        <section className="settings-card">
           <h3 className={styles.cardTitleNoDescription}>
-            <Languages size={20} /> {t('settings.personal_lang')}
+            {t('settings.personal_lang')}
           </h3>
-          <div className={`settings-lang-row ${styles.languageOptions}`}>
-            <button onClick={() => handleLanguageChange('ja')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'ja') ? styles.languageButtonSelected : styles.languageButtonUnselected}`}>{t('settings.languageOptions.ja')}</button>
-            <button onClick={() => handleLanguageChange('en')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'en') ? styles.languageButtonSelected : styles.languageButtonUnselected}`}>{t('settings.languageOptions.en')}</button>
+          <div className={`ui-tab-group is-stretch ${styles.choice}`} role="radiogroup" aria-label={t('settings.personal_lang')}>
+            {(['ja', 'en'] as const).map((language) => (
+              <button
+                key={language}
+                type="button"
+                role="radio"
+                aria-checked={personalLang === language}
+                onClick={() => handleLanguageChange(language)}
+                className={`ui-tab-btn${personalLang === language ? ' is-active' : ''}`}
+              >
+                {t(`settings.languageOptions.${language}`)}
+              </button>
+            ))}
           </div>
           <div className={`settings-theme-row ${styles.showHiddenRow}`}>
             <div className={styles.settingText}>
@@ -507,11 +500,11 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
           </div>
         </section>
 
-        <section className="glass settings-card">
+        <section className="settings-card">
           <div className={`settings-card-head ${styles.cardHead}`}>
             <div className={styles.cardHeadText}>
               <h3 className={styles.cardTitle}>
-                <Link2 size={20} /> {t('settings.webdav.title')}
+                {t('settings.webdav.title')}
               </h3>
               <p className={styles.cardDescription}>
                 {t('settings.webdav.description')}
@@ -542,11 +535,11 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
         </section>
 
         {smbStatus?.enabled && (
-          <section className="glass settings-card">
+          <section className="settings-card">
             <div className={`settings-card-head ${styles.cardHead}`}>
               <div className={styles.cardHeadText}>
                 <h3 className={styles.cardTitle}>
-                  <HardDrive size={20} /> {t('settings.smb.title')}
+                  {t('settings.smb.title')}
                 </h3>
                 <p className={styles.cardDescription}>
                   {smbStatus.provisioned
@@ -590,9 +583,9 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
         )}
 
 
-        <section className="glass settings-card">
+        <section className="settings-card">
           <h3 className={styles.cardTitleNoDescription}>
-            <Wifi size={20} /> {t('settings.network_status')}
+            {t('settings.network_status')}
           </h3>
           <div className={styles.networkStatus}>
             <div className={`settings-speed-row ${styles.speedRow}`}>
@@ -602,7 +595,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
                   ? `${networkSpeed} Mbps${speedMeasured ? '' : ` (${t('settings.speed_estimated')})`}`
                   : testingSpeed ? t('common.testing') : t('common.unknown')}</div>
               </div>
-              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className={`glass settings-speed-button ${styles.retestButton} ${testingSpeed ? styles.retestButtonTesting : styles.retestButtonIdle}`}>
+              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="ui-secondary-action settings-speed-button">
                 <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />
                 {testingSpeed ? t('common.testing') : t('settings.retest')}
               </button>
@@ -614,13 +607,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
         </section>
 
         {isAdmin && !config && (
-          <section className="glass settings-card">
+          <section className="settings-card">
             <div className={`ui-loading-note ${styles.configLoadError}`}>{status?.message || t('settings.load_error')}</div>
           </section>
         )}
 
         {isAdmin && config && (
-          <section className="glass settings-card">
+          <section className="settings-card">
             <UnifiedConfigForm
               mode="runtime"
               config={config}
@@ -635,6 +628,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
             />
           </section>
         )}
+      </div>
       </div>
 
 

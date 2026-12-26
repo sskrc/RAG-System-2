@@ -1,4 +1,5 @@
 import type { User as Account } from '../UserContext';
+import { kindLabelOf } from '../../utils/fileExtensions';
 import React from 'react';
 import { motion } from 'framer-motion';
 import { Trash2, X, Download, Clock, Hash, MoreVertical, Music, Film, AudioLines, Gamepad2, User, Camera, Calendar, RotateCcw, Edit2, Move, Box, Share2, Globe, Copy, ExternalLink, Lock as LockIcon, Link2, Sparkles, Eraser } from 'lucide-react';
@@ -151,7 +152,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
             initial={isMobile ? { y: '100%' } : { x: 300, opacity: 0 }}
             animate={isMobile ? { y: 0 } : { x: 0, opacity: 1 }}
             exit={isMobile ? { y: '100%' } : { x: 300, opacity: 0 }}
-            className={`glass sidebar-info ${isMobile ? 'mobile-full-sidebar' : ''}`}
+            className={`sidebar-info ${isMobile ? 'mobile-full-sidebar' : ''}`}
         >
             <div className={styles.header}>
                 <h3 className={styles.headerTitle}>
@@ -251,10 +252,10 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                     <Thumbnail file={selectedFile} size={64} fallbackIconSize={48} />
                                 </div>
                                 <h4 className={styles.fileName}>{selectedFile.name}</h4>
-                                <p className={styles.fileMeta}>{selectedFile.kind} • {formatSize(selectedFile.size)}</p>
+                                <p className={styles.fileMeta}>{kindLabelOf(selectedFile, t)} · {formatSize(selectedFile.size)}</p>
                                 <div className={styles.fileActions}>
                                     <button
-                                        className="ui-outline-action"
+                                        className={`ui-outline-action ${styles.downloadButton}`}
                                         onClick={() => onDownload([selectedFile])}
                                         disabled={downloadLoading}
                                     >

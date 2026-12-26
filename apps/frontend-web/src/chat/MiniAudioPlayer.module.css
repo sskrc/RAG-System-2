@@ -52,7 +52,6 @@
   border-radius: 50%;
   background: var(--chat-x-accent-solid);
   color: var(--chat-x-text-on-accent);
-  box-shadow: 0 4px 12px var(--chat-x-accent-border);
   cursor: pointer;
   transition: all var(--chat-x-duration-slow) var(--chat-x-ease);
   filter: var(--chat-hv-audio-toggle-filter, none);

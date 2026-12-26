@@ -51,7 +51,7 @@
   padding: var(--chat-x-space-2);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-3);
-  background: var(--chat-x-panel-strong);
+  background: var(--chat-x-bg-elevated);
   box-shadow: var(--chat-x-shadow-md);
 }
 

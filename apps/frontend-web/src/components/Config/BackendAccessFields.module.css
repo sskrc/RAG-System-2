@@ -1,5 +1,5 @@
 .accessCard {
-  border-radius: var(--radius-4);
+  border-radius: var(--radius-3);
   background: var(--bar-sunken);
   border: 1px solid var(--border-color);
   margin-top: var(--space-6);

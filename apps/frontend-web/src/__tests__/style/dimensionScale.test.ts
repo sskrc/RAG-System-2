@@ -31,7 +31,7 @@ import { pageCss, relOf, sourceRoots } from '../sourceRoots';
  */
 
 export const FONT_SIZES = [10, 12, 14, 16, 20, 24, 32];
-export const RADII = [0, 4, 8, 12, 16, 24];
+export const RADII = [0, 4, 6, 8, 12, 16];
 export const SPACES = [0, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64];
 export const FONT_WEIGHTS = [400, 500, 600, 700];
 export const LINE_HEIGHTS = [1, 1.2, 1.5, 1.7];

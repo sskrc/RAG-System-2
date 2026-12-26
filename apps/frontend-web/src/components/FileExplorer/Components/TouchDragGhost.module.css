@@ -13,7 +13,7 @@
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-2);
-  background: var(--panel-strong);
+  background: var(--bg-elevated);
   border: 1px solid var(--accent-primary);
   color: var(--on-solid);
   font-size: var(--text-3);

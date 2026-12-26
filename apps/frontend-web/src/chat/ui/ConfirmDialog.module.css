@@ -60,5 +60,4 @@
   border-radius: var(--chat-x-radius-2);
   font-size: var(--chat-x-text-3);
   font-weight: var(--chat-x-weight-medium);
-  box-shadow: 0 4px 12px var(--chat-x-danger-border);
 }

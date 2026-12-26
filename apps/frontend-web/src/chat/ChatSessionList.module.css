@@ -5,7 +5,10 @@
    and not by a ternary in the component. The drawer is a modal dialog while it
    is open (ui/modalLayer.ts), drawn where the list is. */
 .sessions {
-  width: 260px;
+  width: 272px;
+  border-width: 0 1px 0 0;
+  border-radius: 0;
+  background: transparent;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -39,12 +42,14 @@
   align-items: center;
   justify-content: center;
   gap: var(--chat-x-space-3);
-  padding: var(--chat-x-space-4);
+  min-height: var(--chat-x-control-4);
+  padding: var(--chat-x-space-3) var(--chat-x-space-5);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-2);
   background: var(--chat-hv-new-session-background, var(--chat-x-surface-color));
   color: var(--chat-x-text-primary);
-  font-size: var(--chat-x-text-2);
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-medium);
   cursor: pointer;
   transition: background var(--chat-x-duration-fast), color var(--chat-x-duration-fast);
 }
@@ -131,11 +136,11 @@
 }
 
 .rowTitle {
-  font-size: var(--chat-x-text-2);
+  font-size: var(--chat-x-text-3);
 }
 
 .rowPreview {
-  font-size: var(--chat-x-text-1);
+  font-size: var(--chat-x-text-2);
   color: var(--chat-x-text-muted);
 }
 
@@ -160,7 +165,7 @@
 
 /* A search hit's matched text: two lines, not the one-line preview. */
 .sessionSnippet {
-  font-size: var(--chat-x-text-1);
+  font-size: var(--chat-x-text-2);
   color: var(--chat-x-text-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -187,7 +192,8 @@
     bottom: 0;
     width: min(320px, 86vw);
     margin: 0;
-    border-radius: 0;
+    border: none;
+    background: var(--chat-x-bg-elevated);
     z-index: var(--chat-x-z-drawer);
     transform: translateX(-100%);
     transition: transform var(--chat-x-duration-slow) var(--chat-x-ease);
@@ -207,7 +213,6 @@
     inset: 0;
     z-index: var(--chat-x-z-drawer-backdrop);
     background: var(--chat-x-overlay-scrim);
-    backdrop-filter: blur(4px);
   }
 
   .close {
@@ -232,7 +237,8 @@
   width: min(320px, 86%);
   height: auto;
   margin: 0;
-  border-radius: 0;
+  border: none;
+  background: var(--chat-x-bg-elevated);
   z-index: var(--chat-x-z-drawer);
   transform: translateX(-100%);
   transition: transform var(--chat-x-duration-slow) var(--chat-x-ease);
@@ -248,7 +254,6 @@
   inset: 0;
   z-index: var(--chat-x-z-drawer-backdrop);
   background: var(--chat-x-overlay-scrim);
-  backdrop-filter: blur(4px);
 }
 
 .close.closeEmbedded {

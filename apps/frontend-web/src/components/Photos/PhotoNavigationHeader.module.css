@@ -1,23 +1,12 @@
-.titleGroup {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
 .pageTitle {
   font-size: var(--text-page-title);
-  font-weight: var(--weight-bold);
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
 }
 
 .summary {
-  font-size: var(--text-2);
-  color: var(--text-muted);
-  margin-top: var(--space-2);
+  font-size: var(--text-3);
+  color: var(--text-secondary);
 }
 
 .errorBanner {

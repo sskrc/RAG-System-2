@@ -20,7 +20,6 @@
 
 
 :root {
-  --glass-blur: blur(16px);
   --transition-smooth: all var(--duration-slow) var(--ease-standard);
 
   /* ---------------------------------------------------------------------
@@ -92,10 +91,10 @@
      large constant so a capsule stays a capsule at any height. */
   --radius-0: 0;
   --radius-1: 4px;
-  --radius-2: 8px;
-  --radius-3: 12px;
-  --radius-4: 16px;
-  --radius-5: 24px;
+  --radius-2: 6px;
+  --radius-3: 8px;
+  --radius-4: 12px;
+  --radius-5: 16px;
   --radius-pill: 999px;
 
   /* Controls: the height of anything pressed or typed into (and the width of
@@ -190,117 +189,97 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  /* Surfaces, from the page floor upward */
-  --bg-color: #05060a;
-  --bg-elevated: #0d0f16;
-  --bg-inset: #03040a;
-  --surface-color: rgba(255, 255, 255, 0.03);
-  --surface-hover: rgba(255, 255, 255, 0.06);
-  --surface-active: rgba(255, 255, 255, 0.1);
-  --overlay-scrim: rgba(4, 6, 15, 0.72);
-  --code-bg: #1e1e2e;
+  /* Surfaces. The neutral, brand and status values are Atlassian's
+     (DESIGN.md, "色と面"). Four grounds and no translucency between them:
+       --bg-inset       sunken   the navigation, wells, column headers
+       --bg-color       page     what the content is read on
+       --surface-color  card     raised by a hairline, never by a shadow
+       --bg-elevated    overlay  menus and dialogs, the only things that cast one
+     Light separates page and card with the hairline alone; dark also steps the
+     grey, because a shadow does not show on a dark ground. */
+  --bg-color: #1f1f21;
+  --bg-elevated: #2b2c2f;
+  --bg-inset: #18191a;
+  --surface-color: #242528;
+  --surface-hover: rgba(206, 206, 217, 0.08);
+  --surface-active: rgba(227, 228, 242, 0.14);
+  --overlay-scrim: rgba(16, 18, 20, 0.6);
+  --code-bg: #18191a;
   /* Flat backdrop of a file viewer: what `.status-pane--filled` paints over a
      half-drawn canvas. Same value as `--code-bg` in dark, but a separate token
      because the two drift apart the moment the code theme is touched. The
      viewers still sit inside `data-theme="dark"` (frontend-structure-leftovers-2026-10-13.md), so the
      light value only starts to matter as they come out of it. */
-  --viewer-canvas: #1e1e2e;
+  --viewer-canvas: #18191a;
 
-  /* Translucent chrome that sits over the app with a backdrop blur: modal
-     panels, bottom sheets. Kept translucent (not --bg-elevated) so the glass
-     effect survives the theme switch. */
-  --panel-bg: rgba(20, 20, 30, 0.85);
-  --panel-strong: rgba(21, 24, 35, 0.96);
   /* Selected pill inside a segmented control. Needs its own value: a plain
      surface tint reads as almost nothing against --bg-inset in either theme. */
-  --segment-active: rgba(255, 255, 255, 0.16);
-  /* Fill of the sidebar's current tab. Identical to --surface-color here, and
-     that is the point: in this theme the tab was painted with --surface-color
-     ON the sidebar's own --surface-color, and the two 3% washes stack into a
-     visible step. In the light theme they do not stack at all (measured
-     0.55% apart on 2026-09-17), so the two roles have to part company. */
-  --nav-active: rgba(255, 255, 255, 0.03);
-  --sheet-top: rgba(21, 24, 35, 0.98);
-  --sheet-bottom: rgba(13, 16, 24, 0.98);
+  --segment-active: #3d3f43;
+  --nav-active: #1c2b42;
 
-  --border-color: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.2);
+  --border-color: rgba(227, 228, 242, 0.13);
+  --border-strong: rgba(227, 228, 242, 0.28);
   /* Separator between rows of a dense list. Deliberately far weaker than
      --border-color: drawn once per row, full strength reads as banding rather
      than as structure. */
-  --border-hairline: rgba(255, 255, 255, 0.05);
+  /* The frame of something typed into: 3:1 against the page (WCAG 1.4.11),
+     which a decorative hairline does not have to be. */
+  --border-input: #7e8188;
+  /* A switch that is off: the knob is white in both themes, so the track
+     behind it is a mid grey, not a wash. */
+  --switch-off: #7e8188;
+  --border-hairline: rgba(227, 228, 242, 0.08);
   /* Inner ring on the row/card holding keyboard focus. */
-  --focus-ring: rgba(255, 255, 255, 0.16);
-  /* Bar pinned above a scrolling list (column headers, table heads). The job
-     is to separate the bar from what it sits on; which DIRECTION does that
-     depends on the ground, despite the name. Here the page is already #05060a,
-     so 28% black had nowhere to go - the explorer's column header measured
-     0.8% off its own backdrop, i.e. invisible - and the bar lifts instead. */
-  --bar-sunken: rgba(255, 255, 255, 0.04);
+  --focus-ring: #8fb8f6;
+  --bar-sunken: #18191a;
 
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  /* Lightened from #64748b (slate-500) on 2026-09-17. "Muted" is not the same
-     as "incidental": these 395 call sites include measured figures and path
-     explanations at 12px and 10px, and slate-500 cleared only 3.46 - 4.26:1
-     against the four grounds this app actually composites - under AA on all of
-     them, including the bare page. Which ground a call site lands on is decided
-     by its ancestors, not by the call site, so the token is the only single
-     point that can fix it.
-     The value is `--syntax-comment`'s, deliberately: quiet text on a dark
-     ground is the same job, and picking a near-miss instead would only hide
-     that. `#72829a` was the nearer step and still missed the two-surface
-     ground at 4.36. `contrast.test.ts` holds it now. */
-  --text-muted: #7d8ba3;
+  --text-primary: #cecfd2;
+  --text-secondary: #a9abaf;
+  --text-muted: #96999e;
   --text-on-accent: #ffffff;
 
-  --accent-primary: #818cf8;
-  --accent-secondary: #c084fc;
-  --accent-soft: rgba(129, 140, 248, 0.16);
-  --accent-border: rgba(129, 140, 248, 0.4);
+  --accent-primary: #669df1;
+  --accent-secondary: #d8a0f7;
+  --accent-soft: #1c2b42;
+  --accent-border: rgba(102, 157, 241, 0.4);
   /* The secondary accent's own wash and hairline. Without them a violet chip
      had to borrow the indigo --accent-soft, so its fill and its label were
      different hues - which is what the Google Drive backend chips did. */
-  --accent-secondary-soft: rgba(192, 132, 252, 0.16);
-  --accent-secondary-border: rgba(192, 132, 252, 0.4);
+  --accent-secondary-soft: #35243f;
+  --accent-secondary-border: rgba(216, 160, 247, 0.4);
 
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
-  --danger-border: rgba(248, 113, 113, 0.35);
-  --warning: #fbbf24;
-  --warning-soft: rgba(251, 191, 36, 0.14);
-  --warning-border: rgba(251, 191, 36, 0.35);
-  --success: #34d399;
-  --success-soft: rgba(52, 211, 153, 0.14);
-  --success-border: rgba(52, 211, 153, 0.35);
-  --info: #60a5fa;
-  --info-soft: rgba(96, 165, 250, 0.14);
-  --info-border: rgba(96, 165, 250, 0.35);
+  --danger: #fd9891;
+  --danger-soft: #42221f;
+  --danger-border: rgba(241, 91, 80, 0.45);
+  --warning: #fbc828;
+  --warning-soft: #3a2c1f;
+  --warning-border: rgba(246, 137, 9, 0.45);
+  --success: #b3df72;
+  --success-soft: #28311b;
+  --success-border: rgba(130, 181, 54, 0.45);
+  --info: #8fb8f6;
+  --info-soft: #1c2b42;
+  --info-border: rgba(70, 136, 236, 0.45);
 
   /* Solid fills. Kept dark enough for white text in BOTH themes, because a
      filled button cannot borrow the page background the way tinted status
      text can. --on-solid is the label color that goes on any of them. */
-  /* Darkened 2026-09-16 so white labels reach WCAG AA (4.5:1). These were the
-     Tailwind 500 shades, which are the *light* theme's choice: dark measured
-     4.47 / 3.76 / 3.19 / 2.54 / 3.68 against `--on-solid`, and the light theme
-     already used the 600-700 shades and passed. Each new value also keeps
-     4.3:1 or better against `--bg-color`, so the fill still reads as a button
-     rather than sinking into the page. */
-  --accent-solid: #6164ec;
-  --danger-solid: #d53d3d;
-  --warning-solid: #b06005;
-  --success-solid: #0c855d;
-  --info-solid: #3472d8;
+  /* Kept dark enough for a white label in both themes. Atlassian's own dark
+     fills are light with dark labels; `--on-solid` is also the knob of a
+     switch and the ink of an avatar, so one label colour is kept here. */
+  --accent-solid: #1868db;
+  --danger-solid: #c9372c;
+  --warning-solid: #b05500;
+  --success-solid: #5b7f24;
+  --info-solid: #1868db;
   --on-solid: #ffffff;
   /* Hover states for the solid fills. Without these, the tokenization pass
      left several buttons setting the same color on enter and leave, i.e. with
      no hover feedback at all. The accent button is not here on purpose: it
      hovers with filter: brightness() off --accent-primary, so a paired
      --accent-solid-hover would only look like it was wired up. */
-  /* One clear step darker than the fill above (1.37:1 between the two), so the
-     hover is still visible now that the resting colours have moved down. */
-  --danger-solid-hover: #af3232;
-  --warning-solid-hover: #904f04;
+  --danger-solid-hover: #ae2e24;
+  --warning-solid-hover: #9e4c00;
 
 
   /* ---------------------------------------------------------------------
@@ -354,17 +333,13 @@
      that is re-rendering. --overlay-scrim would black the page out. */
   --paper-scrim: rgba(255, 255, 255, 0.72);
 
-  /* Viewer chrome the app shell has no equivalent for. --viewer-bar is the
-     strip lifted one step off --viewer-canvas; it cannot borrow --code-bg
-     (the same value as the canvas, so the bar would vanish) nor --bar-sunken
-     (which sinks, the wrong direction for a bar that sits on top). */
-  --viewer-bar: #252533;
-  --row-stripe: rgba(255, 255, 255, 0.02);
-  --scrollbar-thumb: rgba(255, 255, 255, 0.05);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.1);
+  --viewer-bar: #242528;
+  --row-stripe: rgba(206, 206, 217, 0.04);
+  --scrollbar-thumb: rgba(227, 228, 242, 0.14);
+  --scrollbar-thumb-hover: rgba(227, 228, 242, 0.28);
   /* Label on an --accent-soft wash. --accent-primary reads dim inside its own
      tint, and --text-on-accent is for solid fills; neither covers this. */
-  --accent-on-soft: #c7d2fe;
+  --accent-on-soft: #8fb8f6;
 
   /* ---------------------------------------------------------------------
      Syntax.
@@ -408,110 +383,73 @@
 
   /* No offset: a soft halo under a floating surface (a viewer overlay, a
      lifted sheet) rather than a cast shadow. 40 sites wrote their own. */
-  --shadow-ambient: 0 0 40px rgba(0, 0, 0, 0.5);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6);
-  /* The resting lift of an ordinary card (`.glass`), as opposed to the three
-     steps above, which are what a *floating* thing casts.
-     `none` here on purpose: this theme lifts a surface by adding white to it,
-     and at 3% over a near-black page that already reads. The light theme
-     cannot do the same -- see its copy of this token. */
-  --shadow-card: none;
+  --shadow-ambient: 0 0 40px rgba(1, 4, 4, 0.5);
+  --shadow-sm: 0 1px 1px rgba(1, 4, 4, 0.5), 0 0 1px rgba(1, 4, 4, 0.5);
+  --shadow-md: 0 0 0 1px rgba(189, 189, 189, 0.12), 0 8px 12px rgba(1, 4, 4, 0.36), 0 0 1px 1px rgba(1, 4, 4, 0.5);
+  --shadow-lg: 0 0 0 1px rgba(189, 189, 189, 0.12), 0 16px 32px rgba(1, 4, 4, 0.5), 0 0 1px 1px rgba(1, 4, 4, 0.5);
 }
 
 
 [data-theme='light'] {
   color-scheme: light;
 
-  /* Elevation in a light theme runs UP toward white, not down toward grey: a
-     card tinted darker than the page reads as a hole punched in it. So the
-     resting fill whitens, while the pointer states stay darkening tints -
-     which is what a hover has to do to register on top of a white card.
-
-     What that rule alone could not do - measured on the running app on
-     2026-09-17, once the no-auth mode made the real screens reachable - is
-     carry a SECOND step. Adding white to a page that is already 96% white
-     saturates: the card came out 1.03:1 against the page, and a surface
-     inside a surface (the sidebar's current tab, a log row, a card inside a
-     card) landed within 0.55% of its own backdrop. The dark theme never shows
-     this because 3% white over #05060a has somewhere to go.
-
-     So the page drops far enough for white to read as lifted, and the lift
-     itself moves into `--shadow-card`. The surface is opaque for the same
-     reason: at 0.72 it was also picking up whatever sat behind it, which
-     turned the preview card grey (178,178,179) over the lightbox backdrop. */
-  --bg-color: #eef1f7;
+  --bg-color: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-inset: #e4e8f2;
+  --bg-inset: #f0f1f2;
   --surface-color: #ffffff;
-  --surface-hover: rgba(15, 23, 42, 0.06);
-  --surface-active: rgba(15, 23, 42, 0.1);
-  --overlay-scrim: rgba(15, 23, 42, 0.4);
-  --code-bg: #f1f3f9;
-  --viewer-canvas: #f1f3f9;
+  --surface-hover: rgba(5, 21, 36, 0.06);
+  --surface-active: rgba(11, 18, 14, 0.14);
+  --overlay-scrim: rgba(5, 12, 31, 0.46);
+  --code-bg: #f8f8f8;
+  --viewer-canvas: #f8f8f8;
 
-  --panel-bg: rgba(255, 255, 255, 0.9);
-  --panel-strong: rgba(255, 255, 255, 0.97);
   --segment-active: #ffffff;
-  /* Nothing whiter than the white sidebar is available, so the current tab is
-     said with hue instead of value - which is what the tab's icon and its
-     trailing dot already do. */
-  --nav-active: rgba(79, 70, 229, 0.12);
-  --sheet-top: rgba(255, 255, 255, 0.98);
-  --sheet-bottom: rgba(246, 247, 251, 0.98);
+  --nav-active: #e9f2fe;
 
-  --border-color: rgba(15, 23, 42, 0.12);
-  --border-strong: rgba(15, 23, 42, 0.26);
-  --border-hairline: rgba(15, 23, 42, 0.07);
-  --focus-ring: rgba(15, 23, 42, 0.22);
-  /* Sinks here, where there is room below the page. See the dark block. */
-  --bar-sunken: rgba(15, 23, 42, 0.04);
+  --border-color: rgba(11, 18, 14, 0.14);
+  --border-strong: rgba(11, 18, 14, 0.3);
+  --border-input: #8c8f97;
+  --switch-off: #8c8f97;
+  --border-hairline: rgba(11, 18, 14, 0.08);
+  --focus-ring: #4688ec;
+  --bar-sunken: #f8f8f8;
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #5b6473;
+  --text-primary: #292a2e;
+  --text-secondary: #505258;
+  --text-muted: #6b6e76;
   --text-on-accent: #ffffff;
 
-  --accent-primary: #4f46e5;
-  --accent-secondary: #9333ea;
-  --accent-soft: rgba(79, 70, 229, 0.1);
-  --accent-border: rgba(79, 70, 229, 0.32);
+  --accent-primary: #1868db;
+  --accent-secondary: #803fa5;
+  --accent-soft: #e9f2fe;
+  --accent-border: rgba(24, 104, 219, 0.35);
   /* The secondary accent's own wash and hairline. Without them a violet chip
      had to borrow the indigo --accent-soft, so its fill and its label were
      different hues - which is what the Google Drive backend chips did. */
-  --accent-secondary-soft: rgba(147, 51, 234, 0.1);
-  --accent-secondary-border: rgba(147, 51, 234, 0.32);
+  --accent-secondary-soft: #f8eefe;
+  --accent-secondary-border: rgba(128, 63, 165, 0.35);
 
-  /* Darkened 2026-09-17. A status colour is nearly always printed ON its own
-     `-soft` wash (a chip), and at the Tailwind 600 shades that pair measured
-     4.14:1 (danger) and 4.38:1 (warning) - under AA, while the dark theme's
-     equivalents sit at 5.9 and 8.9 because a light ink on a dark wash has far
-     more room. `contrast.test.ts` holds the pair now, and it composites the
-     wash over `--bg-color` rather than over white, which is the stricter of
-     the two grounds a chip actually lands on. Success moved for the same
-     reason (4.24 measured that way); info already cleared it. */
-  --danger: #b91c1c;
-  --danger-soft: rgba(220, 38, 38, 0.1);
-  --danger-border: rgba(220, 38, 38, 0.3);
-  --warning: #9a4a06;
-  --warning-soft: rgba(180, 83, 9, 0.1);
-  --warning-border: rgba(180, 83, 9, 0.3);
-  --success: #046b4e;
-  --success-soft: rgba(4, 120, 87, 0.1);
-  --success-border: rgba(4, 120, 87, 0.3);
-  --info: #1d4ed8;
-  --info-soft: rgba(29, 78, 216, 0.1);
-  --info-border: rgba(29, 78, 216, 0.3);
+  --danger: #ae2e24;
+  --danger-soft: #ffeceb;
+  --danger-border: rgba(226, 72, 61, 0.4);
+  --warning: #9e4c00;
+  --warning-soft: #fff5db;
+  --warning-border: rgba(224, 108, 0, 0.45);
+  --success: #4c6b1f;
+  --success-soft: #efffd6;
+  --success-border: rgba(106, 154, 35, 0.45);
+  --info: #1558bc;
+  --info-soft: #e9f2fe;
+  --info-border: rgba(53, 125, 232, 0.4);
 
-  --accent-solid: #4f46e5;
-  --danger-solid: #dc2626;
-  --warning-solid: #b45309;
-  --success-solid: #047857;
-  --info-solid: #2563eb;
+  --accent-solid: #1868db;
+  --danger-solid: #c9372c;
+  --warning-solid: #9e4c00;
+  --success-solid: #5b7f24;
+  --info-solid: #1868db;
   --on-solid: #ffffff;
-  --danger-solid-hover: #b91c1c;
-  --warning-solid-hover: #92400e;
+  --danger-solid-hover: #ae2e24;
+  --warning-solid-hover: #7a3a00;
 
 
   /* Fixed across themes -- see the dark block for why. */
@@ -545,13 +483,11 @@
      that is re-rendering. --overlay-scrim would black the page out. */
   --paper-scrim: rgba(255, 255, 255, 0.72);
 
-  /* White, because elevation in this theme runs up toward white: a bar tinted
-     darker than the canvas reads as a hole rather than as a bar. */
   --viewer-bar: #ffffff;
-  --row-stripe: rgba(15, 23, 42, 0.03);
-  --scrollbar-thumb: rgba(15, 23, 42, 0.14);
-  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.26);
-  --accent-on-soft: #3730a3;
+  --row-stripe: rgba(5, 21, 36, 0.03);
+  --scrollbar-thumb: rgba(11, 18, 14, 0.16);
+  --scrollbar-thumb-hover: rgba(11, 18, 14, 0.32);
+  --accent-on-soft: #1558bc;
 
   /* The light half of the syntax palette. Hues are held to the dark set's
      roles (violet keyword, green string, blue function, teal type, amber
@@ -577,15 +513,10 @@
   --diff-meta-fg: #3730a3;
 
 
-  --shadow-ambient: 0 0 40px rgba(15, 23, 42, 0.12);
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
-  --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.16);
-  /* This theme's substitute for "add white": two very low-alpha layers, the
-     tight one for the edge and the loose one for the seat. It is what makes a
-     white card read against a white-ish page, and what puts a step between a
-     card and the card inside it - neither of which a fill can do here. */
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-ambient: 0 0 40px rgba(30, 31, 33, 0.12);
+  --shadow-sm: 0 1px 1px rgba(30, 31, 33, 0.25), 0 0 1px rgba(30, 31, 33, 0.31);
+  --shadow-md: 0 8px 12px rgba(30, 31, 33, 0.15), 0 0 1px rgba(30, 31, 33, 0.31);
+  --shadow-lg: 0 16px 32px rgba(30, 31, 33, 0.18), 0 0 1px rgba(30, 31, 33, 0.31);
 }
 
 

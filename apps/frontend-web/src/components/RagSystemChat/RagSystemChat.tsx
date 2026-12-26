@@ -71,7 +71,7 @@ const RagSystemChat: React.FC<RagSystemChatProps> = ({ followsAddress = false, .
     return (
         <ChatHostContext.Provider value={host}>
             <ChatTransportContext.Provider value={ragChatTransport}>
-                <div className={filesOpen ? styles.underFiles : styles.chat}>
+                <div data-full-bleed={followsAddress ? '' : undefined} className={filesOpen ? styles.underFiles : styles.chat}>
                     <RagJobList>
                     <AIChat
                         {...props}

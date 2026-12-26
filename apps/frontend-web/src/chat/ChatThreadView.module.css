@@ -29,11 +29,12 @@
      the reader reads above (chat-scroll-up-jerk-2026-12-04.md). */
   overflow-anchor: none;
   gap: var(--chat-x-space-7);
-  padding: var(--chat-x-space-8);
+  padding: var(--chat-x-space-8) max(var(--chat-x-space-8), calc((100% - var(--chat-x-column)) / 2));
 }
 
 /* The list takes the focus when the reader clicks in it (tabIndex -1), so a
    key that scrolls it reaches useStickToBottom; it is not a control. */
+
 .messageList:focus {
   /* no-outline: focus target for the list's key handling, not a control the user aims at */
   outline: none;

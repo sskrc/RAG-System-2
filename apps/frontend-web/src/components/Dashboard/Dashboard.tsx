@@ -84,14 +84,12 @@ const getServicePalette = (state: ServiceState) => {
                 border: 'var(--success-border)',
                 // Ring and drop are the same wash on purpose: the two alphas
                 // they were written with (0.18 / 0.08) both land on --*-soft.
-                glow: '0 0 0 1px var(--success-soft), 0 12px 24px var(--success-soft)',
             };
         case 'warning':
             return {
                 accent: 'var(--warning)',
                 background: 'var(--warning-soft)',
                 border: 'var(--warning-border)',
-                glow: '0 0 0 1px var(--warning-soft), 0 12px 24px var(--warning-soft)',
             };
         case 'checking':
         case 'not_monitored':
@@ -99,14 +97,12 @@ const getServicePalette = (state: ServiceState) => {
                 accent: 'var(--text-secondary)',
                 background: 'var(--surface-hover)',
                 border: 'var(--border-strong)',
-                glow: 'none',
             };
         case 'not_configured':
             return {
                 accent: 'var(--text-secondary)',
                 background: 'var(--surface-active)',
                 border: 'var(--border-strong)',
-                glow: 'none',
             };
         case 'down':
         default:
@@ -114,7 +110,6 @@ const getServicePalette = (state: ServiceState) => {
                 accent: 'var(--danger)',
                 background: 'var(--danger-soft)',
                 border: 'var(--danger-border)',
-                glow: '0 0 0 1px var(--danger-soft), 0 12px 24px var(--danger-soft)',
             };
     }
 };
@@ -125,7 +120,7 @@ import { CardFreshness, type Freshness } from './CardFreshness';
 import FailedTasks from './FailedTasks';
 import { queueTaskTarget } from './queueTaskTarget';
 import OverlayScrollbar from '../common/OverlayScrollbar';
-import DrawerMenuButton from '../common/DrawerMenuButton';
+import PageHeader from '../common/PageHeader';
 import styles from './Dashboard.module.css';
 import type { AiStatus } from '../../chat/types/chatApi.generated';
 import type {
@@ -483,13 +478,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.28 }}
                     className={`${isRoot ? styles.topologyCardRoot : node.important ? styles.topologyCardImportant : styles.topologyCardService} ${(depth > 0) ? styles.topologyCardNested : styles.topologyCardTopLevel}`} style={{
-                        border: isRoot ? '1px solid var(--info-border)' : `1px solid ${palette.border}`,
-                        boxShadow: isRoot
-                            ? '0 18px 40px var(--info-soft)'
-                            : node.important
-                                ? palette.glow
-                                : 'none',
-                        opacity: node.state === 'not_monitored' || node.state === 'checking' ? 0.9 : 1,
+                                                opacity: node.state === 'not_monitored' || node.state === 'checking' ? 0.9 : 1,
                     }}
                 >
                     <div className={styles.nodeRow}>
@@ -523,8 +512,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             }}>
                                 <span className={styles.nodeStateDot} style={{
                                     background: palette.accent,
-                                    boxShadow: node.state === 'operational' ? `0 0 10px ${palette.accent}` : 'none',
-                                }} />
+                                                                    }} />
                                 {describeServiceState(node.state)}
                             </span>
                             {node.chips && node.chips.length > 0 && (
@@ -554,37 +542,19 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             ref={dashScrollRef}
             className={`animate-fade flex flex-col overflow-auto dash-root ui-oscroll ${styles.root}`}
         >
-            <header>
-                <div className="flex justify-between items-center">
-                    <div className={`flex items-center ${styles.titleGroup}`}>
-                        {onMenuClick && (
-                            <DrawerMenuButton onClick={onMenuClick} />
-                        )}
-                        <div>
-                            <h2 className={styles.pageTitle}>{t('dashboard.title')}</h2>
-                            <p className={styles.pageSubtitle}>{t('dashboard.subtitle')}</p>
-                        </div>
-                    </div>
-                </div>
-            </header>
+            <PageHeader title={t('dashboard.title')} description={t('dashboard.subtitle')} onMenuClick={onMenuClick} />
 
             <div className={styles.statsGrid}>
                 {mainStats.map((stat, i) => (
-                    <motion.div
-                        key={i}
-                        whileHover={{ y: -4 }}
-                        className={`glass flex items-center ${styles.statCard}`}
-                    >
-                        <div className={`flex items-center justify-center ${styles.statIcon}`} style={{
-                            color: stat.color
-                        }}>
-                            <stat.icon size={24} />
+                    <div key={i} className={`flex ${styles.statCard}`}>
+                        <div className={styles.statIcon} style={{ color: stat.color }}>
+                            <stat.icon size={18} />
                         </div>
                         <div className={styles.statText}>
                             <p className={styles.statLabel}>{stat.label}</p>
                             <p className={styles.statValue} title={stat.value}>{stat.value}</p>
                         </div>
-                    </motion.div>
+                    </div>
                 ))}
             </div>
 
@@ -603,7 +573,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             });
 
                             const groupElements = Object.entries(groups).map(([groupName, groupPools], groupIdx) => (
-                                <div key={groupIdx} className={`glass ${styles.poolGroup}`}>
+                                <div key={groupIdx} className={styles.poolGroup}>
                                     <div className={styles.poolGroupTitle}>
                                         <Database size={12} />
                                         {t('dashboard.storagePool.mirrorGroup', { name: groupName })}

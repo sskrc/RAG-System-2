@@ -1,4 +1,4 @@
 .navPlaceholder {
-  width: 56px;
+  width: var(--control-6);
   flex-shrink: 0;
 }

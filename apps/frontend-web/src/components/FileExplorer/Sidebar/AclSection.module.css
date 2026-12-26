@@ -24,8 +24,6 @@
 .title {
   font-size: var(--text-3);
   font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .editButton {

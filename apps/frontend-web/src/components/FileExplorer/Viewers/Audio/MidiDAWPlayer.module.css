@@ -26,8 +26,7 @@
   gap: var(--space-4);
   min-width: 80px;
   border: 1px solid var(--border-color);
-  background: var(--panel-strong);
-  backdrop-filter: var(--glass-blur);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
   border-radius: var(--radius-3);
 }
@@ -315,7 +314,7 @@
   gap: var(--space-4);
   padding: 0 var(--space-6) 0 var(--space-4);
   border-left: 1px solid var(--border-color);
-  background: var(--panel-strong);
+  background: var(--bg-elevated);
   /* Not one of the `--shadow-*` tokens: this one is cast */
   /* sideways, to lift a pinned column over the track chips */
   /* scrolling underneath it, and none of the three describe */
@@ -372,14 +371,13 @@
   bottom: 100%;
   right: 0;
   margin-bottom: var(--space-4);
-  background: var(--panel-strong);
+  background: var(--bg-elevated);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-3);
   padding: var(--space-5);
   z-index: 1004;
   box-shadow: var(--shadow-lg);
   min-width: 260px;
-  backdrop-filter: var(--glass-blur);
 }
 
 .waveCategories {
@@ -489,7 +487,7 @@
   left: 50%;
   transform: translateX(-50%);
   margin-bottom: var(--space-4);
-  background: var(--panel-strong);
+  background: var(--bg-elevated);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-2);
   padding: var(--space-5) var(--space-4);
@@ -499,7 +497,6 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
-  backdrop-filter: var(--glass-blur);
 }
 
 .adsrPopoverTitle {

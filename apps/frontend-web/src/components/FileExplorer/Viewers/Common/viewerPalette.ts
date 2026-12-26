@@ -62,19 +62,19 @@ export const PAPER = {
     /** `--bg-elevated` */
     bg: '#ffffff',
     /** `--text-primary` */
-    ink: '#0f172a',
+    ink: '#292a2e',
     /** `--text-secondary` */
-    inkSoft: '#475569',
+    inkSoft: '#505258',
     /** `--text-muted` */
-    inkMuted: '#5b6473',
+    inkMuted: '#6b6e76',
     /** `--border-color` */
-    rule: 'rgba(15, 23, 42, 0.12)',
+    rule: 'rgba(11, 18, 14, 0.14)',
     /** `--bg-color`: the mat a page sits on when it does not fill the frame. */
-    mat: '#eef1f7',
+    mat: '#ffffff',
     /** `--bg-inset`: a tinted block inside the page (a code cell, a table head). */
-    inset: '#e4e8f2',
+    inset: '#f0f1f2',
     /** `--accent-primary` */
-    link: '#4f46e5',
+    link: '#1868db',
 } as const;
 
 /**

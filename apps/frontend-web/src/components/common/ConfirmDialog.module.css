@@ -41,5 +41,4 @@
   border-radius: var(--radius-2);
   font-size: var(--text-3);
   font-weight: var(--weight-medium);
-  box-shadow: 0 4px 12px var(--danger-border);
 }

@@ -24,9 +24,8 @@
   align-items: center;
   justify-items: center;
   overflow: hidden;
-  box-shadow: var(--shadow-md);
   pointer-events: none;
-  border-radius: var(--radius-4);
+  border-radius: var(--radius-3);
 }
 
 .groupCoverFace {

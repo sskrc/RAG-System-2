@@ -15,11 +15,6 @@
   align-items: center;
   gap: var(--space-8);
   padding: var(--space-10);
-  border-radius: var(--radius-5);
-  background: var(--surface-color);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-lg);
 }
 
 .loadingSpinner {
@@ -30,7 +25,6 @@
   font-size: var(--text-5);
   font-weight: var(--weight-medium);
   color: var(--text-primary);
-  letter-spacing: 0.5px;
 }
 
 .errorScreen {
@@ -47,12 +41,9 @@
 
 .errorCard {
   padding: var(--space-12) var(--space-10);
-  border-radius: var(--radius-5);
   max-width: 500px;
   width: 100%;
   text-align: center;
-  border: 1px solid var(--danger-border);
-  box-shadow: var(--shadow-lg);
 }
 
 .errorIconBadge {
@@ -107,10 +98,10 @@
 
 .passwordCard {
   width: min(92vw, 420px);
-  background: var(--surface-hover);
+  background: var(--surface-color);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-3);
-  padding: var(--space-6);
+  border-radius: var(--radius-4);
+  padding: var(--space-8);
 }
 
 .passwordTitle {
@@ -135,22 +126,8 @@
 
 .passwordInput {
   flex: 1;
-  background: var(--bg-inset);
-  color: var(--text-primary);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-2);
-  padding: var(--space-4);
-  font-size: var(--text-3);
 }
 
-.unlockButton {
-  background: var(--accent-solid);
-  color: var(--on-solid);
-  border: none;
-  border-radius: var(--radius-2);
-  padding: var(--space-4) var(--space-5);
-  font-size: var(--text-3);
-}
 
 .verifyError {
   margin-top: var(--space-4);
@@ -195,8 +172,7 @@
 .portalHeader {
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-color);
-  background: var(--panel-bg);
-  backdrop-filter: blur(18px);
+  background: var(--bg-elevated);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -222,7 +198,6 @@
   font-size: var(--text-title);
   font-weight: var(--weight-bold);
   margin: 0;
-  letter-spacing: -0.5px;
   color: var(--text-primary);
 }
 
@@ -231,8 +206,6 @@
   font-size: var(--text-1);
   font-weight: var(--weight-semibold);
   margin: 0;
-  letter-spacing: 1px;
-  text-transform: uppercase;
 }
 
 .pageTabs {
@@ -242,20 +215,16 @@
   overflow-x: auto;
   scrollbar-width: none;
   min-width: 0;
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border-color);
 }
 
 .pageTab {
   appearance: none;
   font-size: var(--text-3);
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-medium);
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
   transition: background var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
-  border-top-left-radius: var(--radius-3);
-  border-top-right-radius: var(--radius-3);
 }
 
 .pageStrip {
@@ -283,17 +252,6 @@
   overflow-y: auto;
 }
 
-.downloadGlow {
-  position: absolute;
-  inset: 12% auto auto 50%;
-  width: min(80vw, 860px);
-  height: min(80vw, 860px);
-  transform: translateX(-50%);
-  background: radial-gradient(circle, var(--accent-soft), var(--accent-soft) 35%, transparent 68%);
-  filter: blur(12px);
-  pointer-events: none;
-  opacity: 0.85;
-}
 
 .downloadLayout {
   min-height: 100%;
@@ -320,12 +278,10 @@
 
 .folderIconTile {
   background: var(--accent-soft);
-  border-radius: var(--radius-5);
+  border-radius: var(--radius-3);
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--accent-border);
-  box-shadow: var(--shadow-md);
   flex-shrink: 0;
 }
 
@@ -334,14 +290,6 @@
   flex: 1;
 }
 
-.downloadEyebrow {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-2);
-  font-weight: var(--weight-bold);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
 
 .folderName {
   font-size: var(--text-7);
@@ -402,10 +350,8 @@
 
 .downloadZipButton {
   width: 100%;
+  min-height: var(--control-6);
   font-size: var(--text-4);
-  font-weight: var(--weight-bold);
-  border-radius: var(--radius-4);
-  box-shadow: var(--shadow-md);
 }
 
 .downloadNote {
@@ -470,19 +416,11 @@
   height: 100%;
 }
 
-.unlockButtonVerifying {
-  cursor: default;
-  opacity: 0.8;
-}
 
-.unlockButtonIdle {
-  cursor: pointer;
-  opacity: 1;
-}
 
 .pageTabActive {
-  background: var(--accent-soft);
-  color: var(--text-primary);
+  background: transparent;
+  color: var(--accent-primary);
   border: none;
   border-bottom: 2px solid var(--accent-primary);
 }

@@ -21,7 +21,7 @@
 .switchTrack {
   width: 40px;
   height: 24px;
-  border-radius: var(--radius-3);
+  border-radius: var(--radius-pill);
   position: relative;
   transition: var(--duration-base);
   margin-right: var(--space-5);
@@ -30,7 +30,7 @@
 .switchKnob {
   width: 20px;
   height: 20px;
-  background: var(--text-primary);
+  background: var(--on-solid);
   border-radius: 50%;
   position: absolute;
   top: 2px;
@@ -91,11 +91,11 @@
   width: 32px;
   height: 32px;
   border-radius: var(--radius-2);
-  background: linear-gradient(135deg, var(--info-solid), var(--accent-solid));
+  background: var(--accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-on-accent);
+  color: var(--accent-primary);
 }
 
 .title {
@@ -410,7 +410,7 @@
 }
 
 .switchTrackOff {
-  background: var(--surface-active);
+  background: var(--switch-off);
 }
 
 .switchKnobOn {

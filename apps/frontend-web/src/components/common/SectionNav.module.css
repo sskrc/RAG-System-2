@@ -1,0 +1,28 @@
+.nav {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: calc(var(--app-viewport-height) - var(--space-12));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-color);
+}
+
+.item {
+  min-height: var(--control-3);
+  padding: var(--space-3) var(--space-5);
+  /* Lies on the list's own line. */
+  margin-left: -1px;
+  border: none;
+  border-left: 2px solid transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.itemCurrent {
+  border-left-color: var(--accent-primary);
+  color: var(--accent-primary);
+  font-weight: var(--weight-medium);
+}

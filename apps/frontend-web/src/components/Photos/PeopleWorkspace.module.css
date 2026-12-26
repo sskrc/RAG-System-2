@@ -74,7 +74,7 @@
   padding: var(--space-4);
   border-radius: var(--radius-3);
   border: 1px solid var(--accent-primary);
-  background: var(--panel-strong);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
   color: var(--text-primary);
   pointer-events: none;

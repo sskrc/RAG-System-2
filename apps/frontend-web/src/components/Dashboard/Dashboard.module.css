@@ -123,40 +123,31 @@
   overflow-x: hidden;
 }
 
-.titleGroup {
-  gap: var(--space-6);
-}
 
-.pageTitle {
-  font-size: var(--text-page-title);
-  font-weight: var(--weight-bold);
-}
 
-.pageSubtitle {
-  color: var(--text-secondary);
-  font-size: var(--text-3);
-}
 
 .statsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: var(--space-6);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* One band of figures: the lines between them are the gaps, which show the
+     band's own ground. */
+  gap: 1px;
   min-width: 0;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-3);
+  background: var(--border-color);
 }
 
 .statCard {
-  padding: var(--space-8);
-  gap: var(--space-8);
-  min-height: 100px;
+  padding: var(--space-6);
+  gap: var(--space-4);
   min-width: 0;
+  background: var(--bg-color);
 }
 
 .statIcon {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-3);
-  background: var(--surface-color);
-  border: 1px solid var(--border-color);
   flex-shrink: 0;
 }
 
@@ -166,19 +157,17 @@
 }
 
 .statLabel {
-  font-size: var(--text-2);
-  color: var(--text-muted);
-  font-weight: var(--weight-medium);
-  text-transform: uppercase;
+  font-size: var(--text-3);
+  color: var(--text-secondary);
 }
 
 .statValue {
-  font-size: var(--text-4);
+  font-size: var(--text-6);
   font-weight: var(--weight-semibold);
-  margin-top: var(--space-1);
-  white-space: normal;
+  margin-top: var(--space-2);
   word-break: break-word;
   line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
 }
 
 .cardGrid {
@@ -195,7 +184,7 @@
 }
 
 .storagePoolPanel {
-  padding: var(--space-8);
+  padding: var(--pad-section);
 }
 
 .storagePoolTitle {
@@ -207,19 +196,19 @@
 .poolGroups {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-7);
+  margin-top: var(--space-5);
 }
 
 .poolGroup {
-  padding: var(--space-6);
-  border-radius: var(--radius-3);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border-color);
 }
 
 .poolGroupTitle {
-  font-size: var(--text-2);
-  color: var(--accent-primary);
-  font-weight: var(--weight-bold);
-  text-transform: uppercase;
+  font-size: var(--text-3);
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
   margin-bottom: var(--space-5);
   display: flex;
   align-items: center;
@@ -267,7 +256,6 @@
   border-radius: var(--radius-1);
   font-size: var(--text-1);
   font-weight: var(--weight-bold);
-  text-transform: uppercase;
   border: 1px solid var(--warning-border);
 }
 
@@ -309,17 +297,16 @@
 }
 
 .usageBarFillNormal {
-  background: var(--accent-primary);
+  background: var(--accent-solid);
 }
 
 .perfGrid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: var(--space-4);
-  background: var(--surface-color);
-  padding: var(--space-4);
+  background: var(--bar-sunken);
+  padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-2);
-  border: 1px solid var(--border-color);
 }
 
 .perfMetric {
@@ -330,7 +317,6 @@
 .perfLabel {
   font-size: var(--text-1);
   color: var(--text-muted);
-  text-transform: uppercase;
 }
 
 .perfValue {
@@ -349,7 +335,7 @@
 }
 
 .queuePanel {
-  padding: var(--space-8);
+  padding: var(--pad-section);
 }
 
 .queueHeader {
@@ -375,10 +361,10 @@
 
 .queueCount {
   font-size: var(--text-2);
-  background: var(--accent-solid);
-  color: var(--text-on-accent);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
   padding: var(--space-1) var(--space-4);
-  border-radius: var(--radius-2);
+  border-radius: var(--radius-pill);
 }
 
 .noTasksNote {
@@ -532,7 +518,7 @@
 }
 
 .overviewPanel {
-  padding: var(--space-8);
+  padding: var(--pad-section);
 }
 
 .overviewTitle {
@@ -559,7 +545,6 @@
 .overviewLabel {
   font-size: var(--text-2);
   color: var(--text-muted);
-  text-transform: uppercase;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -600,7 +585,6 @@
 .ragModelsTitle {
   font-size: var(--text-2);
   color: var(--text-muted);
-  text-transform: uppercase;
   margin-bottom: var(--space-4);
 }
 
@@ -618,10 +602,10 @@
 }
 
 .publishedPanel {
-  padding: var(--space-8);
+  padding: var(--pad-section);
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .publishedHeader {
@@ -640,16 +624,15 @@
 
 .publishedCount {
   font-size: var(--text-2);
-  background: var(--accent-solid);
-  color: var(--text-on-accent);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
   padding: var(--space-1) var(--space-4);
-  border-radius: var(--radius-2);
+  border-radius: var(--radius-pill);
 }
 
 .pageList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
   max-height: 300px;
   overflow-y: auto;
   padding-right: var(--space-2);
@@ -669,10 +652,8 @@
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-2);
-  background: var(--surface-color);
-  border: 1px solid var(--border-color);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--border-hairline);
   gap: var(--space-4);
 }
 
@@ -724,10 +705,10 @@
 }
 
 .sharesPanel {
-  padding: var(--space-8);
+  padding: var(--pad-section);
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .sharesHeader {
@@ -746,16 +727,15 @@
 
 .sharesCount {
   font-size: var(--text-2);
-  background: var(--accent-solid);
-  color: var(--text-on-accent);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
   padding: var(--space-1) var(--space-4);
-  border-radius: var(--radius-2);
+  border-radius: var(--radius-pill);
 }
 
 .shareList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
   max-height: 300px;
   overflow-y: auto;
   padding-right: var(--space-2);
@@ -775,10 +755,8 @@
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-2);
-  background: var(--surface-color);
-  border: 1px solid var(--border-color);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--border-hairline);
   gap: var(--space-4);
 }
 
@@ -835,10 +813,10 @@
 }
 
 .servicesPanel {
-  padding: var(--space-8);
+  padding: var(--pad-section);
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .servicesHeader {
@@ -892,9 +870,7 @@
 }
 
 .topologyCardRoot {
-  border-radius: var(--radius-4);
-  background: linear-gradient(180deg, var(--info-soft) 0%, var(--surface-color) 100%);
-  padding: var(--space-6) var(--space-7);
+  padding: var(--space-4) 0;
 }
 
 /* An important node is marked by its border and glow, not by carrying the
@@ -903,15 +879,11 @@
    measured). The benchmark cards beside this one were already built this way
    - surface + coloured border. */
 .topologyCardImportant {
-  border-radius: var(--radius-3);
-  background: var(--surface-color);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-3) 0;
 }
 
 .topologyCardService {
-  border-radius: var(--radius-3);
-  background: var(--surface-color);
-  padding: var(--space-5);
+  padding: var(--space-3) 0;
 }
 
 .topologyCardNested {
@@ -920,4 +892,11 @@
 
 .topologyCardTopLevel {
   margin-left: 0;
+}
+
+/* Four figures: two rows of two, never three and a hole. */
+@media (max-width: 1024px) {
+  .statsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

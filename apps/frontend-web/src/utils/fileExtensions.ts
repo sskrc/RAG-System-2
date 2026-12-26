@@ -722,3 +722,10 @@ export const hasAnyKind = (name: string, kinds: readonly FileKind[]): boolean =>
     const claimed = kindsOf(name);
     return kinds.some((kind) => claimed.has(kind));
 };
+
+/** What a file is, in the word people use for it: "フォルダ", "PDF", "MP4". */
+export const kindLabelOf = (file: { name: string; kind: string }, t: (key: string) => string): string => {
+    if (file.kind === 'Directory') return t('explorer.folder');
+    const extension = extensionOf(file.name);
+    return /^[a-z0-9]{1,8}$/.test(extension) ? extension.toUpperCase() : t('explorer.file');
+};

@@ -25,7 +25,6 @@ export const CHAT_COLORS = [
     '--chat-surface-hover',
     '--chat-surface-active',
     '--chat-bg-elevated',
-    '--chat-panel-strong',
     '--chat-code-bg',
     '--chat-bar-sunken',
     // Accent

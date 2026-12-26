@@ -26,7 +26,7 @@
 .connector {
   width: 2px;
   height: 30px;
-  background: linear-gradient(to bottom, var(--border-color), var(--border-strong));
+  background: var(--border-strong);
   position: relative;
 }
 

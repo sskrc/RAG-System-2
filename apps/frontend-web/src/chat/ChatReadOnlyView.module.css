@@ -12,6 +12,9 @@
 
 .panel {
   flex: 1;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   min-height: 0;
   overflow: hidden;
   display: flex;

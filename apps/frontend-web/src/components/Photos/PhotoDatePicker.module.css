@@ -28,10 +28,6 @@
   right: 0;
   z-index: 120;
   width: min(280px, calc(100vw - 32px));
-  border-radius: var(--radius-2);
-  background: var(--panel-strong);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(18px);
   padding: var(--space-4);
   color: var(--text-primary);
 }

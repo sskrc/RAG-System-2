@@ -77,42 +77,31 @@
   flex: 1;
 }
 
-.headerNav {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  flex-shrink: 0;
+
+
+
+
+
+/* The contents beside the page on a wide window, and only the page below. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-9);
+  margin-top: var(--space-8);
 }
 
-.backButton {
-  min-width: var(--control-4);
-  min-height: var(--control-4);
-  padding: 0;
-  border-radius: var(--radius-3);
-  background: var(--surface-hover);
-  cursor: pointer;
-  color: var(--text-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+@media not (max-width: 1024px) {
+  .layout {
+    grid-template-columns: 220px minmax(0, 880px);
+  }
 }
 
-.headerText {
-  min-width: 0;
-  flex: 1;
-}
-
-.pageTitle {
-  font-size: var(--text-page-title);
-  font-weight: var(--weight-semibold);
-  margin-bottom: var(--space-2);
-}
-
-.pageDescription {
-  color: var(--text-muted);
+.choice {
+  max-width: 420px;
 }
 
 .sectionStack {
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -154,17 +143,7 @@
   gap: var(--space-4);
 }
 
-.languageOptions {
-  display: flex;
-  gap: var(--space-5);
-}
 
-.languageButton {
-  padding: var(--space-4) var(--space-7);
-  cursor: pointer;
-  color: var(--text-primary);
-  border-radius: var(--radius-3);
-}
 
 .showHiddenRow {
   margin-top: var(--space-8);
@@ -215,8 +194,6 @@
 
 .addressLabel {
   font-size: var(--text-2);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-muted);
   margin-bottom: var(--space-3);
 }
@@ -265,17 +242,6 @@
   color: var(--accent-primary);
 }
 
-.retestButton {
-  padding: var(--space-4) var(--space-6);
-  border-radius: var(--radius-3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-4);
-  cursor: pointer;
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
 
 .networkDetail {
   font-size: var(--text-3);
@@ -349,7 +315,6 @@
 }
 
 .modeButton {
-  min-height: var(--control-4);
 }
 
 .blacklistIcon {
@@ -456,20 +421,6 @@
   color: var(--danger);
 }
 
-.languageButtonSelected {
-  background: var(--accent-soft);
-  border: 2px solid var(--accent-primary);
-}
 
-.languageButtonUnselected {
-  background: transparent;
-  border: 1px solid var(--border-color);
-}
 
-.retestButtonTesting {
-  opacity: 0.5;
-}
 
-.retestButtonIdle {
-  opacity: 1;
-}

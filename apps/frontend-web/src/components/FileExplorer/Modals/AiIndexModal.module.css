@@ -28,8 +28,6 @@
   font-size: var(--text-1);
   color: var(--text-muted);
   font-weight: var(--weight-bold);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .statValue {
@@ -55,8 +53,6 @@
   font-size: var(--text-1);
   color: var(--text-muted);
   font-weight: var(--weight-bold);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   margin-bottom: var(--space-3);
 }
 
@@ -66,7 +62,7 @@
   flex-direction: column;
   border-radius: var(--radius-3);
   border: 1px solid var(--unit-border);
-  background: linear-gradient(180deg, var(--unit-soft), var(--bar-sunken));
+  background: var(--bg-elevated);
 }
 
 .unitToggle {
@@ -177,8 +173,6 @@
   font-size: var(--text-1);
   color: var(--text-muted);
   font-weight: var(--weight-bold);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .fieldGrid {

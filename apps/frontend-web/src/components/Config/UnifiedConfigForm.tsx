@@ -6,7 +6,6 @@ import {
   AlertCircle,
   CheckCircle,
   Cpu,
-  HardDrive,
   Shield,
   Server,
   Globe,
@@ -313,7 +312,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
     <form onSubmit={onSubmit} className={styles.form}>
       <div>
         <h3 className={styles.sectionTitle}>
-          <Globe size={22} /> {t('setup.sections.language')}
+          {t('setup.sections.language')}
         </h3>
         <div className={`config-grid-260 ${styles.languageGrid}`}>
           <div>
@@ -365,7 +364,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       {mode === 'bootstrap' && (
         <div className={styles.formSection}>
           <h3 className={styles.sectionTitle}>
-            <HardDrive size={22} /> {t('setup.sections.infra')}
+            {t('setup.sections.infra')}
           </h3>
           <div className={`config-grid-240 ${styles.infraGrid}`}>
             <div>
@@ -381,7 +380,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       <div className={styles.formSection}>
         <div className={`config-section-head ${styles.backendsHeader}`}>
           <h3 className={styles.backendsTitle}>
-            <Database size={22} /> {t('setup.sections.backends')}
+            {t('setup.sections.backends')}
           </h3>
           <button className={`config-add-button ${styles.addBackendButton}`} type="button" onClick={addBackend}>
             <Plus size={16} /> {t('setup.fields.addBackend')}
@@ -516,7 +515,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
       <div className={styles.formSection}>
         <h3 className={styles.sectionTitle}>
-          <Shield size={22} /> {t('settings.ai.sectionTitle')}
+          {t('settings.ai.sectionTitle')}
         </h3>
         <div className={styles.aiCards}>
           <div
@@ -846,7 +845,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
       <div className={styles.formSection}>
         <h3 className={styles.sectionTitle}>
-          <Settings size={22} /> {t('settings.mediaTools.title')}
+          {t('settings.mediaTools.title')}
         </h3>
         <div className="glass config-card">
           <div className={styles.mediaToolsDescription}>
@@ -887,7 +886,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
       <div className={styles.formSection}>
         <h3 className={styles.sectionTitle}>
-          <Shield size={22} /> {t('setup.sections.security')}
+          {t('setup.sections.security')}
         </h3>
         <div className={styles.securityFields}>
           <label className={styles.securityToggle}><div className="switch"><input type="checkbox" name="allow_sharing" checked={config.allow_sharing} onChange={handleChange} /><span className="slider round"></span></div><div className={styles.securityToggleLabel}>{t('settings.allow_sharing')}</div></label>
@@ -939,7 +938,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           </div>
         )}
         {dirty && (
-          <button type="submit" disabled={saving} className={`${mode === 'bootstrap' ? 'ui-primary-action' : 'ui-primary-action config-submit'} ${styles.submitButton} ${(mode === 'bootstrap') ? styles.submitButtonBootstrap : styles.submitButtonRuntime}`}>
+          <button type="submit" disabled={saving} className={`${mode === 'bootstrap' ? 'ui-primary-action' : 'ui-primary-action config-submit'} ${(mode === 'bootstrap') ? styles.submitButtonBootstrap : styles.submitButtonRuntime}`}>
             <Save size={mode === 'bootstrap' ? 26 : 18} />
             {submitLabel}
           </button>

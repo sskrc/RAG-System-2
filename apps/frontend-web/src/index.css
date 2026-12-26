@@ -371,9 +371,10 @@
 /* Resting look of the list header. `@media (max-width: 1024px)` tightens the
    padding, which it can only do if the value is not inline. */
 .file-list-header {
-  padding: var(--space-5) var(--space-8);
+  min-height: var(--control-4);
+  align-items: center;
+  padding: 0 var(--space-8);
   border-bottom: 1px solid var(--border-color);
-  background: var(--bar-sunken);
   user-select: none;
 }
 
@@ -385,7 +386,7 @@
   background: transparent;
   /* Held even while unselected, so selecting a row does not shove its
      contents sideways. */
-  border-left: 4px solid transparent;
+  border-left: 3px solid transparent;
   transition: background var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
 }
 
@@ -565,6 +566,13 @@
   padding: 0;
 }
 
+/* A page whose panes run to the window's edges on a wide window. */
+@media not (max-width: 1024px) {
+  .app-main:has(> [data-full-bleed]) {
+    --app-main-padding: 0;
+  }
+}
+
 [data-fills-main] {
   padding: var(--app-main-padding);
 }
@@ -582,12 +590,12 @@
 .file-grid-container {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: var(--space-7);
-  padding: var(--space-8);
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-8);
 }
 
 .file-grid-card {
-  padding: var(--space-6);
+  padding: var(--space-4);
   border-radius: var(--radius-3);
   background: var(--surface-color);
   border: 1px solid var(--border-color);
@@ -595,8 +603,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-5);
-  text-align: center;
+  gap: var(--space-4);
+  text-align: left;
   user-select: none;
   -webkit-user-select: none;
   /* Long-press enters touch selection mode; keep iOS from showing the
@@ -744,12 +752,13 @@
 
 /* App shell. */
 .sidebar-drawer {
-  width: 260px;
-  margin: var(--space-6);
-  margin-right: var(--space-4);
+  width: 240px;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--space-7);
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  background: var(--bar-sunken);
+  border-right: 1px solid var(--border-color);
   z-index: var(--z-drawer);
   transition: transform var(--duration-slow) var(--ease-standard);
 }
@@ -758,7 +767,9 @@
    a full-screen sheet, which the component marks with `.mobile-full-sidebar`
    (it animates differently too, so the JS side keeps its `isMobile`). */
 .sidebar-info {
-  width: 320px;
+  width: 340px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -784,7 +795,7 @@
 }
 
 .main-content-area {
-  gap: var(--space-8);
+  gap: 0;
 }
 
 /* Explorer toolbar. */
@@ -796,7 +807,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-7);
-  margin-bottom: var(--space-8);
+  padding: var(--space-5) var(--space-8) var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--border-color);
 }
 
 .explorer-toolbar-left {
@@ -884,13 +896,13 @@
   height: var(--app-viewport-height);
   max-height: var(--app-viewport-height);
   background: var(--viewer-backdrop);
-  backdrop-filter: blur(8px);
   z-index: var(--z-viewer);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-10) var(--space-8);
-  gap: var(--space-8);
+  /* The file gets the window: what is left around it is the arrows' column. */
+  padding: var(--space-5);
+  gap: var(--space-5);
 }
 
 .full-preview-shell {
@@ -902,12 +914,12 @@
 }
 
 .full-preview-header {
-  padding: var(--space-8) var(--space-9);
+  padding: var(--space-5) var(--space-6);
   border-bottom: 1px solid var(--border-color);
   display: flex;
   align-items: center;
-  gap: var(--space-6);
-  background: var(--bar-sunken);
+  gap: var(--space-5);
+  background: var(--bg-elevated);
 }
 
 /** Lets the title and meta ellipsize inside the flex row, at every width. */
@@ -916,7 +928,7 @@
 }
 
 .full-preview-title {
-  font-size: var(--text-5);
+  font-size: var(--text-4);
   font-weight: var(--weight-semibold);
 }
 
@@ -932,13 +944,12 @@
  * reacted at all.
  */
 .full-preview-nav {
-    width: var(--control-7);
-    height: var(--control-7);
+    width: var(--control-6);
+    height: var(--control-6);
     flex-shrink: 0;
     border: 1px solid var(--on-media-border);
     border-radius: 50%;
     background: var(--on-media-plate);
-    backdrop-filter: blur(4px);
     color: var(--on-media-text);
     cursor: pointer;
     display: flex;
@@ -974,9 +985,12 @@
     left: 0;
     top: 0;
     bottom: 0;
-    margin: 0;
+    width: min(288px, 86vw);
+    padding-top: calc(var(--space-5) + env(safe-area-inset-top));
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
     height: var(--app-viewport-height);
-    border-radius: 0;
+    border-right: none;
+    background: var(--bg-elevated);
     transform: translateX(-100%);
   }
 
@@ -1051,18 +1065,13 @@
   .explorer-header {
     flex-wrap: wrap;
     gap: var(--space-5);
-    margin-bottom: 0;
+    padding: 0;
+    border-bottom: none;
   }
 
   .explorer-toolbar-left {
     width: 100%;
     flex: none;
-  }
-
-  .explorer-heading {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-5);
   }
 
   .explorer-crumb {
@@ -1119,7 +1128,6 @@
      width; only the narrow-screen cap belongs here. */
   .full-preview-title {
     max-width: calc(100vw - 124px);
-    font-size: var(--text-4);
   }
 
   .full-preview-meta {
@@ -1193,9 +1201,6 @@
   }
 
   /* The log toolbar's own 8px would stack on the root's 12px. */
-  .ui-toolbar {
-    padding-inline: 0;
-  }
 
 }
 
@@ -1362,7 +1367,10 @@ textarea::-webkit-scrollbar-thumb:hover {
 }
 
 .job-monitor-btn-cancel {
-  padding: var(--space-1);
+  width: var(--control-1);
+  height: var(--control-1);
+  flex-shrink: 0;
+  padding: 0;
   border-radius: var(--radius-1);
   color: var(--text-muted);
   border: none;
@@ -1451,11 +1459,11 @@ textarea::-webkit-scrollbar-thumb:hover {
    --------------------------------------------------------------------------- */
 
 .photo-nav-header {
-  padding: var(--space-7) var(--space-7) 0;
+  padding: 0;
 }
 
 .photo-view-body {
-  padding: 0 var(--space-7) var(--space-7);
+  padding: 0 0 var(--space-7);
 }
 
 .photo-view-scroll {
@@ -1467,7 +1475,7 @@ textarea::-webkit-scrollbar-thumb:hover {
 }
 
 .photo-gallery-body {
-  padding: 0 var(--space-7) var(--space-7);
+  padding: 0 0 var(--space-7);
 }
 
 .photo-gallery-scroll {
@@ -1475,7 +1483,7 @@ textarea::-webkit-scrollbar-thumb:hover {
 }
 
 .photo-gallery-bar {
-  padding: var(--space-5) var(--space-3) var(--space-3);
+  padding: 0 0 var(--space-3);
 }
 
 .photo-candidate-grid {
@@ -1626,10 +1634,9 @@ textarea::-webkit-scrollbar-thumb:hover {
    `display: flex` beats a class at every width. */
 .photo-title-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: baseline;
   gap: var(--space-5);
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-4);
 }
 
 /* Drawer button + tab strip on one line. Above WIDE the button is
@@ -1638,21 +1645,46 @@ textarea::-webkit-scrollbar-thumb:hover {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  /* On the row and not on the tabs, where it pushed the drawer button beside
-     them below their middle. */
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-6);
   min-width: 0;
+  border-bottom: 1px solid var(--border-color);
 }
 
 .photo-tabs {
-  display: grid;
-  gap: var(--space-4);
+  display: flex;
+  gap: var(--space-2);
   min-width: 0;
   flex: 1;
 }
 
 .photo-tab {
+  position: relative;
   min-height: var(--control-5);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-5);
+  border: none;
+  border-radius: var(--radius-1) var(--radius-1) 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.photo-tab.is-active {
+  color: var(--accent-primary);
+}
+
+/* The selected tab's line lies on the strip's own. */
+.photo-tab.is-active::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--accent-primary);
 }
 
 /* A tablet: the filters in two rows of three. Six equal tabs broke their names
@@ -1935,17 +1967,8 @@ textarea::-webkit-scrollbar-thumb:hover {
   width: auto;
 }
 
-.settings-header {
-  flex-wrap: nowrap;
-}
 
-.settings-lang-row {
-  flex-wrap: nowrap;
-}
 
-.settings-lang-button {
-  flex: 0 0 auto;
-}
 
 .settings-theme-row {
   align-items: center;
@@ -2074,9 +2097,19 @@ textarea::-webkit-scrollbar-thumb:hover {
 }
 
 /* A settings card and the config form's cards share one padding step. */
-.settings-card,
+/* The page's sections are parted by lines; only a thing among others of its
+   kind (a storage, a service) is a card. */
+.settings-card {
+  padding-bottom: var(--space-9);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.settings-card:last-child {
+  border-bottom: none;
+}
+
 .config-card {
-  padding: var(--space-8);
+  padding: var(--space-6);
 }
 
 /* Field grids in the config form: as many columns as fit, one on a phone.
@@ -2108,21 +2141,12 @@ textarea::-webkit-scrollbar-thumb:hover {
 /* `display` / `align-items` live here rather than inline: the narrow-screen
    block moves the row's alignment, and an inline `align-items: center` beats
    a class at every width. */
-.settings-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  margin-bottom: var(--space-9);
-}
 
 /* Top-aligned, so the drawer button lands where the other five tabs draw it
    instead of being centred against a title block half again its height.
    `.ui-drawer-button { align-self }` cannot reach it here: the button sits in
    a wrapper of its own, and it is the wrapper that gets centred. */
 @media (max-width: 768px), (max-height: 480px) {
-  .settings-header {
-    align-items: flex-start;
-  }
 }
 
 @media (max-width: 768px) {
@@ -2139,17 +2163,8 @@ textarea::-webkit-scrollbar-thumb:hover {
     width: 100%;
   }
 
-  .settings-header {
-    flex-wrap: wrap;
-  }
 
-  .settings-lang-row {
-    flex-wrap: wrap;
-  }
 
-  .settings-lang-button {
-    flex: 1 1 calc(50% - 6px);
-  }
 
   .settings-theme-row {
     align-items: flex-start;
@@ -2274,18 +2289,18 @@ textarea::-webkit-scrollbar-thumb:hover {
     grid-column: auto;
   }
 
-  .settings-card,
+  .settings-card {
+    padding-bottom: var(--space-8);
+  }
+
   .config-card {
-    padding: var(--space-6);
+    padding: var(--space-5);
   }
 
   .settings-stack {
     gap: var(--space-8);
   }
 
-  .settings-header {
-    margin-bottom: var(--space-8);
-  }
 
   .config-grid-260,
   .config-grid-240,

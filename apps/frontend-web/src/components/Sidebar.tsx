@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Terminal, User as UserIcon, Crown, ChevronDown, LogOut } from 'lucide-react';
+import { ChevronsUpDown, Database, LogOut, User as UserIcon } from 'lucide-react';
 import { useUser } from './UserContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -70,13 +70,11 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, access, isOpen, setIsOpen 
                 // Its code is on the way before the click is made.
                 onPointerEnter={() => void tabPages[tab.id].prepare()}
                 onFocus={() => void tabPages[tab.id].prepare()}
+                aria-current={isActive ? 'page' : undefined}
                 className={`ui-nav-item${isActive ? ' is-active' : ''}`}
             >
-                <Icon size={18} color={isActive ? 'var(--accent-primary)' : 'currentColor'} />
+                <Icon size={18} />
                 <span>{t(tab.labelKey)}</span>
-                {isActive && (
-                    <div className={styles.activeDot} />
-                )}
             </button>
         );
     };
@@ -105,52 +103,57 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, access, isOpen, setIsOpen 
                 aria-modal={drawerOpen ? true : undefined}
                 aria-label={t('sidebar.navigation')}
                 inert={isDrawerWidth && !isOpen}
-                className={`glass sidebar-drawer ${isOpen ? 'open' : ''}`}
+                className={`sidebar-drawer ${isOpen ? 'open' : ''}`}
             >
                 <div className={styles.brand}>
-                    <h1 className={`gradient-text ${styles.instanceName}`}>
-                        {instanceName}
-                    </h1>
-                    <p className={styles.instanceTagline}>
-                        {instanceName.toUpperCase()} MANAGEMENT
-                    </p>
+                    <span className={styles.brandMark} aria-hidden="true"><Database size={16} /></span>
+                    <h1 className={`ui-text-ellipsis ${styles.instanceName}`} title={instanceName}>{instanceName}</h1>
                 </div>
+
+                <nav className={styles.nav}>
+                    <div className={styles.navGroup}>
+                        {visibleTabs.filter((tab) => tab.group === 'top').map(tabButton)}
+                    </div>
+
+                    <div className={`${styles.navGroup} ${styles.bottomMenu}`}>
+                        {visibleTabs.filter((tab) => tab.group === 'bottom').map(tabButton)}
+                    </div>
+                </nav>
 
                 <div ref={userMenuRef} className={styles.userMenu}>
                     <button
                         type="button"
-                        className={`glass ${styles.userMenuTrigger}`}
+                        className={`ui-hover-soft ${styles.userMenuTrigger}`}
                         aria-haspopup="menu"
                         aria-expanded={userMenuOpen}
                         onClick={() => setUserMenuOpen(open => !open)}
                     >
-                        <div className={`${styles.avatar} ${user?.is_admin ? styles.avatarAdmin : styles.avatarStandard}`}>
-                            {user?.is_admin ? <Crown size={16} /> : <UserIcon size={16} />}
-                        </div>
+                        <span className={styles.avatar} aria-hidden="true">
+                            {user?.username ? user.username.slice(0, 1).toUpperCase() : <UserIcon size={16} />}
+                        </span>
                         <div className={styles.userInfo}>
                             <div className={`ui-text-ellipsis ${styles.username}`}>
                                 {user?.username}
                             </div>
-                            <div className={styles.userUid}>
-                                UID: {user?.uid}
-                            </div>
+                            {user?.is_admin && <div className={styles.userRole}>{t('sidebar.userMenu.admin')}</div>}
                         </div>
-                        <ChevronDown
-                            size={16}
-                            className={`${styles.userMenuChevron} ${userMenuOpen ? styles.userMenuChevronOpen : styles.userMenuChevronClosed}`}
-                        />
+                        <ChevronsUpDown size={16} className={styles.userMenuChevron} />
                     </button>
                     {userMenuOpen && <ShortcutModalScope onClose={() => setUserMenuOpen(false)} />}
                     <AnimatePresence>
                         {userMenuOpen && (
                             <motion.div
                                 role="menu"
-                                initial={{ opacity: 0, y: -6, scale: 0.98 }}
-                                animate={{ opacity: 1, y: 0, scale: 1 }}
-                                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: 6 }}
                                 transition={{ duration: 0.16, ease: 'easeOut' }}
-                                className={styles.userMenuPopover}
+                                className={`ui-popup ${styles.userMenuPopover}`}
                             >
+                                <div className={styles.userMenuFacts}>
+                                    <div>UID: {user?.uid}</div>
+                                    {build && <div title={buildVersionTitle(build)}>{buildVersionLabel(build)}</div>}
+                                </div>
                                 <button
                                     className={`ui-danger-row ${styles.logoutButton}`}
                                     type="button"
@@ -166,23 +169,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, access, isOpen, setIsOpen 
                             </motion.div>
                         )}
                     </AnimatePresence>
-                </div>
-
-                <nav className={styles.nav}>
-                    <div>
-                        {visibleTabs.filter((tab) => tab.group === 'top').map(tabButton)}
-                    </div>
-
-                    <div className={styles.bottomMenu}>
-                        {visibleTabs.filter((tab) => tab.group === 'bottom').map(tabButton)}
-                    </div>
-                </nav>
-
-                <div className={styles.footer}>
-                    <div className={styles.versionRow} title={build && buildVersionTitle(build)}>
-                        <Terminal size={14} />
-                        {build && <span className={styles.versionLabel}>{buildVersionLabel(build)}</span>}
-                    </div>
                 </div>
             </div>
         </>

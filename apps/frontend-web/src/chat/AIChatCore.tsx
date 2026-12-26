@@ -556,7 +556,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             onToggleList={() => setListBesideWorkspace((beside) => !beside)}
                         />
 
-                        <div className={`${styles.withSessions}${embedded ? ` ${styles.withSessionsEmbedded}` : ''}${workspaceShown ? ` ${styles.withWorkspace}` : ''}`}>
+                        <div className={`${styles.withSessions}${workspaceShown ? ` ${styles.withWorkspace}` : ''}`}>
                         <ChatSessionList
                             sessions={sessions.sessions}
                             activeId={sessions.activeId}

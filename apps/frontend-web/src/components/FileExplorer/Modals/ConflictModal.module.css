@@ -58,7 +58,6 @@
   border-radius: var(--radius-2);
   font-size: var(--text-4);
   font-weight: var(--weight-semibold);
-  box-shadow: 0 4px 12px var(--warning-border);
 }
 
 .skipButton {

@@ -1,6 +1,5 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { BrainCircuit } from 'lucide-react';
 import type { UnifiedConfig } from '../../../types/config';
 import AiRouterPart from './AiRouterPart';
 import UsageAssignments from './UsageAssignments';
@@ -25,7 +24,7 @@ const AiBackendsSection: React.FC<{
 
     return (
         <div className={styles.section}>
-            <h3 className={styles.title}><BrainCircuit size={22} aria-hidden="true" /> {t('settings.aiBackends.title')}</h3>
+            <h3 className={styles.title}>{t('settings.aiBackends.title')}</h3>
 
             <AiRouterPart
                 config={config}

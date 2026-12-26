@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Folder, Check, X, ChevronUp, ChevronDown, Play, HardDrive, FileText, Trash2 } from 'lucide-react';
 import type { Inode } from '../../../types';
 import { isImageFile, isVideoFile, isAudioFile, isExecutableIconFile, formatSize } from '../../../utils/fileUtils';
+import { kindLabelOf } from '../../../utils/fileExtensions';
 import { useWebmSound } from '../utils/webmSound';
 import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
@@ -93,6 +94,7 @@ const FileListRow = React.memo<FileListRowProps>(({
     onDrop,
     onSwipeDeleteRow,
 }) => {
+    const { t } = useTranslation();
     const sound = useWebmSound(file);
     // The panel is exactly as wide as the gap the row has been pulled out of,
     // so both must move as one.
@@ -209,7 +211,7 @@ const FileListRow = React.memo<FileListRowProps>(({
                 <span className={`ui-text-ellipsis ${styles.fileName}`}>{file.name}</span>
                 </span>
             </div>
-            <div className={`file-list-cell-kind ${styles.kindCell}`}>{file.kind}</div>
+            <div className={`file-list-cell-kind ${styles.kindCell}`}>{kindLabelOf(file, t)}</div>
             <div className="file-list-cell-size">
                 {sizePending ? '…' : formatSize(file.size)}
             </div>
@@ -409,7 +411,7 @@ const FileListInner: React.FC<FileListProps> = ({
             onDrop={handleContainerDrop}
         >
             {/* Header */}
-            <div className="file-list-header file-list-grid-header glass ui-list-header">
+            <div className="file-list-header file-list-grid-header ui-list-header">
                 {SORT_KEYS.map((key) => {
                     const column = t(`explorer.sort.${key}`);
                     // The order is the chevron's to show, and the name's to say.

@@ -2,37 +2,23 @@
   gap: var(--space-6);
 }
 
-.pageTitle {
-  font-size: var(--text-title);
-  font-weight: var(--weight-semibold);
-}
-
-.subtitle {
-  font-size: var(--text-2);
-  color: var(--text-secondary);
-}
-
-.refreshButton {
-  padding: var(--space-4) var(--space-5);
-}
-
 .columnHeader {
   display: grid;
-  padding: var(--space-6) var(--space-8);
+  min-height: var(--control-4);
+  align-items: center;
+  padding: 0 var(--space-6);
   border-bottom: 1px solid var(--border-color);
+  background: var(--bar-sunken);
 }
 
 .statusHeading {
   text-align: right;
 }
 
-.logList {
-  padding: var(--space-4);
-}
-
 .logRow {
   display: grid;
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
+  font-size: var(--text-2);
 }
 
 .timeCell {
@@ -69,7 +55,7 @@
 
 .pathCell {
   color: var(--text-primary);
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 .statusCell {

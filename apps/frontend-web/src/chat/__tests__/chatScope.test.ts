@@ -10,7 +10,7 @@ import { CHAT_COLORS } from '../chatColors';
  * focus, the hint, the scrollbar: rules for the elements inside the scope, which a CSS Module may not hold).
  *
  * What they hold to:
- *  - the 48 of the contract (`CHAT_COLORS`) are read by an internal name, `--chat-x-<role>: var(--chat-<role>)`, and never *set*
+ *  - the 47 of the contract (`CHAT_COLORS`) are read by an internal name, `--chat-x-<role>: var(--chat-<role>)`, and never *set*
  *    (the app writes them, from its own tokens: styles/chatTheme.css); the chat has no colour of its own, and the shadows are the app's;
  *  - the measures are the chat's own scale;
  *  - every rule of the skin is under `:where(<the scope>)`: worth nothing against the chat's own rules, and none of it touches the page
@@ -51,7 +51,7 @@ const measures = rows.slice(NAMES.length);
 const ROOT = '[data-chat-ui], [data-ai-chat-layer], [data-chat-own]';
 
 describe('the scope\'s palette', () => {
-    it('reads each of the 48 by an internal name, in the order of the contract', () => {
+    it('reads each of the 47 by an internal name, in the order of the contract', () => {
         expect(palette.map(([name]) => name)).toEqual(NAMES.map((name) => `--chat-x-${name}`));
         for (const [name, value] of palette) {
             const role = name.slice('--chat-x-'.length);
@@ -67,7 +67,7 @@ describe('the scope\'s palette', () => {
     it('reads the contract and the app\'s shadows, and nothing else', () => {
         const reads = [...withoutComments(scopeCss).matchAll(/var\(\s*(--[a-z0-9-]+)/g)].map((match) => match[1]);
         const outside = reads.filter((name) => !name.startsWith('--chat-'));
-        expect(new Set(outside)).toEqual(new Set(['--shadow-sm', '--shadow-md', '--shadow-lg', '--shadow-card']));
+        expect(new Set(outside)).toEqual(new Set(['--shadow-sm', '--shadow-md', '--shadow-lg']));
         expect(new Set(reads.filter((name) => !name.startsWith('--chat-x-')))).toEqual(new Set([...CHAT_COLORS, ...outside]));
     });
 
@@ -81,7 +81,7 @@ describe('the measures and the shadows the scope sets', () => {
         expect(measures.length).toBe(49);
         expect(new Set(measures.map(([name]) => name)).size).toBe(49);
         for (const [name, value] of measures) expect(value.length, name).toBeGreaterThan(0);
-        expect(measures.slice(-4).map(([name]) => name)).toEqual(['--chat-x-shadow-sm', '--chat-x-shadow-md', '--chat-x-shadow-lg', '--chat-x-shadow-card']);
+        expect(measures.slice(-3).map(([name]) => name)).toEqual(['--chat-x-shadow-sm', '--chat-x-shadow-md', '--chat-x-shadow-lg']);
         expect(NAMES.filter((name) => measures.some(([measure]) => measure === `--chat-x-${name}`))).toEqual([]);
     });
 

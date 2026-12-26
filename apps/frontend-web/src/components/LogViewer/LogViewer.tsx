@@ -6,7 +6,7 @@ import { motion } from 'framer-motion';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import styles from './LogViewer.module.css';
-import DrawerMenuButton from '../common/DrawerMenuButton';
+import PageHeader from '../common/PageHeader';
 import { addNewer, addOlder, LIVE_ROWS, NO_ROWS, type LogRows } from './logRows';
 
 /** One row of the audit log (the backend's `AuditEntry`). */
@@ -34,7 +34,7 @@ interface AuditEntry {
    on its own, so the chip printed straight over the path beside it. The track
    is wider now AND the chip ellipsizes, because the next action name added to
    the backend will overrun any width chosen here. */
-const LOG_COLUMNS = '120px 80px 110px 136px 1fr 100px';
+const LOG_COLUMNS = '152px 72px 104px 144px minmax(0, 1fr) 80px';
 
 /** The most rows one message of the stream carries (`stream_logs`, api/logs.rs). */
 const STREAM_BATCH = 200;
@@ -147,25 +147,22 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
     return (
         <div className={`animate-fade ui-stack-fill app-gutter ${styles.logView}`}>
-            <header className="ui-toolbar">
-                <div className="ui-toolbar-group">
-                    {onMenuClick && (
-                        <DrawerMenuButton onClick={onMenuClick} />
-                    )}
-                    <div>
-                        <h2 className={styles.pageTitle}>{t('logs.title')}</h2>
-                        <p className={styles.subtitle}>{t('logs.subtitle')}</p>
-                    </div>
-                </div>
-                <button
-                    onClick={() => void fetchNewer()}
-                    disabled={loading}
-                    className={`ui-secondary-action ${styles.refreshButton}`}
-                >
-                    <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-                    <span>{t('logs.refresh')}</span>
-                </button>
-            </header>
+            <PageHeader
+                title={t('logs.title')}
+                description={t('logs.subtitle')}
+                onMenuClick={onMenuClick}
+                actions={(
+                    <button
+                        type="button"
+                        onClick={() => void fetchNewer()}
+                        disabled={loading}
+                        className="ui-secondary-action"
+                    >
+                        <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+                        <span>{t('logs.refresh')}</span>
+                    </button>
+                )}
+            />
 
             {(readFailed || stream === 'broken') && (
                 <p className={styles.problem} role="status">
@@ -185,7 +182,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     <div className={styles.statusHeading}>{t('logs.columns.status')}</div>
                 </div>
 
-                <div ref={logScrollRef} className={`ui-list-scroll ui-oscroll ${styles.logList}`}>
+                <div ref={logScrollRef} className="ui-list-scroll ui-oscroll">
                     {logs.map((log) => {
                         const tone = actionTone(log.action);
                         const actionBg = `var(--${tone}-soft)`;

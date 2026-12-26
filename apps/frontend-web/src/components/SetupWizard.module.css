@@ -11,7 +11,7 @@
 
 .completeCard {
   padding: var(--space-12) var(--space-10);
-  border-radius: var(--radius-5);
+  border-radius: var(--radius-4);
   max-width: 500px;
   width: 100%;
   text-align: center;

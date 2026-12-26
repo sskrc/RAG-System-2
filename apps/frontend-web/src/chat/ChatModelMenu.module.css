@@ -1,6 +1,6 @@
 /* Model switcher: a chip that opens a listbox UPWARD (the composer sits at
    the bottom edge). Rows are the chat's `menuItem` (chatControls.module.css);
-   the board is the same `--chat-panel-strong` plate as a dialog's. */
+   the board is the same `--chat-bg-elevated` plate as a dialog's. */
 .anchor {
   position: relative;
   display: inline-flex;
@@ -66,8 +66,7 @@
   padding: var(--chat-x-space-3);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-3);
-  background: var(--chat-x-panel-strong);
-  backdrop-filter: blur(18px);
+  background: var(--chat-x-bg-elevated);
   box-shadow: var(--chat-x-shadow-lg);
 }
 

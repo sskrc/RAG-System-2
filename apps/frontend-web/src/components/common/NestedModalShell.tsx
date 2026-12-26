@@ -42,8 +42,6 @@ export interface NestedModalShellProps {
     busy?: boolean;
     /** Overrides the viewport-derived cap. */
     maxHeight?: string;
-    /** Feeds `--backdrop-blur`; the default 4px comes from `.modal-backdrop`. */
-    backdropBlur?: string;
     /** Larger badge and title, for the wide report dialogs. */
     emphasis?: 'default' | 'large';
     children: React.ReactNode;
@@ -61,7 +59,6 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
     showClose = true,
     busy = false,
     maxHeight,
-    backdropBlur,
     emphasis = 'default',
     children,
 }) => {
@@ -98,7 +95,6 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={requestClose}
-                        style={backdropBlur ? ({ '--backdrop-blur': backdropBlur } as React.CSSProperties) : undefined}
                     />
                     <motion.div
                         ref={modalLayerRef}
@@ -106,8 +102,8 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                         aria-modal="true"
                         aria-labelledby={titleId}
                         className={`modal-content modal-content--nested ${styles.card} ${scroll === 'content' ? styles.cardScrolls : styles.cardPinned}`}
-                        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
                         onClick={(e) => e.stopPropagation()}
                         style={{

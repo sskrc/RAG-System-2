@@ -84,7 +84,7 @@ describe('their sheets', () => {
     it('read the chat\'s colours by the scope\'s names for them (`--chat-x-*`), and none of the kit\'s', () => {
         const KIT_COLOURS = /var\(--(?:text-primary|text-secondary|text-muted|border-color|border-strong|surface-color|surface-hover|surface-active|panel-strong|panel-bg|accent-primary|accent-solid|accent-soft|accent-border|viewer-canvas|scrollbar-thumb|scrollbar-thumb-hover|code-bg|bg-elevated)\b/;
         for (const file of [...MODULES, 'MiniAudioPlayer.module.css', 'ChatHeader.module.css']) expect(cssWithoutComments(file), file).not.toMatch(KIT_COLOURS);
-        expect(cssWithoutComments('ui/SelectMenu.module.css')).toMatch(/var\(--chat-x-panel-strong\)/);
+        expect(cssWithoutComments('ui/SelectMenu.module.css')).toMatch(/var\(--chat-x-bg-elevated\)/);
         expect(cssWithoutComments('ui/MediaLightbox.module.css')).toMatch(/var\(--chat-x-code-bg\)/);
         expect(cssWithoutComments('ui/ScrollArea.module.css')).toMatch(/var\(--chat-x-border-color\)/);
     });
@@ -126,7 +126,7 @@ describe('their sheets', () => {
     it('give the menu button and the play button what a page\'s sheet used to give them: the button\'s own `display` and size (the host\'s `.mobile-only-flex`, the kit\'s `.ui-playback-toggle`)', () => {
         const rule = (file: string, name: string) => new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`).exec(cssWithoutComments(file))?.[1] ?? '';
         const drawer = rule('ChatHeader.module.css', 'drawerButton');
-        expect(drawer).toMatch(/border-radius:\s*var\(--chat-x-radius-3\)/);
+        expect(drawer).toMatch(/border-radius:\s*var\(--chat-x-radius-2\)/);
         // Shown only below WIDE, where the app's sidebar is a drawer: above it the sidebar is a column and the button
         // opened nothing (chat-sidebar-with-workspace-2026-12-11.md).
         expect(drawer).toMatch(/display:\s*none/);

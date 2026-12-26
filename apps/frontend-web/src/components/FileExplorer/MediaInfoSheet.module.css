@@ -13,8 +13,6 @@
 
 .mapTitle {
   font-size: var(--text-3);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-secondary);
 }
 
@@ -40,11 +38,10 @@
 .mapFrame {
   position: relative;
   min-height: 220px;
-  border-radius: var(--radius-4);
+  border-radius: var(--radius-3);
   overflow: hidden;
   border: 1px solid var(--border-color);
-  background: linear-gradient(135deg, var(--info-soft), var(--panel-strong));
-  box-shadow: var(--shadow-lg);
+  background: var(--bar-sunken);
 }
 
 .mapEmbed {
@@ -130,9 +127,6 @@
   z-index: var(--z-over-viewer-menu);
   box-sizing: border-box;
   padding: var(--space-4);
-  border-radius: var(--radius-3);
-  background: var(--panel-strong);
-  box-shadow: var(--shadow-lg);
   overflow-y: auto;
 }
 
@@ -205,7 +199,6 @@
 }
 
 .faceDialogBackdrop {
-  --backdrop-blur: 8px;
 }
 
 .faceDialogHeader {
@@ -465,8 +458,6 @@
 
 .sectionTitle {
   font-size: var(--text-3);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-secondary);
 }
 

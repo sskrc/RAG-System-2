@@ -23,9 +23,8 @@
 }
 
 .label {
-  font-size: var(--text-1);
-  font-weight: var(--weight-semibold);
-  text-transform: uppercase;
+  font-size: var(--text-2);
+  font-weight: var(--weight-normal);
 }
 
 .rowValue {

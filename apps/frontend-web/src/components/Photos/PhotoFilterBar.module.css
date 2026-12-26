@@ -90,11 +90,7 @@
   z-index: 130;
   max-height: 280px;
   overflow-y: auto;
-  border-radius: var(--radius-2);
   padding: var(--space-3);
-  background: var(--panel-strong);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(18px);
 }
 
 .matchModeToggle {
@@ -175,11 +171,7 @@
   z-index: 120;
   max-height: min(420px, 56vh);
   overflow-y: auto;
-  border-radius: var(--radius-2);
   padding: var(--space-3);
-  background: var(--panel-strong);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(18px);
 }
 
 .cameraEmpty {

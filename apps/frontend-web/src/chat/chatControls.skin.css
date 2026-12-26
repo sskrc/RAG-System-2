@@ -26,7 +26,7 @@
 @keyframes chat-ctl-fade-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(4px);
   }
 
   to {
@@ -49,7 +49,7 @@
    `forwards` would keep `transform: translateY(0)` on the box, which makes it the containing block of
    everything fixed inside it. */
 .chat-ctl-fade-in {
-  animation: chat-ctl-fade-in 0.5s ease;
+  animation: chat-ctl-fade-in var(--chat-x-duration-base) var(--chat-x-ease);
 }
 
 .chat-ctl-spin {
@@ -63,20 +63,14 @@
 }
 
 .chat-ctl-gradient-text {
-  background: linear-gradient(135deg, var(--chat-x-accent-primary), var(--chat-x-accent-secondary));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--chat-x-accent-primary);
 }
 
 /* A plate: the conversation's panel and the list of conversations. */
 .chat-ctl-glass {
   background: var(--chat-x-surface-color);
-  backdrop-filter: blur(16px);
   border: 1px solid var(--chat-x-border-color);
-  border-radius: var(--chat-x-radius-4);
-  /* `none` in dark, where the fill already does the lifting. */
-  box-shadow: var(--chat-x-shadow-card);
+  border-radius: var(--chat-x-radius-3);
 }
 
 .chat-ctl-glass-input {
@@ -89,8 +83,8 @@
   padding: var(--chat-x-space-4) var(--chat-x-space-5);
   font-size: var(--chat-x-text-3);
   border-radius: var(--chat-x-radius-2);
-  border: 1px solid var(--chat-x-border-color);
-  background: var(--chat-x-surface-hover);
+  border: 1px solid var(--chat-x-border-strong);
+  background: var(--chat-x-surface-color);
   color: var(--chat-x-text-primary);
   transition: all var(--chat-x-duration-slow) var(--chat-x-ease);
 }
@@ -98,7 +92,7 @@
 .chat-ctl-glass-input:focus {
   outline: none;
   border-color: var(--chat-x-accent-primary);
-  box-shadow: 0 0 0 4px var(--chat-x-accent-soft);
+  box-shadow: 0 0 0 1px var(--chat-x-accent-primary);
 }
 
 .chat-ctl-field-label {
@@ -206,7 +200,8 @@
 /* The fill is `--chat-accent-solid` and not `--chat-accent-primary`: the second is the ink, which on a dark
    ground is the light one, and a label on it does not read. */
 .chat-ctl-primary-action {
-  padding: var(--chat-x-space-4) var(--chat-x-space-8);
+  min-height: var(--chat-x-control-4);
+  padding: var(--chat-x-space-3) var(--chat-x-space-6);
   /* Not seen: the secondary button beside it has one, and the two are one height. */
   border: 1px solid transparent;
   border-radius: var(--chat-x-radius-2);
@@ -219,25 +214,24 @@
   align-items: center;
   justify-content: center;
   gap: var(--chat-x-space-4);
-  box-shadow: 0 4px 12px var(--chat-x-accent-border);
   transition: all var(--chat-x-duration-slow) var(--chat-x-ease);
 }
 
 .chat-ctl-primary-action:hover:not(:disabled) {
-  filter: brightness(1.1);
+  filter: brightness(0.9);
 }
 
 .chat-ctl-primary-action:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-  box-shadow: none;
 }
 
 .chat-ctl-secondary-action {
-  padding: var(--chat-x-space-4) var(--chat-x-space-7);
+  min-height: var(--chat-x-control-4);
+  padding: var(--chat-x-space-3) var(--chat-x-space-5);
   border-radius: var(--chat-x-radius-2);
   border: 1px solid var(--chat-x-border-color);
-  background: var(--chat-x-surface-hover);
+  background: var(--chat-x-surface-color);
   color: var(--chat-x-text-primary);
   font-size: var(--chat-x-text-3);
   font-weight: var(--chat-x-weight-medium);
@@ -320,8 +314,6 @@
   inset: 0;
   z-index: var(--chat-x-z-overlay-backdrop);
   background: var(--chat-x-overlay-scrim);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
 }
 
 .chat-ctl-modal-backdrop-center {
@@ -337,8 +329,7 @@
   padding: var(--chat-x-space-8);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-4);
-  background: var(--chat-x-panel-strong);
-  backdrop-filter: blur(16px);
+  background: var(--chat-x-bg-elevated);
   box-shadow: var(--chat-x-shadow-lg);
   color: var(--chat-x-text-primary);
 }
@@ -351,8 +342,7 @@
   overflow: hidden;
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-4);
-  background: var(--chat-x-panel-strong);
-  backdrop-filter: blur(16px);
+  background: var(--chat-x-bg-elevated);
   box-shadow: var(--chat-x-shadow-lg);
   color: var(--chat-x-text-primary);
 }
@@ -465,7 +455,7 @@
 }
 
 .chat-ctl-send-button:hover {
-  filter: brightness(1.08);
+  filter: brightness(0.9);
 }
 
 .chat-ctl-send-button:disabled {

@@ -5,7 +5,7 @@ import { CHAT_COLORS } from '../chat/chatColors';
 import { pageCss } from './sourceRoots';
 
 /**
- * The chat's colours are the app's side of a contract: the chat reads 48
+ * The chat's colours are the app's side of a contract: the chat reads 47
  * `--chat-*` variables and nothing else of the page, and `styles/chatTheme.css`
  * gives each the value the app's token of the same role has
  * (ai-chat-v0-2-0-adoption-2026-11-15.md). Held here:
@@ -32,8 +32,8 @@ const definedIn = (selector: RegExp): Set<string> => {
 };
 
 describe('the chat\'s colours', () => {
-    it('are the 48 of the chat, all of them and only them', () => {
-        expect(CHAT_COLORS).toHaveLength(48);
+    it('are the 47 of the chat, all of them and only them', () => {
+        expect(CHAT_COLORS).toHaveLength(47);
         expect([...declared.keys()].sort()).toEqual([...CHAT_COLORS].sort());
     });
 

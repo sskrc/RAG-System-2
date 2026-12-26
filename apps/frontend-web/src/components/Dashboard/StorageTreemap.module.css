@@ -73,8 +73,6 @@
   font-size: var(--text-4);
   font-weight: var(--weight-semibold);
   color: var(--text-muted);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .upButton {

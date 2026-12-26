@@ -27,9 +27,6 @@
 }
 
 
-.justify-between {
-  justify-content: space-between;
-}
 
 
 .flex-1 {
@@ -185,21 +182,25 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 
+/* A card: flat, opaque, and framed by a hairline. It casts no shadow - only
+   what floats over the page does (`.ui-popup`, the dialogs). */
+
+
 .glass {
   background: var(--surface-color);
-  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-4);
-  /* `none` in dark, where the fill already does the lifting. */
-  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-3);
 }
 
 
-.gradient-text {
-  background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+/* What opens over the page: a menu, a calendar, a list of suggestions. */
+
+
+.ui-popup {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-3);
+  box-shadow: var(--shadow-md);
 }
 
 
@@ -209,7 +210,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(4px);
   }
 
   to {
@@ -246,7 +247,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 
 .animate-fade {
-  animation: fadeIn 0.5s ease;
+  animation: fadeIn var(--duration-base) var(--ease-standard);
 }
 
 
@@ -424,20 +425,8 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 
-.ui-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-5);
-  padding: 0 var(--space-4);
-}
 
 
-.ui-toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-}
 
 
 /* ---------------------------------------------------------------------------
@@ -521,13 +510,13 @@ input[type='range']:focus-visible::-moz-range-thumb {
   width: 100%;
   min-height: var(--control-6);
   padding: 0 var(--space-6);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border-input);
   border-radius: var(--radius-2);
-  background: var(--surface-hover);
+  background: var(--surface-color);
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-3);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-normal);
   text-align: left;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
@@ -547,7 +536,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 
 .ui-select-trigger:hover {
-  background: var(--surface-active);
+  background: var(--bg-inset);
 }
 
 
@@ -557,7 +546,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 .ui-select-trigger.is-open {
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 4px var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent-primary);
 }
 
 
@@ -610,9 +599,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
   padding: var(--space-3);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-3);
-  background: var(--panel-strong);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
 }
 
@@ -679,8 +666,9 @@ input[type='range']:focus-visible::-moz-range-thumb {
   justify-content: center;
   padding: var(--space-4);
   border: none;
-  border-radius: var(--radius-3);
-  color: var(--text-primary);
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
@@ -693,7 +681,8 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 
 .ui-primary-action {
-  padding: var(--space-4) var(--space-8);
+  padding: var(--space-3) var(--space-6);
+  min-height: var(--control-4);
   /* Not seen, but there: the secondary button beside it has one, and without it
      the main button of the pair was the smaller by 2px. */
   border: 1px solid transparent;
@@ -701,26 +690,24 @@ input[type='range']:focus-visible::-moz-range-thumb {
   background: var(--accent-solid);
   color: var(--text-on-accent);
   font-size: var(--text-3);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-medium);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-4);
-  box-shadow: 0 4px 12px var(--accent-border);
-  transition: var(--transition-smooth);
+  transition: filter var(--duration-fast) var(--ease-standard);
 }
 
 
 .ui-primary-action:hover:not(:disabled) {
-  filter: brightness(1.1);
+  filter: brightness(0.9);
 }
 
 
 .ui-primary-action:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-  box-shadow: none;
 }
 
 
@@ -736,10 +723,11 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 
 .ui-secondary-action {
-  padding: var(--space-4) var(--space-7);
+  padding: var(--space-3) var(--space-5);
+  min-height: var(--control-4);
   border-radius: var(--radius-2);
   border: 1px solid var(--border-color);
-  background: var(--action-bg, var(--surface-hover));
+  background: var(--action-bg, var(--surface-color));
   color: var(--text-primary);
   font-size: var(--text-3);
   font-weight: var(--weight-medium);
@@ -757,7 +745,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
      hovering the save button would replace "unsaved" with the neutral
      surface. Such a site pairs this with `.ui-brighten-hover` for the
      affordance. */
-  background: var(--action-bg, var(--surface-active));
+  background: var(--action-bg, var(--bg-inset));
 }
 
 
@@ -775,8 +763,9 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 .ui-action-segment {
   flex: 1;
-  min-width: 45px;
-  padding: var(--space-3) var(--space-2);
+  min-width: 0;
+  min-height: var(--control-3);
+  padding: var(--space-2);
   border-radius: var(--radius-1);
   font-size: var(--text-2);
 }
@@ -799,9 +788,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 .ui-list-header {
   font-size: var(--text-2);
   font-weight: var(--weight-semibold);
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  color: var(--text-secondary);
 }
 
 
@@ -809,7 +796,6 @@ input[type='range']:focus-visible::-moz-range-thumb {
   font-size: var(--text-3);
   align-items: center;
   border-bottom: 1px solid var(--border-hairline);
-  border-radius: var(--radius-2);
   user-select: none;
   -webkit-user-select: none;
   /* Long-press enters touch selection mode; keep iOS from showing the
@@ -822,7 +808,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
   display: flex;
   margin-left: auto;
   background: var(--bg-inset);
-  border-radius: var(--radius-1);
+  border-radius: var(--radius-2);
   padding: var(--space-1);
 }
 
@@ -849,35 +835,44 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 
-/* A row in the sidebar's tab list. Sidebar.tsx wrote these twenty
-   declarations out twice - once for the top group, once for the bottom - and
-   the active fill was `--surface-color` sitting on the sidebar's own
-   `--surface-color`. In dark the two washes stack; in light they resolve to
-   the same white, which left the current tab marked only by its icon colour,
-   its weight and a 4px dot. The fill is `--nav-active` for that reason. */
+/* A row in the sidebar's page list. The current one is said three ways - the
+   selected wash, the accent ink and a bar at the left edge - so it survives
+   without colour. */
 
 
 .ui-nav-item {
+  position: relative;
   width: 100%;
+  min-height: var(--control-4);
   display: flex;
   align-items: center;
   gap: var(--space-5);
-  padding: var(--space-5) var(--space-6);
-  margin-bottom: var(--space-2);
+  padding: var(--space-3) var(--space-5);
   border: none;
-  border-radius: var(--radius-3);
+  border-radius: var(--radius-2);
   background: transparent;
   color: var(--text-secondary);
+  font-weight: var(--weight-medium);
   text-align: left;
   cursor: pointer;
-  transition: var(--transition-smooth);
 }
 
 
 .ui-nav-item.is-active {
   background: var(--nav-active);
-  color: var(--text-primary);
-  font-weight: var(--weight-semibold);
+  color: var(--accent-primary);
+}
+
+
+.ui-nav-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--space-4));
+  top: 25%;
+  bottom: 25%;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-primary);
 }
 
 
@@ -910,20 +905,18 @@ input[type='range']:focus-visible::-moz-range-thumb {
   cursor: pointer;
   flex-shrink: 0;
   aspect-ratio: 1 / 1;
-  box-shadow: 0 4px 12px var(--accent-border);
   transition: var(--transition-smooth);
 }
 
 
 .ui-playback-toggle:hover:not(:disabled) {
-  filter: brightness(1.1);
+  filter: brightness(0.9);
 }
 
 
 .ui-playback-toggle:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-  box-shadow: none;
 }
 
 
@@ -1062,10 +1055,6 @@ input[type='range']:focus-visible::-moz-range-thumb {
   inset: 0;
   z-index: var(--z-overlay-backdrop);
   background: var(--overlay-scrim);
-  /* Per-dialog seam rather than a fixed radius: the photo sheets blur harder
-     to settle busy imagery behind them. */
-  backdrop-filter: blur(var(--backdrop-blur, 4px));
-  -webkit-backdrop-filter: blur(var(--backdrop-blur, 4px));
 }
 
 
@@ -1090,9 +1079,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 
-/* The padded card shape: a confirm dialog or a short form. `--panel-bg` is
-   translucent, so this carries the blur that `.glass` used to supply at every
-   call site (where it was then half overridden inline). */
+/* The padded card shape: a confirm dialog or a short form. */
 
 
 .modal-content {
@@ -1101,8 +1088,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
   padding: var(--space-8);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-4);
-  background: var(--panel-bg);
-  backdrop-filter: var(--glass-blur);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
   color: var(--text-primary);
 }
@@ -1119,8 +1105,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
   overflow: hidden;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-4);
-  background: var(--panel-strong);
-  backdrop-filter: var(--glass-blur);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
   color: var(--text-primary);
 }
@@ -1179,17 +1164,17 @@ input[type='range']:focus-visible::-moz-range-thumb {
   padding: var(--space-4) var(--space-5);
   font-size: var(--text-3);
   border-radius: var(--radius-2);
-  border: 1px solid var(--border-color);
-  background: var(--surface-hover);
+  border: 1px solid var(--border-input);
+  background: var(--surface-color);
   color: var(--text-primary);
-  transition: var(--transition-smooth);
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 
 .glass-input:focus {
   outline: none;
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 4px var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent-primary);
 }
 
 
@@ -1389,7 +1374,6 @@ input[type='range']:focus-visible::-moz-range-thumb {
     border: 1px solid var(--border-color);
     background: var(--surface-color);
     color: var(--text-secondary);
-    backdrop-filter: var(--glass-blur);
 }
 
 
@@ -1491,7 +1475,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 .ui-brighten-hover:hover,
 .ui-brighten-hover:focus-visible {
-    filter: brightness(1.1);
+    filter: brightness(0.9);
 }
 
 
@@ -1544,11 +1528,11 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 
 .ui-outline-action {
-    padding: var(--space-4) var(--space-6);
+    min-height: var(--control-4);
+    padding: var(--space-3) var(--space-5);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-2);
-    background: var(--surface-hover);
-    backdrop-filter: var(--glass-blur);
+    background: var(--surface-color);
     color: var(--text-primary);
     font-size: var(--text-3);
     font-weight: var(--weight-medium);
@@ -1577,11 +1561,11 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 
 .ui-outline-accent {
-    padding: var(--space-4) var(--space-6);
+    min-height: var(--control-4);
+    padding: var(--space-3) var(--space-5);
     border: 1px solid var(--accent-border);
     border-radius: var(--radius-2);
     background: var(--accent-soft);
-    backdrop-filter: var(--glass-blur);
     color: var(--text-primary);
     font-size: var(--text-3);
     font-weight: var(--weight-medium);
@@ -1643,8 +1627,8 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 .ui-selectable-row--card.is-selected {
     background: var(--accent-soft);
-    border-color: var(--accent-border);
-    box-shadow: 0 12px 30px var(--accent-border);
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 1px var(--accent-primary);
 }
 
 
@@ -1771,7 +1755,9 @@ input[type='range']:focus-visible::-moz-range-thumb {
    --------------------------------------------------------------------------- */
 
 
+/* No fill of its own, a `<button>` included: the browser gives one a grey. */
 .ui-hover-soft {
+    background: transparent;
     transition: background var(--duration-fast);
 }
 
@@ -1842,9 +1828,9 @@ input[type='range']:focus-visible::-moz-range-thumb {
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: var(--surface-active);
-  transition: var(--duration-slow);
-  border: 1px solid var(--border-color);
+  background-color: var(--switch-off);
+  transition: background-color var(--duration-base) var(--ease-standard);
+  border: 1px solid transparent;
 }
 
 .slider:before {
@@ -1858,11 +1844,11 @@ input[type='range']:focus-visible::-moz-range-thumb {
      colour of a solid fill rather than a surface. `white` here was the last
      raw colour left in the component layer. */
   background-color: var(--on-solid);
-  transition: var(--duration-slow);
+  transition: transform var(--duration-base) var(--ease-standard);
 }
 
 input:checked+.slider {
-  background-color: var(--accent-primary);
+  background-color: var(--accent-solid);
 }
 
 input:focus+.slider {
@@ -1937,7 +1923,7 @@ input:checked+.slider:before {
   margin-top: var(--space-6);
   margin-bottom: var(--space-4);
   font-weight: var(--weight-semibold);
-  color: var(--accent-primary);
+  color: var(--text-primary);
 }
 
 /**

@@ -45,3 +45,13 @@
   /* no-outline: focus target for the list's key handling, not a control the user aims at */
   outline: none;
 }
+
+/* The header, the list and the details panel are panes of the window, so they
+   run to its edges and are parted by lines; the phone keeps the gutter rules
+   of `.app-main`. */
+@media not (max-width: 1024px) {
+  .explorer {
+    gap: 0;
+    padding: 0;
+  }
+}

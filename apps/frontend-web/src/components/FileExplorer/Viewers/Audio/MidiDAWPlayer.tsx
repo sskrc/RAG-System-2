@@ -1378,7 +1378,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     (index.css says as much next to
                                     `.ui-outline-action`). A tempo field over the
                                     piano roll has to be opaque, so it takes
-                                    `--panel-strong` outright. */}
+                                    `--bg-elevated` outright. */}
                                 <div className={styles.tempoPopover}>
                                     <span className={styles.tempoPopoverTitle}>{t('preview.audio.setTempo')}</span>
                                     <input

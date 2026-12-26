@@ -45,7 +45,7 @@ const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel
           <button
             onClick={save.onSave}
             disabled={save.loading || !save.dirty}
-            className={`ui-secondary-action ui-brighten-hover ${styles.saveButton} ${save.loading ? styles.saveButtonBusy : save.dirty ? styles.saveButtonReady : styles.saveButtonDone} ${save.dirty ? styles.saveButtonDirty : styles.saveButtonClean}`}
+            className={`ui-secondary-action ui-brighten-hover ${styles.saveButton} ${save.loading ? styles.saveButtonBusy : save.dirty ? styles.saveButtonReady : styles.saveButtonDone}`}
           >
             {save.loading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}><Clock size={16} /></motion.div> : <Save size={16} />}
             {save.loading ? t('preview.saving') : (save.dirty ? t('preview.saveChanges') : t('preview.saved'))}

@@ -642,13 +642,13 @@ const SharedView: React.FC = () => {
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder={text.placeholder}
-                            className={styles.passwordInput}
+                            className={`glass-input ${styles.passwordInput}`}
                             autoFocus
                         />
                         <button
                             type="submit"
                             disabled={verifying}
-                            className={`${styles.unlockButton} ${verifying ? styles.unlockButtonVerifying : styles.unlockButtonIdle}`}
+                            className="ui-primary-action"
                         >
                             {verifying ? text.verifying : text.unlock}
                         </button>
@@ -745,10 +745,6 @@ const SharedView: React.FC = () => {
                         className={styles.page}
                     >
                         <div className={`shared-body ${styles.downloadBody}`}>
-                            <div
-                                aria-hidden="true"
-                                className={styles.downloadGlow}
-                            />
                             <motion.div className={`shared-folder-layout ${styles.downloadLayout}`}
                                 initial={{ opacity: 0, y: 12 }}
                                 animate={{ opacity: 1, y: 0 }}
@@ -759,9 +755,6 @@ const SharedView: React.FC = () => {
                                             <Folder size={isMobile ? 30 : 38} color="var(--accent-primary)" strokeWidth={1.5} />
                                         </div>
                                         <div className={styles.folderTitleBlock}>
-                                            <p className={styles.downloadEyebrow}>
-                                                {ui.pages.download}
-                                            </p>
                                             <h2 className={styles.folderName}>
                                                 {info?.name}
                                             </h2>

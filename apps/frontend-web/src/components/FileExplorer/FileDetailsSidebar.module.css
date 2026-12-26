@@ -1,5 +1,6 @@
 .header {
-  padding: var(--space-7);
+  min-height: 57px;
+  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-7);
   border-bottom: 1px solid var(--border-color);
   display: flex;
   justify-content: space-between;
@@ -13,7 +14,7 @@
 
 .headerActions {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--space-2);
   align-items: center;
 }
 
@@ -43,7 +44,10 @@
 }
 
 .fileHero {
-  text-align: center;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-5);
+  align-items: center;
 }
 
 .fileThumbSlot {
@@ -54,11 +58,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto var(--space-6);
+  grid-row: 1 / span 2;
 }
 
 .fileName {
-  font-size: var(--text-5);
+  align-self: end;
+  font-size: var(--text-4);
   font-weight: var(--weight-semibold);
   margin-bottom: var(--space-2);
   word-break: break-all;
@@ -67,14 +72,20 @@
 
 .fileMeta {
   font-size: var(--text-2);
-  color: var(--text-muted);
-  margin-bottom: var(--space-5);
+  color: var(--text-secondary);
+  align-self: start;
 }
 
 .fileActions {
   display: flex;
   align-items: stretch;
-  gap: var(--space-2);
+  gap: var(--space-4);
+  grid-column: 1 / -1;
+  margin-top: var(--space-6);
+}
+
+.downloadButton {
+  flex: 1;
   justify-content: center;
 }
 
@@ -85,7 +96,7 @@
 
 /* Stretches to the download button's height; the radius matches it too. */
 .moreMenuButton {
-  margin-left: var(--space-2);
+  width: var(--control-4);
   border-radius: var(--radius-2);
 }
 
@@ -131,9 +142,7 @@
 .sectionTitle {
   font-size: var(--text-3);
   font-weight: var(--weight-semibold);
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  color: var(--text-primary);
 }
 
 .basicInfoGrid {
@@ -255,19 +264,12 @@
 .selectionIcon {
   width: 64px;
   height: 64px;
-  border-radius: var(--radius-4);
-  background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+  border-radius: var(--radius-3);
+  background: var(--accent-solid);
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 0 auto var(--space-6);
-  box-shadow: 0 8px 16px var(--accent-border);
-  /* The glyph and the count chip sit on an accent */
-  /* gradient, so both are fixed against it rather */
-  /* than against the page: --text-primary as the */
-  /* chip's fill turned it near-black on indigo in */
-  /* the light theme, and --accent-primary inverts */
-  /* too dark to read on the white chip. */
   color: var(--text-on-accent);
 }
 

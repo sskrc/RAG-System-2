@@ -225,7 +225,6 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
             width="min(1200px, 100%)"
             maxHeight="88vh"
             gap={18}
-            backdropBlur="8px"
             subtitle={(
                 <>
                     <div className={styles.subtitleName}>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { CalendarDays, FolderOpen, Image as ImageIcon, Layers, MapPin, Search, Users } from 'lucide-react';
+import { CalendarDays, FolderOpen, Layers, MapPin, Search, Users } from 'lucide-react';
 import DrawerMenuButton from '../common/DrawerMenuButton';
 import type { PhotoTab } from './photoRoute';
 import styles from './PhotoNavigationHeader.module.css';
@@ -39,7 +39,8 @@ const PhotoNavigationHeader: React.FC<PhotoNavigationHeaderProps> = ({
       onClick={() => onTab(id)}
       title={label}
       aria-label={label}
-      className={tab === id ? 'ui-primary-action photo-tab is-active' : 'ui-secondary-action photo-tab'}
+      aria-current={tab === id ? 'page' : undefined}
+      className={tab === id ? 'photo-tab is-active' : 'photo-tab'}
     >
       {icon}
       <span className="photo-tab-label">{label}</span>
@@ -52,16 +53,8 @@ const PhotoNavigationHeader: React.FC<PhotoNavigationHeaderProps> = ({
           string the sidebar's nav item already shows, and the summary wrapped
           to two lines at 360px, growing the header rather than informing. */}
       <div className="photo-title-row">
-        <div className={styles.titleGroup}>
-          <div>
-            <h2 className={styles.pageTitle}>
-              <ImageIcon size={24} /> {t('sidebar.menu.photos')}
-            </h2>
-            <div className={styles.summary}>
-              {summary}
-            </div>
-          </div>
-        </div>
+        <h2 className={styles.pageTitle}>{t('sidebar.menu.photos')}</h2>
+        <div className={styles.summary}>{summary}</div>
       </div>
 
       {/* The drawer button rides with the tabs rather than the title, so the
@@ -71,10 +64,7 @@ const PhotoNavigationHeader: React.FC<PhotoNavigationHeaderProps> = ({
         {onMenuClick && (
           <DrawerMenuButton onClick={onMenuClick} />
         )}
-        <div
-          className="photo-tabs"
-          style={{ gridTemplateColumns: `repeat(${(isShared ? 3 : 5) + (showSimilar ? 1 : 0)}, minmax(100px, 1fr))` }}
-        >
+        <div className="photo-tabs">
           {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline'))}
           {!isShared && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums'))}
           {tabButton('people', <Users size={16} />, t('photos.tabs.people'))}

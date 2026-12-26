@@ -1,10 +1,9 @@
 .backdrop {
   z-index: var(--z-overlay);
-  --backdrop-blur: 10px;
 }
 
 .dialog {
-  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+  background: var(--bg-elevated);
   border-radius: var(--radius-4);
   border: 1px solid var(--border-color);
   box-shadow: var(--shadow-lg);
@@ -20,7 +19,6 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: var(--space-6);
-  background: linear-gradient(90deg, var(--accent-soft), var(--info-soft));
 }
 
 .headerLead {
@@ -70,7 +68,7 @@
 }
 
 .filePanel {
-  border-radius: var(--radius-4);
+  border-radius: var(--radius-3);
   border: 1px solid var(--border-color);
   background: var(--surface-color);
 }
@@ -165,7 +163,7 @@
 }
 
 .modelsLoading {
-  border-radius: var(--radius-4);
+  border-radius: var(--radius-3);
   border: 1px solid var(--border-color);
   background: var(--surface-color);
   display: flex;
@@ -240,7 +238,7 @@
 
 .emptyModelsNote {
   padding: var(--space-6);
-  border-radius: var(--radius-4);
+  border-radius: var(--radius-3);
   border: 1px solid var(--border-color);
   background: var(--surface-color);
   color: var(--text-secondary);

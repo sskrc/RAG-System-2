@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, FolderPlus, UploadCloud, Search, List, LayoutGrid, Plus, FileText } from 'lucide-react';
+import { ArrowLeft, Folder, FolderPlus, UploadCloud, Search, List, LayoutGrid, Plus, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Breadcrumbs from './Breadcrumbs';
 import styles from './ExplorerToolbar.module.css';
@@ -97,6 +97,106 @@ const ExplorerToolbar = <Id extends CrumbId>(props: ExplorerToolbarProps<Id>) =>
         };
     }, []);
 
+    // The two menus are the same on both widths; a phone shows the icons only.
+    const createMenu = (onCreateFile || onCreateFolder) && (
+        <div className={styles.menuAnchor} ref={createMenuRef}>
+            <button
+                type="button"
+                onClick={() => {
+                    setCreateMenuOpen(!createMenuOpen);
+                    setUploadMenuOpen(false);
+                }}
+                aria-haspopup="menu"
+                aria-expanded={createMenuOpen}
+                aria-label={t('explorer.newItem')}
+                title={t('explorer.newItem')}
+                className={`ui-secondary-action ${styles.menuTrigger}`}
+            >
+                <Plus size={16} />
+                {!isMobile && t('explorer.newItem')}
+            </button>
+            {createMenuOpen && (
+                <div className={`ui-popup ${styles.menu}`}>
+                    {onCreateFile && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                onCreateFile();
+                                setCreateMenuOpen(false);
+                            }}
+                            className="file-context-menu-item"
+                        >
+                            <FileText size={16} />
+                            {t('explorer.file')}
+                        </button>
+                    )}
+                    {onCreateFolder && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                onCreateFolder();
+                                setCreateMenuOpen(false);
+                            }}
+                            className="file-context-menu-item"
+                        >
+                            <FolderPlus size={16} />
+                            {t('explorer.folder')}
+                        </button>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+    const uploadMenu = onUpload && (
+        <div className={styles.menuAnchor} ref={uploadMenuRef}>
+            <button
+                type="button"
+                onClick={() => {
+                    setUploadMenuOpen(!uploadMenuOpen);
+                    setCreateMenuOpen(false);
+                }}
+                aria-haspopup="menu"
+                aria-expanded={uploadMenuOpen}
+                aria-label={t('explorer.upload')}
+                title={t('explorer.upload')}
+                className={`ui-primary-action ${styles.menuTrigger}`}
+            >
+                <UploadCloud size={16} />
+                {!isMobile && t('explorer.upload')}
+            </button>
+            {uploadMenuOpen && (
+                <div className={`ui-popup ${styles.menu}`}>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            openFilePicker(fileInputRef ?? null);
+                            setUploadMenuOpen(false);
+                        }}
+                        className="file-context-menu-item"
+                    >
+                        <FileText size={16} />
+                        {t('explorer.file')}
+                    </button>
+                    {folderInputRef && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                if (onUploadFolder) void onUploadFolder();
+                                else openFilePicker(folderInputRef);
+                                setUploadMenuOpen(false);
+                            }}
+                            className="file-context-menu-item"
+                        >
+                            <Folder size={16} />
+                            {t('explorer.folder')}
+                        </button>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+    const here = pathStack[pathStack.length - 1]?.name;
+
     return (
         <header className="explorer-header">
             <div className="explorer-toolbar-left">
@@ -109,207 +209,27 @@ const ExplorerToolbar = <Id extends CrumbId>(props: ExplorerToolbarProps<Id>) =>
                     disabled={!canBack}
                     aria-label={t('common.back')}
                     title={t('common.back')}
-                    className={`${styles.backButton} ${!canBack ? styles.backButtonDisabled : styles.backButtonEnabled}`}
+                    className={`ui-icon-button ${styles.backButton}`}
                 >
-                    <ArrowLeft size={16} />
+                    <ArrowLeft size={18} />
                 </button>
                 <div className="explorer-heading">
-                    {/* `flex: 1` is `1 1 0%`; the two branches this used to switch between were the same value. */}
-                    <div className={styles.headingText}>
-                        <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} onUploadToFolder={onUploadToFolder} onUploadTargetChange={onUploadTargetChange} />
-                        <h2 className="explorer-title ui-text-ellipsis">{title ?? t('explorer.title')}</h2>
-                    </div>
-                    {isMobile && (
-                        <div className={styles.mobileActions}>
-                            {toolbarActions}
-                            {(onCreateFile || onCreateFolder) && (
-                                <div className={styles.createMenuAnchor} ref={isMobile ? createMenuRef : null}>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setCreateMenuOpen(!createMenuOpen);
-                                            setUploadMenuOpen(false);
-                                        }}
-                                        className={`glass ${styles.createButton}`}
-                                        title={t('explorer.newItem')}
-                                    >
-                                        <Plus size={18} />
-                                    </button>
-                                    {createMenuOpen && (
-                                        <div className={styles.createMenu}>
-                                            {onCreateFile && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        onCreateFile();
-                                                        setCreateMenuOpen(false);
-                                                    }}
-                                                    className="file-context-menu-item"
-                                                >
-                                                    <FileText size={14} />
-                                                    {t('explorer.file')}
-                                                </button>
-                                            )}
-                                            {onCreateFolder && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        onCreateFolder();
-                                                        setCreateMenuOpen(false);
-                                                    }}
-                                                    className="file-context-menu-item"
-                                                >
-                                                    <FolderPlus size={14} />
-                                                    {t('explorer.folder')}
-                                                </button>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-                            {onUpload && (
-                                <div className={styles.uploadMenuAnchor} ref={isMobile ? uploadMenuRef : null}>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setUploadMenuOpen(!uploadMenuOpen);
-                                            setCreateMenuOpen(false);
-                                        }}
-                                        className={`glass ${styles.uploadButton}`}
-                                        title={t('explorer.upload')}
-                                    >
-                                        <UploadCloud size={18} />
-                                    </button>
-                                    {uploadMenuOpen && (
-                                        <div className={styles.uploadMenu}>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    openFilePicker(fileInputRef ?? null);
-                                                    setUploadMenuOpen(false);
-                                                }}
-                                                className="file-context-menu-item"
-                                            >
-                                                <UploadCloud size={14} />
-                                                {t('explorer.file')}
-                                            </button>
-                                            {folderInputRef && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        if (onUploadFolder) void onUploadFolder();
-                                                        else openFilePicker(folderInputRef);
-                                                        setUploadMenuOpen(false);
-                                                    }}
-                                                    className="file-context-menu-item"
-                                                >
-                                                    <FolderPlus size={14} />
-                                                    {t('explorer.folder')}
-                                                </button>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-                    )}
+                    <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} onUploadToFolder={onUploadToFolder} onUploadTargetChange={onUploadTargetChange} />
+                    <h2 className="explorer-title ui-text-ellipsis">{title ?? (canBack && here ? here : t('explorer.title'))}</h2>
                 </div>
+                {isMobile && (
+                    <div className={styles.mobileActions}>
+                        {toolbarActions}
+                        {createMenu}
+                        {uploadMenu}
+                    </div>
+                )}
             </div>
 
             {!isMobile && (
                 <div className={styles.desktopActions}>
-                    {toolbarActions}
-                    {(onCreateFile || onCreateFolder) && (
-                        <div className={styles.createMenuAnchor} ref={!isMobile ? createMenuRef : null}>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setCreateMenuOpen(!createMenuOpen);
-                                    setUploadMenuOpen(false);
-                                }}
-                                className={`glass ${styles.createButton}`}
-                                title={t('explorer.newItem')}
-                            >
-                                <Plus size={16} />
-                            </button>
-                            {createMenuOpen && (
-                                <div className={styles.createMenu}>
-                                    {onCreateFile && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                onCreateFile();
-                                                setCreateMenuOpen(false);
-                                            }}
-                                            className="file-context-menu-item"
-                                        >
-                                            <FileText size={14} />
-                                            {t('explorer.file')}
-                                        </button>
-                                    )}
-                                    {onCreateFolder && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                onCreateFolder();
-                                                setCreateMenuOpen(false);
-                                            }}
-                                            className="file-context-menu-item"
-                                        >
-                                            <FolderPlus size={14} />
-                                            {t('explorer.folder')}
-                                        </button>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-                    )}
-                    {onUpload && (
-                        <div className={styles.uploadMenuAnchor} ref={!isMobile ? uploadMenuRef : null}>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setUploadMenuOpen(!uploadMenuOpen);
-                                    setCreateMenuOpen(false);
-                                }}
-                                className={`glass ${styles.uploadButton}`}
-                                title={t('explorer.upload')}
-                            >
-                                <UploadCloud size={16} />
-                            </button>
-                            {uploadMenuOpen && (
-                                <div className={styles.uploadMenu}>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            openFilePicker(fileInputRef ?? null);
-                                            setUploadMenuOpen(false);
-                                        }}
-                                        className="file-context-menu-item"
-                                    >
-                                        <UploadCloud size={14} />
-                                        {t('explorer.file')}
-                                    </button>
-                                    {folderInputRef && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                if (onUploadFolder) void onUploadFolder();
-                                                else openFilePicker(folderInputRef);
-                                                setUploadMenuOpen(false);
-                                            }}
-                                            className="file-context-menu-item"
-                                        >
-                                            <FolderPlus size={14} />
-                                            {t('explorer.folder')}
-                                        </button>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-                    )}
                     <div className={styles.searchField}>
-                        <Search size={14} className={styles.searchIcon} />
+                        <Search size={16} className={styles.searchIcon} />
                         <input
                             ref={searchInputRef}
                             type="text"
@@ -322,28 +242,27 @@ const ExplorerToolbar = <Id extends CrumbId>(props: ExplorerToolbarProps<Id>) =>
                     {/* Each button picks its own view. The wrapper used to take
                         the click and flip the view, so pressing the view that
                         was already showing switched away from it. */}
-                    <div role="group" aria-label={t('explorer.viewMode')} className={`glass ${styles.viewModeToggle}`}>
-                        <button
-                            type="button"
-                            onClick={() => onViewModeChange('list')}
-                            aria-pressed={viewMode === 'list'}
-                            aria-label={t('explorer.listView')}
-                            title={t('explorer.listView')}
-                            className={`${styles.viewModeButton} ${(viewMode === 'list') ? styles.viewModeButtonActive : styles.viewModeButtonIdle}`}
-                        >
-                            <List size={18} />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => onViewModeChange('grid')}
-                            aria-pressed={viewMode === 'grid'}
-                            aria-label={t('explorer.gridView')}
-                            title={t('explorer.gridView')}
-                            className={`${styles.viewModeButton} ${(viewMode === 'grid') ? styles.viewModeButtonActive : styles.viewModeButtonIdle}`}
-                        >
-                            <LayoutGrid size={18} />
-                        </button>
+                    <div role="group" aria-label={t('explorer.viewMode')} className={styles.viewModeToggle}>
+                        {([
+                            { mode: 'list', label: t('explorer.listView'), icon: <List size={16} /> },
+                            { mode: 'grid', label: t('explorer.gridView'), icon: <LayoutGrid size={16} /> },
+                        ] as const).map(({ mode, label, icon }) => (
+                            <button
+                                key={mode}
+                                type="button"
+                                onClick={() => onViewModeChange(mode)}
+                                aria-pressed={viewMode === mode}
+                                aria-label={label}
+                                title={label}
+                                className={`${styles.viewModeButton} ${viewMode === mode ? styles.viewModeButtonActive : styles.viewModeButtonIdle}`}
+                            >
+                                {icon}
+                            </button>
+                        ))}
                     </div>
+                    {toolbarActions}
+                    {createMenu}
+                    {uploadMenu}
                 </div>
             )}
 

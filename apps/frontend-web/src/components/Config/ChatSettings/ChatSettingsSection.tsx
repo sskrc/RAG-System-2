@@ -1,6 +1,5 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { MessagesSquare } from 'lucide-react';
 import type { UnifiedConfig } from '../../../types/config';
 import ConnectionsPart from './ConnectionsPart';
 import McpServersPart from './McpServersPart';
@@ -45,7 +44,7 @@ const ChatSettingsSection: React.FC<{
     const set = (key: keyof UnifiedConfig, value: unknown) => setConfig((prev) => ({ ...prev, [key]: value }));
     return (
         <div className={styles.section}>
-            <h3 className={styles.title}><MessagesSquare size={22} aria-hidden="true" /> {t('settings.chat.title')}</h3>
+            <h3 className={styles.title}>{t('settings.chat.title')}</h3>
             <p className={styles.restart} role="note">{t('settings.chat.restart')}</p>
 
             <ConnectionsPart config={config} setConfig={setConfig} engine={engine} />

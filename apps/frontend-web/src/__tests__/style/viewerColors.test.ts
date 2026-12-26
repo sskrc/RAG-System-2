@@ -156,7 +156,6 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     // Identity, not decoration: the same thing keeps the same hue in every
     // theme, because the hue is how it is recognised.
     'components/FileExplorer/Components/FileIcon.tsx': 'the language colors of each file type (Rust tan, Go cyan, ...)',
-    'components/Sidebar.tsx': "the administrator badge's gold, which marks the role",
 
     // A JS palette for a renderer CSS cannot reach, written per color scheme
     // rather than per theme -- the same shape as `Common/viewerPalette.ts`.

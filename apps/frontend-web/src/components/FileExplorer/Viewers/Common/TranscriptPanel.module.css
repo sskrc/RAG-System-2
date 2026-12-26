@@ -32,11 +32,11 @@
 }
 
 .panelDockedVideo {
-  background: var(--panel-bg);
+  background: var(--bg-elevated);
 }
 
 .panelDockedAudio {
-  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+  background: var(--bg-elevated);
 }
 
 .panelDockedCompact {
@@ -53,7 +53,7 @@
   padding: var(--space-5);
   border-radius: var(--radius-4);
   border: 1px solid var(--border-color);
-  background: var(--panel-bg);
+  background: var(--bg-elevated);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-lg);
 }
@@ -61,7 +61,7 @@
 /* Under the audio player, as the lower part of its sheet. */
 .panelSheet {
   border-top: 1px solid var(--border-color);
-  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+  background: var(--bg-elevated);
 }
 
 .panelSheetCompact {

@@ -108,7 +108,7 @@
   border-radius: var(--radius-pill);
   /* 地図の上に浮く枚数バッジ。中身は枠線もラベルも */
   /* クロームのトークンなので、下地もクローム側で揃える。 */
-  background: var(--panel-strong);
+  background: var(--bg-elevated);
   border: 1px solid var(--border-color);
   color: var(--text-primary);
   font-size: var(--text-2);
@@ -131,26 +131,6 @@
 .placesCount {
   color: var(--text-muted);
   font-size: var(--text-2);
-}
-
-.groupingToggle {
-  margin-left: auto;
-  display: flex;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-color);
-  background: var(--surface-hover);
-}
-
-.groupingOption {
-  padding: var(--space-1) var(--space-4);
-  border-radius: var(--radius-pill);
-  border: none;
-  cursor: pointer;
-  font-size: var(--text-2);
-  font-weight: var(--weight-bold);
-  white-space: nowrap;
 }
 
 .placeCardGrid {
@@ -203,16 +183,6 @@
 
 .assetTileCheckUnselected {
   background: var(--on-media-plate);
-}
-
-.groupingOptionActive {
-  background: var(--accent-solid);
-  color: var(--on-solid);
-}
-
-.groupingOptionIdle {
-  background: transparent;
-  color: var(--text-muted);
 }
 
 .assetImage {

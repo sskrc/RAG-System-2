@@ -620,7 +620,7 @@ const PlacesView: React.FC<{
                 <div
                   role="group"
                   aria-label={t('photos.places.grouping')}
-                  className={styles.groupingToggle}
+                  className="ui-tab-group"
                 >
                   {GROUPING_ORDER.map((option) => {
                     const active = option === grouping;
@@ -630,7 +630,7 @@ const PlacesView: React.FC<{
                         type="button"
                         onClick={() => changeGrouping(option)}
                         aria-pressed={active}
-                        className={`${styles.groupingOption} ${active ? styles.groupingOptionActive : styles.groupingOptionIdle}`}
+                        className={`ui-tab-btn${active ? ' is-active' : ''}`}
                       >
                         {groupingLabels[option]}
                       </button>

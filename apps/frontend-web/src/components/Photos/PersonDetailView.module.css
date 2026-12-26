@@ -78,7 +78,6 @@
 
 .nameReadonly {
   padding: var(--space-5);
-  border-radius: var(--radius-3);
   background: var(--surface-hover);
   color: var(--text-primary);
   font-size: var(--text-3);

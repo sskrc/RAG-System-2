@@ -495,7 +495,7 @@ const FaceActionOverlay: React.FC<{
                     initial={{ opacity: 0, scale: 0.96, y: showBelow ? -4 : 4 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.96 }}
-                    className={`glass no-preview-zoom ${styles.faceMenu}`}
+                    className={`ui-popup no-preview-zoom ${styles.faceMenu}`}
                     style={{
                         left,
                         top,

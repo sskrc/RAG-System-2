@@ -115,7 +115,7 @@ const PhotoDatePicker: React.FC<{
       </button>
       {open && (
         <div
-          className={`glass ${styles.calendarPopover}`}
+          className={`ui-popup ${styles.calendarPopover}`}
         >
           <ShortcutModalScope onClose={() => setOpen(false)} />
           <div className={styles.calendarHeader}>

@@ -75,9 +75,7 @@
   padding: var(--chat-x-space-3);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-3);
-  background: var(--chat-x-panel-strong);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--chat-x-bg-elevated);
   box-shadow: var(--chat-x-shadow-lg);
 }
 

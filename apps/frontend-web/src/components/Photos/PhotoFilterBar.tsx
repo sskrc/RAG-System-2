@@ -208,7 +208,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           </button>
           {personPickerOpen && (
             <div
-              className={`glass ${styles.personMenu}`}
+              className={`ui-popup ${styles.personMenu}`}
               role="listbox"
             >
               <ShortcutModalScope onClose={() => setPersonPickerOpen(false)} />
@@ -298,7 +298,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           />
           {showCameraSuggestions && (
             <div
-              className={`glass ${styles.cameraSuggestions}`}
+              className={`ui-popup ${styles.cameraSuggestions}`}
             >
               {cameraSuggestions.length === 0 ? (
                 <div

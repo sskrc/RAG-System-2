@@ -1,13 +1,11 @@
 .folderBackdrop {
   padding: var(--space-6);
-  --backdrop-blur: 10px;
 }
 
 .folderSheet {
   width: 100%;
   max-width: 720px;
   max-height: 90vh;
-  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
   transition: border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
 
@@ -208,7 +206,6 @@
 .deleteConfirmBackdrop {
   z-index: var(--z-overlay-stacked);
   padding: var(--space-7);
-  --backdrop-blur: 8px;
 }
 
 .deleteConfirmCard {
@@ -272,7 +269,6 @@
   gap: var(--space-3);
   color: var(--on-solid);
   background: var(--danger-solid);
-  box-shadow: 0 6px 18px var(--danger-border);
   font-size: var(--text-3);
   font-weight: var(--weight-bold);
 }

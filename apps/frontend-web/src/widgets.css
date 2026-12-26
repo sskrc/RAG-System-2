@@ -3,7 +3,7 @@
     position: fixed;
     bottom: 24px;
     right: 24px;
-    background: var(--panel-strong);
+    background: var(--bg-elevated);
     border-radius: var(--radius-3);
     box-shadow: var(--shadow-lg);
     border: 1px solid var(--border-color);

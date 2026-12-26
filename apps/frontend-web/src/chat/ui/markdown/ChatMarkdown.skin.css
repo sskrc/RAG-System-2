@@ -687,7 +687,6 @@
   border-radius: var(--chat-x-radius-2);
   background: var(--chat-x-surface-color);
   color: var(--chat-x-text-secondary);
-  backdrop-filter: blur(16px);
   cursor: pointer;
   transition: color var(--chat-x-duration-fast), background var(--chat-x-duration-fast);
 }

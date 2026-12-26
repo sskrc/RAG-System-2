@@ -9,14 +9,11 @@
 .title {
   font-size: var(--text-3);
   font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .summaryPanel {
   padding: var(--space-5);
-  background: linear-gradient(180deg, var(--info-soft), var(--success-soft));
-  border: 1px solid var(--accent-border);
+  background: var(--bar-sunken);
   font-size: var(--text-3);
   line-height: var(--leading-normal);
   color: var(--text-secondary);

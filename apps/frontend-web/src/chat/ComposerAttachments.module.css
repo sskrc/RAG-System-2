@@ -73,7 +73,7 @@
   /* A near-opaque plate, not a surface tint: the button overlaps */
   /* the chip (and, for an image attachment, its thumbnail), so it */
   /* has to carry --chat-x-text-primary on its own ground in both themes. */
-  background: var(--chat-x-panel-strong);
+  background: var(--chat-x-bg-elevated);
   color: var(--chat-x-text-primary);
   cursor: pointer;
   display: flex;

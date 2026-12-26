@@ -70,7 +70,6 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-4);
-  box-shadow: 0 4px 12px var(--accent-border);
   transition: all var(--duration-base);
 }
 

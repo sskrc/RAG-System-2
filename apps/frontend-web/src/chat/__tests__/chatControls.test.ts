@@ -172,13 +172,11 @@ const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, 
 describe('what the sheets say that a browser draws', () => {
     const ruleBody = (css: string, selector: string): string => new RegExp(`(?:^|[}\\s])${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(stripComments(css))?.[1] ?? '';
 
-    it('blurs what is behind a dialog and what is behind a plate', () => {
+    it('dims what is behind a dialog, and lays every plate flat and opaque', () => {
         const css = read(join(SRC, 'chatControls.skin.css'));
-        expect(ruleBody(css, '.chat-ctl-modal-backdrop')).toMatch(/backdrop-filter:\s*blur\(4px\)/);
         expect(ruleBody(css, '.chat-ctl-modal-backdrop')).toMatch(/background:\s*var\(--chat-x-overlay-scrim\)/);
-        expect(ruleBody(css, '.chat-ctl-modal-sheet')).toMatch(/backdrop-filter:\s*blur\(16px\)/);
-        expect(ruleBody(css, '.chat-ctl-modal-content')).toMatch(/backdrop-filter:\s*blur\(16px\)/);
-        expect(ruleBody(css, '.chat-ctl-glass')).toMatch(/backdrop-filter:\s*blur\(16px\)/);
+        expect(css).not.toMatch(/backdrop-filter/);
+        expect(ruleBody(css, '.chat-ctl-glass')).not.toMatch(/box-shadow/);
     });
 
     it('keeps the actions of a row of the list in view below the narrow width, where there is no hover', () => {

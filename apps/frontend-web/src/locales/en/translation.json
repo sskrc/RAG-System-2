@@ -200,6 +200,7 @@
             "settings": "Settings"
         },
         "userMenu": {
+            "admin": "Administrator",
             "logout": "Log out"
         },
         "modified": "Modified",
@@ -829,9 +830,9 @@
         }
     },
     "settings": {
+        "sections": "Settings contents",
         "speed_estimated": "estimated by the browser",
         "description": "Manage personal preferences and system configuration.",
-        "backToExplorer": "Back to Explorer",
         "personal_lang": "Personal Language Setting",
         "show_hidden": "Show Hidden Files",
         "show_hidden_desc": "Show files and folders starting with a dot.",

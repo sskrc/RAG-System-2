@@ -8,7 +8,8 @@
   justify-content: center;
   padding: var(--chat-x-space-4);
   border: none;
-  border-radius: var(--chat-x-radius-3);
+  border-radius: var(--chat-x-radius-2);
+  background: transparent;
   color: var(--chat-x-text-primary);
   cursor: pointer;
 }
@@ -21,7 +22,8 @@
   justify-content: center;
   padding: var(--chat-x-space-4);
   border: none;
-  border-radius: var(--chat-x-radius-3);
+  border-radius: var(--chat-x-radius-2);
+  background: transparent;
   color: var(--chat-x-text-primary);
   cursor: pointer;
 }
@@ -54,8 +56,9 @@
   border: 1px solid var(--chat-x-border-color);
   color: var(--chat-x-text-primary);
   border-radius: var(--chat-x-radius-2);
-  padding: var(--chat-x-space-4);
-  font-size: var(--chat-x-text-2);
+  padding: var(--chat-x-space-3) var(--chat-x-space-5);
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-medium);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -69,8 +72,9 @@
   background: var(--chat-x-surface-color);
   color: var(--chat-x-text-primary);
   border-radius: var(--chat-x-radius-2);
-  padding: var(--chat-x-space-4);
-  font-size: var(--chat-x-text-2);
+  padding: var(--chat-x-space-3) var(--chat-x-space-5);
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-medium);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -88,7 +92,9 @@
   align-items: center;
   gap: var(--chat-x-space-6);
   justify-content: space-between;
-  padding: 0 var(--chat-x-space-4);
+  min-height: 60px;
+  padding: var(--chat-x-space-4) var(--chat-x-space-8) var(--chat-x-space-4) var(--chat-x-space-7);
+  border-bottom: 1px solid var(--chat-x-border-color);
   min-width: 0;
 }
 
@@ -208,4 +214,23 @@
 /* The panel's own close button sits over the header's right edge; leave it room. */
 .chatHeader.headerEmbedded {
   padding-inline-end: calc(var(--chat-x-space-4) + 32px);
+}
+
+/* Under the wide layout the page around it already has the gutter. */
+@media (max-width: 1024px) {
+  .chatHeader {
+    min-height: 0;
+    padding: 0 0 var(--chat-x-space-4);
+  }
+}
+
+@media (max-width: 768px), (max-height: 480px) {
+  .chatHeader {
+    padding-inline: var(--chat-x-space-5);
+  }
+}
+
+.chatHeader.headerEmbedded {
+  min-height: 0;
+  padding: var(--chat-x-space-4) calc(var(--chat-x-space-4) + 32px) var(--chat-x-space-4) var(--chat-x-space-5);
 }

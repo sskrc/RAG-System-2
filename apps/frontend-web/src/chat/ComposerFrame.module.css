@@ -9,9 +9,10 @@
 .composerFrame {
   position: relative;
   flex-shrink: 0;
-  padding: var(--chat-x-space-8);
-  border-top: 1px solid var(--chat-x-border-color);
+  /* The same column as the thread above it. */
+  padding: 0 max(var(--chat-x-space-8), calc((100% - var(--chat-x-column)) / 2)) var(--chat-x-space-7);
 }
+
 
 .composerShell {
   /* The bar under the text gives way by the shell's own width, not the window's: the chat
@@ -22,16 +23,16 @@
   flex-direction: column;
   gap: var(--chat-x-space-3);
   padding: var(--chat-x-space-4) var(--chat-x-space-5);
-  border: 1px solid var(--chat-x-border-color);
+  border: 1px solid var(--chat-x-border-strong);
   border-radius: var(--chat-x-radius-4);
   background: var(--chat-x-surface-color);
-  box-shadow: var(--chat-x-shadow-card);
+  box-shadow: var(--chat-x-shadow-sm);
   transition: border-color var(--chat-x-duration-fast) var(--chat-x-ease), box-shadow var(--chat-x-duration-fast) var(--chat-x-ease);
 }
 
 .composerShell:focus-within {
   border-color: var(--chat-x-accent-primary);
-  box-shadow: 0 0 0 4px var(--chat-x-accent-soft);
+  box-shadow: 0 0 0 1px var(--chat-x-accent-primary);
 }
 
 .composerShell.composerShellFull {

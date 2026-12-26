@@ -28,7 +28,7 @@
 .dropIcon {
   width: 64px;
   height: 64px;
-  border-radius: var(--radius-5);
+  border-radius: var(--radius-3);
   background: var(--info-soft);
   display: flex;
   align-items: center;

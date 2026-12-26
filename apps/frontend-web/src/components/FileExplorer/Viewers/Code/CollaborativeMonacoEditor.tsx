@@ -647,7 +647,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                 <div className={styles.statusStack}>
                     {/* These two are the app reporting on its own connection,
                         not a badge over the user's pixels, so they are chrome
-                        and follow the theme: `--panel-strong` is the opaque
+                        and follow the theme: `--bg-elevated` is the opaque
                         plate the editor's text cannot bleed through, and the
                         tint is the ordinary warning / danger pair. A reader
                         could reasonably argue for `--on-media-*` here instead,

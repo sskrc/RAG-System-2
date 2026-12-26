@@ -15,16 +15,15 @@ RAG-System の画面 (`apps/frontend-web`) を作る・直すときの決まり�
 
 | 体系 | 使い方 | 理由 |
 | --- | --- | --- |
-| [Atlassian](https://atlassian.design/foundations/spacing) | **基準**。間隔・文字・余白の取り方・切り替え幅 | 一覧とパネルを並べる業務の道具のための体系。間隔の段 (2〜64px) がこのアプリの段とすべて一致し、[グリッド](https://atlassian.design/foundations/grid)の区切り 768 と 1024 も一致する |
+| [Atlassian](https://atlassian.design/foundations/spacing) | **基準**。色・面・角丸・間隔・文字・余白の取り方・切り替え幅 | 一覧とパネルを並べる業務の道具のための体系。間隔の段 (2〜64px) がこのアプリの段とすべて一致し、[グリッド](https://atlassian.design/foundations/grid)の区切り 768 と 1024 も一致する |
 | [Material 3](https://m3.material.io/foundations/layout) | 幅ごとのペインの数だけ | 「狭い幅は 1 ペイン、広い幅は 2 ペイン」の考え方が、一覧と詳細の画面に合う。dp の余白の値は使わない |
 | [Apple HIG](https://developer.apple.com/design/human-interface-guidelines/layout) | 指で押す大きさだけ | 44pt を既定、28pt を最小とする ([Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility))。Fluent 2 も Web で 44×44 とする |
 | [Ant Design](https://ant.design/docs/spec/layout) | 部品の高さの裏付けだけ | 標準 32px・小 24px・大 40px が、このアプリの段に含まれる。24 列のグリッドは使わない |
 | [Carbon](https://carbondesignsystem.com/elements/spacing/overview/) | 使わない | 4・8・16 列のグリッドと 672・1056・1312px の切り替え幅が前提で、いまの画面の幅の分け方と合わない |
 | [Fluent 2](https://fluent2.microsoft.design/layout) | 使わない | 間隔に 10・28・36px などの段があり、混ぜると段が増える |
 
-基準から外している点は次の 3 つ。ほかを外すときは、ここに理由を足す。
+基準から外している点は次の 2 つ。ほかを外すときは、ここに理由を足す。
 
-- 角丸に 6px を使わない (Atlassian はボタンと入力欄が 6px)。4 と 8 の間に、見分けのつかない段を作らない。
 - 列グリッド (12 列) を持たない。画面はペインとカードの並びでできているので、`grid` と `flex` を間隔の段で組む。
 - 文字の大きさに 10px がある (Atlassian の最小は 12px)。数えるための印 (件数・拡張子の札) だけに使い、読む文には使わない。
 
@@ -71,10 +70,10 @@ RAG-System の画面 (`apps/frontend-web`) を作る・直すときの決まり�
 | トークン | 値 | 使う所 |
 | --- | --- | --- |
 | `--radius-1` | 4px | 札、密な部品 |
-| `--radius-2` | 8px | ボタン、入力欄、メニュー、行 |
-| `--radius-3` | 12px | カード、パネル |
-| `--radius-4` | 16px | ダイアログ、画面を分ける大きな面 |
-| `--radius-5` | 24px | 下から出るシート |
+| `--radius-2` | 6px | ボタン、入力欄、行、タブ |
+| `--radius-3` | 8px | カード、メニュー、パネル |
+| `--radius-4` | 12px | ダイアログ |
+| `--radius-5` | 16px | 下から出るシート |
 | `--radius-pill` | 999px | 丸い札、スイッチ |
 
 入れ子では、内側の角丸を外側より小さくする。
@@ -88,13 +87,13 @@ RAG-System の画面 (`apps/frontend-web`) を作る・直すときの決まり�
 | `--control-1` | 24px | 行の中の小さな操作。これより小さくしない |
 | `--control-2` | 28px | 絵やコードの上に重ねるアイコン |
 | `--control-3` | 32px | アイコンだけのボタン (標準) |
-| `--control-4` | 36px | ツールバーの部品、密な入力欄、並べ替え |
-| `--control-5` | 40px | メニューの行、主なボタン、タブ |
+| `--control-4` | 36px | ボタン (標準)、ツールバーの部品、サイドバーの行 |
+| `--control-5` | 40px | メニューの行、タブ |
 | `--control-6` | 44px | フォームの入力欄と選択欄、スマートフォンの主な操作 |
 | `--control-7` | 56px | 再生と、全画面の前後送りだけ |
 
 - **1 列に並ぶ部品は同じ段にする**。入力欄の隣のボタンは、入力欄と同じ高さにする。
-- ボタン (`.ui-primary-action`・`.ui-secondary-action`) は単独では余白で高さが決まる (標準で 38px)。入力欄や別の部品と並べるときは、相手と同じ段を `min-height` で付ける。
+- ボタン (`.ui-primary-action`・`.ui-secondary-action`) は標準で `--control-4` (36px)。入力欄や別の部品と並べるときは、相手と同じ段を `min-height` で付ける。
 - それ以外の部品の高さは `min-height` か `height` で決め、余白と文字の足し算に任せない。足し算にすると、書体やアイコンの違いで 1〜3px ずれる。
 - 段の間の大きさを直すときは**上の段**に寄せる。押す所を小さくしない。
 - チャット (`src/chat/`) は同じ段を `--chat-x-control-*` で持つ。間隔・文字・角丸も `--chat-x-*` を使う。
@@ -103,7 +102,23 @@ RAG-System の画面 (`apps/frontend-web`) を作る・直すときの決まり�
 
 画面の幅で変わる値は、段ではなく役割で書く。`--pad-section`・`--pad-panel`・`--pad-card`・`--gap-section`・`--radius-card`・`--text-page-title`・`--text-title`・`--text-label` の 8 つがあり、768px 以下で 1〜2 段小さくなる。
 
-色・影・動き・重なりの順も `tokens.css` にある。色は必ず明るいテーマと暗いテーマの両方で決め、`--shadow-*`・`--duration-*`・`--z-*` 以外の値を書かない。
+影・動き・重なりの順も `tokens.css` にある。`--shadow-*`・`--duration-*`・`--z-*` 以外の値を書かない。
+
+### 色と面
+
+色は Atlassian の青と、青みの無い灰色を使う。必ず明るいテーマと暗いテーマの両方で決める。
+
+| 面 | トークン | 使う所 |
+| --- | --- | --- |
+| 沈む | `--bar-sunken`・`--bg-inset` | サイドバー、一覧の見出し、コードと生の値の下地 |
+| 地 | `--bg-color` | 画面の中身。明るいテーマでは白 |
+| 載る | `.glass` | カード。枠線と `--radius-3` だけで、影も透けも持たない |
+| 浮く | `.ui-popup`・`--bg-elevated` | メニュー、候補、ダイアログ。**影を付けてよいのはこの段だけ** |
+
+- 青 (`--accent-*`) は、選ばれているもの・主なボタン・リンク・焦点だけに使う。見出しのアイコンや飾りには付けない。塗りは `--accent-solid`、文字と線は `--accent-primary`。
+- グラデーション・光る影・ぼかしで飾らない。例外は、写真や動画の上に重ねる操作と、素材そのものを描く所だけ。
+- 状態の色 (`--danger`・`--warning`・`--success`・`--info`) は意味があるときだけ使う。種類の見分けに使わない。
+- 入力欄は `--border-input` の枠で囲む。カードの枠 (`--border-color`) より濃く、打ち込める所だと分かるようにする。
 
 ## 3. 配置
 
@@ -115,6 +130,10 @@ RAG-System の画面 (`apps/frontend-web`) を作る・直すときの決まり�
 | 769〜1024px | `WIDE` 以下 | 1 つ。サイドバーは引き出しにする | `--space-6` |
 | 1025px 以上 | | サイドバーと、1〜2 ペイン | `--space-8` |
 
+- サイドバーは 240px の列。選ばれた行は、青い下地・青い文字・左端の印の 3 つで示す。利用者のメニューは下端に置く。
+- 画面の題は左上に 1 つ (`PageHeader`)。画面全体への操作は、同じ行の右端に置く。
+- 詳細のペインは右端に付け、本文と線 1 本で分ける。浮いたカードにしない。
+- 節の多い画面は、広い幅で左に目次 (`SectionNav`) を置き、節は余白と線で分ける。節ごとにカードで囲まない。
 - 切り替える幅はこの 2 つだけ。高さは 480px 以下 (`SHORT`、横向きのスマートフォン) の 1 つで、`(max-width: 768px), (max-height: 480px)` の形でだけ使う。新しい幅を足さない。
 - 置き場所の広さで変えたい部品 (ビューア・一覧) は、画面の幅ではなく `@container` を使う。
 - 長く読む文の幅は 820px まで (`.vw-paper-column`)。一覧・表・写真は幅いっぱいに使ってよい。
@@ -134,7 +153,7 @@ RAG-System の画面 (`apps/frontend-web`) を作る・直すときの決まり�
 
 ### 視覚的な階層
 
-- 1 つの画面で一番強いボタン (`.ui-primary-action`) は 1 つ。ほかは `.ui-secondary-action` か、アイコンだけのボタンにする。
+- 1 つの画面で一番強いボタン (`.ui-primary-action`) は 1 つ。ほかは `.ui-secondary-action` か、アイコンだけのボタンにする。よく使う操作には文字を付ける。
 - 画面の題 → 節の題 → 本文 → 補足の順に、大きさ・太さ・色のどれかを 1 段ずつ落とす。
 - 消す操作の赤は、確かめる段でだけ塗りつぶす。それまでは文字だけを赤くする。
 
@@ -155,6 +174,10 @@ RAG-System の画面 (`apps/frontend-web`) を作る・直すときの決まり�
 | 選択欄 | `components/common/SelectMenu.tsx`。生の `<select>` を増やさない |
 | 確認・共有・パスの選択 | `ConfirmDialog`・`LinkShareModal`・`PathPickerModal` |
 | 読み込み中・空・失敗 | `StatusPane` |
+| 画面の題と操作 | `components/common/PageHeader.tsx` |
+| 長い画面の目次 | `components/common/SectionNav.tsx` |
+| カード・浮かぶ面 | `.glass`・`.ui-popup` |
+| 画面の中のタブ | 下線のタブ (`PhotoNavigationHeader`)。2〜4 個の切り替えは `.ui-tab-group` と `.ui-tab-btn` |
 | ビューアの中 | `.vw-*` |
 
 スタイルは部品の隣の CSS Modules に書く。`style={{}}` は計算した値だけに使う。

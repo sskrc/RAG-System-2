@@ -131,7 +131,7 @@ const DuplicateDeleteModal: React.FC<{
                   <button onClick={onClose} disabled={deleting} className="ui-secondary-action">
                     <X size={15} /> {t('common.cancel')}
                   </button>
-                  <button onClick={onConfirm} disabled={!canConfirm} className="ui-primary-action">
+                  <button onClick={onConfirm} disabled={!canConfirm} className="ui-primary-action ui-danger-solid">
                     {deleting ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
                     {t('photos.duplicates.confirm')}
                   </button>
