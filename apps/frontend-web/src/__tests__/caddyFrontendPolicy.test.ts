@@ -47,6 +47,8 @@ const ownPolicyHandles = () => {
     const script = [
         ...POLICIES.map(policyLine),
         block('FRONTEND_OWN_POLICY_FILES=(', ')'),
+        block('FRONTEND_FILE_SERVER="file_server {', '        }"'),
+        block("FRONTEND_ASSET_CACHE='", '        header @hashed Cache-Control "public, max-age=31536000, immutable"\''),
         block('frontend_own_policy_handles() {', '}'),
         'FRONTEND_STATE_DIR=/srv/frontend',
         'frontend_own_policy_handles',
@@ -80,14 +82,14 @@ describe('the frontend handles in the Caddyfile', () => {
         ]);
         for (const { path, body } of handles) {
             expect(body[0], path).toBe('root * /srv/frontend/current');
-            expect(body.at(-1), path).toBe('file_server');
+            expect(body.slice(-3), path).toEqual(['file_server {', 'precompressed br gzip', '}']);
             expect(body.some((l) => /^(try_files|rewrite|uri)\b/.test(l)), path).toBe(false);
         }
     });
 
     it('send the frames and the worker their own policies', () => {
         const header = (path: string) =>
-            ownPolicyHandles().find((h) => h.path === path)?.body.find((l) => l.startsWith('header '));
+            ownPolicyHandles().find((h) => h.path === path)?.body.find((l) => l.startsWith('header Content-Security-Policy '));
         expect(header('/preview-frame.html')).toBe(`header Content-Security-Policy "${policyOf('PREVIEW_FRAME_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/simulation-host.html')).toBe(`header Content-Security-Policy "${policyOf('SIMULATION_HOST_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/simulation-frame.html')).toBe(`header Content-Security-Policy "${policyOf('SIMULATION_FRAME_CONTENT_SECURITY_POLICY')}"`);
@@ -118,13 +120,29 @@ describe('the frontend handles in the Caddyfile', () => {
     it('put the app policy on everything the app handle serves, after the rewrite as before it', () => {
         const writer = block('write_caddyfile() {', '}');
         const app = writer.slice(writer.indexOf('$(frontend_own_policy_handles)'));
-        const handle = app.slice(app.indexOf('    handle {'), app.indexOf('\n    }') + 6);
+        const handle = app.slice(app.indexOf('\n    handle {')).split('\n    }')[0];
         const body = handle.split('\n').map((l) => l.trim());
         expect(body).toContain('header Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}"');
         expect(body).toContain('try_files {path} /index.html');
         // No header in the app's handle is chosen by a matcher.
-        expect(body.filter((l) => l.startsWith('header ')).length).toBe(1);
+        expect(body.filter((l) => l.startsWith('header '))).toEqual(['header Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}"', 'header Cache-Control no-cache']);
         expect(setup).not.toContain('@app_page');
+    });
+
+    // Issue #45. What Caddy answers with these was read with curl (frontend-static-cache-2026-12-26.md).
+    it('let a browser keep only the files named by their content, and never the page', () => {
+        for (const { path, body } of ownPolicyHandles()) {
+            const cache = body.filter((l) => l.includes('Cache-Control'));
+            expect(cache, path).toEqual(path.startsWith('/assets/')
+                ? ['header Cache-Control no-store', 'header @unhashed Cache-Control no-cache', 'header @hashed Cache-Control "public, max-age=31536000, immutable"']
+                : ['header Cache-Control no-cache']);
+        }
+        const hashed = new RegExp(/@hashed path_regexp (\S+)/.exec(setup)?.[1] ?? 'no pattern');
+        expect(setup).toContain(`@unhashed not path_regexp ${hashed.source.replaceAll('\\/', '/')}`);
+        for (const name of ['/assets/index-B1tHPUMh.js', '/assets/AniPreview--oVVv0UD.js', '/assets/inter-latin-wght-normal-Dx4kXJAl.woff2']) expect(name).toMatch(hashed);
+        for (const name of ['/assets/workers/rle.worker.min.js', '/assets/workers/labeling.worker.min.js.map', '/assets/index.js', '/index.html']) expect(name).not.toMatch(hashed);
+        // The one plugin that names a file of /assets/ itself puts it in workers/, which the pattern leaves out.
+        expect([...viteConfig.matchAll(/fileName: `?'?assets\/([^/]*)/g)].map((m) => m[1])).toEqual(['workers']);
     });
 
     it('match the meta the built index.html carries', () => {

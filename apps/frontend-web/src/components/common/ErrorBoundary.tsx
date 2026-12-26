@@ -22,7 +22,9 @@ const isChunkLoadError = (error: unknown) => {
         /Loading chunk .* failed/i.test(message) ||
         /Failed to fetch dynamically imported module/i.test(message) ||
         /error loading dynamically imported module/i.test(message) ||
-        /Importing a module script failed/i.test(message)
+        /Importing a module script failed/i.test(message) ||
+        // Vite's own, for the style sheet of a lazy module.
+        /Unable to preload CSS/i.test(message)
     );
 };
 

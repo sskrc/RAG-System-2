@@ -55,7 +55,7 @@ build_backend() {
 # from deploy/proxy-routes.json (through vite.proxy.ts).
 FRONTEND_BUILD_INPUTS=(
   apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html
-  apps/frontend-web/vite.config.ts apps/frontend-web/vite.proxy.ts apps/frontend-web/package.json
+  apps/frontend-web/vite.config.ts apps/frontend-web/vite.proxy.ts apps/frontend-web/precompress.mjs apps/frontend-web/package.json
   apps/frontend-web/tsconfig.json apps/frontend-web/tsconfig.app.json apps/frontend-web/tsconfig.node.json
   deploy/content-security-policies.env deploy/proxy-routes.json
   package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc
@@ -119,6 +119,9 @@ build_frontend_site() {  # <content hash> <marker file>
     || die "画面のビルド (pnpm build) に失敗しました。前のサイトはそのままで、ビルドの印は書いていません"
   [[ -f apps/frontend-web/dist/index.html ]] \
     || die "画面のビルドが index.html を作りませんでした。前のサイトはそのままで、ビルドの印は書いていません"
+  # Beside each file, the copies Caddy sends (`precompressed`, 80-caddy.sh).
+  node apps/frontend-web/precompress.mjs apps/frontend-web/dist \
+    || die "画面のファイルを圧縮できませんでした (precompress.mjs)。前のサイトはそのままで、ビルドの印は書いていません"
   rm -rf "$bundle.new" "$bundle.old"
   cp -a apps/frontend-web/dist "$bundle.new" ||
     { rm -rf "$bundle.new"; die "画面のビルドを写せませんでした ($bundle.new)。前のサイトはそのままで、ビルドの印は書いていません"; }

@@ -274,6 +274,28 @@ FRONTEND_OWN_POLICY_FILES=(
   "/netron/* NETRON_CONTENT_SECURITY_POLICY"
 )
 
+# How the frontend's files are served (frontend-static-cache-2026-12-26.md): the copy
+# compressed when the site was built (precompress.mjs) for a browser that takes it, and
+# how long a browser may keep one without asking.
+#
+# - A file the build names by its content (`/assets/<name>-<hash>.<ext>`) never changes:
+#   kept for a year. Only the ones that are there: a missing one is a 404 that is not
+#   kept, never the app's page under a script's name.
+# - Everything else (the page, theme-init.js, /libs/*, /assets/workers/*) has the same
+#   name in the next version: asked for again each time, which costs a 304.
+FRONTEND_FILE_SERVER="file_server {
+            precompressed br gzip
+        }"
+FRONTEND_ASSET_CACHE='@missing not file
+        handle @missing {
+            header Cache-Control no-store
+            respond 404
+        }
+        @hashed path_regexp ^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$
+        @unhashed not path_regexp ^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$
+        header @unhashed Cache-Control no-cache
+        header @hashed Cache-Control "public, max-age=31536000, immutable"'
+
 # The handles for FRONTEND_OWN_POLICY_FILES.
 frontend_own_policy_handles() {
   local entry path policy_var flags
@@ -287,7 +309,12 @@ frontend_own_policy_handles() {
     if [[ " $flags " == *" isolated "* ]]; then
       printf '        header X-DNS-Prefetch-Control "off"\n        header Referrer-Policy "no-referrer"\n'
     fi
-    printf '        file_server\n    }\n\n'
+    if [[ "$path" == /assets/* ]]; then
+      printf '        %s\n' "$FRONTEND_ASSET_CACHE"
+    else
+      printf '        header Cache-Control no-cache\n'
+    fi
+    printf '        %s\n    }\n\n' "$FRONTEND_FILE_SERVER"
   done
 }
 
@@ -340,14 +367,24 @@ EOF
 
 $(frontend_own_policy_handles)
 $(cat <<EOF
+    # The build's own files. No index.html in the place of one that is gone: an
+    # open page of the version before learns that it is out of date.
+    handle /assets/* {
+        root * ${FRONTEND_STATE_DIR}/current
+        header Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}"
+        ${FRONTEND_ASSET_CACHE}
+        ${FRONTEND_FILE_SERVER}
+    }
+
     # Everything else is the app, or index.html in its place: the policy goes
     # on whatever this handle serves, with no matcher to judge it by the path
     # before the rewrite (SC-23).
     handle {
         root * ${FRONTEND_STATE_DIR}/current
         header Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}"
+        header Cache-Control no-cache
         try_files {path} /index.html
-        file_server
+        ${FRONTEND_FILE_SERVER}
     }
 EOF
 )"
