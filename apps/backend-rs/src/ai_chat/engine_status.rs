@@ -198,7 +198,7 @@ mod tests {
 
         let after = state.chat.engine_now().unwrap();
         assert!(!Arc::ptr_eq(&before, &after), "a new engine");
-        assert_eq!(after.turns.connections.names().collect::<Vec<_>>(), ["router", "cloud"]);
+        assert_eq!(after.turns.connections.iter().map(|connection| connection.name.as_str()).collect::<Vec<_>>(), ["router", "cloud"]);
         let status = engine_status(&state).await;
         assert_eq!(status.mcp_servers.iter().map(|server| (server.name.as_str(), server.state)).collect::<Vec<_>>(), [("notes", McpServerState::Pending)]);
         assert_eq!(status.connections.iter().map(|connection| (connection.name.as_str(), connection.state, connection.model_count)).collect::<Vec<_>>(), [("cloud", ConnectionState::Unknown, 1)]);

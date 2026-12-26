@@ -47,6 +47,7 @@ impl Liveness {
         match state.capabilities() {
             Some(capabilities) if state.reach() != crate::services::liveness::Reach::Down => RouterNow::Heard { capabilities: Arc::new(capabilities.clone()), at_ms: at_ms.unwrap_or(0) },
             Some(_) => RouterNow::Stale { at_ms },
+            None if state.token_refused() => RouterNow::Refused,
             None if state.reach() == crate::services::liveness::Reach::Unknown => RouterNow::NotYet,
             None => RouterNow::Stale { at_ms: None },
         }

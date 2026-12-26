@@ -336,8 +336,6 @@ struct StartPageToken {
 #[serde(rename_all = "camelCase")]
 pub struct DriveChange {
     pub file_id: Option<String>,
-    #[serde(default)]
-    pub removed: bool,
     pub file: Option<DriveFile>,
 }
 

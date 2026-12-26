@@ -29,7 +29,7 @@ pub fn start(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
 
     let built = build::build(settings, settings_store, mountpoint)?;
     startup::before_serving(&built.app);
-    let fs = crate::vfs::VirtualFS::new(built.app.files.clone(), built.app.admins.clone(), built.app.audit_level.clone());
+    let fs = crate::vfs::VirtualFS::new(built.app.files.clone(), built.app.audit_level.clone());
 
     std::thread::Builder::new()
         .name("api-runtime".into())

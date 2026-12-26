@@ -35,14 +35,6 @@ enum Target {
 }
 
 impl CreatePlan {
-    pub fn parent(&self) -> u64 {
-        self.parent
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
     /// Whether the plan writes over a file that is there.
     #[cfg(test)]
     pub fn replaces(&self) -> bool {

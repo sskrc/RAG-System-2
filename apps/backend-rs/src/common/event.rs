@@ -200,10 +200,6 @@ impl EventBus {
         Self { sender, quiet_folder: std::sync::atomic::AtomicU64::new(0) }
     }
 
-    pub fn sender(&self) -> &tokio::sync::broadcast::Sender<FsEvent> {
-        &self.sender
-    }
-
     pub fn quiet_folder(&self) -> Option<u64> {
         Some(self.quiet_folder.load(std::sync::atomic::Ordering::Relaxed)).filter(|ino| *ino != 0)
     }

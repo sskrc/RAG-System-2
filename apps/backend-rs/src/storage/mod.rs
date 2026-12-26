@@ -73,6 +73,7 @@ impl Storage {
         Self::with_pools(pools)
     }
 
+    #[cfg(test)]
     pub fn pools(&self) -> &PoolSet {
         &self.pools
     }

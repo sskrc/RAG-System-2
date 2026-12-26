@@ -497,9 +497,6 @@ impl BackendFile for MirroredWrite {
     fn sync_all(&mut self) -> std::io::Result<()> {
         self.file.sync_all()
     }
-    fn as_raw_fd(&self) -> Option<i32> {
-        self.file.as_raw_fd()
-    }
     fn fallocate(&mut self, mode: i32, offset: i64, length: i64) -> std::io::Result<()> {
         self.about_to_write();
         self.file.fallocate(mode, offset, length)

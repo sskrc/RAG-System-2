@@ -123,6 +123,7 @@ impl TurnStream {
 
     /// A stream of events made by something other than the engine (a test's
     /// scripted line).
+    #[cfg(test)]
     pub fn from_events(turn_id: &str, events: impl Stream<Item = Value> + Send + 'static) -> Self {
         Self { turn_id: turn_id.to_string(), events: Box::pin(events) }
     }

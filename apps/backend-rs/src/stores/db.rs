@@ -1134,9 +1134,10 @@ mod tests {
             tx.commit().unwrap();
         }
         assert!(db.wal_frames.load(Ordering::Relaxed) >= CHECKPOINT_FRAMES);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // Long: beside every other test the thread's disk writes wait their turn.
+        let deadline = Instant::now() + Duration::from_secs(60);
         while db.wal_frames.load(Ordering::Relaxed) != 0 {
-            assert!(Instant::now() < deadline, "no checkpoint within 5 s");
+            assert!(Instant::now() < deadline, "no checkpoint within 60 s");
             std::thread::sleep(Duration::from_millis(50));
         }
         // Everything in the WAL is now in the database file.

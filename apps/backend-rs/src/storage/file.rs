@@ -1,12 +1,10 @@
 //! An open file of the mount: what FUSE reads from and writes to.
 
 use std::io::{Read, Seek, Write};
-use std::os::unix::io::AsRawFd;
 
 /// An open file's bytes, whichever store holds them.
 pub trait BackendFile: Read + Write + Seek + Send + Sync {
     fn sync_all(&mut self) -> std::io::Result<()>;
-    fn as_raw_fd(&self) -> Option<i32>;
     fn fallocate(&mut self, mode: i32, offset: i64, length: i64) -> std::io::Result<()>;
 
     /// What closing a descriptor on this handle does (FUSE flush, sent on
@@ -47,9 +45,6 @@ impl BackendFile for StdFile {
     fn sync_all(&mut self) -> std::io::Result<()> {
         self.0.sync_all()
     }
-    fn as_raw_fd(&self) -> Option<i32> {
-        Some(self.0.as_raw_fd())
-    }
     fn fallocate(&mut self, mode: i32, offset: i64, length: i64) -> std::io::Result<()> {
         use std::os::unix::io::AsRawFd;
         let fd = self.0.as_raw_fd();
@@ -89,9 +84,6 @@ impl Seek for NullFile {
 impl BackendFile for NullFile {
     fn sync_all(&mut self) -> std::io::Result<()> {
         Ok(())
-    }
-    fn as_raw_fd(&self) -> Option<i32> {
-        None
     }
     fn fallocate(&mut self, _mode: i32, _offset: i64, _length: i64) -> std::io::Result<()> {
         Ok(())

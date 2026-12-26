@@ -115,10 +115,6 @@ impl Connections {
     pub fn iter(&self) -> impl Iterator<Item = &Connection> {
         self.0.iter()
     }
-
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(|connection| connection.name.as_str())
-    }
 }
 
 /// What a round last heard an external API say.
@@ -209,7 +205,7 @@ mod tests {
     #[test]
     fn an_external_apis_models_are_its_rows() {
         let connections = Connections::from_config(&configs());
-        assert_eq!(connections.names().collect::<Vec<_>>(), ["router", "cloud"]);
+        assert_eq!(connections.iter().map(|connection| connection.name.as_str()).collect::<Vec<_>>(), ["router", "cloud"]);
         assert!(connections.get("router").unwrap().direct_rows().is_empty());
         let rows = connections.get("cloud").unwrap().direct_rows();
         let row = &rows[0];

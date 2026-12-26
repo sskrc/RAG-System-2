@@ -37,10 +37,6 @@ impl UserGuard {
     pub fn uid(&self) -> u32 {
         self.uid
     }
-
-    pub fn owner(&self) -> &str {
-        &self.owner
-    }
 }
 
 impl Clone for UserGuard {

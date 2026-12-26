@@ -39,7 +39,6 @@
 
 pub mod sniff;
 
-use crate::ai_chat::turns::refusal::Refusal;
 use crate::ai_chat::turns::config::FilesConfig;
 use crate::ai_chat::turns::db::Db;
 use crate::ai_chat::turns::error::Result;
@@ -214,21 +213,6 @@ pub enum FileError {
 }
 
 impl FileError {
-    pub fn api(&self) -> Refusal {
-        match self {
-            FileError::NotAllowed => Refusal::new("files_not_allowed"),
-            FileError::NotFound => Refusal::new("file_not_found"),
-            FileError::Full => Refusal::new("files_full"),
-            FileError::TooLarge => Refusal::new("file_too_large"),
-            FileError::Busy => Refusal::new("uploads_busy").retry_after(5),
-            FileError::Taken => Refusal::new("file_id_taken"),
-            FileError::Failed(what) => {
-                tracing::error!(%what, "the file store failed");
-                Refusal::new("internal")
-            }
-        }
-    }
-
     /// The code of it, for a log or a tool that tells why its file was not kept.
     pub fn code(&self) -> &'static str {
         match self {
@@ -1110,38 +1094,6 @@ impl Files {
         removed.unwrap_or(false)
     }
 
-    /// What the store holds, in all and by token (the admin's API): the bytes as
-    /// the room counts them (each copy once, `blobs`), the files that have not run
-    /// out, and how many holders keep them (the token itself and its end users).
-    /// What ran out and the sweep has not taken yet is still in the bytes.
-    pub async fn usage(&self) -> Usage {
-        let read = self
-            .db
-            .run(|db| {
-                db.read(|conn| {
-                    let held = held_bytes(conn)?;
-                    let mut by_token: std::collections::HashMap<String, TokenUse> = std::collections::HashMap::new();
-                    let mut bytes = conn.prepare("SELECT token, COALESCE(SUM(bytes), 0) FROM ai_chat_engine_blobs GROUP BY token")?;
-                    for row in bytes.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))? {
-                        let (token, sum) = row?;
-                        by_token.entry(token).or_default().bytes = sum.max(0) as u64;
-                    }
-                    let mut files = conn.prepare("SELECT token, COUNT(*), COUNT(DISTINCT owner) FROM ai_chat_engine_files WHERE expires_at > ?1 GROUP BY token")?;
-                    for row in files.query_map([now_ms()], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?)))? {
-                        let (token, count, holders) = row?;
-                        let entry = by_token.entry(token).or_default();
-                        (entry.files, entry.holders) = (count.max(0) as u64, holders.max(0) as u64);
-                    }
-                    Ok(Usage { held, by_token })
-                })
-            })
-            .await;
-        read.unwrap_or_else(|error| {
-            tracing::warn!(%error, "what the chat's files hold could not be read");
-            Usage::default()
-        })
-    }
-
     /// What the copies hold in all, as the store keeps it (the tests').
     #[cfg(test)]
     pub fn held(&self) -> u64 {
@@ -1207,22 +1159,6 @@ fn remove_row(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
 fn held_bytes(conn: &Connection) -> rusqlite::Result<u64> {
     let held: Option<i64> = conn.query_row("SELECT bytes FROM ai_chat_engine_files_held WHERE one = 1", [], |row| row.get(0)).optional()?;
     Ok(held.unwrap_or(0).max(0) as u64)
-}
-
-/// What the store holds ([`Files::usage`]): the bytes of its copies in all, and
-/// by token's id.
-#[derive(Debug, Default)]
-pub struct Usage {
-    pub held: u64,
-    pub by_token: std::collections::HashMap<String, TokenUse>,
-}
-
-/// What one token's holders keep.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct TokenUse {
-    pub bytes: u64,
-    pub files: u64,
-    pub holders: u64,
 }
 
 /// What the store keeps of its copies (`held`, `refs`: each copy's count of

@@ -563,6 +563,7 @@ impl ManualStatus {
     /// Whether the face counts in its cluster and its person. The SQL's is
     /// the generated column `photo_asset_faces.counted`; a test holds the two
     /// together (architecture-review-photo-faces-2026-10-18.md).
+    #[cfg(test)]
     pub fn counted(self) -> bool {
         !matches!(self, Self::Ignored | Self::NotAFace)
     }

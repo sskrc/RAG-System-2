@@ -7,8 +7,6 @@ pub enum Error {
     Io(std::io::Error),
     /// What was given is not usable.
     Invalid(String),
-    /// What was named is not there.
-    NotFound(String),
 }
 
 impl std::fmt::Display for Error {
@@ -17,7 +15,6 @@ impl std::fmt::Display for Error {
             Error::Sqlite(error) => write!(f, "sqlite error: {error}"),
             Error::Io(error) => write!(f, "io error: {error}"),
             Error::Invalid(message) => write!(f, "{message}"),
-            Error::NotFound(what) => write!(f, "{what} was not found"),
         }
     }
 }

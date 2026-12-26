@@ -751,6 +751,7 @@ impl TaskQueueStore {
     /// Type, serialized task and status of one queued task, without claiming
     /// it. The ack handlers use this to keep `rag_index_state` in step with
     /// the queue, which they can only do while the row still exists.
+    #[cfg(test)]
     pub fn peek(
         &self,
         task_id: &str,

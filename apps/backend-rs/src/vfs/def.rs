@@ -198,9 +198,6 @@ pub struct VirtualFS {
     pub(super) writing_marks: Mutex<()>,
     pub open_dirs: Mutex<HashMap<u64, OpenedDir>>,   // Key: fh
     next_fh: AtomicU64,
-    // Shared with the API server, which populates it from OIDC session claims.
-    // Reading it live keeps FUSE/SMB admin bypass identical to the Web API.
-    pub admins: Arc<crate::common::admin::AdminResolver>,
     /// Shared with the config API so a change applies without a remount.
     audit_level: Arc<AuditLevelHandle>,
 }
@@ -208,7 +205,6 @@ pub struct VirtualFS {
 impl VirtualFS {
     pub fn new(
         files: Arc<crate::fsops::FileOps>,
-        admins: Arc<crate::common::admin::AdminResolver>,
         audit_level: Arc<AuditLevelHandle>,
     ) -> Self {
         let sources = files.sources().clone();
@@ -244,7 +240,6 @@ impl VirtualFS {
             writing_marks: Mutex::new(()),
             open_dirs: Mutex::new(HashMap::new()),
             next_fh: AtomicU64::new(1),
-            admins,
             audit_level,
         }
     }
@@ -642,10 +637,6 @@ impl VirtualFS {
         }
     }
 
-    pub fn is_admin_uid(&self, uid: u32) -> bool {
-        self.admins.is_admin(uid)
-    }
-
     /// Whether `uid` sees `inode`: directly, or, for a folder, because it
     /// sees something below it ([`crate::fsops::Policy::may_see`]). The mount
     /// is `allow_other` without `default_permissions`, so the kernel lets any
@@ -667,6 +658,7 @@ impl VirtualFS {
     /// kernel's dentry cache being shared between users; `parent` grants
     /// Write and search; a sticky `parent` (1777) lets only its owner,
     /// `target`'s owner or an admin, PA-67).
+    #[cfg(test)]
     pub fn authorize_unlink(&self, uid: u32, _gid: u32, parent: &Inode, target: &Inode) -> Result<(), libc::c_int> {
         self.files.policy().authorize_unlink(parent, target, uid, false).map_err(|refused| refused.errno())
     }
@@ -786,12 +778,11 @@ pub(super) mod tests {
             Arc::new(crate::storage::sources::Sources::new(native)),
             Arc::new(crate::stores::system_store::SystemStore::new(db.clone()).unwrap()),
             event_tx.clone(),
-            admins.clone(),
+            admins,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         ));
         let vfs = VirtualFS::new(
             files,
-            admins,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );
         (vfs, temp_root)
@@ -1104,9 +1095,6 @@ pub(super) mod tests {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         }
-        fn as_raw_fd(&self) -> Option<i32> {
-            None
-        }
         fn fallocate(&mut self, _mode: i32, _offset: i64, _length: i64) -> std::io::Result<()> {
             Ok(())
         }
@@ -1396,12 +1384,11 @@ pub(super) mod tests {
             Arc::new(crate::storage::sources::Sources::new(native)),
             Arc::new(crate::stores::system_store::SystemStore::new(db.clone()).unwrap()),
             event_tx.clone(),
-            admins.clone(),
+            admins,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         ));
         let vfs = VirtualFS::new(
             files,
-            admins,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );
 
@@ -1810,7 +1797,6 @@ pub(super) mod tests {
 
         let other = Caller::of_request(0, 0, OWN_PID + 1, own_thread);
         assert_eq!(other.uid(), FOREIGN_ROOT_UID);
-        assert!(!vfs.is_admin_uid(other.uid()));
         assert!(!vfs.check_acl(&file, other.uid(), Permission::Write));
         assert!(!vfs.check_acl(&file, other.uid(), Permission::Read));
         assert!(!vfs.is_visible(&file, other.uid(), other.gid()));
@@ -2005,7 +1991,7 @@ pub(super) mod tests {
         vfs.metadata.update_inode(21, &crate::common::metadata::InodeUpdate { size: Some(0), ..Default::default() }).unwrap();
 
         // The backend stops here; the next one starts on the same store.
-        let next = VirtualFS::new(vfs.files.clone(), vfs.admins.clone(), Arc::new(AuditLevelHandle::new(AuditLevel::Off)));
+        let next = VirtualFS::new(vfs.files.clone(), Arc::new(AuditLevelHandle::new(AuditLevel::Off)));
         assert_eq!(next.metadata.get_inode(21).unwrap().unwrap().size, 10);
         assert!(next.metadata.marked_writing().unwrap().is_empty());
 

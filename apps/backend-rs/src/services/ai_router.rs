@@ -25,7 +25,7 @@
 use ai_contract::ai_services::{Offered, ServiceKind};
 use crate::services::context::AppContext;
 use crate::services::liveness::{now_ms, Reach, ServiceHealth, PROBE_TIMEOUT};
-use ai_router_client::engines::{Engines, ImageEngines, MusicEngine, SpeechEngines, UpscaleModel};
+use ai_router_client::engines::{Engines, SpeechEngines, UpscaleModel};
 use ai_router_client::{Availability, Capabilities, RouterClient};
 use ai_contract::engine::SeparationModel;
 use serde::Serialize;
@@ -120,6 +120,8 @@ pub struct RouterState {
     /// `Disabled`: not asked, since an address or a token is not set.
     reach: Reach,
     error: Option<String>,
+    /// It answered, and does not know the token.
+    token_refused: bool,
     latency_ms: Option<u64>,
     checked_at: Option<u64>,
     /// The router's last answer. It stays while the router is away for a
@@ -145,7 +147,7 @@ pub struct RouterState {
 /// side, four at a time, an upscaler of two models).
 #[cfg(test)]
 pub fn test_engines() -> Engines {
-    use ai_router_client::engines::{ClipEngines, MusicEngines, SeparationEngines, UpscaleEngines};
+    use ai_router_client::engines::{ClipEngines, ImageEngines, MusicEngine, MusicEngines, SeparationEngines, UpscaleEngines};
     use ai_contract::music::MusicCapabilities;
     use ai_contract::engine::{EngineAbout, Voice};
     use ai_contract::ai_services::Family;
@@ -198,6 +200,7 @@ impl RouterState {
             url: url.trim().to_string(),
             reach: Reach::Disabled,
             error: None,
+            token_refused: false,
             latency_ms: None,
             checked_at: None,
             capabilities: None,
@@ -294,7 +297,8 @@ impl RouterState {
     }
 
     /// The music engine of `family`, when one answers.
-    pub fn music(&self, family: ai_contract::ai_services::Family) -> Option<&MusicEngine> {
+    #[cfg(test)]
+    pub fn music(&self, family: ai_contract::ai_services::Family) -> Option<&ai_router_client::engines::MusicEngine> {
         self.engines.as_ref()?.music.as_ref()?.of(family)
     }
 
@@ -317,11 +321,13 @@ impl RouterState {
     }
 
     /// What a picture may be, when an engine answers.
-    pub fn image(&self) -> Option<ImageEngines> {
+    #[cfg(test)]
+    pub fn image(&self) -> Option<ai_router_client::engines::ImageEngines> {
         self.engines.as_ref()?.image_gen.clone().filter(|image| image.max_side > 0 && image.max_count > 0)
     }
 
     /// Whether the token may use a row of `kind`.
+    #[cfg(test)]
     pub fn offers(&self, kind: ServiceKind) -> bool {
         #[cfg(test)]
         if self.everything {
@@ -364,6 +370,11 @@ impl RouterState {
             return false;
         };
         self.serves(kind) && (kind == ServiceKind::Llm || self.capabilities.as_ref().is_some_and(|capabilities| capabilities.engine_answers(service)))
+    }
+
+    /// Whether the router said it does not know the token.
+    pub fn token_refused(&self) -> bool {
+        self.token_refused
     }
 
     /// What the settings screen shows.
@@ -434,9 +445,9 @@ pub(crate) async fn ask(app: &AppContext, before: &RouterState) -> RouterState {
     match answer {
         Ok(Ok(capabilities)) => {
             let engines = engines_of(&client, (before.url == url).then_some(before.engines.as_ref()).flatten()).await;
-            RouterState { url, reach: Reach::Up, error: None, latency_ms, checked_at, capabilities: Some(capabilities), engines, #[cfg(test)] everything: false }
+            RouterState { url, reach: Reach::Up, error: None, token_refused: false, latency_ms, checked_at, capabilities: Some(capabilities), engines, #[cfg(test)] everything: false }
         }
-        Ok(Err(error)) => down(before, url, error.to_string(), error.is_temporary(), latency_ms, checked_at),
+        Ok(Err(error)) => RouterState { token_refused: error.is_invalid_token(), ..down(before, url, error.to_string(), error.is_temporary(), latency_ms, checked_at) },
         Err(_) => down(before, url, "AI-Router did not answer in time".to_string(), true, latency_ms, checked_at),
     }
 }
@@ -477,7 +488,7 @@ pub fn offered_of(capabilities: &Option<Capabilities>) -> Offered {
 fn down(before: &RouterState, url: String, error: String, temporary: bool, latency_ms: Option<u64>, checked_at: Option<u64>) -> RouterState {
     let capabilities = (temporary && before.url == url).then(|| before.capabilities.clone()).flatten();
     let engines = (temporary && before.url == url).then(|| before.engines.clone()).flatten();
-    RouterState { url, reach: Reach::Down, error: Some(error), latency_ms, checked_at, capabilities, engines, #[cfg(test)] everything: false }
+    RouterState { url, reach: Reach::Down, error: Some(error), token_refused: false, latency_ms, checked_at, capabilities, engines, #[cfg(test)] everything: false }
 }
 
 /// AI-Router as the settings screen and the dashboard show it
@@ -837,6 +848,9 @@ mod tests {
         app.liveness.wake();
         let refused = settle(&app, |state| state.reach() == Reach::Down).await;
         assert_eq!(refused.offered(), Offered::default());
+        assert!(refused.token_refused());
+        let turns = crate::ai_chat::turns::liveness::Liveness::new(app.liveness.clone());
+        assert!(matches!(turns.router(), crate::ai_chat::turns::liveness::RouterNow::Refused), "the chat says the token is refused, not that the router is away");
         assert!(!app.settings.in_effect().yomitoku_ocr_enabled);
         assert!(app.settings.in_effect().photo_explorer_enabled);
 
