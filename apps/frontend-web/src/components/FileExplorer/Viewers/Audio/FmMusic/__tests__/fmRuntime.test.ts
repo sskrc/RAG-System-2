@@ -69,12 +69,12 @@ afterEach(() => {
 
 describe('fmRuntime', () => {
     it('finds the engine module under /libs/fm-audio/, with the page\'s origin on it', () => {
-        expect(pmdModuleUrl('http://100.89.33.65:28080')).toBe('http://100.89.33.65:28080/libs/fm-audio/engines/pmd/pmd.mjs');
+        expect(pmdModuleUrl('http://192.0.2.1:28080')).toBe('http://192.0.2.1:28080/libs/fm-audio/engines/pmd/pmd.mjs');
         expect(pmdModuleUrl('https://rag.example')).toBe('https://rag.example/libs/fm-audio/engines/pmd/pmd.mjs');
     });
 
     it('is silent over plain HTTP and has sound in a secure context', () => {
-        vi.stubGlobal('window', { isSecureContext: false, location: { origin: 'http://dev:28080' } });
+        vi.stubGlobal('window', { isSecureContext: false, location: { origin: 'http://192.0.2.1:28080' } });
         expect(createFmEnvironment().capability).toBe('insecure');
         vi.stubGlobal('window', { isSecureContext: true, location: { origin: 'https://rag.example' } });
         const env = createFmEnvironment();
