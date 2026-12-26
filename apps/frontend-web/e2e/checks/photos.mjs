@@ -91,7 +91,8 @@ const TESTS = {
 
   // A photo changed elsewhere shows its new name, from the event or from the list read again: every
   // connection of this harness ends at once, and the view reads the list again after each reopening
-  // (usePhotoEventStream.ts), so the server's list has the new name too.
+  // (usePhotoEventStream.ts), so the server's list has the new name too. The patch in place is
+  // photoGallery.test.ts's to check (upsertPhotoAsset).
   'sse-change': async () => {
     const renamed1 = { filename: 'RENAMED.jpg', captured_at: '2026-10-12T00:15:00Z' };
     const h = harness({
@@ -177,9 +178,23 @@ const TESTS = {
 
   // A person opened from the search comes back to the same results at once (PA-279). They are read
   // again behind the screen: with a person open the server leaves out the other photos' changes
-  // (live-sync-photos-2026-12-15.md P2). So the rows and the query must stay, not the request count.
+  // (live-sync-photos-2026-12-15.md P2). So what must stay is every row loaded so far, over several
+  // pages (one page only came back), and the query.
   'search-back': async () => {
-    const h = harness();
+    const PAGE = 4;
+    const h = harness({
+      override: async (u, r, body) => {
+        if (u.pathname !== '/api/fs/photos/search') return undefined;
+        const res = await makeRoutes()(u, r, body);
+        const d = JSON.parse(res.body);
+        const offset = Number(JSON.parse(r.postData || '{}').offset) || 0;
+        const all = Array.from({ length: 12 }, (_, i) => asset(i + 1));
+        d.assets = all.slice(offset, offset + PAGE);
+        d.next_offset = Math.min(all.length, offset + PAGE);
+        d.has_more = d.next_offset < all.length;
+        return { ...res, body: JSON.stringify(d) };
+      },
+    });
     const cdp = await open(h);
     try {
       if (!(await waitFor(cdp, tiles(12), 30000))) return { ok: false, detail: 'timeline not ready' };
@@ -189,18 +204,23 @@ const TESTS = {
       await cdp.send('Input.insertText', { text: 'beach' });
       if (!(await waitFor(cdp, `!!document.querySelector('[class*=candidateTile]')`, 15000))) return { ok: false, detail: 'no candidates' };
       const count = `document.querySelectorAll('[data-photo-gallery-item]').length`;
-      await waitFor(cdp, `${count} > 0`, 8000);
+      await waitFor(cdp, `${count} >= 12`, 8000);
       const found = await evaluate(cdp, count);
       await click(cdp, `document.querySelector('[class*=candidateTile]')`);
       const page = await waitFor(cdp, `!!document.querySelector('input.glass-input')`, 15000);
       await sleep(800);
+      const before = h.state.counts['POST /api/fs/photos/search'] || 0;
       await evaluate(cdp, 'history.back(), 1');
       const back = await waitFor(cdp, `!!document.querySelector('[class*=candidateTile]')`, 15000);
       const shown = await evaluate(cdp, count);
+      // The fewest rows at any moment: a list cut to its first page grows again as its end comes into view.
+      await evaluate(cdp, `(() => { window.fewest = ${count}; const look = () => { window.fewest = Math.min(window.fewest, ${count}); requestAnimationFrame(look); }; look(); return 1; })()`);
       await sleep(1500);
+      const fewest = await evaluate(cdp, 'window.fewest');
       const kept = await evaluate(cdp, count);
+      const reads = (h.state.counts['POST /api/fs/photos/search'] || 0) - before;
       const query = await evaluate(cdp, `document.querySelector('.photo-filter-grid input')?.value`);
-      return { ok: page && back && found > 0 && shown === found && kept === found && query === 'beach', detail: { page, back, found, shown, kept, query } };
+      return { ok: page && back && found === 12 && shown === found && fewest === found && kept === found && query === 'beach', detail: { page, back, found, shown, fewest, kept, reads, query } };
     } finally { cdp.close(); }
   },
 
