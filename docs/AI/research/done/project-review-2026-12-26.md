@@ -39,7 +39,7 @@
 
 - `core/src/music_score/` の `import/`・`rewrite.rs`・`compare.rs` は、試験のほかに呼び手が無い (3,916 行、試験込み)。
 - `chat/contract/` に、廃止したチャットサーバーのトークンの取り決めが約 200 行残る。
-- 試験だけが使う、または使われない pub が約 450 行 ([残り](../../plan/open/code-quality-review-remaining-2026-12-24.md) の Q7 と重なる)。
+- 試験だけが使う、または使われない pub が約 450 行 ([残り](../../plan/done/code-quality-review-remaining-2026-12-24.md) の Q7 と重なる)。
 - 使われない依存: Web の `@cornerstonejs/codec-charls`・`codec-libjpeg-turbo-8bit`・`codec-openjph`、fs の `argon2`、core の試験用 `tower`。
 - OIDC のクライアントの組み立てが `api/auth.rs` の 2 か所で同じ。
 - 使われない翻訳の鍵が約 94 件。

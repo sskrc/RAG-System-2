@@ -40,4 +40,4 @@
 
 ## 文書 (Q12)
 
-リンク切れ 21 件と、無い文書を指すコードのコメント 3 件を直した。残る 1 件は、AI-Router の crate から生成した型のコメントにある ([残り](../plan/open/code-quality-review-remaining-2026-12-24.md) Q12)。
+リンク切れ 21 件と、無い文書を指すコードのコメント 3 件を直した。残る 1 件は、AI-Router の crate から生成した型のコメントにある ([残り](../plan/done/code-quality-review-remaining-2026-12-24.md) Q12)。

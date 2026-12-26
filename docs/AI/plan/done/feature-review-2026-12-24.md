@@ -2,7 +2,7 @@
 
 直した分。残りは [feature-review-remaining](../open/feature-review-remaining-2026-12-24.md)。
 
-[調査結果と根拠](../../research/open/feature-review-2026-12-24.md) ｜ [前回の品質調査](../../research/open/code-quality-review-2026-12-24.md)
+[調査結果と根拠](../../research/open/feature-review-2026-12-24.md) ｜ [前回の品質調査](../../research/done/code-quality-review-2026-12-24.md)
 
 ## 機能としての評価
 
