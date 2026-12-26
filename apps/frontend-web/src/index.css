@@ -1539,8 +1539,14 @@ textarea::-webkit-scrollbar-thumb:hover {
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 }
 
+/* The words on a row of their own and the six filters under them. With all
+   seven in one, a 1440px window gave the person filter room for one letter. */
 .photo-filter-grid {
-  grid-template-columns: 2fr 1fr 1fr 140px 132px 140px 140px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.photo-filter-grid > :first-child {
+  grid-column: 1 / -1;
 }
 
 .map-picker-header {
@@ -1649,16 +1655,11 @@ textarea::-webkit-scrollbar-thumb:hover {
   min-height: var(--control-5);
 }
 
-/* A tablet. In one row of seven the search field was as wide as its two icons
-   and the camera's took no text at all, and six equal tabs broke their names
+/* A tablet: the filters in two rows of three. Six equal tabs broke their names
    over two lines. */
 @media (max-width: 1024px) {
   .photo-filter-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .photo-filter-grid > :first-child {
-    grid-column: 1 / -1;
   }
 
   .photo-tabs {

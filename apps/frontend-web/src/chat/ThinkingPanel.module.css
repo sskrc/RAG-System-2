@@ -11,8 +11,10 @@
 .card {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: var(--chat-x-space-2);
   box-sizing: border-box;
+  min-height: var(--chat-x-control-1);
   width: calc(100% + 2 * var(--chat-x-space-3));
   min-width: 0;
   margin: 0 calc(-1 * var(--chat-x-space-3));

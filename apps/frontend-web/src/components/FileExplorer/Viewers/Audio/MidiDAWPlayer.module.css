@@ -544,12 +544,22 @@
   white-space: nowrap;
 }
 
+/* What is pressed, around a track too small to be. */
+.liteSwitchButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--control-1);
+  min-height: var(--control-1);
+  cursor: pointer;
+}
+
 .liteSwitchTrack {
+  display: block;
   width: 22px;
   height: 12px;
   border-radius: var(--radius-1);
   position: relative;
-  cursor: pointer;
   transition: background var(--duration-base);
   border: 1px solid var(--border-hairline);
 }
@@ -619,10 +629,10 @@
   left: 2px;
 }
 
-/* A phone. The tone controls are wider than the screen by themselves and were
-   pinned over the track chips, which could then be neither seen nor pressed:
-   two rows, with the switch wrapping under the controls when it has to. */
-@media (max-width: 768px) {
+/* A tablet or a phone. The tone controls are pinned over the track chips, and
+   left room for three of eleven on a tablet and for none on a phone: two rows,
+   with the switch wrapping under the controls when it has to. */
+@media (max-width: 1024px) {
   .trackBar {
     flex-direction: column;
     height: auto;

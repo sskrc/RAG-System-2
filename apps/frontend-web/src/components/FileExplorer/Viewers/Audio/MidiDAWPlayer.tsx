@@ -1694,12 +1694,14 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         <span className={styles.liteSwitchLabel}>{t('preview.audio.forceLite')}</span>
                         <button type="button" role="switch" aria-checked={userForcedLite} aria-label={t('preview.audio.forceLite')}
                             onClick={() => setUserForcedLite(!userForcedLite)}
-                            className={`ui-plain-button ${styles.liteSwitchTrack} ${userForcedLite ? styles.liteSwitchTrackOn : styles.liteSwitchTrackOff}`}
+                            className={`ui-plain-button ${styles.liteSwitchButton}`}
                         >
                             {/* The knob stays white in both themes, the way a
                                 physical switch does; the border and the small
                                 shadow are what separate it from a light track. */}
-                            <span className={`${styles.liteSwitchKnob} ${userForcedLite ? styles.liteSwitchKnobOn : styles.liteSwitchKnobOff}`} />
+                            <span className={`${styles.liteSwitchTrack} ${userForcedLite ? styles.liteSwitchTrackOn : styles.liteSwitchTrackOff}`}>
+                                <span className={`${styles.liteSwitchKnob} ${userForcedLite ? styles.liteSwitchKnobOn : styles.liteSwitchKnobOff}`} />
+                            </span>
                         </button>
                         </div>
                     )}

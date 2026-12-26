@@ -1,9 +1,11 @@
 .fresh {
   font-size: var(--text-1);
   color: var(--text-secondary);
+  margin-bottom: var(--space-4);
 }
 
 .stale {
   font-size: var(--text-1);
   color: var(--warning);
+  margin-bottom: var(--space-4);
 }
