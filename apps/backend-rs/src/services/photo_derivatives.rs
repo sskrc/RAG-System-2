@@ -151,6 +151,13 @@ pub struct PhotoPreviewSettings {
     video_crf: u8,
 }
 
+#[cfg(test)]
+impl PhotoPreviewSettings {
+    pub(crate) fn of(max_edge: u32, webp_quality: u8, video_crf: u8) -> Self {
+        Self { max_edge, webp_quality, video_crf }
+    }
+}
+
 pub fn load_photo_preview_settings(settings_store: &SettingsStore) -> PhotoPreviewSettings {
     let settings = settings_store.current();
     PhotoPreviewSettings {
@@ -637,7 +644,7 @@ pub(crate) fn write_full_png(read_path: &std::path::Path, extension: &str, outpu
         Some(decoder) => decoder.decode_png(read_path, None).and_then(|png| write_derivative(output_path, &png)),
         None => {
             let output = crate::common::converter::create_output(output_path).map_err(|error| error.to_string())?;
-            let source = crate::common::imagemagick::Source::File { path: read_path, extension, first_frame: true };
+            let source = crate::common::imagemagick::Source::File { path: read_path, extension, first_frame: true, kept: None };
             crate::common::imagemagick::run(
                 &source,
                 &["-auto-orient".to_string(), "-colorspace".to_string(), "sRGB".to_string()],
@@ -823,13 +830,16 @@ pub async fn generate_photo_preview_file(
                 None => scale_filter,
             };
             let quality = settings.video_crf;
-            let attempts = [
-                VideoPreviewEncoder::Av1Nvenc,
-                VideoPreviewEncoder::LibvpxVp9,
-            ];
+            // Most machines have no GPU that encodes AV1: tried first for
+            // every video, it opened the video only to fail.
+            let attempts: &[VideoPreviewEncoder] = if crate::common::hwaccel::encodes_av1() {
+                &[VideoPreviewEncoder::Av1Nvenc, VideoPreviewEncoder::LibvpxVp9]
+            } else {
+                &[VideoPreviewEncoder::LibvpxVp9]
+            };
             let deadline = std::time::Instant::now() + VIDEO_PREVIEW_LIMIT;
             let mut last_error = None;
-            for encoder in attempts {
+            for &encoder in attempts {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
                     break;
@@ -907,6 +917,7 @@ pub async fn generate_photo_preview_file(
                         path: &read_path,
                         extension: &ext,
                         first_frame: reads_first_frame(&ext),
+                        kept: max_edge,
                     };
                     crate::common::imagemagick::run(
                         &source,
@@ -1016,7 +1027,9 @@ fn decode_picture_of_faces(
         command
             .args(["-ss", seek.as_str()])
             .ffmpeg_input(read_path)
-            .args(["-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
+            // The pixels as they are: compressing a 4K frame to PNG, only to
+            // read it back here, took most of the time.
+            .args(["-vframes", "1", "-pix_fmt", "rgb24", "-f", "image2pipe", "-vcodec", "ppm", "-"]);
         let output = command.run_blocking(SINGLE_FRAME_LIMIT).ok()?;
         if !output.status.success() || output.stdout.is_empty() {
             return None;
@@ -1038,6 +1051,7 @@ fn decode_picture_of_faces(
             path: read_path,
             extension: &ext,
             first_frame: reads_first_frame(&ext),
+            kept: None,
         };
         let png = crate::common::imagemagick::run(
             &source,

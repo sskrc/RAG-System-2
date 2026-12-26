@@ -56,6 +56,8 @@ pub mod video_frames;
 pub mod view_grant;
 pub mod view_region;
 mod converter_media_tests;
+#[cfg(test)]
+mod media_bench;
 
 // From rag-core (architecture-review-workspace-2026-10-19.md).
 pub use rag_core::{

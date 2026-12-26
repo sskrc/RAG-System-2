@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -23,6 +24,14 @@ class FakeServer {
   final Map<String, ({int ino, Uint8List bytes})> month = {};
   int uploads = 0;
   final List<String> chunked = [];
+
+  /// How long an upload takes to answer, and how many were under way at once.
+  Duration uploadTakes = Duration.zero;
+  int sending = 0;
+  int sendingAtOnce = 0;
+
+  /// Answers an upload instead of the server.
+  ResponseBody? Function(String name)? onUpload;
 
   /// Answers a chunk instead of the server.
   FutureOr<ResponseBody> Function(int index)? onChunk;
@@ -60,11 +69,7 @@ class FakeServer {
       return FakeHttp.json([for (final n in month.keys) _file(n)]);
     }
     if (path == '/api/fs/fs/upload') {
-      uploads++;
-      final form = o.data as FormData;
-      final name = form.files.single.value.filename!;
-      put(name, sent[name] ?? List.filled(form.files.single.value.length, 0));
-      return FakeHttp.json(_file(name));
+      return _upload(o.data as FormData);
     }
     if (path.startsWith('/api/fs/fs/upload/')) {
       final step = path.split('/')[5];
@@ -90,6 +95,22 @@ class FakeServer {
       }
     }
     return FakeHttp.json({'error': 'not_found'}, status: 404);
+  }
+
+  Future<ResponseBody> _upload(FormData form) async {
+    uploads++;
+    final name = form.files.single.value.filename!;
+    sending++;
+    if (sending > sendingAtOnce) sendingAtOnce = sending;
+    if (uploadTakes > Duration.zero) await Future<void>.delayed(uploadTakes);
+    sending--;
+    final instead = onUpload?.call(name);
+    if (instead != null) return instead;
+    if (month.containsKey(name)) {
+      return FakeHttp.json({'error': 'already_exists'}, status: 409);
+    }
+    put(name, sent[name] ?? List.filled(form.files.single.value.length, 0));
+    return FakeHttp.json(_file(name));
   }
 
   /// What an upload under a name carries (the fake does not read the form).
@@ -388,6 +409,52 @@ void main() {
       }
     });
     expect((outcome.skipped, server.uploads), (1, 1));
+  });
+
+  group('several photos at once', () {
+    setUp(() => server.uploadTakes = const Duration(milliseconds: 100));
+
+    test('are sent side by side', () async {
+      for (var i = 0; i < 12; i++) {
+        photo('p$i', [1, 2, 3, 4], title: 'IMG_$i.DNG');
+      }
+      final took = Stopwatch()..start();
+      final outcome = await sync();
+      debugPrint('12 photos: ${took.elapsedMilliseconds} ms');
+      expect((outcome.uploaded, outcome.processed), (12, 12));
+      expect(server.sendingAtOnce, SyncEngine.photosAtOnce);
+      final store = await SyncStore.open();
+      expect([for (var i = 0; i < 12; i++) store.recordFor('p$i')],
+          everyElement(isNotNull));
+    });
+
+    test('of one name wait for each other', () async {
+      for (var i = 0; i < 4; i++) {
+        photo('p$i', [1, 2, 3, i], title: 'image.jpg');
+        server.sent[i == 0 ? 'image.jpg' : 'image ($i).jpg'] = [1, 2, 3, i];
+      }
+      final outcome = await sync();
+      expect((outcome.uploaded, outcome.failed), (4, 0));
+      // None was refused because another had just taken the name.
+      expect((server.uploads, server.sendingAtOnce), (4, 1));
+    });
+
+    test('stop together when the session is gone', () async {
+      for (var i = 0; i < 12; i++) {
+        photo('p$i', [1, 2, 3, 4], title: 'IMG_$i.DNG');
+      }
+      server.onUpload = (name) => name == 'IMG_1.DNG'
+          ? FakeHttp.json({'error': 'unauthorized'}, status: 401)
+          : null;
+      final outcome = await sync();
+      expect(outcome.abortReason, SyncAbortReason.auth);
+      expect(outcome.failed, 0);
+      expect(server.uploads, lessThanOrEqualTo(SyncEngine.photosAtOnce + 1));
+      // What was sent before is recorded, and nothing runs on behind.
+      final recorded = server.month.length;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(server.month, hasLength(recorded));
+    });
   });
 
   group('a photo sent in parts', () {

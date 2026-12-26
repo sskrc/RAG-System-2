@@ -65,6 +65,14 @@ fn run_thumbnail_ffmpeg(before: &[&str], input: &std::path::Path, after: &[&str]
     run(None)
 }
 
+/// Where a poster frame is looked for first, in seconds.
+const VIDEO_POSTER_FIRST: f64 = 1.0;
+
+/// The long side of the frame ffmpeg hands over. A 4K frame was written whole
+/// as PNG and read back twice, which took ten times as long as finding it.
+/// Wide enough that the short side of a wide film still fills a thumbnail.
+const VIDEO_POSTER_EDGE: u32 = 768;
+
 /// Where a video's poster frame is looked for, in seconds, in order.
 ///
 /// One second in, as it always was. A fade from black or a title card on
@@ -72,12 +80,12 @@ fn run_thumbnail_ffmpeg(before: &[&str], input: &std::path::Path, after: &[&str]
 /// and then half of the way in come next.
 fn video_poster_seek_points(duration_seconds: Option<f64>) -> Vec<f64> {
     let Some(duration) = duration_seconds.filter(|value| value.is_finite() && *value > 0.0) else {
-        return vec![1.0];
+        return vec![VIDEO_POSTER_FIRST];
     };
     if duration <= 1.0 {
         return vec![duration / 2.0];
     }
-    let mut points = vec![1.0];
+    let mut points = vec![VIDEO_POSTER_FIRST];
     for later in [duration * 0.1, duration * 0.5] {
         if later > points[points.len() - 1] + 0.5 {
             points.push(later);
@@ -121,14 +129,22 @@ fn probe_duration_seconds(path: &std::path::Path) -> Option<f64> {
 
 /// The first frame at [`video_poster_seek_points`] that is not blank; if all
 /// of them are, the first one found, which is what the thumbnail always was.
+///
+/// The length is asked for only when the frame one second in does not do:
+/// for most videos it does (performance-2026-12-26.md).
 fn video_poster_frame(path: &std::path::Path) -> Option<Vec<u8>> {
     let mut blank = None;
-    for seek in video_poster_seek_points(probe_duration_seconds(path)) {
+    let first = std::iter::once(VIDEO_POSTER_FIRST);
+    let later = std::iter::once_with(|| video_poster_seek_points(probe_duration_seconds(path)))
+        .flatten()
+        .filter(|seek| *seek != VIDEO_POSTER_FIRST);
+    let scale = crate::common::video_extract::bounded_scale_filter(VIDEO_POSTER_EDGE);
+    for seek in first.chain(later) {
         let seek = format!("{seek:.3}");
         let Some(output) = run_thumbnail_ffmpeg(
             &["-ss", seek.as_str()],
             path,
-            &["-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+            &["-vframes", "1", "-vf", &scale, "-f", "image2pipe", "-vcodec", "png", "-"],
         ) else {
             continue;
         };
@@ -155,7 +171,7 @@ fn run_thumbnail_imagemagick(
     first_frame: bool,
     args: &[String],
 ) -> Option<std::process::Output> {
-    let source = crate::common::imagemagick::Source::File { path, extension, first_frame };
+    let source = crate::common::imagemagick::Source::File { path, extension, first_frame, kept: None };
     crate::common::imagemagick::run(
         &source,
         args,

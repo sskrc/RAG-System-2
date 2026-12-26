@@ -16,6 +16,7 @@ import 'app_settings.dart';
 import 'remote_folder.dart';
 import 'session_store.dart';
 import 'sync_store.dart';
+import 'upload_lanes.dart';
 
 /// 同期の実行に必要な設定のスナップショット。
 /// AppState が SharedPreferences に保存した値を読むため、
@@ -144,6 +145,11 @@ class SyncEngine {
   static const int _chunkSize = 4 * 1024 * 1024;
   static const int _chunkThreshold = 8 * 1024 * 1024;
   static const int _pageSize = 100;
+
+  /// How many photos are sent at once. One after another, the wait for the
+  /// server's answers came once per photo (performance-2026-12-26.md).
+  @visibleForTesting
+  static const int photosAtOnce = 3;
 
   /// How often a request under way looks whether the user has cancelled.
   static const Duration _cancelPoll = Duration(milliseconds: 200);
@@ -277,6 +283,7 @@ class SyncEngine {
     }
 
     SyncStore? store;
+    final lanes = UploadLanes(photosAtOnce);
     try {
       final preflightError = await _preflight(config);
       if (preflightError != null) return fail(preflightError);
@@ -336,12 +343,14 @@ class SyncEngine {
               outcome.processed++;
               continue;
             }
-            await _syncOne(api, config, server, folders, store, asset, outcome,
-                report, cancelled);
+            final records = store;
+            await lanes.start(() => _syncOne(api, config, server, folders,
+                records, lanes, asset, outcome, report, cancelled));
           }
         }
       }
 
+      await lanes.finish();
       await store.flush();
       outcome.cancelled = cancelled();
       if (!outcome.cancelled) {
@@ -355,6 +364,7 @@ class SyncEngine {
       await _keepRecords(store);
       return fail(e.message, e.reason);
     } catch (e) {
+      await lanes.settle();
       await _keepRecords(store);
       return fail('同期中にエラーが発生しました: $e');
     }
@@ -383,6 +393,7 @@ class SyncEngine {
     }
 
     SyncStore? store;
+    final lanes = UploadLanes(photosAtOnce);
     try {
       final preflightError = await _preflight(config);
       if (preflightError != null) return fail(preflightError);
@@ -403,11 +414,12 @@ class SyncEngine {
           report();
           continue;
         }
-        await _syncOne(
-            api, config, server, folders, store, asset, outcome, report,
-            cancelled);
+        final records = store;
+        await lanes.start(() => _syncOne(api, config, server, folders, records,
+            lanes, asset, outcome, report, cancelled));
       }
 
+      await lanes.finish();
       await store.flush();
       outcome.cancelled = cancelled();
       outcome.currentName = null;
@@ -417,6 +429,7 @@ class SyncEngine {
       await _keepRecords(store);
       return fail(e.message, e.reason);
     } catch (e) {
+      await lanes.settle();
       await _keepRecords(store);
       return fail('アップロード中にエラーが発生しました: $e');
     }
@@ -485,13 +498,15 @@ class SyncEngine {
 
   /// 1 アセットをアップロードして (またはサーバーに既にあると確かめて) 記録する。
   /// Throws [_SyncAbort] when the rest of the run cannot succeed either.
-  /// Cancelled in the middle, it leaves the asset neither recorded nor counted.
+  /// Cancelled in the middle, or stopped because another one threw that, it
+  /// leaves the asset neither recorded nor counted.
   Future<void> _syncOne(
     ApiClient api,
     SyncConfig config,
     ServerIdentity server,
     RemoteFolderCache folders,
     SyncStore store,
+    UploadLanes lanes,
     AssetEntity asset,
     SyncOutcome outcome,
     void Function() report,
@@ -499,7 +514,7 @@ class SyncEngine {
   ) async {
     final cancel = CancelToken();
     final poll = Timer.periodic(_cancelPoll, (timer) {
-      if (!cancelled()) return;
+      if (!cancelled() && !lanes.stopped) return;
       timer.cancel();
       cancel.cancel();
     });
@@ -513,7 +528,7 @@ class SyncEngine {
         report();
         return;
       }
-      final result = await _uploadAsset(api, config, folders, asset, cancel,
+      final result = await _uploadAsset(api, config, folders, lanes, asset, cancel,
           onName: (name) {
         outcome.currentName = name;
         report();
@@ -576,6 +591,7 @@ class SyncEngine {
     ApiClient api,
     SyncConfig config,
     RemoteFolderCache folders,
+    UploadLanes lanes,
     AssetEntity asset,
     CancelToken cancel, {
     required void Function(String name) onName,
@@ -587,7 +603,7 @@ class SyncEngine {
     }
     try {
       return await _placeAsset(
-          api, config, folders, asset, file, localSize, cancel,
+          api, config, folders, lanes, asset, file, localSize, cancel,
           onName: onName);
     } finally {
       await releaseOriginFile(file, isIOS: _isIOS);
@@ -613,6 +629,7 @@ class SyncEngine {
     ApiClient api,
     SyncConfig config,
     RemoteFolderCache folders,
+    UploadLanes lanes,
     AssetEntity asset,
     File file,
     int localSize,
@@ -631,40 +648,44 @@ class SyncEngine {
     onName(name);
 
     final size = await file.length();
-    // A 409 means a file took the chosen name after the folder was listed
-    // (another phone syncing into the same folder): list again, choose again.
-    final others = <String>{};
-    for (var attempt = 0; attempt < 3;) {
-      final taken = await folders.entries(relDir);
-      final choice = chooseRemoteName(name, size, taken, others: others);
-      final path = '$relDir/${choice.name}';
-      final existing = choice.existing;
-      if (existing != null) {
-        // The times recorded are the listing's, from before the comparison:
-        // a write since then shows at the auto-delete (SE-50).
-        final uuid = existing.fileUuid;
-        if (uuid == null || !await _sameBytes(api, uuid, file, cancel)) {
-          others.add(choice.name);
-          continue;
+    // Photos of one name in one folder choose theirs one after another:
+    // together they would all choose the first free one.
+    return lanes.inTurn('$relDir/$name', () async {
+      // A 409 means a file took the chosen name after the folder was listed
+      // (another phone syncing into the same folder): list again, choose again.
+      final others = <String>{};
+      for (var attempt = 0; attempt < 3;) {
+        final taken = await folders.entries(relDir);
+        final choice = chooseRemoteName(name, size, taken, others: others);
+        final path = '$relDir/${choice.name}';
+        final existing = choice.existing;
+        if (existing != null) {
+          // The times recorded are the listing's, from before the comparison:
+          // a write since then shows at the auto-delete (SE-50).
+          final uuid = existing.fileUuid;
+          if (uuid == null || !await _sameBytes(api, uuid, file, cancel)) {
+            others.add(choice.name);
+            continue;
+          }
+          return (inode: existing, uploaded: false, localSize: localSize, path: path);
         }
-        return (inode: existing, uploaded: false, localSize: localSize, path: path);
-      }
-      try {
-        final inode = await _send(
-            api, config, path, choice.name, file, size, cancel);
-        if (!inode.isFile || inode.size != size) {
-          throw Exception(
-              'サーバーのファイルの大きさ (${inode.size}) が送った大きさ ($size) と違います');
+        try {
+          final inode = await _send(
+              api, config, path, choice.name, file, size, cancel);
+          if (!inode.isFile || inode.size != size) {
+            throw Exception(
+                'サーバーのファイルの大きさ (${inode.size}) が送った大きさ ($size) と違います');
+          }
+          taken[choice.name] = inode;
+          return (inode: inode, uploaded: true, localSize: localSize, path: path);
+        } on ApiException catch (e) {
+          if (!e.isConflict) rethrow;
+          folders.invalidate();
+          attempt++;
         }
-        taken[choice.name] = inode;
-        return (inode: inode, uploaded: true, localSize: localSize, path: path);
-      } on ApiException catch (e) {
-        if (!e.isConflict) rethrow;
-        folders.invalidate();
-        attempt++;
       }
-    }
-    throw Exception('同じ名前のファイルが続けて作られたため送れませんでした');
+      throw Exception('同じ名前のファイルが続けて作られたため送れませんでした');
+    });
   }
 
   /// [ApiClient.contentEquals], stopped by [cancel]. The comparison cancels

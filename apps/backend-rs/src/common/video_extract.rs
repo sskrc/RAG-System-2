@@ -243,6 +243,17 @@ fn storyboard_cells(count: usize) -> (usize, usize) {
     (columns, count.div_ceil(columns).max(1))
 }
 
+/// ffmpeg input options of a pass over the keyframes: only their packets reach
+/// the decoder, which with `-skip_frame` alone was handed every packet and
+/// took the keyframes one at a time (4K HEVC: 5.0 s, against 1.0 s). Dropped
+/// after the demuxer and not by it (`-discard nokey`), which gives an MP4's
+/// keyframes the times of their neighbours (performance-2026-12-26.md).
+const KEYFRAME_PACKETS: [&str; 4] = ["-skip_frame", "nokey", "-bsf:v", "noise=drop=not(key)"];
+/// The same frames by the decoder alone: for an ffmpeg before 7.1, which has no
+/// `-bsf` for an input, and a file whose container marks no packet as a
+/// keyframe.
+const KEYFRAMES_DECODED: [&str; 2] = ["-skip_frame", "nokey"];
+
 /// The storyboard of `path`, in one ffmpeg pass over its keyframes (never a
 /// process per frame). `None` when the length is unknown: there is no grid
 /// to lay out.
@@ -253,17 +264,21 @@ pub async fn storyboard(path: &Path, class: MediaJobClass) -> Result<Option<Stor
     let Some((interval_ms, count)) = storyboard_grid(seconds_to_ms(duration)) else {
         return Ok(None);
     };
-    let mut command = crate::common::ffmpeg::ffmpeg();
-    command
-        .args(["-hide_banner", "-nostats", "-nostdin", "-loglevel", "info", "-skip_frame", "nokey"])
-        .ffmpeg_input(path)
-        .args(["-an", "-sn", "-dn", "-vf"])
-        .arg(storyboard_filter(interval_ms, count))
-        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-"]);
-    let output = command
-        .run_media(STORYBOARD_LIMIT, class)
-        .await
-        .map_err(|error| format!("ffmpeg {error}"))?;
+    let pass = async |reading: &[&str]| {
+        let mut command = crate::common::ffmpeg::ffmpeg();
+        command
+            .args(["-hide_banner", "-nostats", "-nostdin", "-loglevel", "info"])
+            .args(reading)
+            .ffmpeg_input(path)
+            .args(["-an", "-sn", "-dn", "-vf"])
+            .arg(storyboard_filter(interval_ms, count))
+            .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-"]);
+        command.run_media(STORYBOARD_LIMIT, class).await.map_err(|error| format!("ffmpeg {error}"))
+    };
+    let mut output = pass(&KEYFRAME_PACKETS).await?;
+    if !output.status.success() || output.stdout.is_empty() {
+        output = pass(&KEYFRAMES_DECODED).await?;
+    }
     let stderr = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() || output.stdout.is_empty() {
         return Err(format!("ffmpeg made no storyboard: {}", last_lines(&stderr, 2)));
@@ -303,22 +318,32 @@ fn keyframe_select_filter(max_fps: f64) -> String {
     format!("select='key*if(isnan(prev_selected_t),1,gte(t-prev_selected_t,{gap:.6}))'")
 }
 
+/// The names of the frames [`write_keyframes`] wrote and ffmpeg's stderr, or
+/// what ffmpeg failed with.
+type KeyframesWritten = Result<(Vec<String>, String), String>;
+
 /// Write the keyframes of `path` worth keeping as JPEGs into `workspace`
 /// (ffmpeg's, as the converter user), at most `max_frames`, never enlarged.
+/// `reading` is [`KEYFRAME_PACKETS`] or [`KEYFRAMES_DECODED`].
 /// Returns their names in order and ffmpeg's stderr (where `showinfo`
 /// reports their times).
+///
+/// `Err`: ffmpeg did not run to its end. What it said when it failed by itself
+/// is the inner one, for another way of reading to be tried.
 async fn write_keyframes(
     path: &Path,
     workspace: &Arc<Workspace>,
     max_fps: f64,
     max_edge: u32,
     max_frames: usize,
-) -> Result<(Vec<String>, String), String> {
+    reading: &[&str],
+) -> Result<KeyframesWritten, String> {
     // `info`, because that is the level `showinfo` reports at; it comes after
     // the select, so it reports only the frames written.
     let mut command = crate::common::ffmpeg::ffmpeg_in(workspace);
     command
-        .args(["-hide_banner", "-nostats", "-nostdin", "-loglevel", "info", "-skip_frame", "nokey"])
+        .args(["-hide_banner", "-nostats", "-nostdin", "-loglevel", "info"])
+        .args(reading)
         .ffmpeg_input(path)
         .args([
             "-an",
@@ -339,7 +364,7 @@ async fn write_keyframes(
         .map_err(|error| format!("ffmpeg {error}"))?;
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     if !output.status.success() {
-        return Err(format!("ffmpeg failed to extract keyframes: {}", last_lines(&stderr, 3)));
+        return Ok(Err(format!("ffmpeg failed to extract keyframes: {}", last_lines(&stderr, 3))));
     }
     let files: Vec<String> = workspace
         .names()
@@ -347,12 +372,16 @@ async fn write_keyframes(
         .into_iter()
         .filter(|name| name.starts_with("f_") && name.ends_with(".jpg"))
         .collect();
-    Ok((files, stderr))
+    Ok(Ok((files, stderr)))
 }
 
 async fn keyframes_in_one_pass(path: &Path, max_fps: f64, max_edge: u32) -> Result<Vec<VideoFrame>, String> {
     let workspace = Workspace::new().map_err(|error| format!("failed to create a frame directory: {error}"))?;
-    let (files, stderr) = write_keyframes(path, &workspace, max_fps, max_edge, KEYFRAME_PASS_MAX_FRAMES).await?;
+    let pass = async |reading| write_keyframes(path, &workspace, max_fps, max_edge, KEYFRAME_PASS_MAX_FRAMES, reading).await;
+    let (files, stderr) = match pass(&KEYFRAME_PACKETS).await? {
+        Ok((files, stderr)) if !files.is_empty() => (files, stderr),
+        _ => pass(&KEYFRAMES_DECODED).await??,
+    };
     if files.is_empty() {
         return Err("no decodable keyframes".to_string());
     }
@@ -525,7 +554,7 @@ mod tests {
         let (_dir, video) = test_video("keyframe-test", "testsrc=size=32x24:rate=25:duration=4", &["-c:v", "mpeg4", "-g", "1"]);
 
         let thinned = Workspace::new().unwrap();
-        let (files, stderr) = write_keyframes(&video, &thinned, 2.0, 256, 1000).await.unwrap();
+        let (files, stderr) = write_keyframes(&video, &thinned, 2.0, 256, 1000, &KEYFRAMES_DECODED).await.unwrap().unwrap();
         assert_eq!(files.len(), 8, "two a second over four seconds, not 100");
         // Frames come every 40 ms, so each kept one is the first at least
         // 500 ms after the last: 0, 520, 1040, ...
@@ -540,12 +569,37 @@ mod tests {
         assert!(!workspace.exists(), "the frames go with the workspace");
 
         let capped = Workspace::new().unwrap();
-        let (files, _) = write_keyframes(&video, &capped, 0.0, 256, 3).await.unwrap();
+        let (files, _) = write_keyframes(&video, &capped, 0.0, 256, 3, &KEYFRAMES_DECODED).await.unwrap().unwrap();
         assert_eq!(files.len(), 3, "the cap holds when thinning is off");
 
         assert_eq!(keyframe_select_filter(0.0), "select=key");
         assert_eq!(keyframe_select_filter(f64::NAN), "select=key");
         assert!(keyframe_select_filter(4.0).contains("gte(t-prev_selected_t,0.250000)"));
+    }
+
+    /// Dropping the other packets before the decoder finds the same keyframes
+    /// at the same times, in an MP4 whose frames are not in the order they are
+    /// shown (where dropping them in the demuxer shifts the times).
+    #[tokio::test]
+    async fn the_keyframe_packets_alone_give_the_same_frames() {
+        let (_dir, video) = test_video("keyframe-packets", "testsrc=size=64x48:rate=25:duration=6", &["-c:v", "mpeg4", "-bf", "2", "-g", "20"]);
+        let mut found = Vec::new();
+        for reading in [&KEYFRAME_PACKETS[..], &KEYFRAMES_DECODED[..]] {
+            let workspace = Workspace::new().unwrap();
+            match write_keyframes(&video, &workspace, 0.0, 256, 1000, reading).await.unwrap() {
+                Ok((files, stderr)) => {
+                    let frames: Vec<Vec<u8>> = files.iter().map(|name| workspace.read(name, KEYFRAME_MAX_BYTES).unwrap()).collect();
+                    found.push((showinfo_times_ms(&stderr), frames));
+                }
+                Err(error) if reading.len() > 2 && error.contains("bsf") => {
+                    crate::common::converter::skipped("this ffmpeg has no -bsf for an input (before 7.1)");
+                    return;
+                }
+                Err(error) => panic!("{error}"),
+            }
+        }
+        assert!(found[0].0.len() >= 7, "{:?}", found[0].0);
+        assert!(found[0] == found[1], "{:?} and {:?}", found[0].0, found[1].0);
     }
 
     /// A portrait and a landscape video are bounded by the long edge alike,

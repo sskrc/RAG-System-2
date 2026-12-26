@@ -118,6 +118,26 @@ pub fn ffmpeg_hwaccel() -> Option<FfmpegHwAccel> {
     })
 }
 
+/// Whether the GPU encodes AV1 (`av1_nvenc`: RTX 40 and later), found out
+/// once per process by encoding one frame.
+pub fn encodes_av1() -> bool {
+    static WORKS: OnceLock<bool> = OnceLock::new();
+    *WORKS.get_or_init(|| {
+        if !has_nvidia_device() {
+            return false;
+        }
+        let mut command = crate::common::ffmpeg::ffmpeg();
+        command.with_gpu();
+        command
+            .args(["-hide_banner", "-v", "error"])
+            .args(crate::common::ffmpeg::generated_input_args("color=black:s=640x360:d=0.05"))
+            .args(["-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v", "av1_nvenc", "-f", "null", "-"]);
+        let works = command.run_blocking(DEVICE_PROBE_LIMIT).is_ok_and(|output| output.status.success());
+        tracing::info!(works, "AV1 encoding on the GPU");
+        works
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

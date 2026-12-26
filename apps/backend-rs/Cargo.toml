@@ -85,7 +85,7 @@ regex = "1"
 # API and Task Queue
 axum = { version = "0.7.5", features = ["multipart", "ws"] }
 tokio = { version = "1.42.0", features = ["full"] }
-tokio-util = { version = "0.7.13", features = ["io"] }
+tokio-util = { version = "0.7.13", features = ["io", "rt"] }
 tower-http = { version = "0.6.2", features = ["fs", "cors"] }
 futures = "0.3"
 # The office server's socket, for the chat's spreadsheet tools (services::office_socket). The
@@ -96,6 +96,10 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 # feature set also compiled the AV1 encoder (rav1e — one of the slowest crates
 # to build), OpenEXR and rayon, none of which are used
 # (efficiency-fixes-2026-09-19.md 段 7).
+# The lossy WebP encoder (libwebp, built in): the image crate writes lossless
+# WebP only, and ImageMagick was started for every thumbnail instead
+# (performance-2026-12-26.md). Only pixels this process decoded go in.
+libwebp-sys = "0.14.5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "tga", "tiff", "ico", "hdr", "dds", "gif", "bmp", "pnm", "qoi", "ff"] }
 # Every default except `aes-crypto`: nothing here decrypts (no `*_decrypt`
 # call), and an encrypted entry is refused the same way without it. It was

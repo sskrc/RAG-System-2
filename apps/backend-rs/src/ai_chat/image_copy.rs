@@ -69,7 +69,7 @@ pub(super) async fn from_file(path: &Path, extension: &str) -> Result<ImageCopy,
             let png = crate::common::thumbnail::decode_heic_primary_png(&path, Some(MAX_EDGE))?;
             return Ok(ImageCopy { bytes: png, mime: "image/png" });
         }
-        let source = Source::File { path: &path, extension: &extension, first_frame: true };
+        let source = Source::File { path: &path, extension: &extension, first_frame: true, kept: None };
         let output = imagemagick::run(&source, &copy_args(), &Sink::Stdout("jpeg"), LIMIT, Some(MediaJobClass::ConvertImage))?;
         Ok(ImageCopy { bytes: output.stdout, mime: "image/jpeg" })
     })
@@ -93,7 +93,7 @@ pub(super) async fn part_from_file(path: &Path, extension: &str, region: crate::
         let copy = if crate::services::photo_derivatives::is_heic_extension(&extension) {
             crate::common::thumbnail::decode_heic_primary_png(&path, Some(PART_SOURCE_EDGE))?
         } else {
-            let source = Source::File { path: &path, extension: &extension, first_frame: true };
+            let source = Source::File { path: &path, extension: &extension, first_frame: true, kept: None };
             imagemagick::run(&source, &copy_args_at(PART_SOURCE_EDGE, 95), &Sink::Stdout("png"), LIMIT, Some(MediaJobClass::ConvertImage))?.stdout
         };
         let picture = image::load_from_memory(&copy).map_err(|error| format!("the copy could not be read: {error}"))?;

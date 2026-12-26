@@ -21,6 +21,8 @@ use crate::common::arbiter::media::MediaJobClass;
 use crate::common::video_extract;
 use tokio::sync::{broadcast, mpsc};
 use tokio::time::{sleep, Duration};
+use tokio_util::task::AbortOnDropHandle;
+use futures::StreamExt;
 
 const PHOTO_VIDEO_MAX_FRAMES_ENV: &str = "PHOTO_VIDEO_MAX_FRAMES";
 const DEFAULT_PHOTO_VIDEO_MAX_FRAMES: usize = 3;
@@ -58,6 +60,35 @@ struct PreparedPhotoTask {
     task_id: String,
     context: PhotoIndexTaskContext,
     inputs: Vec<PhotoAnalyzeInput>,
+}
+
+/// 入力を先に用意しておくタスクの数。1 枚ずつ用意していたので、その間 GPU の窓を
+/// 持ったまま待っていた (performance-2026-12-26.md)。用意は CPU とディスクの仕事で、
+/// 送っている間も次のバッチの分が進む。
+const PHOTO_PREPARE_AHEAD: usize = 4;
+
+/// 1 件の入力。タスクの中身が読めなければ `Err`。
+type PreparedInputs = Result<(PhotoIndexTaskContext, Result<Vec<PhotoAnalyzeInput>, String>), String>;
+
+/// `batch` の入力を [`PHOTO_PREPARE_AHEAD`] 件ずつ並べて用意し、元の順で返す。
+/// 流れを捨てると、途中の用意も止まる。
+fn prepare_in_order(files: Arc<FileOps>, stage: Stage, batch: Vec<Task>) -> impl futures::Stream<Item = PreparedInputs> {
+    futures::stream::iter(batch)
+        .map(move |task| {
+            let files = files.clone();
+            async move {
+                let preparing = AbortOnDropHandle::new(tokio::spawn(async move {
+                    let context = resolve_task_context(&task)?;
+                    let inputs = match stage {
+                        Stage::Face => prepare_face_inputs(&files, &context).await,
+                        _ => prepare_clip_inputs(&files, &context).await,
+                    };
+                    Ok((context, inputs))
+                }));
+                preparing.await.unwrap_or_else(|error| Err(format!("the pictures could not be prepared: {error}")))
+            }
+        })
+        .buffered(PHOTO_PREPARE_AHEAD)
 }
 
 /// これ以上このバッチに画像を足さないか。最初の 1 件は上限を超えていても必ず
@@ -604,7 +635,7 @@ async fn load_image_bytes_for_analysis(
 /// as JPEG (efficiency-fixes-2026-09-19.md 段 3).
 const PHOTO_ANALYSIS_MAX_EDGE: u32 = 1536;
 
-async fn downscale_for_analysis(read_path: std::path::PathBuf) -> Result<Vec<u8>, String> {
+pub(crate) async fn downscale_for_analysis(read_path: std::path::PathBuf) -> Result<Vec<u8>, String> {
     tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
         // Cheap header-only probe first; small images go through untouched
         // (with their EXIF, which the worker still honours). The picture is
@@ -1443,6 +1474,7 @@ impl StageProcessor for PhotoStages {
         // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界
         // で行う (1 バッチは最大 PHOTO_ANALYZE_BATCH_SIZE 枚)。
         let mut next_task = 0usize;
+        let mut ready = std::pin::pin!(prepare_in_order(self.files.clone(), stage, batch.clone()));
         'batches: while next_task < batch.len() {
             // The router asked the window back (a chat, or a job a person
             // waits for, needs the room): what is not begun goes back, and
@@ -1461,9 +1493,12 @@ impl StageProcessor for PhotoStages {
             {
                 let batch_index = next_task;
                 let task = &batch[batch_index];
+                let Some(prepared_inputs) = ready.next().await else {
+                    break;
+                };
                 next_task += 1;
-                let context = match resolve_task_context(task) {
-                    Ok(context) => context,
+                let (context, inputs) = match prepared_inputs {
+                    Ok(prepared) => prepared,
                     Err(error) => {
                         if let Err(error) = self.queue.fail(&task.id, &StageFailure::processing(error), false).await {
                             // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
@@ -1471,10 +1506,6 @@ impl StageProcessor for PhotoStages {
                         }
                         continue;
                     }
-                };
-                let inputs = match stage {
-                    Stage::Face => prepare_face_inputs(&self.files, &context).await,
-                    _ => prepare_clip_inputs(&self.files, &context).await,
                 };
                 match inputs {
                     Ok(inputs) => {

@@ -105,8 +105,9 @@ mod tests {
     /// - `src/api/editor_collab/tests.rs`: the test that measures how many blocks
     ///   and how much memory a saved state of replaced words takes prints the
     ///   measurement, which is where the limit's comment gets its numbers.
-    /// - `src/vfs/bench.rs`: a measurement run by hand, whose table is what it
-    ///   is run for.
+    /// - `src/vfs/bench.rs`, `src/common/media_bench.rs` and
+    ///   `src/fsops/reconcile.rs` (`what_a_mounted_folder_costs`): measurements
+    ///   run by hand, whose table is what they are run for.
     #[test]
     fn source_tree_logs_through_tracing_not_the_console() {
         // Built at runtime so this file's own allowlist does not match.
@@ -118,7 +119,9 @@ mod tests {
             ("src/ai_chat/fs_helpers.rs", 2),
             ("src/api/editor_collab/tests.rs", 1),
             ("src/common/archive.rs", 1),
+            ("src/common/media_bench.rs", 1),
             ("src/common/pe_icon.rs", 2),
+            ("src/fsops/reconcile.rs", 1),
             ("src/vfs/bench.rs", 2),
         ];
 

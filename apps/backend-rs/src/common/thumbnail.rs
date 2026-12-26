@@ -207,7 +207,7 @@ fn heic_primary_png(path: &Path, max_edge: Option<u32>) -> Result<HeicPng, Strin
         args.push("-thumbnail".to_string());
         args.push(format!("{edge}x{edge}>"));
     }
-    let source = imagemagick::Source::File { path, extension: "heic", first_frame: true };
+    let source = imagemagick::Source::File { path, extension: "heic", first_frame: true, kept: None };
     imagemagick::run(&source, &args, &imagemagick::Sink::Stdout("png"), DECODER_LIMIT, None)
         .map(|output| HeicPng::Bytes(output.stdout))
         .map_err(|imagemagick_error| format!("{thumbnailer_error}; {imagemagick_error}"))
@@ -343,7 +343,7 @@ fn decode_dds_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<u8>, String>
     let image = match helper {
         Ok(image) => image,
         Err(helper_error) => {
-            let source = imagemagick::Source::File { path, extension: "dds", first_frame: true };
+            let source = imagemagick::Source::File { path, extension: "dds", first_frame: true, kept: None };
             let output = imagemagick::run(&source, &["-colorspace".to_string(), "sRGB".to_string()], &imagemagick::Sink::Stdout("png"), DECODER_LIMIT, None)
                 .map_err(|magick_error| format!("DDS could not be read ({helper_error}; {magick_error})"))?;
             decode_image(&output.stdout).map_err(|error| format!("DDS PNG is invalid: {error}"))?
@@ -406,8 +406,9 @@ impl OwnDecoder {
     }
 }
 
+/// `image` as a lossy WebP, its transparent pixels on white: a thumbnail is
+/// always opaque. `None` for a picture WebP does not hold (16,383 a side).
 pub fn encode_webp_lossy(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
-    // Flatten transparent pixels first so the thumbnail is always opaque.
     let rgb = if image.has_alpha() {
         let rgba = image.to_rgba8();
         let mut flattened =
@@ -417,37 +418,33 @@ pub fn encode_webp_lossy(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
     } else {
         image.to_rgb8()
     };
-    let rgb_fallback = rgb.clone();
-
-    let mut png_buf = Cursor::new(Vec::new());
-    DynamicImage::ImageRgb8(rgb)
-        .write_to(&mut png_buf, ImageFormat::Png)
-        .ok()?;
-
-    let webp_args = vec![
-        "-strip".to_string(),
-        "-background".to_string(),
-        "white".to_string(),
-        "-alpha".to_string(),
-        "remove".to_string(),
-        "-alpha".to_string(),
-        "off".to_string(),
-        "-define".to_string(),
-        "webp:lossless=false".to_string(),
-        "-quality".to_string(),
-        quality.clamp(1, 100).to_string(),
-    ];
-
-    let source = imagemagick::Source::Bytes { bytes: png_buf.get_ref(), coder: "png" };
-    if let Ok(output) = imagemagick::run(&source, &webp_args, &imagemagick::Sink::Stdout("webp"), DECODER_LIMIT, None) {
-        return Some(output.stdout);
+    // In this process: the pixels are ours already, and a PNG written for an
+    // ImageMagick started per picture took longer than the encoding
+    // (performance-2026-12-26.md).
+    let encoded = webp_from_rgb(&rgb, f32::from(quality.clamp(1, 100)));
+    if encoded.is_none() {
+        tracing::warn!(width = rgb.width(), height = rgb.height(), "a picture could not be written as WebP");
     }
+    encoded
+}
 
-    let mut fallback = Cursor::new(Vec::new());
-    DynamicImage::ImageRgb8(rgb_fallback)
-        .write_to(&mut fallback, ImageFormat::WebP)
-        .ok()?;
-    Some(fallback.into_inner())
+/// libwebp's own one-call encoder (its default method, 4).
+fn webp_from_rgb(rgb: &image::RgbImage, quality: f32) -> Option<Vec<u8>> {
+    let (width, height) = (i32::try_from(rgb.width()).ok()?, i32::try_from(rgb.height()).ok()?);
+    let stride = width.checked_mul(3)?;
+    let mut written = std::ptr::null_mut();
+    // SAFETY: an `RgbImage` holds `height` rows of `width` × 3 bytes, one after
+    // another. On success `written` is an allocation of the returned size,
+    // copied here and given back to libwebp; on failure it is null.
+    unsafe {
+        let size = libwebp_sys::WebPEncodeRGB(rgb.as_raw().as_ptr(), width, height, stride, quality, &mut written);
+        if written.is_null() {
+            return None;
+        }
+        let encoded = std::slice::from_raw_parts(written, size).to_vec();
+        libwebp_sys::WebPFree(written.cast());
+        (size > 0).then_some(encoded)
+    }
 }
 
 /// Lossless WebP that keeps the alpha channel. Used for icon-like sources
@@ -470,6 +467,29 @@ pub fn encode_thumbnail_webp_lossy(image: &DynamicImage) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::{heic_primary_cache_marker_path, heic_thumbnailer_args};
+
+    /// A lossy WebP is the picture it was made of, opaque, and lower quality
+    /// is smaller; what WebP cannot hold is refused.
+    #[test]
+    fn a_lossy_webp_is_the_picture_on_white() {
+        let picture = image::RgbaImage::from_fn(200, 120, |x, y| {
+            if x < 100 { image::Rgba([(x * 2) as u8, (y * 2) as u8, 90, 255]) } else { image::Rgba([200, 0, 0, 0]) }
+        });
+        let picture = image::DynamicImage::ImageRgba8(picture);
+        let webp = super::encode_webp_lossy(&picture, 90).unwrap();
+        let read = image::load_from_memory_with_format(&webp, image::ImageFormat::WebP).unwrap();
+        assert!(!read.has_alpha());
+        let read = read.to_rgb8();
+        assert_eq!(read.dimensions(), (200, 120));
+        let near = |x, y, colour: [u8; 3]| {
+            let got = read.get_pixel(x, y).0;
+            assert!(got.iter().zip(colour).all(|(a, b)| a.abs_diff(b) <= 12), "{x},{y}: {got:?} for {colour:?}");
+        };
+        near(50, 60, [100, 120, 90]);
+        near(170, 60, [255, 255, 255]);
+        assert!(super::encode_webp_lossy(&picture, 10).unwrap().len() < webp.len());
+        assert!(super::encode_webp_lossy(&image::DynamicImage::new_rgb8(16_384, 1), 60).is_none());
+    }
 
     /// security-review-fixes-2026-10-06.md SR-31: an original past the limit is not
     /// read, and the thumbnail and the face crop give up on it without

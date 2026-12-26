@@ -68,7 +68,7 @@ fn decode_with_image_crate(source_path: &Path) -> Option<DynamicImage> {
 /// the file's name, so the file is read as what it says it is or not at all
 /// (PA-154).
 fn decode_with_imagemagick(source_path: &Path, extension: &str) -> Option<DynamicImage> {
-    let source = crate::common::imagemagick::Source::File { path: source_path, extension, first_frame: false };
+    let source = crate::common::imagemagick::Source::File { path: source_path, extension, first_frame: false, kept: None };
     let output = crate::common::imagemagick::run(
         &source,
         &["-auto-orient".to_string()],

@@ -741,6 +741,31 @@ mod tests {
         }
     }
 
+    /// What a folder of a mount costs to compare with its source: the first
+    /// time, again with nothing changed, and with half of it gone. Run by hand
+    /// (performance-2026-12-26.md):
+    /// `cargo test --release -p fs --lib what_a_mounted_folder_costs -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_a_mounted_folder_costs() {
+        const FILES: usize = 5000;
+        let m = mounted();
+        for n in 0..FILES {
+            std::fs::write(m.host.join(format!("IMG_{n:05}.JPG")), "x").unwrap();
+        }
+        let timed = |what: &str| {
+            let started = Instant::now();
+            let outcome = m.reconcile(m.root);
+            println!("{what:<20} {:>7.0} ms {outcome:?}", started.elapsed().as_secs_f64() * 1e3);
+        };
+        timed("the first time");
+        timed("nothing changed");
+        for n in 0..FILES / 2 {
+            std::fs::remove_file(m.host.join(format!("IMG_{n:05}.JPG"))).unwrap();
+        }
+        timed("half of it gone");
+    }
+
     /// New names become inodes, new content a new version, and a name the
     /// host took away leaves the tree at once and its inode goes once it has
     /// waited.

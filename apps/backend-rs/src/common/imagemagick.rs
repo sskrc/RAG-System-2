@@ -42,8 +42,11 @@ pub fn command(program: &str) -> Converter {
 /// What ImageMagick reads.
 pub enum Source<'a> {
     /// A user's file, read as what the extension it was accepted under
-    /// names; `first_frame` for the first frame or layer.
-    File { path: &'a Path, extension: &'a str, first_frame: bool },
+    /// names; `first_frame` for the first frame or layer. `kept` is the
+    /// longest side of it the caller keeps, when `args` make it smaller:
+    /// a JPEG is then decoded at the fraction that still holds half as much
+    /// again, not whole (performance-2026-12-26.md).
+    File { path: &'a Path, extension: &'a str, first_frame: bool, kept: Option<u32> },
     /// Bytes this process made, on stdin, read as `coder`.
     Bytes { bytes: &'a [u8], coder: &'a str },
 }
@@ -75,8 +78,12 @@ pub fn run(
     let mut last_error = None;
     for program in PROGRAMS {
         let mut command = command(program);
+        if let Source::File { kept: Some(edge), .. } = source {
+            let edge = edge + edge / 2;
+            command.args(["-define".to_string(), format!("jpeg:size={edge}x{edge}")]);
+        }
         let input = match source {
-            Source::File { path, extension, first_frame } => match copied_input(extension, *first_frame) {
+            Source::File { path, extension, first_frame, .. } => match copied_input(extension, *first_frame) {
                 Some((name, input)) => {
                     command.copy_in(path, &name);
                     input
@@ -253,7 +260,7 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         let limit = Duration::from_secs(60);
-        let source = Source::File { path: &path, extension: "ppm", first_frame: false };
+        let source = Source::File { path: &path, extension: "ppm", first_frame: false, kept: None };
         let png = run(&source, &["-auto-orient".to_string()], &Sink::Stdout("png"), limit, None).unwrap();
         let decoded = image::load_from_memory(&png.stdout).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (4, 3));
@@ -272,7 +279,7 @@ mod tests {
         )
         .unwrap();
         assert!(webp.stdout.starts_with(b"RIFF"));
-        let refused = Source::File { path: &path, extension: "svg", first_frame: false };
+        let refused = Source::File { path: &path, extension: "svg", first_frame: false, kept: None };
         assert!(run(&refused, &[], &Sink::Stdout("png"), limit, None).unwrap_err().contains("No ImageMagick coder"));
     }
 
