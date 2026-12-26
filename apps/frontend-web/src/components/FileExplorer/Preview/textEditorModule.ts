@@ -1,5 +1,7 @@
-/** The text editor's code (and Monaco's): the one import `PreviewTextEditor` waits for. */
-export const loadTextEditor = () => import('../Viewers/Code/TextEditor');
+import { withViewerWords } from '../../../i18n';
+
+/** The text editor's code (and Monaco's) and its words: the one import `PreviewTextEditor` waits for. */
+export const loadTextEditor = () => withViewerWords(() => import('../Viewers/Code/TextEditor'));
 
 let preloaded = false;
 

@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FmAbout from '../FmAbout';
 import { parseNotices, type BundleDigests } from '../aboutNotices';
 import type { AboutResult } from '../aboutLoader';
-import en from '../../../../../../locales/en/translation.json';
-import ja from '../../../../../../locales/ja/translation.json';
+import en from '../../../../../../locales/en/viewers.json';
+import ja from '../../../../../../locales/ja/viewers.json';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

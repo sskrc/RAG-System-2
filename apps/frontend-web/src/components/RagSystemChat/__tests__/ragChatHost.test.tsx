@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatHostJobListContext, type ChatHost } from '../../../chat/chatHost';
 import type { ChatJob } from '../../../chat/types/chatJobs.generated';
 import type { UserJob } from '../../../services/UserJobService';
-import en from '../../../locales/en/translation.json';
-import ja from '../../../locales/ja/translation.json';
+import en from '../../../locales/en/chatHost.json';
+import ja from '../../../locales/ja/chatHost.json';
 
 /**
  * RAG-System's pieces as the chat's host gets them (`useRagChatHost`): each
@@ -66,8 +66,8 @@ describe('RAG-System as the chat host', () => {
 
     it('speaks of a folder and the explorer in the app\'s own words, in both languages', () => {
         expect(hostOf().words).toBe(RAG_CHAT_WORDS);
-        expect(RAG_CHAT_WORDS).toEqual({ ja: ja.chatHost, en: en.chatHost });
-        for (const words of [ja.chatHost, en.chatHost]) {
+        expect(RAG_CHAT_WORDS).toEqual({ ja, en });
+        for (const words of [ja, en]) {
             expect(Object.keys(words).sort()).toEqual([
                 'pickPlace', 'placesByPath', 'placesChip', 'placesChipCount', 'placesChipHint', 'placesChipHintSome', 'placesExplain',
                 'placesFullWarning', 'placesList', 'placesPick', 'placesPickTitle', 'placesTitle', 'placesType', 'save', 'saveTitle',

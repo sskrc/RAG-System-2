@@ -35,8 +35,8 @@ import type { Inode } from '../types';
 import { BREAKPOINT } from '../theme/breakpoints';
 import { useOptionalConfig } from '../contexts/ConfigContext';
 import styles from './SharedView.module.css';
+import LazyPreviewOverlay from '../components/FileExplorer/LazyPreviewOverlay';
 
-const FullPreviewOverlay = React.lazy(() => import('../components/FileExplorer/FullPreviewOverlay'));
 const PhotoExplorer = React.lazy(() => import('../components/Photos/PhotoExplorer'));
 const SharedChat = React.lazy(() => import('../components/RagSystemChat/SharedChat'));
 
@@ -684,17 +684,16 @@ const SharedView: React.FC = () => {
     if (sharedFile) {
         return (
             <div className={styles.sharedFileScreen}>
-                <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
-                    <FullPreviewOverlay
-                        file={sharedFile}
-                        fileUuid={sharedFile.file_uuid || undefined}
-                        filename={sharedFile.name}
-                        onClose={keepSharedFileOpen}
-                        shareToken={token}
-                        isPersistent={true}
-                        hideCloseButton={true}
-                    />
-                </React.Suspense>
+                <LazyPreviewOverlay
+                    loading={<div className="ui-loading-note">{t('common.loading')}</div>}
+                    file={sharedFile}
+                    fileUuid={sharedFile.file_uuid || undefined}
+                    filename={sharedFile.name}
+                    onClose={keepSharedFileOpen}
+                    shareToken={token}
+                    isPersistent={true}
+                    hideCloseButton={true}
+                />
             </div>
         );
     }
@@ -955,21 +954,20 @@ const SharedView: React.FC = () => {
                 </div>
 
                 {previewFile && (
-                    <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
-                        <FullPreviewOverlay
-                            file={previewFile.file}
-                            fileUuid={previewFile.file.file_uuid || undefined}
-                            filename={previewFile.file.name}
-                            onClose={() => setPreviewFile(null)}
-                            shareToken={token}
-                            shareParentUuid={previewFile.parentUuid}
-                            onPrev={hasPreviewPrev ? () => moveSharedPreview(-1) : undefined}
-                            onNext={hasPreviewNext ? () => moveSharedPreview(1) : undefined}
-                            hasPrev={hasPreviewPrev}
-                            hasNext={hasPreviewNext}
-                            onOpenAsFolder={previewFile.file.kind === 'Directory' ? openPreviewedFolder : undefined}
-                        />
-                    </React.Suspense>
+                    <LazyPreviewOverlay
+                        loading={<div className="ui-loading-note">{t('common.loading')}</div>}
+                        file={previewFile.file}
+                        fileUuid={previewFile.file.file_uuid || undefined}
+                        filename={previewFile.file.name}
+                        onClose={() => setPreviewFile(null)}
+                        shareToken={token}
+                        shareParentUuid={previewFile.parentUuid}
+                        onPrev={hasPreviewPrev ? () => moveSharedPreview(-1) : undefined}
+                        onNext={hasPreviewNext ? () => moveSharedPreview(1) : undefined}
+                        hasPrev={hasPreviewPrev}
+                        hasNext={hasPreviewNext}
+                        onOpenAsFolder={previewFile.file.kind === 'Directory' ? openPreviewedFolder : undefined}
+                    />
                 )}
                 {isMobile && selection.touchSelectionActive && selectedFiles.length >= 1 && (
                     <MobileActionToolbar

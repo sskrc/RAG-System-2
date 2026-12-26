@@ -12,7 +12,7 @@ import type { ChatFileRow } from '../chatFilesApi';
 vi.mock('react-i18next', () => {
     const t = (key: string, values?: Record<string, unknown>) => (values ? `${key} ${JSON.stringify(values)}` : key);
     const i18n = { language: 'ja' };
-    return { useTranslation: () => ({ t, i18n }) };
+    return { useTranslation: () => ({ t, i18n }), initReactI18next: { type: '3rdParty', init: () => undefined } };
 });
 
 const drawn = vi.hoisted(() => ({ list: [] as Inode[][], grid: [] as Inode[][] }));
@@ -28,7 +28,7 @@ vi.mock('../../FileExplorer/Components/FileGrid', () => ({
         return null;
     },
 }));
-vi.mock('../../FileExplorer/FullPreviewOverlay', () => ({
+vi.mock('../../FileExplorer/LazyPreviewOverlay', () => ({
     default: ({ filename, detachedFile }: { filename: string; detachedFile: { url: string } }) => <div data-testid="preview" data-url={detachedFile.url}>{filename}</div>,
 }));
 vi.mock('../../common/PathPickerModal', () => ({ default: () => null }));

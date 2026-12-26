@@ -230,7 +230,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
 
   const handleLanguageChange = (lng: UiLanguage) => {
     setPersonalLang(lng);
-    setOwnUiLanguage(lng);
+    setOwnUiLanguage(lng).catch(() => {
+      setPersonalLang(i18n.language);
+      setStatus({ type: 'error', message: t('settings.language_load_error') });
+    });
   };
 
   const handleCopyDavUrl = async () => {

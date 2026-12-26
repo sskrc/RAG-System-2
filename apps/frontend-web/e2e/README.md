@@ -39,6 +39,7 @@ node e2e/serve.mjs /tmp/dist-after 28899 &
 node e2e/checks.mjs after              # 全部
 node e2e/checks.mjs after explorer     # 1 組だけ
 node e2e/checks/photos.mjs after search-back   # 1 つだけ
+SHARE=1 node e2e/words.mjs after               # 分けて読む辞書 (文言の鍵が見えないこと・最初に読む量)
 
 # 3. 画面の比較: 前後の版を別のポートで配り、同じ場面を撮って比べる
 e2e/build.sh HEAD /tmp/dist-before

@@ -21,8 +21,8 @@ import { appFileUuid } from './presentedFileInode';
 import { chatFilesAddress } from './chatAddress';
 import { RAG_CARD_KINDS } from './ragCardKinds';
 import { RAG_CHAT_TOOLS } from './fileToolLabels';
-import enTranslation from '../../locales/en/translation.json';
-import jaTranslation from '../../locales/ja/translation.json';
+import en from '../../locales/en/chatHost.json';
+import ja from '../../locales/ja/chatHost.json';
 
 /** The server's record of a job, or `gone` when it has none; a failure worth asking again about rejects. */
 export const lookUpJob: ChatHostJobs['look'] = (id) => getJob(id).then(chatJobOf).catch((error: unknown) => {
@@ -54,10 +54,10 @@ const RagPlacePicker: ComponentType<ChatPlacePickerProps> = ({ onPick, ...rest }
 
 /**
  * RAG-System's words for the buttons its pieces add to the chat (a folder, the
- * explorer), from the app's own catalogs (`chatHost.*`). The chat takes them as
+ * explorer), from files of their own (`locales/<language>/chatHost.json`). The chat takes them as
  * sentences, one set per language, and puts the file's name in `{{name}}` itself.
  */
-export const RAG_CHAT_WORDS: NonNullable<ChatHost['words']> = { ja: jaTranslation.chatHost, en: enTranslation.chatHost };
+export const RAG_CHAT_WORDS: NonNullable<ChatHost['words']> = { ja, en };
 
 /**
  * RAG-System as the chat's host: its file viewer and thumbnails, folder

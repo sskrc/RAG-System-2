@@ -1,4 +1,4 @@
-import FullPreviewOverlay from '../components/FileExplorer/FullPreviewOverlay';
+import LazyPreviewOverlay from '../components/FileExplorer/LazyPreviewOverlay';
 import type { DetachedFile, PreviewOpenAt } from '../components/FileExplorer/Preview/previewTypes';
 
 /**
@@ -51,9 +51,9 @@ const fileViewFromAddress = (search: string) => {
 const FileView = () => {
     const { name, token, uuid, detached, openAt } = fileViewFromAddress(window.location.search);
     if (detached) {
-        return <FullPreviewOverlay filename={name} detachedFile={detached} openAt={openAt} still isPersistent hideCloseButton onClose={() => {}} />;
+        return <LazyPreviewOverlay filename={name} detachedFile={detached} openAt={openAt} still isPersistent hideCloseButton onClose={() => {}} />;
     }
-    return <FullPreviewOverlay fileUuid={uuid} filename={name} shareToken={token} openAt={openAt} still isPersistent hideCloseButton onClose={() => {}} />;
+    return <LazyPreviewOverlay fileUuid={uuid} filename={name} shareToken={token} openAt={openAt} still isPersistent hideCloseButton onClose={() => {}} />;
 };
 
 export default FileView;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import en from '../../../../../../locales/en/translation.json';
-import ja from '../../../../../../locales/ja/translation.json';
+import en from '../../../../../../locales/en/viewers.json';
+import ja from '../../../../../../locales/ja/viewers.json';
 import type { SyxProblemCode } from '../syxParse';
 
 // The voice viewer's words (`preview.fmVoices.*`, fm-music-viewer-f14a-2026-11-15.md). `translationKeys.test.ts` finds the keys the source writes out in full; the viewer

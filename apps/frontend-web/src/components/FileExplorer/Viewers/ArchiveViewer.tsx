@@ -8,10 +8,7 @@ import { useFileUrls } from './Common/ShareContext';
 import { packageInfoEntry, parsePackageInfo, type PackageInfo } from './archivePackageInfo';
 import { isMobilePackage, readMobilePackage } from './Specialized/devForensic/mobilePackage';
 import styles from './ArchiveViewer.module.css';
-
-// Opens one file of the archive as the explorer opens a file of its own: the
-// preview in bytes-only form (`DetachedFile`), as a conversation's attachment is.
-const FullPreviewOverlay = React.lazy(() => import('../FullPreviewOverlay'));
+import LazyPreviewOverlay from '../LazyPreviewOverlay';
 
 export interface ArchiveEntry {
     name: string;
@@ -359,15 +356,15 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
                     )}
                 </div>
             </div>
+            {/* One file of the archive opens as the explorer opens a file of its own: the preview
+                in bytes-only form (`DetachedFile`), as a conversation's attachment is. */}
             {opened && (
-                <React.Suspense fallback={null}>
-                    <FullPreviewOverlay
-                        filename={opened.name}
-                        shareToken={source?.shareToken}
-                        detachedFile={{ id: opened.id, url: opened.url, size: opened.size, mime: opened.mime }}
-                        onClose={closeOpened}
-                    />
-                </React.Suspense>
+                <LazyPreviewOverlay
+                    filename={opened.name}
+                    shareToken={source?.shareToken}
+                    detachedFile={{ id: opened.id, url: opened.url, size: opened.size, mime: opened.mime }}
+                    onClose={closeOpened}
+                />
             )}
         </div>
     );

@@ -13,7 +13,7 @@ import { forgetWebmSounds } from '../../FileExplorer/utils/webmSound';
 vi.mock('react-i18next', () => {
     const t = (key: string, values?: Record<string, unknown>) => (values ? `${key} ${JSON.stringify(values)}` : key);
     const i18n = { language: 'ja' };
-    return { useTranslation: () => ({ t, i18n }) };
+    return { useTranslation: () => ({ t, i18n }), initReactI18next: { type: '3rdParty', init: () => undefined } };
 });
 vi.mock('../../../lib/userNews', () => ({ watchUserNews: () => () => {} }));
 

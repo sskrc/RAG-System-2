@@ -1,16 +1,21 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import i18n from '../../../../../../i18n';
 import type { FmSongInfo } from '../engine-protocol';
 import { compileMuc } from '../mucCompile';
 import { diagnosticLines, MUC_LAYOUT, MUC_TEXT } from '../mucCore';
 import { MUC_CHANNELS, createMucView, decodeMucFrame, diagnosticText, mucLine, mucSongText } from '../mucView';
 import { PMD_LAYOUT_KEYS } from '../pmdState';
+import { CATALOGS } from '../../../../../../locales/__tests__/catalogs';
 import { textBytes } from './mucTestSupport';
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const keys = (key: string) => key;
+
+beforeAll(() => {
+    for (const language of ['en', 'ja'] as const) i18n.addResourceBundle(language, 'viewers', CATALOGS[language].viewers);
+});
 
 describe('the MUCOM88 MML view', () => {
     it('is the PMD screen\'s channels (the state words are PMD\'s layout), with the YM2608, the rhythm ROM, and a name that says it is a compatible player', async () => {

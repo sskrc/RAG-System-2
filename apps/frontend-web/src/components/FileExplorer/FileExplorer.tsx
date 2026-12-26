@@ -45,6 +45,7 @@ import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
 import type { OpenAs } from './Preview/archiveRoute';
 import { preloadTextEditorWhenIdle } from './Preview/textEditorModule';
 import styles from './FileExplorer.module.css';
+import LazyPreviewOverlay from './LazyPreviewOverlay';
 
 const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));
 const AclEditor = React.lazy(() => import('./Modals/AclEditor'));
@@ -55,7 +56,6 @@ const MoveToModal = React.lazy(() => import('./Modals/MoveToModal').then((module
 const RenameModal = React.lazy(() => import('./Modals/RenameModal'));
 const ShareModal = React.lazy(() => import('./Modals/ShareModal'));
 const FileDetailsSidebar = React.lazy(() => import('./FileDetailsSidebar'));
-const FullPreviewOverlay = React.lazy(() => import('./FullPreviewOverlay'));
 const ConversionModal = React.lazy(() => import('./Modals/ConversionModal'));
 const ImageUpscaleModal = React.lazy(() => import('./Modals/ImageUpscaleModal'));
 const SeparationModal = React.lazy(() => import('./Modals/SeparationModal'));
@@ -693,19 +693,17 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 )}
 
                 {preview.file && (
-                    <React.Suspense fallback={null}>
-                        <FullPreviewOverlay
-                            file={preview.file}
-                            onClose={preview.requestClose}
-                            onSaved={previewSaved}
-                            openAs={preview.openAs}
-                            onNext={() => stepPreview(1)}
-                            onPrev={() => stepPreview(-1)}
-                            hasNext={preview.neighbour(1) !== null}
-                            hasPrev={preview.neighbour(-1) !== null}
-                            onOpenAsFolder={preview.file.kind === 'Directory' ? openPreviewedFolder : undefined}
-                        />
-                    </React.Suspense>
+                    <LazyPreviewOverlay
+                        file={preview.file}
+                        onClose={preview.requestClose}
+                        onSaved={previewSaved}
+                        openAs={preview.openAs}
+                        onNext={() => stepPreview(1)}
+                        onPrev={() => stepPreview(-1)}
+                        hasNext={preview.neighbour(1) !== null}
+                        hasPrev={preview.neighbour(-1) !== null}
+                        onOpenAsFolder={preview.file.kind === 'Directory' ? openPreviewedFolder : undefined}
+                    />
                 )}
                 <AnimatePresence>
                     {dialog?.kind === 'acl' && singleSelected && (

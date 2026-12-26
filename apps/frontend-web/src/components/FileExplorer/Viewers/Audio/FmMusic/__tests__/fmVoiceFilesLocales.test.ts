@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import en from '../../../../../../locales/en/translation.json';
-import ja from '../../../../../../locales/ja/translation.json';
+import en from '../../../../../../locales/en/viewers.json';
+import ja from '../../../../../../locales/ja/viewers.json';
 import type { VoiceProblemCode } from '../voiceFileParse';
 
 // The voice-file viewer's words (`preview.fmVoiceFiles.*`). The viewer builds some keys by name (`problem.${code}`, `error.${reason}`), which the scan of translationKeys.test.ts cannot see.

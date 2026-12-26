@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import en from '../../../../../../locales/en/translation.json';
-import ja from '../../../../../../locales/ja/translation.json';
+import en from '../../../../../../locales/en/viewers.json';
+import ja from '../../../../../../locales/ja/viewers.json';
 
 // `translationKeys.test.ts` finds the keys the source writes out in full. The viewer also builds some by name
 // (`preview.fmMusic.error.${code}`, `.companion.${status}`, `.rhythm.${source}`), which that scan cannot see: they are held here.
