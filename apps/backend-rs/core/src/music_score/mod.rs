@@ -2,13 +2,9 @@
 //! music model writes as its plan and follows when it is given one
 //! (yue2-music-backends-2026-10-29.md §4, yue2-capabilities-2026-10-29.md §3).
 //!
-//! The checks before a score is sent, the summary a tool returns, the
-//! difference an edit made, the chord-free score of a cover, the
-//! instrumental's voice transfer and the MusicXML the viewer draws and plays
-//! all read a score here, once and the same way: a score that passes is
-//! drawn and compared as the model will read it. A user's own MusicXML or
-//! MIDI file becomes a score here too ([`import_musicxml()`],
-//! [`import_midi()`]), written by the instrumental's writer and read back.
+//! The viewer's checks, its summary of a score and the MusicXML it draws and
+//! plays all read a score here, once and the same way: a score that passes is
+//! drawn as the model will read it.
 //!
 //! The dialect is not ABC at large. A fixed eight-line header (`X:1`, a
 //! blank `T:`, `M:`, `L:1/<power of two>`, `Q:1/4=<BPM>`, the `Vocal` and
@@ -25,45 +21,25 @@
 //! Ported from the official YuE2 agent skill (multimodal-art-projection/YuE,
 //! `skills/yue2-music/`), whose reading this follows token for token:
 //! - `scripts/abc_tools.py` (Apache-2.0, Copyright (c) 2026 the YuE2
-//!   authors): the reader (`parse`, `parse_bar`), `inspect`, `compare` and
-//!   `strip-chords`; `references/abc-editing.md` (Apache-2.0) is its prose
-//!   specification.
-//! - `instrumental/scripts/instrumentalize.py` and `compile_score.py`, and
-//!   `lyric_tags` of `instrumental/scripts/instrumental.py` (MIT, Copyright
-//!   (c) 2026 yue2-music contributors): the transfer of the vocal melody to
-//!   `Ins` and the section tags of its lyrics.
+//!   authors): the reader (`parse`, `parse_bar`) and `inspect`;
+//!   `references/abc-editing.md` (Apache-2.0) is its prose specification.
 //!
-//! What differs from the helpers:
-//! - They stop at the first error; this reports up to fifty problems with
+//! What differs from the helper:
+//! - It stops at the first error; this reports up to fifty problems with
 //!   their voice, bar and line, and reads on past a bad bar.
 //! - A meter numerator or a tempo past `u32` is refused rather than read.
-//! - [`compare()`] says where and how the notes and chords changed, not only
-//!   whether they did; the tempo is reported beside the melody instead of
-//!   failing it (the helper's `--allow-tempo-change` is the reading here).
-//! - [`instrumentalize()`] is the helper's default: the vocal melody wins
-//!   where it overlaps `Ins`, and the chords are kept.
-//! - [`Score::section_tags`] reads the tune only, not the lines before `X:`.
 
-mod compare;
 #[cfg(test)]
 mod fixtures;
-mod import;
 mod musicxml;
 mod notation;
 mod parse;
-mod rewrite;
 
 use serde::Serialize;
 
-pub use compare::{compare, ChordChanges, Comparison, VoiceChanges};
-pub use import::{import_midi, import_musicxml, Imported, TrackInfo, MAX_IMPORT_BYTES, MAX_IMPORT_SECONDS};
 pub use parse::Score;
-pub use rewrite::{instrumentalize, strip_chords, AffectedNote, Transfer};
 
 use notation::{line_spans, TICKS_PER_QUARTER};
-
-/// The name of the dialect, as the music engines' capabilities state it.
-pub const DIALECT: &str = "abc-yue2";
 
 /// One of the score's two voices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -105,11 +81,6 @@ pub enum ProblemCode {
     Chord,
     Key,
     Meter,
-    /// The score is valid but the operation cannot be applied to it.
-    Transform,
-    /// A MusicXML or MIDI file cannot be made a score ([`import_musicxml()`],
-    /// [`import_midi()`]).
-    Import,
 }
 
 /// Why a score is refused, and where.
@@ -242,31 +213,10 @@ impl Score {
         self.vocal.end() as f64 / TICKS_PER_QUARTER as f64 * 60.0 / f64::from(self.bpm)
     }
 
-    /// The section comments as lyric tags (`[Verse]\n\n[Chorus]\n`), as the
-    /// instrumental skill's `lyric_tags` writes the lyrics of a score with no
-    /// sung words.
-    pub fn section_tags(&self) -> String {
-        let tags: Vec<String> = line_spans(&self.text)
-            .into_iter()
-            .filter_map(|(start, end, _)| self.text[start..end].strip_prefix("% "))
-            .map(|label| format!("[{}]", title_case(label)))
-            .collect();
-        if tags.is_empty() {
-            String::new()
-        } else {
-            tags.join("\n\n") + "\n"
-        }
-    }
-
     /// The score as a MusicXML 4.0 `score-partwise` document: part P1 the
     /// vocal melody with the chord symbols, P2 the instrumental melody.
     pub fn to_musicxml(&self) -> String {
         musicxml::write(self)
-    }
-
-    /// The named sections, in order.
-    fn section_names(&self) -> Vec<String> {
-        self.sections.iter().filter_map(|section| section.name.clone()).collect()
     }
 }
 
@@ -323,17 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn the_section_tags_are_the_section_comments_title_cased() {
-        assert_eq!(parse(SCORE).expect("score").section_tags(), "[Verse]\n\n[Chorus]\n");
-        let text = format!("{}% pre-chorus\nV: Vocal\nC32|\nV: Ins\nZ|\n", header("4/4", 32, 88, "C"));
-        assert_eq!(parse(&text).expect("score").section_tags(), "[Pre-Chorus]\n");
-        let text = format!("{}V: Vocal\nC32|\nV: Ins\nZ|\n", header("4/4", 32, 88, "C"));
-        let score = parse(&text).expect("score");
-        assert_eq!(score.section_tags(), "");
-        assert_eq!(score.summary().sections, vec![SectionSummary { name: None, bars: 1 }]);
-    }
-
-    #[test]
     fn a_preamble_before_x_is_skipped_and_counted_in_line_numbers() {
         let preamble = "% tags: warm piano pop\n% seed: 7\n\n";
         let text = format!("{preamble}{SCORE}");
@@ -372,17 +311,11 @@ mod tests {
             Problem::decl(&cfg),
             Summary::decl(&cfg),
             SectionSummary::decl(&cfg),
-            Comparison::decl(&cfg),
-            VoiceChanges::decl(&cfg),
-            ChordChanges::decl(&cfg),
-            Transfer::decl(&cfg),
-            AffectedNote::decl(&cfg),
         ];
         for declaration in &declarations {
             assert!(declaration.starts_with("type Score"), "{declaration}");
         }
         assert!(declarations[2].contains("voice: ScoreVoice | null"), "{}", declarations[2]);
-        assert!(declarations[5].contains("tempo: [number, number]"), "{}", declarations[5]);
     }
 
     #[test]

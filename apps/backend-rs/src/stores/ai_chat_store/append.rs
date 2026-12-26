@@ -289,6 +289,7 @@ impl AiChatStore {
 
     /// The messages of [`Self::prompt_history`] alone, for a reader that
     /// gives no summary.
+    #[cfg(test)]
     pub fn transcript_for_prompt(&self, session_id: &str, before_seq: i64, limit: i64) -> StoreResult<Vec<Value>> {
         Ok(self.prompt_history(session_id, before_seq, limit)?.messages)
     }

@@ -157,7 +157,7 @@ bar: number | null,
  */
 line: number | null, message: string, };
 
-export type ScoreProblemCode = "header" | "structure" | "token" | "duration" | "tie" | "pitch" | "rest" | "chord" | "key" | "meter" | "transform" | "import";
+export type ScoreProblemCode = "header" | "structure" | "token" | "duration" | "tie" | "pitch" | "rest" | "chord" | "key" | "meter";
 
 export type ScoreVoice = "Vocal" | "Ins";
 

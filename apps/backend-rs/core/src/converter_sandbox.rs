@@ -285,6 +285,7 @@ pub fn hide_from_converters(mount_point: &str, backends: &[BackendConfig]) {
 /// its workspaces) or that are not plain absolute paths are not covered, and
 /// each of those is said in the log. The caller gives the same list to what else
 /// it starts in a mount namespace of its own (the stdio MCP servers).
+#[cfg(test)]
 pub fn hide_data_dir_from_converters(data_dir: &Path, also: &[PathBuf]) -> Vec<PathBuf> {
     let mut hidden = hidden_for("", Some(data_dir), &[], &[]);
     for place in also {

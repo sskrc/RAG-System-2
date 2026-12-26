@@ -19,8 +19,6 @@ pub trait ChatPhrases {
     /// How to phrase a refusal/constraint back to the user, used inside tool
     /// feedback where the old text said "ユーザーに日本語で説明してください".
     fn explain_instruction(self) -> &'static str;
-    /// What a vision model is asked about an image in a chat turn.
-    fn image_description_prompt(self, context: &str) -> String;
     /// The whole of `direct_system_prompt`'s language clause.
     fn direct_reply_instruction(self) -> &'static str;
 }
@@ -41,15 +39,6 @@ impl ChatPhrases for Language {
             Self::Ja => "制約をユーザーに日本語で説明してください",
             Self::En => "explain the constraint to the user in English",
         }
-    }
-
-    /// What a vision model is asked about an image in a chat turn: a short
-    /// description in the reply language, with the text in the image. The
-    /// one place the instruction is written; the attachment, the read tool,
-    /// the video frames and both API families used to carry their own
-    /// Japanese copy of it (AR-35).
-    fn image_description_prompt(self, context: &str) -> String {
-        crate::text::image_description_prompt(self == Self::En, context)
     }
 
     /// The whole of `direct_system_prompt`'s language clause.

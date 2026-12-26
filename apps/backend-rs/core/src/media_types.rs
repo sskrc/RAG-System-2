@@ -791,6 +791,7 @@ pub fn ext_info(extension: &str) -> Option<&'static ExtInfo> {
 }
 
 /// The row of the file `name`, by its extension.
+#[cfg(test)]
 pub fn ext_info_for_name(name: &str) -> Option<&'static ExtInfo> {
     ext_info(&extension_lower(name)?)
 }

@@ -13,12 +13,6 @@
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use std::time::Duration;
 
-/// Upper bound for one non-streaming inference call. Generation can take
-/// minutes, so this is deliberately generous — the point is only that a
-/// wedged service eventually releases the caller instead of pinning the
-/// request (and its runtime task) forever.
-pub const INFERENCE_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
-
 /// `FS_INTERNAL_API_TOKEN` from the environment, trimmed; `None` when unset
 /// or blank.
 pub fn internal_api_token_from_env() -> Option<String> {
@@ -38,35 +32,6 @@ pub fn with_api_key(builder: reqwest::RequestBuilder, api_key: Option<&str>) -> 
     match api_key.map(str::trim).filter(|key| !key.is_empty()) {
         Some(key) => builder.bearer_auth(key),
         None => builder,
-    }
-}
-
-/// The server of an endpoint row: where it is, the client that reaches it,
-/// and the row's key, which every request to it carries ([`with_api_key`]).
-/// What the AI services' client and the Ollama client stand on.
-#[derive(Debug, Clone)]
-pub struct RowServer {
-    client: reqwest::Client,
-    base_url: String,
-    api_key: Option<String>,
-}
-
-impl RowServer {
-    pub fn new(client: reqwest::Client, base_url: &str, api_key: Option<&str>) -> Self {
-        Self {
-            client,
-            base_url: base_url.trim().trim_end_matches('/').to_string(),
-            api_key: api_key.map(str::trim).filter(|key| !key.is_empty()).map(str::to_string),
-        }
-    }
-
-    pub fn base_url(&self) -> &str {
-        &self.base_url
-    }
-
-    /// A request to `path` of the server, with the row's key.
-    pub fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        with_api_key(self.client.request(method, join_url(&self.base_url, path)), self.api_key.as_deref())
     }
 }
 
@@ -237,12 +202,6 @@ pub const AI_RESPONSE_MAX_BYTES: usize = 16 * 1024 * 1024;
 /// page of the admin screen, so the limit is low.
 pub const AI_STATUS_MAX_BYTES: usize = 1024 * 1024;
 
-/// A streamed LLM reply in all (SSE or NDJSON), counted in bytes on the wire.
-pub const AI_STREAM_MAX_BYTES: usize = 32 * 1024 * 1024;
-
-/// One line of such a stream.
-pub const AI_STREAM_LINE_MAX_BYTES: usize = ai_contract::byte_lines::DEFAULT_MAX_LINE_BYTES;
-
 /// The body of a failed response, which is only read for the message in it.
 pub const ERROR_BODY_MAX_BYTES: usize = 64 * 1024;
 
@@ -326,13 +285,6 @@ pub async fn read_json_as_capped<T: serde::de::DeserializeOwned>(
 ) -> Result<T, String> {
     let text = read_text_capped(response, max_bytes).await?;
     serde_json::from_str(&text).map_err(|error| error.to_string())
-}
-
-/// A status answer's JSON, `None` when it is not JSON, cannot be read or is
-/// past [`AI_STATUS_MAX_BYTES`]. For the probes that only ask whether the
-/// service answers and what it says about itself.
-pub async fn read_status_json(response: reqwest::Response) -> Option<serde_json::Value> {
-    read_json_capped(response, AI_STATUS_MAX_BYTES).await.ok()
 }
 
 pub fn body_too_large(max_bytes: usize) -> String {

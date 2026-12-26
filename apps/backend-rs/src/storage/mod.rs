@@ -50,6 +50,7 @@ pub struct Storage {
 }
 
 impl Storage {
+    #[cfg(test)]
     pub fn empty() -> Self {
         Self::with_pools(Vec::new())
     }
@@ -89,10 +90,6 @@ impl Storage {
             let (benchmarks, pools) = (self.benchmarks.clone(), self.pools.clone());
             std::thread::spawn(move || benchmarks.run_pools(&pools));
         }
-    }
-
-    pub fn get_pools(&self) -> Vec<StoragePool> {
-        self.pools.all().to_vec()
     }
 
     /// The roots of the pools in use, in read order. Everything this

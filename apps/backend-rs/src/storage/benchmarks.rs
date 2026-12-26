@@ -26,6 +26,13 @@ pub struct Benchmarks {
     pools: Mutex<HashMap<String, PerformanceStats>>,
 }
 
+/// How much a pool is measured with: 512 MiB, and the reads at random places.
+const POOL_CHUNKS: usize = 512;
+const POOL_RANDOM_READS: usize = 1000;
+/// The same for the mount, which costs more for each read.
+const MOUNT_CHUNKS: usize = 128;
+const MOUNT_RANDOM_READS: usize = 500;
+
 impl Benchmarks {
     pub fn pool(&self, path: &str) -> Option<PerformanceStats> {
         self.pools.lock().get(path).cloned()
@@ -41,121 +48,29 @@ impl Benchmarks {
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn run_pools(&self, pools: &PoolSet) {
         tracing::info!("running full storage benchmarks for performance analysis");
-        use rand::RngCore;
-
-        let pools_snapshot = pools.online();
-        let mut temporary_stats: HashMap<String, PerformanceStats> = HashMap::new();
-
-        for pool in pools_snapshot.iter() {
+        let mut measured: HashMap<String, PerformanceStats> = HashMap::new();
+        for pool in pools.online() {
             let test_file = PathBuf::from(&pool.path).join(".benchmark_full");
-            let chunk_size = 1024 * 1024; // 1MB
-            let num_chunks = 512; // 512MB total
-            let mut data = vec![0u8; chunk_size];
-            // Use random data to bypass deduplication
-            rand::thread_rng().fill_bytes(&mut data);
-
-            // 1. Sequential Write
-            let start_write = Instant::now();
-            let mut file = match std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&test_file)
-            {
-                Ok(f) => f,
-                Err(e) => {
-                    tracing::warn!(pool = pool.path, error = %e, "benchmark write open failed");
-                    continue;
-                }
-            };
-
-            for _ in 0..num_chunks {
-                if let Err(e) = file.write_all(&data) {
-                    tracing::warn!(pool = pool.path, error = %e, "benchmark write failed");
-                    break;
-                }
-            }
-            let _ = file.sync_all();
-            let write_duration = start_write.elapsed();
-            let seq_write_mbps = (num_chunks as f64) / write_duration.as_secs_f64();
-
-            // Flush page cache so the read benchmark hits actual disk
-            // Without this, Linux serves reads from RAM (inflated ~10x)
-            {
-                use std::os::unix::io::AsRawFd;
-                let fd = file.as_raw_fd();
-                let file_len = (num_chunks as i64) * (chunk_size as i64);
-                unsafe {
-                    libc::posix_fadvise(fd, 0, file_len, libc::POSIX_FADV_DONTNEED);
-                }
-            }
-            drop(file); // Close write handle
-
-            // 2. Sequential Read
-            let start_read = Instant::now();
-            let mut file = match std::fs::File::open(&test_file) {
-                Ok(f) => f,
-                Err(e) => {
-                    tracing::warn!(pool = pool.path, error = %e, "benchmark read open failed");
-                    continue;
-                }
-            };
-            let mut buffer = vec![0u8; chunk_size];
-            for _ in 0..num_chunks {
-                if let Err(e) = file.read_exact(&mut buffer) {
-                    tracing::warn!(pool = pool.path, error = %e, "benchmark read failed");
-                    break;
-                }
-            }
-            let read_duration = start_read.elapsed();
-            let seq_read_mbps = (num_chunks as f64) / read_duration.as_secs_f64();
-
-            // 3. Random Read (IOPS)
-            // Perform 1000 random 4KB reads
-            let num_rand_reads = 1000;
-            let rand_buffer_size = 4096;
-            let mut rand_buffer = vec![0u8; rand_buffer_size];
-            let file_size = num_chunks as u64 * chunk_size as u64;
-            let start_rand = Instant::now();
-            for _ in 0..num_rand_reads {
-                let offset = rand::random::<u64>() % (file_size - rand_buffer_size as u64);
-                let _ = file.seek(SeekFrom::Start(offset));
-                let _ = file.read_exact(&mut rand_buffer);
-            }
-            let rand_duration = start_rand.elapsed();
-            let rand_read_iops = (num_rand_reads as f64) / rand_duration.as_secs_f64();
-
-            // 4. Latency (already measured roughly, but let's do a dedicated small read)
-            let start_lat = Instant::now();
-            let _ = file.seek(SeekFrom::Start(0));
-            let _ = file.read_exact(&mut rand_buffer);
-            let latency_us = start_lat.elapsed().as_micros() as u64;
-
-            let stats = PerformanceStats {
-                latency_us,
-                seq_read_mbps,
-                seq_write_mbps,
-                rand_read_iops,
-            };
-
-            tracing::info!(
-                pool = pool.path,
-                latency_us,
-                seq_read_mibps = seq_read_mbps,
-                seq_write_mibps = seq_write_mbps,
-                rand_read_iops,
-                "storage pool benchmark"
-            );
-
-            temporary_stats.insert(pool.path.clone(), stats);
-
-            // Cleanup
-            drop(file);
+            let stats = measure_file(&test_file, POOL_CHUNKS, POOL_RANDOM_READS);
             let _ = std::fs::remove_file(&test_file);
+            match stats {
+                Ok(stats) => {
+                    tracing::info!(
+                        pool = pool.path,
+                        latency_us = stats.latency_us,
+                        seq_read_mibps = stats.seq_read_mbps,
+                        seq_write_mibps = stats.seq_write_mbps,
+                        rand_read_iops = stats.rand_read_iops,
+                        "storage pool benchmark"
+                    );
+                    measured.insert(pool.path, stats);
+                }
+                Err(error) => tracing::warn!(pool = pool.path, error, "a storage pool could not be measured"),
+            }
         }
 
-        pools.set_read_order(&rank(&temporary_stats));
-        *self.pools.lock() = temporary_stats;
+        pools.set_read_order(&rank(&measured));
+        *self.pools.lock() = measured;
         tracing::info!("storage pools sorted by performance profile");
     }
 }
@@ -171,7 +86,7 @@ pub fn measure_mount(folder: &std::path::Path) -> Result<PerformanceStats, Strin
     }
     let test_file = folder.join(uuid::Uuid::new_v4().to_string());
     tracing::info!(folder = %folder.display(), "running FUSE system benchmark");
-    let measured = measure_file(&test_file);
+    let measured = measure_file(&test_file, MOUNT_CHUNKS, MOUNT_RANDOM_READS);
     let _ = std::fs::remove_file(&test_file);
     let stats = measured?;
     tracing::info!(
@@ -184,10 +99,11 @@ pub fn measure_mount(folder: &std::path::Path) -> Result<PerformanceStats, Strin
     Ok(stats)
 }
 
-fn measure_file(test_file: &std::path::Path) -> Result<PerformanceStats, String> {
+/// Writes `num_chunks` MiB to `test_file`, reads them back, then reads 4 KiB at
+/// `num_rand_reads` random places. The file is the caller's to remove.
+fn measure_file(test_file: &std::path::Path, num_chunks: usize, num_rand_reads: usize) -> Result<PerformanceStats, String> {
     use rand::RngCore;
     let chunk_size = 1024 * 1024; // 1MB
-    let num_chunks = 128; // 128MB total
     let mut data = vec![0u8; chunk_size];
     rand::thread_rng().fill_bytes(&mut data);
 
@@ -206,7 +122,7 @@ fn measure_file(test_file: &std::path::Path) -> Result<PerformanceStats, String>
     let write_duration = start_write.elapsed();
     let seq_write_mbps = (num_chunks as f64) / write_duration.as_secs_f64();
 
-    // Flush page cache so read benchmark measures FUSE overhead, not RAM speed
+    // Out of the page cache, or the reads below would measure the RAM.
     {
         use std::os::unix::io::AsRawFd;
         let fd = file.as_raw_fd();
@@ -228,7 +144,6 @@ fn measure_file(test_file: &std::path::Path) -> Result<PerformanceStats, String>
     let seq_read_mbps = (num_chunks as f64) / read_duration.as_secs_f64();
 
     // 3. Random Read (IOPS)
-    let num_rand_reads = 500; // Fewer for FUSE
     let rand_buffer_size = 4096;
     let mut rand_buffer = vec![0u8; rand_buffer_size];
     let file_size = num_chunks as u64 * chunk_size as u64;

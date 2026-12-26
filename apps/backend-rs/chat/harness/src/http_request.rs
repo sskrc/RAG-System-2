@@ -214,7 +214,9 @@ impl HttpRequest {
 
 // The admin's list and its rule are the settings' (`rag_core::allow_hosts`): the
 // settings refuse a list the rule does not take, and the turn matches by it.
-pub use rag_core::allow_hosts::{allow_hosts_problem, host_is_allowed};
+#[cfg(test)]
+use rag_core::allow_hosts::allow_hosts_problem;
+pub use rag_core::allow_hosts::host_is_allowed;
 
 /// Whether a redirect of a read from `from` to `to` may be followed: to the same site, to the `www.` twin of it (or
 /// the other way), or to a host the admin listed. Any other host is not followed: the first URL was held to the card

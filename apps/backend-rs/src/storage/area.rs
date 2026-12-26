@@ -5,9 +5,9 @@
 
 use std::path::PathBuf;
 
-/// The extensions a photo's preview is kept in: a picture's, a video's, and
-/// the older video previews.
-pub const PREVIEW_EXTENSIONS: [&str; 3] = ["webp", "webm", "mp4"];
+/// The extensions a photo's preview is kept in: a picture's and a
+/// video's.
+pub const PREVIEW_EXTENSIONS: [&str; 2] = ["webp", "webm"];
 
 /// A storyboard's two files: the picture, and its layout.
 pub const STORYBOARD_EXTENSIONS: [&str; 2] = ["jpg", "json"];

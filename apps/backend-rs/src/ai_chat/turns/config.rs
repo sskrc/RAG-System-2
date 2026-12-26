@@ -36,10 +36,6 @@ pub struct FilesConfig {
 }
 
 impl FilesConfig {
-    pub fn upload_idle(&self) -> Duration {
-        Duration::from_secs(self.upload_idle_seconds.max(1))
-    }
-
     pub fn total_bytes(&self) -> u64 {
         self.total_mb.saturating_mul(1 << 20)
     }

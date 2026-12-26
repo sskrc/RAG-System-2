@@ -497,6 +497,7 @@ impl Browsers {
     }
 
     /// Stops every browser (the server is stopping).
+    #[cfg(test)]
     pub async fn stop_all(&self) {
         let uids: Vec<u32> = self.users.lock().keys().copied().collect();
         for uid in uids {

@@ -75,6 +75,7 @@ impl TreeStore {
     }
 }
 impl TreeStore {
+    #[cfg(test)]
     pub fn get_recursive_size(&self, ino: u64) -> Result<u64, BoxError> {
         let conn = self.reader();
         let (kind_int, size): (i32, i64) = conn.query_row(

@@ -178,33 +178,6 @@ impl AiChatStore {
         Ok(())
     }
 
-    /// Replace the automatic title with a better one, but only while it is
-    /// still exactly the automatic one: a rename by the user (or anything
-    /// else that changed it in the meantime) wins. Returns whether it changed.
-    pub fn replace_auto_title(
-        &self,
-        id: &str,
-        owner_uid: u32,
-        expected: &str,
-        title: &str,
-    ) -> StoreResult<bool> {
-        let conn = self.writer();
-        let changed = conn.execute(
-            "UPDATE ai_chat_sessions SET title = ?4 \
-             WHERE id = ?1 AND owner_uid = ?2 AND title_overridden = 0 AND title = ?3",
-            params![
-                id,
-                owner_uid as i64,
-                clamp_chars(expected.trim(), MAX_TITLE_CHARS),
-                clamp_chars(title.trim(), MAX_TITLE_CHARS)
-            ],
-        )?;
-        if changed > 0 {
-            self.news.chat(owner_uid, id, ChatChange::Updated);
-        }
-        Ok(changed > 0)
-    }
-
     /// Record the last step's window accounting, so reopening the session can
     /// redraw the composer's gauge.
     pub fn set_context_usage(

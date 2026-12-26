@@ -365,21 +365,6 @@ impl LocalDir {
         self.open_regular_beneath(rel, libc::O_WRONLY)?.set_len(size)
     }
 
-    /// Blocks, free blocks, blocks free to users, and the block size of the
-    /// disk under the folder.
-    pub fn statfs(&self) -> (u64, u64, u64, u32) {
-        let Ok(path) = CString::new(self.root.as_os_str().as_bytes()) else {
-            return (0, 0, 0, 4096);
-        };
-        // SAFETY: zeroed is a valid statvfs; the call fills it.
-        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-        // SAFETY: a NUL-terminated path and a statvfs to fill.
-        if unsafe { libc::statvfs(path.as_ptr(), &mut stat) } != 0 {
-            return (0, 0, 0, 4096);
-        }
-        (stat.f_blocks, stat.f_bfree, stat.f_bavail, stat.f_frsize as u32)
-    }
-
     fn made(&self, rel: &Path) -> io::Result<SourceEntry> {
         self.stat(rel)?
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the entry just made is gone"))

@@ -84,6 +84,7 @@ exec "$@""#;
 /// the server a mount namespace, an IPC namespace and a network namespace of its
 /// own (empty, unless the definition has `network = true`), and a `/dev`
 /// without the GPU's nodes ([`ai_chat_base::confine::PRIVATE_DEV`], SE-41).
+#[cfg(test)]
 pub fn stdio_launch_taking_out(spec: &McpServerSpec, names: Vec<String>, lease: Option<&Lease>) -> Result<(String, Vec<String>), String> {
     stdio_launch(spec, names, &[], lease)
 }

@@ -63,6 +63,7 @@ pub fn tool_message(name: &str, id: &str, content: &str) -> Value {
     })
 }
 
+#[cfg(test)]
 pub fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -> Value {
     tool_result_message_with_guide(result, ctx, &[])
 }

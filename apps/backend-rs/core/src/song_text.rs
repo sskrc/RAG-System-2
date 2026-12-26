@@ -321,10 +321,6 @@ pub fn syx_voice_names(head: &[u8]) -> Option<(SyxFamily, Vec<[u8; SYX_NAME_BYTE
 // Both are zlib streams (the engine also reads them raw). `.dmf` is also the extension of X-Tracker's modules (a tracker the viewer's tracker player
 // plays), so neither is taken by its name: the sniff is the page's (`furnaceSniff.ts`), which this agrees with (fm-music-viewer-f10-2026-11-20.md).
 
-/// Furnace's extension.
-pub const FUR_EXTENSION: &str = "fur";
-/// DefleMask's extension.
-pub const DMF_EXTENSION: &str = "dmf";
 /// How many first bytes the sniffs read (a zlib stream's first block is far shorter than this).
 pub const FURNACE_HEAD_BYTES: usize = 4096;
 
@@ -386,6 +382,7 @@ pub fn looks_like_dmf(head: &[u8]) -> bool {
 pub const OPM_EXTENSION: &str = "opm";
 
 /// The extensions of the FM voice files.
+#[cfg(test)]
 pub const VOICE_FILE_EXTENSIONS: [&str; 4] = ["opm", "tfi", "dmp", "y12"];
 
 /// A `.tfi` file is 42 bytes; a read of one more byte tells a longer file.
@@ -762,8 +759,6 @@ pub fn mdx_lines(head: &[u8]) -> Option<SongLines> {
     Some(SongLines { title: (!title.is_empty()).then(|| title.to_vec()), ..SongLines::default() })
 }
 
-/// The extension of MuSICA's songs, shared with the music of every game that named it so.
-pub const BGM_EXTENSION: &str = "bgm";
 /// A BSAVE file's data is 64 KiB at most, and the 7-byte header.
 pub const BGM_SONG_MAX: usize = 7 + 65535;
 /// The first bytes the sniff reads: a song whole, and one byte more, which says that a longer file is not one.

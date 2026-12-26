@@ -246,7 +246,6 @@ fn map_similarity_group_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoSi
 const SIMILARITY_TIME_WINDOW_SECONDS: i64 = 60 * 60;
 const SIMILARITY_PHASH_STRICT_DISTANCE_THRESHOLD: u32 = 6;
 const SIMILARITY_PHASH_RELAXED_DISTANCE_THRESHOLD: u32 = 16;
-const SIMILARITY_LEGACY_HASH_DISTANCE_THRESHOLD: u32 = 1;
 const SIMILARITY_ASPECT_RATIO_TOLERANCE: f64 = 0.08;
 
 pub(super) fn load_similarity_items(
@@ -839,7 +838,6 @@ pub(super) fn perceptual_similarity_score(
                 || (distance <= SIMILARITY_PHASH_RELAXED_DISTANCE_THRESHOLD
                     && embedding_score.is_some())
         }
-        "ahash64" => distance <= SIMILARITY_LEGACY_HASH_DISTANCE_THRESHOLD,
         _ => false,
     };
     if !accepted {
@@ -863,12 +861,8 @@ pub(super) fn hamming_perceptual_hash(left: &str, right: &str) -> Option<(String
 }
 
 pub(super) fn parse_perceptual_hash(value: &str) -> Option<(String, u64)> {
-    let value = value.trim();
-    let (algorithm, hex) = if let Some((algorithm, hex)) = value.split_once(':') {
-        (algorithm.trim().to_ascii_lowercase(), hex.trim())
-    } else {
-        ("ahash64".to_string(), value)
-    };
+    let (algorithm, hex) = value.split_once(':')?;
+    let (algorithm, hex) = (algorithm.trim().to_ascii_lowercase(), hex.trim());
     if hex.len() != 16 || !hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
         return None;
     }

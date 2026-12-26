@@ -379,6 +379,7 @@ pub fn web_search_confirmation_card(
 
 /// Runs an approved web search card; the results reach the model as the
 /// card's follow-up, as an approved read's do.
+#[cfg(test)]
 pub async fn execute_web_search_operation(state: &ChatContext, operation: &Value) -> Result<Value, String> {
     execute_web_search_operation_in(state, operation, None).await
 }

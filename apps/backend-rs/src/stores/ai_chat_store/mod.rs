@@ -189,6 +189,7 @@ impl PromptHistory {
 const HELD_BACK_ROWS_FACTOR: i64 = 4;
 
 /// One entry of the prompt the next turn is built from.
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub struct PromptEntry {
     pub role: MessageRole,

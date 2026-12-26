@@ -45,12 +45,6 @@ fn check_owners(owners: &[u32], owner: u32, port: u16) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether `url` names this machine's loopback (`127.0.0.0/8`, `::1`,
-/// `localhost`).
-pub fn is_loopback_url(url: &str) -> bool {
-    loopback_target(url).is_some()
-}
-
 /// The loopback addresses a URL names and its port; `None` for anything else.
 fn loopback_target(url: &str) -> Option<(Vec<IpAddr>, u16)> {
     let url = url::Url::parse(url.trim()).ok()?;

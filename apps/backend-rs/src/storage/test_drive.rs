@@ -140,7 +140,6 @@ impl FakeDrive {
             .route("/token", post(|| async { axum::Json(json!({"access_token": "t", "expires_in": 3600})) }))
             .route("/api/files", get(list).post(create_folder))
             .route("/api/files/:id", get(get_file).patch(update).delete(delete))
-            .route("/api/about", get(|| async { axum::Json(json!({"storageQuota": {"limit": "1073741824", "usage": "1024"}})) }))
             .route("/api/changes/startPageToken", get(start_page_token))
             .route("/api/changes", get(changes))
             .route("/upload/files", post(create_file))

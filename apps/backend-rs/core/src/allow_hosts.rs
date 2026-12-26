@@ -24,6 +24,7 @@ pub fn host_is_allowed(host: &str, list: &str) -> bool {
 /// two labels (`*.example.com`, not `*.com` or `*`, which would be every site). There is no list of public suffixes
 /// here: a suffix that many people share (`*.github.io`) is the admin's to leave out, and the docs say so. The first
 /// entry that is not usable, said.
+#[cfg(any(test, feature = "test-support"))]
 pub fn allow_hosts_problem(list: &str) -> Option<String> {
     entry_problems(list).next().map(|(_, problem)| problem)
 }

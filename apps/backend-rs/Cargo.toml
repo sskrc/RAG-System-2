@@ -73,7 +73,6 @@ sha2 = "0.10"
 chrono = "0.4"
 users = "0.11"
 hex = "0.4.3"
-argon2 = "0.5"
 rusqlite = { version = "0.43.0", features = ["bundled", "limits"] }
 # Non-poisoning locks: a panic while holding a std Mutex poisons it and every
 # later lock().unwrap() panics too.

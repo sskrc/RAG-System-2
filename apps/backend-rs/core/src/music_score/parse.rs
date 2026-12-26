@@ -37,8 +37,9 @@ pub(super) struct Note {
     pub octave: i32,
 }
 
+#[cfg(test)]
 impl Note {
-    /// What the helper compares: onset, pitch and length.
+    /// Its onset, pitch and length.
     pub fn event(&self) -> (Ticks, u8, Ticks) {
         (self.onset, self.pitch, self.duration)
     }
@@ -80,23 +81,6 @@ impl Track {
         self.bars.last().map_or(0, Bar::end)
     }
 
-    /// What the helper compares: (onset, pitch, length) of every note.
-    pub fn events(&self) -> Vec<(Ticks, u8, Ticks)> {
-        self.notes.iter().map(Note::event).collect()
-    }
-
-    /// The harmony in force: the chord symbols, each restatement of the
-    /// chord already in force dropped.
-    pub fn harmony(&self) -> Vec<(Ticks, &str)> {
-        let mut changes: Vec<(Ticks, &str)> = Vec::new();
-        for chord in &self.chords {
-            if changes.last().is_none_or(|&(_, symbol)| symbol != chord.symbol) {
-                changes.push((chord.at, &chord.symbol));
-            }
-        }
-        changes
-    }
-
     /// The bar a time falls in (the last bar for the end).
     pub fn bar_at(&self, time: Ticks) -> usize {
         self.bars.partition_point(|bar| bar.end() <= time).min(self.bars.len().saturating_sub(1))
@@ -116,8 +100,6 @@ pub(super) struct Section {
 pub struct Score {
     /// The text from `X:` on, as given.
     pub(super) text: String,
-    /// The lines before `X:` in the text the reader was given.
-    pub(super) line_offset: u32,
     /// `L:1/<this>`.
     pub(super) unit_denominator: u32,
     pub(super) bpm: u32,
@@ -125,8 +107,6 @@ pub struct Score {
     pub(super) key: Key,
     pub(super) vocal: Track,
     pub(super) ins: Track,
-    /// The music lines (line index in `text`) and their voices.
-    pub(super) music_lines: Vec<(usize, Voice)>,
     pub(super) sections: Vec<Section>,
 }
 
@@ -202,7 +182,6 @@ pub(super) fn parse_tune(text: &str, line_offset: u32) -> Result<Score, Vec<Prob
         track: Track { keys: vec![(0, key)], ..Track::default() },
     };
     let mut states = [new_state(), new_state()];
-    let mut music_lines = Vec::new();
     let mut sections = Vec::new();
     // A group whose bars could not all be counted: the voices' grids are
     // then not compared, which would only repeat that problem.
@@ -280,7 +259,6 @@ pub(super) fn parse_tune(text: &str, line_offset: u32) -> Result<Score, Vec<Prob
                 uncertain = true;
                 continue;
             };
-            music_lines.push((line_index, voice));
             let bars = music_line_bars(body, state, voice, line_index, &mut uncertain, &mut problems);
             counts[index] = bars.len();
             if !read_bars(bars, state, voice, line_index, unit_ticks, &mut bar_failed, &mut problems) {
@@ -299,14 +277,12 @@ pub(super) fn parse_tune(text: &str, line_offset: u32) -> Result<Score, Vec<Prob
     }
     Ok(Score {
         text: text.to_string(),
-        line_offset,
         unit_denominator,
         bpm: bpm.unwrap_or(1),
         meter,
         key,
         vocal: vocal.track,
         ins: ins.track,
-        music_lines,
         sections,
     })
 }

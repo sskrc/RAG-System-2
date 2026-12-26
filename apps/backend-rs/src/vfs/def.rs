@@ -4,8 +4,10 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc,
     },
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
+#[cfg(test)]
+use std::time::SystemTime;
 
 use crate::common::audit::{AuditEntry, AuditLevelHandle};
 // parking_lot: a panic while holding one of these locks must not poison it and
@@ -581,6 +583,7 @@ impl VirtualFS {
         }
     }
 
+    #[cfg(test)]
     pub fn new_inode(
         id: u64,
         name: String,
@@ -658,11 +661,6 @@ impl VirtualFS {
         self.files.policy().sees_only_through_descendants(inode, uid)
     }
 
-    /// [`crate::fsops::Policy::may_change_acl`].
-    pub fn can_change_acl(&self, inode: &Inode, uid: u32) -> bool {
-        self.files.policy().may_change_acl(inode, uid)
-    }
-
     /// Whether `uid` may take `target`'s name out of `parent`: unlink, rmdir,
     /// both ends of a rename and the name a rename replaces
     /// ([`crate::fsops::Policy::authorize_unlink`]: `target` is visible, the
@@ -671,28 +669,6 @@ impl VirtualFS {
     /// `target`'s owner or an admin, PA-67).
     pub fn authorize_unlink(&self, uid: u32, _gid: u32, parent: &Inode, target: &Inode) -> Result<(), libc::c_int> {
         self.files.policy().authorize_unlink(parent, target, uid, false).map_err(|refused| refused.errno())
-    }
-
-    /// Whether `uid` may give `source` another name (`link`): it sees the
-    /// file, and owns it or may both read and write it - the kernel's
-    /// `protected_hardlinks` rule, which does not reach a mount without
-    /// `default_permissions`. Asking only for Write on the new directory let
-    /// anyone who could read a file pin it under a name of their own, beyond
-    /// its owner's delete and ACL changes (security-review-2026-10-06.md
-    /// SR-59).
-    pub fn authorize_link(&self, uid: u32, gid: u32, source: &Inode) -> Result<(), libc::c_int> {
-        use crate::common::inode::Permission;
-        if !self.is_visible(source, uid, gid) {
-            return Err(libc::ENOENT);
-        }
-        if source.kind == FileKind::Directory {
-            return Err(libc::EPERM);
-        }
-        let owns = uid == 0 || source.owner_uid == uid;
-        if !(owns || (self.check_acl(source, uid, Permission::Read) && self.check_acl(source, uid, Permission::Write))) {
-            return Err(libc::EPERM);
-        }
-        Ok(())
     }
 
     /// What `req` may do with `inode`, which it sees, as the bits of
@@ -880,10 +856,10 @@ pub(super) mod tests {
         acl.insert("1003".to_string(), vec![Permission::Read, Permission::Admin]);
         let inode = create_test_inode(1001, Some(acl));
 
-        assert!(vfs.can_change_acl(&inode, 1001), "owner");
-        assert!(vfs.can_change_acl(&inode, 1003), "ACL Admin");
-        assert!(vfs.can_change_acl(&inode, 0), "root");
-        assert!(!vfs.can_change_acl(&inode, 1002), "someone who can only read");
+        assert!(vfs.files.policy().may_change_acl(&inode, 1001), "owner");
+        assert!(vfs.files.policy().may_change_acl(&inode, 1003), "ACL Admin");
+        assert!(vfs.files.policy().may_change_acl(&inode, 0), "root");
+        assert!(!vfs.files.policy().may_change_acl(&inode, 1002), "someone who can only read");
     }
 
     /// user.* and WebDAV dead properties are the file's metadata: the owner or
@@ -977,13 +953,13 @@ pub(super) mod tests {
         acl.insert("1003".to_string(), vec![Permission::Read, Permission::Write]);
         let file = create_test_inode(1001, Some(acl.clone()));
 
-        assert_eq!(vfs.authorize_link(1002, 1002, &file), Err(libc::EPERM), "read only");
-        assert_eq!(vfs.authorize_link(1003, 1003, &file), Ok(()), "read and write");
-        assert_eq!(vfs.authorize_link(1001, 1001, &file), Ok(()), "its owner");
-        assert_eq!(vfs.authorize_link(0, 0, &file), Ok(()), "root");
-        assert_eq!(vfs.authorize_link(1004, 1004, &file), Err(libc::ENOENT), "cannot see it");
+        assert_eq!(vfs.files.policy().authorize_link(&file, 1002).map_err(|refused| refused.errno()), Err(libc::EPERM), "read only");
+        assert_eq!(vfs.files.policy().authorize_link(&file, 1003).map_err(|refused| refused.errno()), Ok(()), "read and write");
+        assert_eq!(vfs.files.policy().authorize_link(&file, 1001).map_err(|refused| refused.errno()), Ok(()), "its owner");
+        assert_eq!(vfs.files.policy().authorize_link(&file, 0).map_err(|refused| refused.errno()), Ok(()), "root");
+        assert_eq!(vfs.files.policy().authorize_link(&file, 1004).map_err(|refused| refused.errno()), Err(libc::ENOENT), "cannot see it");
         let folder = directory(1001, 0o755, acl);
-        assert_eq!(vfs.authorize_link(1001, 1001, &folder), Err(libc::EPERM), "a directory");
+        assert_eq!(vfs.files.policy().authorize_link(&folder, 1001).map_err(|refused| refused.errno()), Err(libc::EPERM), "a directory");
     }
 
     /// SR-60: getxattr and listxattr answer only whoever sees the inode, and
@@ -1838,8 +1814,8 @@ pub(super) mod tests {
         assert!(!vfs.check_acl(&file, other.uid(), Permission::Write));
         assert!(!vfs.check_acl(&file, other.uid(), Permission::Read));
         assert!(!vfs.is_visible(&file, other.uid(), other.gid()));
-        assert!(!vfs.can_change_acl(&file, other.uid()));
-        assert_eq!(vfs.authorize_link(other.uid(), other.gid(), &file), Err(libc::ENOENT));
+        assert!(!vfs.files.policy().may_change_acl(&file, other.uid()));
+        assert_eq!(vfs.files.policy().authorize_link(&file, other.uid()).map_err(|refused| refused.errno()), Err(libc::ENOENT));
 
         let user = Caller::of_request(OWNER, OWNER, OWN_PID + 1, |_| unreachable!("asked only for uid 0"));
         assert_eq!(user.uid(), OWNER, "only uid 0 is changed");

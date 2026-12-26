@@ -411,9 +411,10 @@ pub(super) async fn begin_turn(
     let continuing = request.hidden_user_message;
     let existing_assistant = if continuing {
         store
-            .list_messages(&session_id)
+            .list_visible_page(&session_id, None, 1)
             .ok()
-            .and_then(|messages| messages.into_iter().rev().find(|m| !m.hidden))
+            .flatten()
+            .and_then(|(mut newest, _)| newest.pop())
             .filter(|m| m.role == MessageRole::Assistant)
     } else {
         None

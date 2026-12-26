@@ -203,16 +203,6 @@ impl Converter {
         self.args(fd_input_args(fd))
     }
 
-    /// `file`, already open, as the next input: handed to ffmpeg as a
-    /// descriptor and read through the demuxer list, as [`ffmpeg_input`] does
-    /// a path (for a file of a workspace, opened without following links).
-    ///
-    /// [`ffmpeg_input`]: Converter::ffmpeg_input
-    pub fn ffmpeg_input_file(&mut self, file: std::fs::File) -> &mut Self {
-        let fd = self.pass(file);
-        self.args(fd_input_args(fd))
-    }
-
     /// `file`, opened here for reading and writing, as the output, written
     /// with the output options `format` (from [`output_format_args`], or a
     /// muxer named the same way).

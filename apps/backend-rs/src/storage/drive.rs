@@ -327,19 +327,6 @@ struct ListFilesResponse {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct AboutResponse {
-    storage_quota: Option<StorageQuota>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StorageQuota {
-    limit: Option<String>,
-    usage: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct StartPageToken {
     start_page_token: String,
 }
@@ -664,16 +651,6 @@ impl DriveClient {
         })
     }
 
-    /// The account's quota and what it uses, when Drive says.
-    fn quota(&self) -> Option<(u64, u64)> {
-        let about: AboutResponse = self
-            .json(self.http.get(format!("{}/about", self.endpoints.api)).query(&[("fields", "storageQuota(limit,usage)")]))
-            .ok()?;
-        let quota = about.storage_quota?;
-        let limit = quota.limit?.parse().ok()?;
-        Some((limit, quota.usage.and_then(|usage| usage.parse().ok()).unwrap_or(0)))
-    }
-
     fn change_params(&self) -> Vec<(&'static str, String)> {
         let mut params = vec![("supportsAllDrives", "true".to_string()), ("includeItemsFromAllDrives", "true".to_string())];
         if let Some(shared) = &self.settings.shared_drive_id {
@@ -964,16 +941,6 @@ impl Drive {
     pub fn rename(&self, id: &str, name: &str, from_parent: &str, to_parent: &str) -> Result<SourceEntry, DriveError> {
         Ok(self.client.update_metadata(id, name, from_parent, to_parent)?.entry())
     }
-
-    /// Blocks, free blocks, blocks free to users, and the block size, from
-    /// the account's quota (1 TiB free when Drive says nothing: a shared
-    /// drive has no quota of its own).
-    pub fn statfs(&self) -> (u64, u64, u64, u32) {
-        const BLOCK: u64 = 4096;
-        let (limit, usage) = self.client.quota().unwrap_or((1 << 40, 0));
-        let free = limit.saturating_sub(usage) / BLOCK;
-        (limit / BLOCK, free, free, BLOCK as u32)
-    }
 }
 
 #[cfg(test)]
@@ -1124,9 +1091,9 @@ mod tests {
         let current = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         assert!(current.block_on(async { drive.stat(&root) }).unwrap().is_some());
         let multi = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
-        let on_worker = drive.clone();
-        assert!(multi.block_on(async move { tokio::spawn(async move { on_worker.stat(&root) }).await }).unwrap().unwrap().is_some());
+        let (on_worker, asked) = (drive.clone(), root.clone());
+        assert!(multi.block_on(async move { tokio::spawn(async move { on_worker.stat(&asked) }).await }).unwrap().unwrap().is_some());
         let blocking = drive.clone();
-        assert!(multi.block_on(async move { tokio::task::spawn_blocking(move || blocking.statfs()).await }).unwrap().0 > 0);
+        assert!(multi.block_on(async move { tokio::task::spawn_blocking(move || blocking.stat(&root)).await }).unwrap().unwrap().is_some());
     }
 }

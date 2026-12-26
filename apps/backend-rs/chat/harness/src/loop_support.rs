@@ -391,7 +391,7 @@ mod reply_language_tests {
             assert!(!nudge.contains("日本語で"), "{nudge}");
             assert!(nudge.contains("Reply in natural English"), "{nudge}");
         }
-        let prompt = en.image_description_prompt("what is this?");
+        let prompt = crate::text::image_description_prompt(true, "what is this?");
         assert!(!prompt.contains("日本語"), "{prompt}");
         assert!(prompt.contains("in English"), "{prompt}");
     }

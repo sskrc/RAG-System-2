@@ -35,11 +35,6 @@ pub fn home() -> Option<PathBuf> {
     crate::env::env_path("HOME")
 }
 
-/// The native programs' run logs (whisper.cpp): `<data>/logs/native`.
-pub fn native_logs() -> PathBuf {
-    root().join("logs").join("native")
-}
-
 /// The metadata database: `<data>/metadata/metadata.db`.
 pub fn metadata_db_path() -> PathBuf {
     root().join("metadata").join("metadata.db")

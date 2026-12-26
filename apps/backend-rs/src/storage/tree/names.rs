@@ -74,6 +74,7 @@ impl TreeStore {
     }
 
 
+    #[cfg(test)]
     pub fn unlink_child(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
@@ -165,6 +166,7 @@ impl TreeStore {
         Ok(RemoveDirOutcome::Removed)
     }
 
+    #[cfg(test)]
     pub fn rename_entry(
         &self,
         old_parent: u64,

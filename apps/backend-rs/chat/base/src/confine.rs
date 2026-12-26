@@ -211,11 +211,6 @@ impl Pool {
         return PathBuf::from(self.test_top).join("claims");
     }
 
-    /// The directory of a name's home (whether it is there or not).
-    pub fn home_of(&self, name: &str) -> PathBuf {
-        self.homes_dir().join(name)
-    }
-
     /// Whether `uid` is one of the pool's.
     pub fn is_pool_uid(&self, uid: u32) -> bool {
         let (base, count) = self.range();

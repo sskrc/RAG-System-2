@@ -37,9 +37,6 @@ RAG_TEST_CHROMIUM           # services/browser/tests.rs: 実の Chromium (chrome
 
 # --- systemd ユニットがサービスごとに値を変えて渡す (1 設定 = 1 値にならず表に書けない)
 
-# --- 表にある設定の後方互換エイリアス (表側が常に非空で書かれるため実際には読まれない)
-SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そちらは表にあり必ず書かれる)
-
 # --- env 名を静的に決められない呼び出しがあるファイル
 @dynamic apps/backend-rs/core/src/settings.rs   # Environment::read が表の行の env 名を順に読む。名前は settings! の行 (env("NAME")) から拾えている
 

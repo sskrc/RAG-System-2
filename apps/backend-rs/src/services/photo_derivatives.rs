@@ -426,12 +426,6 @@ pub fn build_video_preview_args(
     args
 }
 
-pub async fn remove_legacy_video_preview_paths(storage: &crate::storage::Storage, uuid: &str) {
-    for path in storage.get_photo_preview_paths(uuid, "mp4") {
-        let _ = tokio::fs::remove_file(path).await;
-    }
-}
-
 pub async fn remove_cached_photo_previews(storage: &crate::storage::Storage, uuid: &str) {
     for path in storage.paths_everywhere(crate::storage::PoolArea::PhotoPreview, uuid) {
         let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&path);
@@ -719,9 +713,6 @@ pub async fn ensure_cached_photo_preview(
     };
 
     if let Some(current) = fresh_cached(&preview_paths) {
-        if asset.media_type == "video" {
-            remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;
-        }
         return Ok(Some(current));
     }
 
@@ -735,9 +726,6 @@ pub async fn ensure_cached_photo_preview(
     // but the last renamed its result away.
     let _guard = runs.locks.lock(primary.clone()).await;
     if let Some(current) = fresh_cached(&preview_paths) {
-        if asset.media_type == "video" {
-            remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;
-        }
         return Ok(Some(current));
     }
     generate_photo_preview_file(
@@ -787,10 +775,6 @@ pub async fn ensure_cached_photo_preview(
             let marker = crate::common::thumbnail::heic_primary_cache_marker_path(mirror);
             let _ = write_derivative(&marker, b"");
         }
-    }
-
-    if asset.media_type == "video" {
-        remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;
     }
 
     Ok(Some(primary))

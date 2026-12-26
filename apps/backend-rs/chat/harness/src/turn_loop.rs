@@ -547,6 +547,7 @@ async fn push_steer(agent: &mut AgentLoop<'_>, message: Steer, step: usize) {
 
 /// The turn's closing events: what the answer cites and shows, and how full
 /// the context is, then the end of the stream. A failed turn has no metadata.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn send_closing_events(tx: &mpsc::Sender<Value>, outcome: &TurnOutcome) {
     if outcome.end == TurnEnd::Failed {
         let _ = tx.send(LoopEvent::Done.into_value()).await;

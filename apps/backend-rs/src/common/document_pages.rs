@@ -63,10 +63,16 @@ pub fn page_count_note(extension: &str) -> &'static str {
     }
 }
 
-/// Pages `first..=last` (from 1; cut to the pages there are) of the document
-/// at `path`, of type `extension`, each no larger than `edge` on its longer
-/// side. Blocking: soffice and pdftoppm run up to their limits.
-pub fn draw_pages(path: &Path, extension: &str, first: usize, last: usize, edge: u32) -> Result<Pages, String> {
+/// A document ready to be drawn from: `input.pdf` in its workspace, and the
+/// words of each of its pages (one at least).
+struct Opened {
+    workspace: Arc<Workspace>,
+    words: Vec<String>,
+}
+
+/// The document at `path`, of type `extension`, made a PDF if it is none.
+/// Blocking.
+fn open(path: &Path, extension: &str) -> Result<Opened, String> {
     let extension = extension.trim_start_matches('.').to_ascii_lowercase();
     if !can_draw(&extension) {
         return Err(format!("{extension} の頁は描けません"));
@@ -80,10 +86,18 @@ pub fn draw_pages(path: &Path, extension: &str, first: usize, last: usize, edge:
         to_pdf(&workspace, &input)?;
     }
     let words = pdf_words(&workspace)?;
-    let total = words.len();
-    if total == 0 {
+    if words.is_empty() {
         return Err("頁がありません".to_string());
     }
+    Ok(Opened { workspace, words })
+}
+
+/// Pages `first..=last` (from 1; cut to the pages there are) of the document
+/// at `path`, of type `extension`, each no larger than `edge` on its longer
+/// side. Blocking: soffice and pdftoppm run up to their limits.
+pub fn draw_pages(path: &Path, extension: &str, first: usize, last: usize, edge: u32) -> Result<Pages, String> {
+    let Opened { workspace, words } = open(path, extension)?;
+    let total = words.len();
     let first = first.max(1);
     let last = last.min(total);
     if first > last {
@@ -143,21 +157,8 @@ pub struct PagePart {
 /// the whole page, so small words in it can be read
 /// (chat-view-file-as-image-2026-12-01.md V1). Blocking.
 pub fn draw_page_part(path: &Path, extension: &str, number: usize, region: Region, edge: u32) -> Result<PagePart, String> {
-    let extension = extension.trim_start_matches('.').to_ascii_lowercase();
-    if !can_draw(&extension) {
-        return Err(format!("{extension} の頁は描けません"));
-    }
-    let workspace = Workspace::new().map_err(|error| format!("作業場所を作れませんでした: {error}"))?;
-    let input = format!("input.{extension}");
-    workspace.copy_in(path, &input).map_err(|error| format!("文書を写せませんでした: {error}"))?;
-    if extension != "pdf" {
-        to_pdf(&workspace, &input)?;
-    }
-    let words = pdf_words(&workspace)?;
+    let Opened { workspace, words } = open(path, extension)?;
     let total = words.len();
-    if total == 0 {
-        return Err("頁がありません".to_string());
-    }
     let number = number.max(1);
     if number > total {
         return Err(format!("{number} 頁はありません (全 {total} 頁)"));

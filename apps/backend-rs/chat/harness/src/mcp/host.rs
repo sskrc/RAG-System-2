@@ -3,16 +3,6 @@
 
 use super::*;
 
-/// The MCP host's state for `/ai/status` and the chat's metadata
-/// (security-review-2026-10-06.md SR-24). Everyone gets the server names, the
-/// counts and the errors, with the URLs in them taken out. The servers'
-/// definitions (command, args, env, url, headers), where an admin may have
-/// put a connection string or a key under any name, go to an admin only:
-/// hiding values by their key's name left `args` and URLs in plain view.
-pub async fn mcp_host_status(host: &Arc<McpHost>, admin: bool) -> Value {
-    host.status(admin).await
-}
-
 /// `McpHost::status` over a snapshot: the public part, and for an admin the
 /// definitions and capabilities as well (security-review-2026-10-06.md SR-24).
 pub fn status_value(config: &HashMap<String, Value>, guard: &McpHostState, admin: bool, enabled: bool, roots: usize) -> Value {

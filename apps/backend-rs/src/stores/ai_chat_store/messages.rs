@@ -329,6 +329,7 @@ impl AiChatStore {
     /// `model_content` wins over `content` — what the model was given is not
     /// what the bubble shows (attachments were folded in), and a turn has to
     /// see the same text the previous one ran with.
+    #[cfg(test)]
     pub fn history_for_prompt(
         &self,
         session_id: &str,

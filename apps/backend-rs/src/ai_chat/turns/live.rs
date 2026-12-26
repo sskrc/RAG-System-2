@@ -140,11 +140,6 @@ impl LiveTurn {
         self.waiting.lock().remove(call_id);
     }
 
-    /// The calls still waiting for an answer.
-    pub fn waiting_calls(&self) -> Vec<String> {
-        self.waiting.lock().keys().cloned().collect()
-    }
-
     /// The answers that will not come: the waiting calls fail.
     pub fn abandon_calls(&self) {
         self.waiting.lock().clear();

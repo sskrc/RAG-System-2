@@ -292,6 +292,7 @@ pub fn first_sentence(description: &str) -> &str {
 /// Why the one line `def` is named by does not say what it is for, if it does
 /// not: it has no first sentence, or the first sentence is cut at
 /// `SUMMARY_CHARS`. The tests of every tool offered ask it (an app's too).
+#[cfg(any(test, feature = "test-support"))]
 pub fn cut_summary(def: &ToolDef) -> Option<String> {
     let first = first_sentence(&def.description);
     let chars = first.chars().count();

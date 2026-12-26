@@ -423,6 +423,7 @@ impl TaskQueueStore {
     /// Claim the oldest available task from the given queues (priority = the
     /// order of `queues`). Expired leases are reclaimed when nothing is
     /// pending, so a crashed consumer's tasks flow back automatically.
+    #[cfg(test)]
     pub fn claim(
         &self,
         queues: &[String],
@@ -448,6 +449,7 @@ impl TaskQueueStore {
     /// A batch consumer used to pay one writer transaction (and one sort) per
     /// task; 128 claims per batch became 128 transactions
     /// (efficiency-fixes-2026-09-19.md 段 4).
+    #[cfg(test)]
     pub fn claim_many(
         &self,
         queue: &str,

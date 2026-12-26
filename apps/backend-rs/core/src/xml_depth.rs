@@ -22,8 +22,7 @@ pub const MAX_XML_NESTING: usize = 64;
 /// document is well formed: something it cannot follow (an unterminated
 /// comment, say) is left to the parser, which rejects it without nesting any
 /// further. Entities cannot add elements here, since the parser is never
-/// allowed a DTD to declare them in (a MusicXML score's named DTD is let
-/// through only without an internal subset, `music_score::import`).
+/// allowed a DTD to declare them in.
 pub fn nesting_within(xml: &str, max: usize) -> bool {
     let bytes = xml.as_bytes();
     let find = |from: usize, needle: &[u8]| -> Option<usize> {

@@ -16,14 +16,16 @@ mod calls;
 
 // Every public item of the parts keeps its path, `mcp::…` (and the crate's
 // `pub use mcp::*`), by name.
-pub use launch::{STDIO_KEPT_ENV, STDIO_FIRST, STDIO_RESTORE, stdio_launch_taking_out, stdio_launch, STDIO_ENV_PREFIX, valid_env_name, reserved_env_name, launch_environment};
+#[cfg(test)]
+pub use launch::stdio_launch_taking_out;
+pub use launch::{STDIO_KEPT_ENV, STDIO_FIRST, STDIO_RESTORE, stdio_launch, STDIO_ENV_PREFIX, valid_env_name, reserved_env_name, launch_environment};
 pub use client::{mcp_client_details, create_mcp_client, mcp_transport_options, mcp_request_options, optional_headers};
 pub use connection::{classify_sdk_error, MCP_PING_AFTER, connect, connect_with, watch_idle, is_connection_error, not_delivered, request, list_server};
-pub use config::{root_from_value, path_to_file_uri, expand_user_path, lexical_normalize_path, value_string_list, value_string_map, config_value_to_string, extract_servers, duplicate_tool_suffix, redacted_config, is_secret_mcp_key, safe_name_with_fallback, merge_json_values};
+pub use config::{root_from_value, path_to_file_uri, expand_user_path, lexical_normalize_path, value_string_list, value_string_map, config_value_to_string, extract_servers, duplicate_tool_suffix, redacted_config, is_secret_mcp_key, safe_name_with_fallback};
 pub use reply::{mcp_structured_content, mcp_tool_content, mcp_clean_text, mcp_field_any, mcp_visible_images, result_of_reply, generated_of};
 pub use media::{MCP_MEDIA_FILES, MCP_MEDIA_MAX_BYTES, strip_media_data, sniff_audio, file_media, keep};
 pub use cards::{mcp_pending_operation, mcp_approval_key, card_matches_mapping, MCP_CARD_ARGUMENT_CHARS, mcp_arguments_for_card};
-pub use host::{mcp_host_status, status_value, plain_name_owners, register_discovered_tool, resource_tools, prompt_tools};
+pub use host::{status_value, plain_name_owners, register_discovered_tool, resource_tools, prompt_tools};
 
 #[derive(Debug, Clone)]
 pub struct McpToolMapping {

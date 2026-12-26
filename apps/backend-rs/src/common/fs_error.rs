@@ -109,6 +109,7 @@ impl FsError {
 
     /// The errno for an error a store or a backend returned: an [`FsError`]'s
     /// own, an I/O error's OS code, and EIO for anything else.
+    #[cfg(test)]
     pub fn errno_of(error: &(dyn std::error::Error + 'static)) -> libc::c_int {
         if let Some(error) = error.downcast_ref::<FsError>() {
             return error.errno();

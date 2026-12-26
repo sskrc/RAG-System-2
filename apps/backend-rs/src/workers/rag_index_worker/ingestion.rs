@@ -750,6 +750,14 @@ pub(super) struct IngestionContext<'a> {
     pub(super) waits_for_room: std::sync::atomic::AtomicBool,
 }
 
+impl IngestionContext<'_> {
+    /// A line of the index log about this file; `status` is 1 for a failure.
+    async fn log(&self, action: &str, stage: &str, status: i32, detail: &str) {
+        let (file, name, path, task) = (Some(self.file_uuid), Some(self.filename), Some(self.path), Some(self.task_id));
+        log_index_event(self.backend, action, file, name, path, task, Some(stage), status, Some(detail)).await;
+    }
+}
+
 /// What a modality branch produced.
 ///
 /// `stage` is where the branch stopped, and is reported in every later log
@@ -808,23 +816,7 @@ pub(super) async fn build_image_modality(
             }),
         )
         .await;
-    log_index_event(
-        backend,
-        "ANALYZE",
-        Some(file_uuid),
-        Some(filename),
-        Some(path),
-        Some(task_id),
-        Some(stage),
-        0,
-        Some(&format!(
-            "caption_chars={}; caption_reused={}; ocr_chars={}",
-            image.caption.text.chars().count(),
-            image.caption.reused,
-            image.ocr.text.chars().count()
-        )),
-    )
-    .await;
+    ctx.log("ANALYZE", stage, 0, &format!("caption_chars={}; caption_reused={}; ocr_chars={}", image.caption.text.chars().count(), image.caption.reused, image.ocr.text.chars().count())).await;
     let units = build_image_units(backend, file_uuid, filename, Some(path), remote_flags, image, version).await;
     Some(ModalityOutcome { units, stage })
 }
@@ -832,7 +824,6 @@ pub(super) async fn build_image_modality(
 pub(super) async fn build_text_modality(ctx: &IngestionContext<'_>) -> ModalityResult {
     let IngestionContext {
         backend,
-        task_id,
         file_uuid,
         filename,
         path,
@@ -850,21 +841,7 @@ pub(super) async fn build_text_modality(ctx: &IngestionContext<'_>) -> ModalityR
                 }),
             )
             .await;
-        log_index_event(
-            backend,
-            "CHUNK",
-            Some(file_uuid),
-            Some(filename),
-            Some(path),
-            Some(task_id),
-            Some(stage),
-            0,
-            Some(&format!(
-                "extension={}",
-                if ext.is_empty() { "none" } else { ext }
-            )),
-        )
-        .await;
+        ctx.log("CHUNK", stage, 0, &format!("extension={}", if ext.is_empty() { "none" } else { ext })).await;
         match backend
             .get_bytes_prefix(
                 &format!("files/{file_uuid}"),
@@ -889,18 +866,7 @@ pub(super) async fn build_text_modality(ctx: &IngestionContext<'_>) -> ModalityR
                         "truncated: indexed the first {} bytes of the file",
                         bytes.len()
                     );
-                    log_index_event(
-                        backend,
-                        "CHUNK",
-                        Some(file_uuid),
-                        Some(filename),
-                        Some(path),
-                        Some(task_id),
-                        Some(stage),
-                        0,
-                        Some(&warning),
-                    )
-                    .await;
+                    ctx.log("CHUNK", stage, 0, &warning).await;
                     warnings.push(warning);
                     bytes
                 } else {
@@ -919,33 +885,11 @@ pub(super) async fn build_text_modality(ctx: &IngestionContext<'_>) -> ModalityR
                 )
             }
             Ok(None) => {
-                log_index_event(
-                    backend,
-                    "ERROR",
-                    Some(file_uuid),
-                    Some(filename),
-                    Some(path),
-                    Some(task_id),
-                    Some(stage),
-                    1,
-                    Some("failed to fetch text bytes"),
-                )
-                .await;
+                ctx.log("ERROR", stage, 1, "failed to fetch text bytes").await;
                 return None;
             }
             Err(error) => {
-                log_index_event(
-                    backend,
-                    "ERROR",
-                    Some(file_uuid),
-                    Some(filename),
-                    Some(path),
-                    Some(task_id),
-                    Some(stage),
-                    1,
-                    Some(&error),
-                )
-                .await;
+                ctx.log("ERROR", stage, 1, &error).await;
                 return None;
             }
         }
@@ -957,7 +901,6 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
     let IngestionContext {
         config,
         backend,
-        task_id,
         file_uuid,
         filename,
         path,
@@ -975,21 +918,7 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
                 }),
             )
             .await;
-        log_index_event(
-            backend,
-            "DOCUMENT",
-            Some(file_uuid),
-            Some(filename),
-            Some(path),
-            Some(task_id),
-            Some(stage),
-            0,
-            Some(&format!(
-                "extension={}",
-                if ext.is_empty() { "none" } else { ext }
-            )),
-        )
-        .await;
+        ctx.log("DOCUMENT", stage, 0, &format!("extension={}", if ext.is_empty() { "none" } else { ext })).await;
         match backend
             .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(180), MAX_DOCUMENT_FETCH_BYTES)
             .await
@@ -1007,18 +936,7 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
                     // The extractor did not run: the task is tried again, not
                     // completed with the text unread (SD-16).
                     Err(reason) => {
-                        log_index_event(
-                            backend,
-                            "ERROR",
-                            Some(file_uuid),
-                            Some(filename),
-                            Some(path),
-                            Some(task_id),
-                            Some(stage),
-                            1,
-                            Some(&format!("document extraction could not run; trying again later: {reason}")),
-                        )
-                        .await;
+                        ctx.log("ERROR", stage, 1, &format!("document extraction could not run; trying again later: {reason}")).await;
                         return None;
                     }
                 }
@@ -1026,48 +944,15 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
             // Indexed by its name only, as a document nothing could be read
             // from is.
             Ok(Some(Fetched::TooLarge)) => {
-                log_index_event(
-                    backend,
-                    "DOCUMENT",
-                    Some(file_uuid),
-                    Some(filename),
-                    Some(path),
-                    Some(task_id),
-                    Some(stage),
-                    0,
-                    Some(&format!("larger than {MAX_DOCUMENT_FETCH_BYTES} bytes; indexed by name only")),
-                )
-                .await;
+                ctx.log("DOCUMENT", stage, 0, &format!("larger than {MAX_DOCUMENT_FETCH_BYTES} bytes; indexed by name only")).await;
                 vec![build_path_only_unit(filename, Some(path), "file")]
             }
             Ok(None) => {
-                log_index_event(
-                    backend,
-                    "ERROR",
-                    Some(file_uuid),
-                    Some(filename),
-                    Some(path),
-                    Some(task_id),
-                    Some(stage),
-                    1,
-                    Some("failed to fetch document bytes"),
-                )
-                .await;
+                ctx.log("ERROR", stage, 1, "failed to fetch document bytes").await;
                 return None;
             }
             Err(error) => {
-                log_index_event(
-                    backend,
-                    "ERROR",
-                    Some(file_uuid),
-                    Some(filename),
-                    Some(path),
-                    Some(task_id),
-                    Some(stage),
-                    1,
-                    Some(&error),
-                )
-                .await;
+                ctx.log("ERROR", stage, 1, &error).await;
                 return None;
             }
         }
@@ -1082,7 +967,7 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
 /// `PMD_HEAD_BYTES` of them (a longer file is not one the engine plays, and
 /// has no words here). fm-music-viewer-f12-2026-11-15.md.
 pub(super) async fn build_song_modality(ctx: &IngestionContext<'_>) -> ModalityResult {
-    let IngestionContext { backend, task_id, file_uuid, filename, path, ext, .. } = *ctx;
+    let IngestionContext { backend, file_uuid, filename, path, ext, .. } = *ctx;
     let stage = "song_tags";
     let mut units = vec![build_path_only_unit(filename, Some(path), "song")];
     if rag_core::song_text::reads_text(ext) {
@@ -1099,16 +984,15 @@ pub(super) async fn build_song_modality(ctx: &IngestionContext<'_>) -> ModalityR
                 None => "not a song this server reads".to_string(),
             },
             Ok(None) => {
-                log_index_event(backend, "ERROR", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some(stage), 1, Some("failed to fetch the song's first bytes"))
-                    .await;
+                ctx.log("ERROR", stage, 1, "failed to fetch the song's first bytes").await;
                 return None;
             }
             Err(error) => {
-                log_index_event(backend, "ERROR", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some(stage), 1, Some(&error)).await;
+                ctx.log("ERROR", stage, 1, &error).await;
                 return None;
             }
         };
-        log_index_event(backend, "SONG_TAGS", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some(stage), 0, Some(&note)).await;
+        ctx.log("SONG_TAGS", stage, 0, &note).await;
     }
     Some(ModalityOutcome { units, stage })
 }
@@ -1159,23 +1043,7 @@ pub(super) async fn build_media_modality(
     // — the coordinator has neither a GPU slot nor an attempt limit (AR-44,
     // PA-94).
     let words = precomputed.transcription.take().unwrap_or_default();
-    log_index_event(
-        backend,
-        "TRANSCRIBE",
-        Some(file_uuid),
-        Some(filename),
-        Some(path),
-        Some(task_id),
-        Some(stage),
-        0,
-        Some(&format!(
-            "media_kind={media_kind}; extension={}; text_chars={}; reused={}",
-            if ext.is_empty() { "none" } else { ext },
-            words.transcription.as_ref().map_or(0, |found| found.text.chars().count()),
-            words.reused
-        )),
-    )
-    .await;
+    ctx.log("TRANSCRIBE", stage, 0, &format!("media_kind={media_kind}; extension={}; text_chars={}; reused={}", if ext.is_empty() { "none" } else { ext }, words.transcription.as_ref().map_or(0, |found| found.text.chars().count()), words.reused)).await;
     // Nothing to write back when the text came from the store.
     if let (Some(transcription), false) = (words.transcription.as_ref(), words.reused) {
         if let Err(error) = persist_media_transcription(backend, file_uuid, transcription, version).await {

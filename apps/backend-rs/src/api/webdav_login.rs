@@ -43,7 +43,6 @@ fn authentik_ldap_config() -> Option<(String, String)> {
     let ldap_uri =
         env_optional_string("SSSD_LDAP_URI").unwrap_or_else(|| "ldap://127.0.0.1:389".to_string());
     let base_dn = env_optional_string("AUTHENTIK_LDAP_BASE_DN")
-        .or_else(|| env_optional_string("SSSD_LDAP_SEARCH_BASE"))
         .unwrap_or_else(|| "DC=rag,DC=local".to_string());
     Some((ldap_uri, base_dn))
 }

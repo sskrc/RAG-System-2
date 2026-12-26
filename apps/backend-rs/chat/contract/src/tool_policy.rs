@@ -14,9 +14,7 @@
 //! 2. the app: the chat token's `tools` ([`ToolGrant`]) and `mcp_servers`, which
 //!    are [`ToolAccess`] together. A provider it does not name is off, so a token
 //!    just made has no built-in tool;
-//! 3. the user: what a short token narrows them to ([`ToolAccess::narrow`]; the
-//!    short tokens are C5's);
-//! 4. the turn: the request's `builtin` ([`TurnTools`]): providers, or tool names
+//! 3. the turn: the request's `builtin` ([`TurnTools`]): providers, or tool names
 //!    alone (then the other tools of their providers are not offered). An entry
 //!    the server does not know is refused (`invalid_builtin`).
 //!
@@ -124,8 +122,7 @@ impl ToolPolicy {
     }
 }
 
-/// What a step grants of the built-in tools: the chat token's `tools`, and a
-/// short token's narrowing of it. A provider is on or off, and a tool of a
+/// What a step grants of the built-in tools: the chat token's `tools`. A provider is on or off, and a tool of a
 /// provider that is on can then be switched off. A built-in provider it does
 /// not name is off; a tool it does not name follows its provider, and a `true`
 /// never switches a tool on under a provider that is off. An MCP server's
@@ -170,9 +167,8 @@ impl ToolGrant {
     }
 }
 
-/// What a step leaves of the built-in tools and the MCP servers (steps 2 and 3):
-/// the chat token's `tools` and `mcp_servers`, or what a short token narrowed
-/// them to.
+/// What step 2 leaves of the built-in tools and the MCP servers: the chat
+/// token's `tools` and `mcp_servers`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolAccess {
@@ -182,12 +178,6 @@ pub struct ToolAccess {
     #[serde(default)]
     pub mcp_servers: Vec<String>,
 }
-
-/// A lower step that asks for what the one above it has not got: the field it
-/// asked in (`tools`, `mcp_servers`). A short token's request that does is
-/// refused (C5; AI-Router's short tokens answer it `400 narrowing_widens`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Widens(pub &'static str);
 
 impl ToolAccess {
     /// Whether the step has `provider`: a built-in one its grant switches on, or
@@ -203,50 +193,6 @@ impl ToolAccess {
     /// switched off.
     pub fn has_tool(&self, provider: &str, tool: &str) -> bool {
         self.has_provider(provider) && self.tools.tools.get(tool).copied().unwrap_or(true)
-    }
-
-    /// This step as a lower one narrows it (step 3): `tools` read as a grant of
-    /// its own (a built-in provider it does not name is off), `mcp_servers` the
-    /// servers kept (in this step's order, each once). What either leaves out is
-    /// not had; what is had is what both have. `None` keeps this step's. `Err` for
-    /// a lower step that switches on what this one has not got (a provider, a
-    /// server, a tool this one switched off): it is never read as narrower, nor as
-    /// wider.
-    pub fn narrow(&self, tools: Option<&ToolGrant>, mcp_servers: Option<&[String]>) -> Result<ToolAccess, Widens> {
-        let mut out = self.clone();
-        if let Some(servers) = mcp_servers {
-            if servers.iter().any(|server| !self.mcp_servers.contains(server)) {
-                return Err(Widens("mcp_servers"));
-            }
-            let mut kept: Vec<String> = Vec::new();
-            for server in self.mcp_servers.iter().filter(|server| servers.contains(server)) {
-                if !kept.contains(server) {
-                    kept.push(server.clone());
-                }
-            }
-            out.mcp_servers = kept;
-        }
-        let Some(lower) = tools else { return Ok(out) };
-        let switched_on_without = lower.providers.iter().any(|(provider, on)| *on && !self.has_provider(provider))
-            || lower.tools.iter().any(|(tool, on)| *on && self.tools.tools.get(tool) == Some(&false));
-        if switched_on_without {
-            return Err(Widens("tools"));
-        }
-        for provider in ToolProvider::ALL {
-            let key = provider.key();
-            out.tools.providers.insert(key.to_string(), self.tools.provider_allowed(key) && lower.provider_allowed(key));
-        }
-        for (key, on) in &lower.providers {
-            if key.starts_with(MCP_PREFIX) && !on {
-                out.tools.providers.insert(key.clone(), false);
-            }
-        }
-        for (tool, on) in &lower.tools {
-            if !on {
-                out.tools.tools.insert(tool.clone(), false);
-            }
-        }
-        Ok(out)
     }
 }
 
@@ -289,7 +235,7 @@ impl McpToolNames for HashMap<String, McpToolOf> {
 /// One turn's tools (step 4): what the steps above left (`access`), cut to what
 /// the request names (`builtin`), as the loop reads them ([`ToolPolicy`]).
 pub struct TurnTools<'a> {
-    /// What the token's step left, or a short token's narrowing of it.
+    /// What the token's step left.
     pub access: &'a ToolAccess,
     /// The request's `builtin`: the providers and the tool names it uses. `None`:
     /// all that `access` has; empty: none.
@@ -492,7 +438,7 @@ mod tests {
         assert!(asked.providers.values().all(|on| !on) && asked.tools.is_empty(), "{asked:?}");
     }
 
-    /// Step 4 only narrows: a provider the request names that the token does not
+    /// Step 3 only narrows: a provider the request names that the token does not
     /// have stays off, a tool it names alone is on only under the token's
     /// providers and takes the rest of its provider out, and an empty list is none.
     #[test]
@@ -558,47 +504,5 @@ mod tests {
         assert!(!cut.allows("mcp:server", "mcp__server__other") && !cut.allows("mcp:メール", "mcp__server__other"), "a name of no one server");
         let nobody = vec!["mcp__nobody__x".to_string()];
         assert_eq!(TurnTools { builtin: Some(&nobody), ..turn }.unknown_entries(), nobody);
-    }
-
-    /// Step 3 narrows the token's step: what it keeps is what both have, and what
-    /// it does not name of the built-in providers is not kept.
-    #[test]
-    fn a_short_token_keeps_what_both_have() {
-        let token = access(r#"{"tools": {"providers": {"builtin:web": true, "builtin:agent": true, "builtin:code": true}, "tools": {"http_request": false}}, "mcp_servers": ["docs", "mail"]}"#);
-        let lower: ToolGrant = serde_json::from_str(r#"{"providers": {"builtin:web": true, "builtin:code": false, "mcp:mail": false}, "tools": {"web_search": false}}"#).unwrap();
-        let narrowed = token.narrow(Some(&lower), Some(&["docs".to_string(), "mail".to_string()])).unwrap();
-        assert!(narrowed.has_provider("builtin:web"));
-        assert!(!narrowed.has_provider("builtin:agent"), "a built-in provider the narrowing does not name");
-        assert!(!narrowed.has_provider("builtin:code"));
-        assert!(!narrowed.has_tool("builtin:web", "web_search") && !narrowed.has_tool("builtin:web", "http_request"), "the tools either switched off");
-        assert!(narrowed.has_provider("mcp:docs") && !narrowed.has_provider("mcp:mail"));
-
-        let fewer = token.narrow(None, Some(&["mail".to_string()])).unwrap();
-        assert!(!fewer.has_provider("mcp:docs") && fewer.has_provider("mcp:mail"));
-        assert!(fewer.has_provider("builtin:agent"), "the tools are the token's when the narrowing says nothing of them");
-        let asked = ["mail".to_string(), "docs".to_string(), "mail".to_string()];
-        assert_eq!(token.narrow(None, Some(&asked)).unwrap().mcp_servers, ["docs", "mail"], "in the token's order, each once");
-        assert_eq!(token.narrow(None, None).unwrap(), token);
-        let nothing = token.narrow(Some(&ToolGrant::default()), Some(&[])).unwrap();
-        let cut = turn(&nothing, None, &["docs".to_string()]).policy();
-        assert!(cut.providers.values().all(|on| !on), "{cut:?}");
-    }
-
-    /// Step 3 never widens: a narrowing that switches on what the token has not
-    /// got is refused, by the field it asked in, not read as narrower.
-    #[test]
-    fn a_short_token_asks_for_no_more_than_the_token_has() {
-        let token = access(r#"{"tools": {"providers": {"builtin:web": true, "mcp:mail": false}, "tools": {"http_request": false}}, "mcp_servers": ["docs", "mail"]}"#);
-        let grant = |text: &str| serde_json::from_str::<ToolGrant>(text).unwrap();
-        assert_eq!(token.narrow(Some(&grant(r#"{"providers": {"builtin:code": true}}"#)), None), Err(Widens("tools")));
-        assert_eq!(token.narrow(Some(&grant(r#"{"providers": {"mcp:mail": true}}"#)), None), Err(Widens("tools")), "a server the token switched off");
-        assert_eq!(token.narrow(Some(&grant(r#"{"providers": {"mcp:other": true}}"#)), None), Err(Widens("tools")), "a server the token does not list");
-        assert_eq!(token.narrow(Some(&grant(r#"{"providers": {"builtin:web": true}, "tools": {"http_request": true}}"#)), None), Err(Widens("tools")), "a tool the token switched off");
-        assert_eq!(token.narrow(None, Some(&["other".to_string()])), Err(Widens("mcp_servers")));
-        // Switching off what the token has not got asks for nothing.
-        assert!(token.narrow(Some(&grant(r#"{"providers": {"builtin:web": true, "builtin:code": false}, "tools": {"run_code": false}}"#)), None).is_ok());
-        // Narrowed twice, the second from the first, it only gets narrower.
-        let once = token.narrow(Some(&grant(r#"{"providers": {"builtin:web": true}}"#)), Some(&["docs".to_string()])).unwrap();
-        assert_eq!(once.narrow(None, Some(&["mail".to_string()])), Err(Widens("mcp_servers")));
     }
 }

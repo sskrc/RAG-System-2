@@ -2431,14 +2431,8 @@ mod tests {
     }
 
     #[test]
-    fn perceptual_similarity_treats_legacy_hashes_as_strict_only() {
-        assert!(
-            perceptual_similarity_score("ffffffffffffffff", "fffffffffffffffe", None).is_some()
-        );
-        assert!(
-            perceptual_similarity_score("ffffffffffffffff", "fffffffffffffff0", Some(1.0))
-                .is_none()
-        );
+    fn a_hash_that_does_not_name_its_algorithm_is_like_no_other() {
+        assert!(perceptual_similarity_score("ffffffffffffffff", "ffffffffffffffff", None).is_none());
         assert!(hamming_perceptual_hash("ffffffffffffffff", "phash64:ffffffffffffffff").is_none());
     }
 

@@ -44,6 +44,7 @@ impl CreatePlan {
     }
 
     /// Whether the plan writes over a file that is there.
+    #[cfg(test)]
     pub fn replaces(&self) -> bool {
         matches!(self.target, Target::Replace { .. })
     }

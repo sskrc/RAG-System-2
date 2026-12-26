@@ -170,24 +170,4 @@ impl AiChatStore {
         tx.commit()?;
         Ok(true)
     }
-
-    /// The assistant message of `session_id` whose trace holds the card
-    /// `operation_id` (the one [`Self::settle_trace_card`] settles): where
-    /// what the card makes in the conversation is filed.
-    pub fn message_holding_card(&self, session_id: &str, operation_id: &str) -> StoreResult<Option<String>> {
-        let needle = serde_json::to_string(operation_id)?;
-        let conn = self.reader();
-        Ok(conn
-            .query_row(
-                concat!(
-                    "SELECT id FROM ai_chat_messages \
-                     WHERE session_id = ?1 AND role = 'assistant' AND instr(tool_trace, ?2) > 0 AND ",
-                    on_line!(),
-                    " ORDER BY seq DESC LIMIT 1"
-                ),
-                params![session_id, needle],
-                |row| row.get(0),
-            )
-            .optional()?)
-    }
 }

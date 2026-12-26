@@ -314,21 +314,3 @@ pub fn safe_name_with_fallback(value: &str, fallback: &str) -> String {
         format!("_{out}").chars().take(48).collect()
     }
 }
-
-pub fn merge_json_values(base: &mut Value, override_value: Value) {
-    match (base, override_value) {
-        (Value::Object(base_map), Value::Object(override_map)) => {
-            for (key, value) in override_map {
-                match base_map.get_mut(&key) {
-                    Some(existing) => merge_json_values(existing, value),
-                    None => {
-                        base_map.insert(key, value);
-                    }
-                }
-            }
-        }
-        (base_slot, override_value) => {
-            *base_slot = override_value;
-        }
-    }
-}

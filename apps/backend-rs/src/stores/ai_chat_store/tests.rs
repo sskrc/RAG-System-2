@@ -264,35 +264,6 @@ fn rename_pins_the_title_against_auto_naming() {
     assert!(session.title_overridden);
 }
 
-#[test]
-fn a_model_title_replaces_only_the_automatic_one_it_was_asked_about() {
-    let store = store();
-    let session = store.create_session(1000, None, None).unwrap();
-    store.set_auto_title(&session.id, 1000, "京都の紅葉はいつ見頃ですか").unwrap();
-    // Another user cannot rename it, and a stale expectation does nothing.
-    assert!(!store.replace_auto_title(&session.id, 2000, "京都の紅葉はいつ見頃ですか", "x").unwrap());
-    assert!(!store.replace_auto_title(&session.id, 1000, "別の題", "x").unwrap());
-    assert!(store
-        .replace_auto_title(&session.id, 1000, "京都の紅葉はいつ見頃ですか", "京都の紅葉")
-        .unwrap());
-    assert_eq!(store.get_session(&session.id, 1000).unwrap().unwrap().title, "京都の紅葉");
-
-    // Once the user has named it, the model never does.
-    let named = store.create_session(1000, None, None).unwrap();
-    store.set_auto_title(&named.id, 1000, "自動").unwrap();
-    store
-        .update_session(
-            &named.id,
-            1000,
-            &SessionPatch {
-                title: Some("自動".to_string()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    assert!(!store.replace_auto_title(&named.id, 1000, "自動", "モデルの題").unwrap());
-}
-
 fn say(store: &AiChatStore, session: &str, uid: u32, role: MessageRole, text: &str) -> String {
     let (id, _) = store
         .append_message(session, uid, role, text, None, MessageStatus::Complete, false)
@@ -450,12 +421,6 @@ fn a_settled_card_is_written_into_the_stored_trace() {
         .finish_message(&id, &MessageCompletion { tool_trace: Some(trace), ..Default::default() })
         .unwrap();
 
-    // The message that holds the card is found before it is settled (a
-    // card's result files go under it), in its own conversation only.
-    assert_eq!(store.message_holding_card(&session.id, "op-a").unwrap(), Some(id.clone()));
-    assert_eq!(store.message_holding_card(&session.id, "op-none").unwrap(), None);
-    let elsewhere = store.create_session(1000, None, None).unwrap();
-    assert_eq!(store.message_holding_card(&elsewhere.id, "op-a").unwrap(), None);
     let settled = store
         .settle_trace_card(&session.id, "op-a", |card| {
             card.remove("pending_operation");
