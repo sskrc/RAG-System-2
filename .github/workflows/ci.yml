@@ -18,7 +18,7 @@
 #             配るのは dist と public/ で、リリースの資産が取れなくなる・sha256 が合わなくなるのを、ここで見つける。
 #             WebVensim は別のリポジトリのリリースなので、読める鍵を WEB_ASSETS_TOKEN に置く (無ければ github.token)
 # - mobile  : apps/mobile-app の flutter analyze / flutter test
-# - audit   : cargo audit / pnpm audit --prod。どちらも失敗扱い。修正版の無いものだけ理由付きで除外
+# - audit   : cargo audit / pnpm audit。どちらも失敗扱い。修正版の無いものだけ理由付きで除外
 #             (RAG-System は Python のパッケージを入れない。AI の Python は AI-Router のリポジトリのもの)
 # - registry: セットアップ (async-setup.sh と setup/) の構文と shellcheck、
 #             settings_table と実装のずれ検査 (bash/awk/grep だけ。
@@ -287,11 +287,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: pnpm audit --prod
-        # high 以上を 0 件にしてあるので、これも失敗させる。
-        # 直下の package.json の pnpm.auditConfig.ignoreGhsas で除外しているのは 1 件だけ:
-        # GHSA-2p57-rm9w-gvfp (ip の isPublic)。修正版が無く、webtorrent の Node 側
-        # (load-ip-set) からしか届かない。ブラウザのバンドルは dist/webtorrent.min.js
-        # で、browser フィールドも load-ip-set: false。ip-set は isPublic を使わない。
+      - name: pnpm audit
+        # ビルドと試験の道具 (devDependencies) も含めて high 以上を 0 件にしてあり、
+        # 除外も無いので、これも失敗させる。
         working-directory: .
-        run: pnpm audit --prod --audit-level high
+        run: pnpm audit --audit-level high

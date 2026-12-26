@@ -18,8 +18,8 @@ if [[ "$target" == all || "$target" == cargo ]]; then
 fi
 
 if [[ "$target" == all || "$target" == pnpm ]]; then
-  echo "== pnpm audit --prod --audit-level high (pnpm の workspace 全体)"
-  (cd "$root" && pnpm audit --prod --audit-level high) || rc=1
+  echo "== pnpm audit --audit-level high (pnpm の workspace 全体、道具も含む)"
+  (cd "$root" && pnpm audit --audit-level high) || rc=1
 fi
 
 exit "$rc"
