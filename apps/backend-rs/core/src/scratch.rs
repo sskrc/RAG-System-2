@@ -57,6 +57,37 @@ impl Drop for ScratchPath {
     }
 }
 
+/// The directory the tests of this process keep their temporary files in,
+/// under the system's temporary one. It goes with the process: a store or an
+/// engine that a background thread still holds when its test ends has no one
+/// to remove its directory, and thousands of them were left by each run. The
+/// ones of processes that were killed go at the next run.
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_root() -> &'static Path {
+    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    const PREFIX: &str = "rag-tests-";
+    extern "C" fn remove() {
+        if let Some(root) = ROOT.get() {
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
+    ROOT.get_or_init(|| {
+        let base = std::env::temp_dir();
+        for entry in std::fs::read_dir(&base).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let pid = name.to_str().and_then(|name| name.strip_prefix(PREFIX)).and_then(|pid| pid.parse::<u32>().ok());
+            if pid.is_some_and(|pid| !Path::new(&format!("/proc/{pid}")).exists()) {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+        let root = base.join(format!("{PREFIX}{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("a directory for the tests' files");
+        // SAFETY: `remove` is a plain function that takes nothing and does not unwind.
+        unsafe { libc::atexit(remove) };
+        root
+    })
+}
+
 /// Makes `dir` this process's own: a directory (not a symlink) owned by it,
 /// mode 0700, below directories nobody else may rename it out of (owned by
 /// root or this process; writable by others only when sticky, as /tmp is).

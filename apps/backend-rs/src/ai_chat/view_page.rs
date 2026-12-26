@@ -507,7 +507,7 @@ mod tests {
         state.app.files.commit_create(&ctx, &plan, crate::fsops::Origin::Kept(&source)).await.unwrap();
         let inode = state.app.metadata.get_inode(state.app.metadata.lookup(3, "cube.stl").unwrap().unwrap()).unwrap().unwrap();
 
-        let homes = std::env::temp_dir().join(format!("rag-view-page-browsers-{}", uuid::Uuid::new_v4()));
+        let homes = crate::common::scratch::test_root().join(format!("rag-view-page-browsers-{}", uuid::Uuid::new_v4()));
         let browsers = crate::services::browser::Browsers::for_tests(std::path::PathBuf::from(program), homes.clone(), false);
         let limits = crate::services::browser::Limits { idle: Duration::from_secs(600), max_running: 1, memory_mb: 2048 };
         let tab = browsers.tab(OWNER, PAGE, limits).await.unwrap();
@@ -582,7 +582,7 @@ mod tests {
             let plan = state.app.files.plan_create(&ctx, 3, name, false).unwrap();
             state.app.files.commit_create(&ctx, &plan, crate::fsops::Origin::Kept(&source)).await.unwrap();
         }
-        let homes = std::env::temp_dir().join(format!("rag-view-page-browsers-{}", uuid::Uuid::new_v4()));
+        let homes = crate::common::scratch::test_root().join(format!("rag-view-page-browsers-{}", uuid::Uuid::new_v4()));
         let browsers = crate::services::browser::Browsers::for_tests(std::path::PathBuf::from(program), homes.clone(), false);
         let limits = crate::services::browser::Limits { idle: Duration::from_secs(600), max_running: 1, memory_mb: 2048 };
         let tab = browsers.tab(OWNER, PAGE, limits).await.unwrap();

@@ -627,7 +627,7 @@ impl Database {
     /// A fresh database in a unique temporary file. For tests: several stores
     /// can share it exactly as they share the production file.
     pub fn open_temp() -> Result<Self, DatabaseError> {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::common::scratch::test_root().join(format!(
             "rag-db-{}-{}",
             std::process::id(),
             uuid::Uuid::new_v4()

@@ -44,7 +44,7 @@ pub(crate) fn test_chat_with_pool() -> (crate::ai_chat::ServerChat, std::path::P
 }
 
 pub(crate) fn test_state_with_pool() -> (Arc<ApiState>, std::path::PathBuf) {
-    let pool = std::env::temp_dir().join(format!("rag-test-pool-{}", uuid::Uuid::new_v4()));
+    let pool = crate::common::scratch::test_root().join(format!("rag-test-pool-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&pool).unwrap();
     let storage = Storage::new_with_pools(vec![crate::common::config::StoragePool {
         path: pool.to_string_lossy().into_owned(),

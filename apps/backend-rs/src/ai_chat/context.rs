@@ -169,11 +169,11 @@ impl ServerChat {
 }
 
 /// Where the turn engine keeps its files: under the data directory; a test's own
-/// directory under the system's temporary one.
+/// directory under the one of the test process.
 fn engine_dir() -> std::path::PathBuf {
     #[cfg(test)]
     {
-        let dir = std::env::temp_dir().join(format!("ai-chat-engine-{}", uuid::Uuid::new_v4().simple()));
+        let dir = crate::common::scratch::test_root().join(format!("ai-chat-engine-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).expect("a directory for the engine's files");
         dir
     }

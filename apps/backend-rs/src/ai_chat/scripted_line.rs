@@ -309,7 +309,7 @@ impl Line for ScriptedLine {
             let bytes = script.files.get(id).cloned().ok_or_else(|| Error::Refused(Refusal::new("file_not_found")))?;
             (bytes, script.names.get(id).cloned().unwrap_or_else(|| id.to_string()))
         };
-        let path = std::env::temp_dir().join(format!("scripted-line-{}-{id}", uuid::Uuid::new_v4()));
+        let path = crate::common::scratch::test_root().join(format!("scripted-line-{}-{id}", uuid::Uuid::new_v4()));
         std::fs::write(&path, &bytes).map_err(|error| Error::Unreadable(error.to_string()))?;
         Ok((FileRecord::for_test(id, &name, "application/octet-stream", bytes.len() as u64), path))
     }

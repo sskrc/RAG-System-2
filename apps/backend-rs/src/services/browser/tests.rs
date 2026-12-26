@@ -182,8 +182,7 @@ setTimeout(() => document.getElementById('veil').remove(), 500);
 }
 
 fn homes() -> PathBuf {
-    let base = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("claude-tmp");
-    base.join(format!("rag-browser-test-{}", uuid::Uuid::new_v4().simple()))
+    crate::common::scratch::test_root().join(format!("rag-browser-test-{}", uuid::Uuid::new_v4().simple()))
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -426,7 +426,7 @@ mod tests {
             return;
         };
         const OWNER: u32 = 1000;
-        let homes = std::env::temp_dir().join(format!("rag-design-view-browsers-{}", uuid::Uuid::new_v4()));
+        let homes = crate::common::scratch::test_root().join(format!("rag-design-view-browsers-{}", uuid::Uuid::new_v4()));
         let browsers = crate::services::browser::Browsers::for_tests(std::path::PathBuf::from(program), homes.clone(), false);
         let limits = Limits { idle: Duration::from_secs(600), max_running: 1, memory_mb: 2048 };
         let tab = browsers.tab(OWNER, PAGE, limits).await.unwrap();

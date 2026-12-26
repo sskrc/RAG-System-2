@@ -72,10 +72,10 @@ pub fn hold_private(path: &Path, mode: u32) -> Result<()> {
     Ok(())
 }
 
-/// A new directory under the system's temporary one, which the caller removes.
+/// A new directory of the test process's.
 #[cfg(test)]
 pub fn test_dir() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ai-chat-engine-test-{}", super::util::random_hex(8)));
+    let dir = crate::common::scratch::test_root().join(format!("ai-chat-engine-test-{}", super::util::random_hex(8)));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
