@@ -30,30 +30,28 @@ pub(super) async fn embed_queries(state: &AppContext, texts: &[String]) -> Resul
     Ok(embeddings)
 }
 
-/// The units whose words match `variants` as points of the RAG collection (with
-/// no score, `0`), the best words first, at most `limit`, less the ones in
-/// `found` already: the words come from the lexical index, the unit itself
-/// (its payload, and who may see it) from Qdrant by its point id.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn lexical_hits(
+/// A unit the lexical index found: its file's uuid, its index and its type.
+pub(super) type LexicalUnit = (String, i64, String);
+
+/// The units whose words match `variants`, the best words first, from the
+/// lexical index alone. It needs nothing of the vectors, so the search asks it
+/// while they are being made.
+pub(super) async fn lexical_units(
     state: &AppContext,
     variants: &[String],
     modalities: Option<&[&str]>,
     only_uuids: Option<&[String]>,
-    visibility: Option<Value>,
-    payload_fields: Option<&[&str]>,
     limit: usize,
-    found: &[Value],
-) -> Result<Vec<Value>, String> {
-    let taken: HashSet<&str> = found.iter().filter_map(|point| point.get("id").and_then(Value::as_str)).collect();
+) -> Result<Vec<LexicalUnit>, String> {
     let system = state.system.clone();
     let (variants, modalities, only) = (variants.to_vec(), modalities.map(|modalities| modalities.iter().map(|modality| modality.to_string()).collect::<Vec<_>>()), only_uuids.map(<[String]>::to_vec));
-    let units = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let modalities: Option<Vec<&str>> = modalities.as_ref().map(|modalities| modalities.iter().map(String::as_str).collect());
+        let mut seen: HashSet<LexicalUnit> = HashSet::new();
         let mut units = Vec::new();
         for variant in &variants {
             for unit in system.search_rag_lexical(variant, modalities.as_deref(), only.as_deref(), limit)? {
-                if !units.contains(&unit) {
+                if seen.insert(unit.clone()) {
                     units.push(unit);
                 }
             }
@@ -62,7 +60,21 @@ pub(super) async fn lexical_hits(
     })
     .await
     .map_err(|error| format!("lexical search task failed: {error}"))?
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| error.to_string())
+}
+
+/// `units` as points of the RAG collection (with no score, `0`), in their
+/// order, at most `limit`, less the ones in `found` already: the unit itself
+/// (its payload, and who may see it) comes from Qdrant by its point id.
+pub(super) async fn lexical_hits(
+    state: &AppContext,
+    units: &[LexicalUnit],
+    visibility: Option<Value>,
+    payload_fields: Option<&[&str]>,
+    limit: usize,
+    found: &[Value],
+) -> Result<Vec<Value>, String> {
+    let taken: HashSet<&str> = found.iter().filter_map(|point| point.get("id").and_then(Value::as_str)).collect();
     let ids: Vec<String> = units
         .iter()
         .map(|(uuid, index, unit_type)| crate::common::qdrant::rag_point_id(uuid, *index, unit_type))
@@ -71,8 +83,8 @@ pub(super) async fn lexical_hits(
         .collect();
     let mut points = state.qdrant.points_by_ids(state.qdrant.rag_collection(), &ids, visibility, payload_fields).await?;
     // Back in the order of the words' rank.
-    let rank = |point: &Value| ids.iter().position(|id| Some(id.as_str()) == point.get("id").and_then(Value::as_str)).unwrap_or(usize::MAX);
-    points.sort_by_key(rank);
+    let ranks: HashMap<&str, usize> = ids.iter().enumerate().map(|(rank, id)| (id.as_str(), rank)).collect();
+    points.sort_by_key(|point| point.get("id").and_then(Value::as_str).and_then(|id| ranks.get(id)).copied().unwrap_or(usize::MAX));
     for point in &mut points {
         if let Some(object) = point.as_object_mut() {
             object.insert("score".to_string(), json!(0.0));

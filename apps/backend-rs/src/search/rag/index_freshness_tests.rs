@@ -204,14 +204,10 @@ async fn fake_qdrant(points: Vec<Value>) -> (String, Arc<Mutex<Vec<(String, Valu
     (url, asked)
 }
 
-/// C2b: the units whose words match are candidates whether or not the
-/// vectors can be had. With the router away the search answers with the
-/// words, says its vectors are missing, and reads the unit (and who may see
-/// it) from Qdrant by its id; with the router, a unit both found is one
-/// candidate; a photo search leaves the words to its own retriever.
-#[tokio::test]
-async fn the_search_answers_with_the_words_when_the_vectors_cannot_be_had() {
-    use crate::services::fake_router::{FakeRouter, TOKEN};
+/// `/plan.txt` (uid 1000), whose one unit both a fake Qdrant and the lexical
+/// index hold: the state, the app that asks them, what Qdrant was asked, and
+/// the unit's point id.
+async fn searchable_plan() -> (Arc<crate::api::ApiState>, AppContext, Arc<Mutex<Vec<(String, Value)>>>, String) {
     let state = crate::api::test_support::test_state();
     let mut inode = crate::api::test_support::make_inode(10, crate::common::metadata::ROOT_INODE, "plan.txt", crate::common::inode::FileKind::File, 1000);
     inode.file_uuid = "u-plan".to_string();
@@ -235,6 +231,29 @@ async fn the_search_answers_with_the_words_when_the_vectors_cannot_be_had() {
         reqwest::Client::new(),
         crate::common::qdrant::QdrantConfig { url: qdrant_url, api_key: None, rag_collection: "rag_test".to_string(), photo_collection: "photo_test".to_string() },
     );
+    (state, app, asked, id)
+}
+
+/// Gives `app` a fake router, up and with an embedding.
+async fn with_router(app: &AppContext) -> crate::services::fake_router::FakeRouter {
+    use crate::services::fake_router::{FakeRouter, TOKEN};
+    let fake = FakeRouter::start().await;
+    app.settings
+        .save(&crate::common::settings::SettingsLayer { ai_router_url: Some(fake.url.clone()), ai_router_token: Some(TOKEN.to_string()), ..Default::default() })
+        .unwrap();
+    let capabilities = serde_json::from_value(fake.script.lock().capabilities.clone()).unwrap();
+    app.liveness.set_router(crate::services::ai_router::RouterState::answered(&fake.url, capabilities));
+    fake
+}
+
+/// C2b: the units whose words match are candidates whether or not the
+/// vectors can be had. With the router away the search answers with the
+/// words, says its vectors are missing, and reads the unit (and who may see
+/// it) from Qdrant by its id; with the router, a unit both found is one
+/// candidate; a photo search leaves the words to its own retriever.
+#[tokio::test]
+async fn the_search_answers_with_the_words_when_the_vectors_cannot_be_had() {
+    let (state, app, asked, id) = searchable_plan().await;
     let search = |app: &AppContext, profile: Option<Value>| {
         let (app, profile) = (app.clone(), profile);
         async move { search_units(&app, 1000, "merger acme", 10, profile, &new_projection_cache(), None, None).await.unwrap() }
@@ -269,15 +288,34 @@ async fn the_search_answers_with_the_words_when_the_vectors_cannot_be_had() {
     assert_eq!(photo.stats["lexical_candidate_count"], 0);
 
     // The router answers: the vectors find the unit, and the words find the same one.
-    let fake = FakeRouter::start().await;
-    app.settings
-        .save(&crate::common::settings::SettingsLayer { ai_router_url: Some(fake.url.clone()), ai_router_token: Some(TOKEN.to_string()), ..Default::default() })
-        .unwrap();
-    let capabilities = serde_json::from_value(fake.script.lock().capabilities.clone()).unwrap();
-    app.liveness.set_router(crate::services::ai_router::RouterState::answered(&fake.url, capabilities));
+    let _fake = with_router(&app).await;
     let result = search(&app, None).await;
     assert_eq!(result.stats["degraded"], json!([]));
     assert_eq!(result.stats["lexical_candidate_count"], 0, "found by the vector already: one candidate");
     assert_eq!(result.sources.len(), 1);
     assert_eq!(result.sources[0]["line_start"].as_u64(), Some(12), "found by the vector, it says where it is too");
+}
+
+/// The queries of one call are searched side by side, a few at a time, and
+/// still answered in their order; each is embedded once.
+#[tokio::test]
+async fn the_queries_of_a_call_are_searched_together_and_kept_in_order() {
+    let (_state, app, _asked, _id) = searchable_plan().await;
+    let fake = with_router(&app).await;
+    fake.script.lock().embed_delay_ms = 300;
+    let queries: Vec<String> = ["merger", "acme", "quarter", "next", "weather"].map(str::to_string).to_vec();
+    let started = std::time::Instant::now();
+    let result = search_units_boolean(&app, 1000, &queries, "any", 10, &new_projection_cache(), None).await.unwrap();
+    let took = started.elapsed();
+
+    assert_eq!(fake.asked("embeddings").len(), queries.len());
+    // One after the other they are 1.5 seconds of embedding; three at a time, 0.6.
+    assert!(took < std::time::Duration::from_millis(1500), "one after the other: {took:?}");
+    assert!(took >= std::time::Duration::from_millis(600), "more than three at once: {took:?}");
+    assert_eq!(result.stats["queries"], json!(queries));
+    assert_eq!(result.files.len(), 1);
+    let matched: Vec<&str> = result.files[0]["matched_queries"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    let in_order: Vec<&str> = queries.iter().map(String::as_str).filter(|query| matched.contains(query)).collect();
+    assert_eq!(matched, in_order);
+    assert!(matched.len() >= 4, "{matched:?}");
 }

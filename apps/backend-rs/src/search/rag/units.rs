@@ -47,39 +47,53 @@ pub async fn search_units(
         .and_then(Value::as_str)
         .unwrap_or("semantic")
         .to_string();
-    let mut variant_errors = Vec::new();
 
-    // One embedding request for every variant. Variants differ mostly in
-    // punctuation, which bge-m3 barely sees, so Qdrant is asked once per
-    // materially distinct vector; every variant still takes part in the
-    // lexical scoring below.
-    let embeddings = embed_variants(state, &search_variants, &mut variant_errors).await;
     let acl_prefilter = search_prefilter(state, uid, modalities, only_uuids);
-    let text_profile = embedding_profile::configured_text(&crate::services::index_router::embedding_model(state));
-    let (mut dense_hits, result_count, skipped_variants, dense_query_count) = query_dense_hits(
-        state,
-        &search_variants,
-        embeddings,
-        text_profile.same_query,
-        candidate_limit,
-        &acl_prefilter,
-        payload_fields.as_deref(),
-        &mut variant_errors,
-    )
-    .await;
+    // A photo search leaves the words to its own lexical retriever
+    // (`photo_query_profile`).
+    let lexical = query_profile.get("lexical").and_then(Value::as_bool).unwrap_or(true);
 
-    // The words: the units whose words match the query are candidates too,
-    // whether or not the vectors could be had. With the router away, or its
-    // embedding another model than the index holds, they are all there is;
-    // with the vectors, a unit both found is scored once, with its vector's
-    // score (`lexical_hits`). A photo search leaves this to its own lexical
-    // retriever (`photo_query_profile`).
+    // The vectors and the words are found side by side: neither needs the
+    // other, and the embedding is the slow one (another server's model).
+    let vectors = async {
+        // One embedding request for every variant. Variants differ mostly in
+        // punctuation, which bge-m3 barely sees, so Qdrant is asked once per
+        // materially distinct vector; every variant still takes part in the
+        // lexical scoring below.
+        let mut errors = Vec::new();
+        let embeddings = embed_variants(state, &search_variants, &mut errors).await;
+        let text_profile = embedding_profile::configured_text(&crate::services::index_router::embedding_model(state));
+        let found = query_dense_hits(
+            state,
+            &search_variants,
+            embeddings,
+            text_profile.same_query,
+            candidate_limit,
+            &acl_prefilter,
+            payload_fields.as_deref(),
+            &mut errors,
+        )
+        .await;
+        (found, errors, text_profile.rag_dense_floor)
+    };
+    let words = async {
+        if lexical {
+            lexical_units(state, &search_variants, modalities, only_uuids, candidate_limit).await
+        } else {
+            Ok(Vec::new())
+        }
+    };
+    let (((mut dense_hits, result_count, skipped_variants, dense_query_count), mut variant_errors, dense_floor), word_units) =
+        tokio::join!(vectors, words);
+
+    // The units whose words match the query are candidates too, whether or not
+    // the vectors could be had. With the router away, or its embedding another
+    // model than the index holds, they are all there is; with the vectors, a
+    // unit both found is scored once, with its vector's score (`lexical_hits`).
     let lexical_count = add_lexical_hits(
         state,
-        &query_profile,
         &search_variants,
-        modalities,
-        only_uuids,
+        word_units,
         &acl_prefilter,
         payload_fields.as_deref(),
         candidate_limit,
@@ -103,7 +117,7 @@ pub async fn search_units(
         lexical_weight,
         &query_kind,
         projections,
-        text_profile.rag_dense_floor,
+        dense_floor,
     )
     .await?;
 
@@ -231,35 +245,37 @@ async fn query_dense_hits(
     (dense_hits, result_count, skipped_variants, searched_embeddings.len())
 }
 
-/// Adds the units the words find to `dense_hits` (`lexical_hits`), unless the
-/// profile leaves the words out; how many it added.
+/// Adds the units the words found to `dense_hits` (`lexical_hits`), or why they
+/// could not be had to `variant_errors`; how many it added.
 async fn add_lexical_hits(
     state: &AppContext,
-    query_profile: &Value,
     search_variants: &[String],
-    modalities: Option<&[&str]>,
-    only_uuids: Option<&[String]>,
+    word_units: Result<Vec<LexicalUnit>, String>,
     acl_prefilter: &Option<Value>,
     payload_fields: Option<&[&str]>,
     candidate_limit: usize,
     dense_hits: &mut Vec<Value>,
     variant_errors: &mut Vec<Value>,
 ) -> usize {
-    let mut lexical_count = 0usize;
-    if query_profile.get("lexical").and_then(Value::as_bool).unwrap_or(true) {
-        match lexical_hits(state, search_variants, modalities, only_uuids, acl_prefilter.clone(), payload_fields, candidate_limit, dense_hits).await {
-            Ok(points) => {
-                lexical_count = points.len();
-                dense_hits.extend(points);
-            }
-            Err(error) => variant_errors.push(json!({
+    let points = match word_units {
+        Ok(units) => lexical_hits(state, &units, acl_prefilter.clone(), payload_fields, candidate_limit, dense_hits).await,
+        Err(error) => Err(error),
+    };
+    match points {
+        Ok(points) => {
+            let lexical_count = points.len();
+            dense_hits.extend(points);
+            lexical_count
+        }
+        Err(error) => {
+            variant_errors.push(json!({
                 "variant": search_variants.join(" | "),
                 "stage": "lexical",
                 "error": error,
-            })),
+            }));
+            0
         }
     }
-    lexical_count
 }
 
 /// `score_dense_hits` on a blocking thread: it resolves every hit against the

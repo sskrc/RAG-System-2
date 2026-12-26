@@ -2,6 +2,12 @@
 //! they found are merged as AND or OR and ranked again.
 
 use super::*;
+use futures::{StreamExt, TryStreamExt};
+
+/// How many of a call's queries are searched at once. Each asks AI-Router for
+/// an embedding, which allows a token 4 `interactive` calls at a time unless it
+/// is set otherwise: one is left for the person who types a search meanwhile.
+const QUERIES_AT_ONCE: usize = 3;
 
 pub async fn search_units_boolean(
     state: &AppContext,
@@ -89,27 +95,19 @@ async fn boolean_sub_searches(
     // variant per query, of which top_k files survived).
     let candidate_top_k = top_k.saturating_mul(4).clamp(80, 320);
     let candidate_limit = boolean_candidate_limit(candidate_top_k);
-    let mut results = Vec::new();
-    for query in normalized_queries {
-        let mut profile = build_query_profile(query, candidate_top_k);
-        if let Some(obj) = profile.as_object_mut() {
-            obj.insert("candidate_limit".to_string(), json!(candidate_limit));
-        }
-        results.push(
-            search_units(
-                state,
-                uid,
-                query,
-                candidate_top_k,
-                Some(profile),
-                projections,
-                modalities,
-                None,
-            )
-            .await?,
-        );
-    }
-    Ok(results)
+    // Side by side, a few at a time; `buffered` answers in the queries' order,
+    // which the merge pairs them by.
+    let searches: Vec<_> = normalized_queries
+        .iter()
+        .map(|query| async move {
+            let mut profile = build_query_profile(query, candidate_top_k);
+            if let Some(obj) = profile.as_object_mut() {
+                obj.insert("candidate_limit".to_string(), json!(candidate_limit));
+            }
+            search_units(state, uid, query, candidate_top_k, Some(profile), projections, modalities, None).await
+        })
+        .collect();
+    futures::stream::iter(searches).buffered(QUERIES_AT_ONCE).try_collect().await
 }
 
 /// The uuids of the files each query found.
