@@ -80,27 +80,28 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
         const container = containerRef.current;
         if (!container) return;
 
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         let viewer: DjvuViewerInstance | null = null;
 
         (async () => {
             try {
                 const [djvu, res] = await Promise.all([
                     loadDjvu(),
-                    apiFetch(contentUrl),
+                    apiFetch(contentUrl, { signal }),
                 ]);
                 const buffer = await res.arrayBuffer();
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 container.innerHTML = '';
                 viewer = new djvu.Viewer();
                 viewer.configure?.({ uiOptions: { hideFullPageSwitch: true } });
                 viewer.render(container);
                 await viewer.loadDocument(buffer, filename);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setLoading(false);
             } catch (e) {
-                if (!cancelled) {
+                if (!signal.aborted) {
                     setError(e instanceof Error ? e.message : String(e));
                     setLoading(false);
                 }
@@ -108,7 +109,7 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
         })();
 
         return () => {
-            cancelled = true;
+            controller.abort();
             // The viewer's own end: its React root and its worker (`innerHTML` alone left both).
             viewer?.destroy?.();
             container.innerHTML = '';

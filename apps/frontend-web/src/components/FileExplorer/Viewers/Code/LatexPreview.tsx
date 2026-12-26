@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useMemo } from 'react';
 import '../../../../vendor/katex.css';
 import renderMathInElement from 'katex/dist/contrib/auto-render.mjs';
 import { LATEX_MATH_DELIMITERS, latexToHtml } from './latexToHtml';
+import { sanitizeLatexHtml } from './latexSanitize';
 import styles from './LatexPreview.module.css';
 
 interface LatexPreviewProps {
@@ -11,7 +12,7 @@ interface LatexPreviewProps {
 const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
     const containerRef = useRef<HTMLDivElement>(null);
 
-    const renderedHtml = useMemo(() => latexToHtml(value), [value]);
+    const renderedHtml = useMemo(() => sanitizeLatexHtml(latexToHtml(value)), [value]);
 
     useEffect(() => {
         if (containerRef.current) {

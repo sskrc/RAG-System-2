@@ -43,7 +43,8 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
     const [tracks, setTracks] = useState<TrackView[]>([]);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         let mediainfo: { close: () => void } | null = null;
         setLoading(true);
         setError(null);
@@ -53,16 +54,16 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
             try {
                 const [{ default: mediaInfoFactory }, { bytes: head }] = await Promise.all([
                     import('mediainfo.js'),
-                    fetchHead(contentUrl, HEAD_BYTES),
+                    fetchHead(contentUrl, HEAD_BYTES, { signal }),
                 ]);
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const mi = await mediaInfoFactory({
                     format: 'object',
                     locateFile: () => '/libs/mediainfo/MediaInfoModule.wasm',
                 });
                 mediainfo = mi;
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const totalSize = fileSizeBytes && fileSizeBytes > 0 ? fileSizeBytes : head.length;
                 const result = await mi.analyzeData(
@@ -72,7 +73,7 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
                         return head.subarray(offset, Math.min(offset + chunkSize, head.length));
                     }
                 );
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const views: TrackView[] = [];
                 for (const track of result?.media?.track || []) {
@@ -119,14 +120,14 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
                 }
                 setTracks(views);
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
                 mediainfo?.close();
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [fileSizeBytes, t, contentUrl]);
 
     if (loading) {

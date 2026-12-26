@@ -6,6 +6,7 @@ import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { useShortcutScope, useShortcuts } from '../../../../shortcuts';
 import styles from './ComicViewer.module.css';
+import { useReadSignal } from '../Common/useReadSignal';
 
 interface ComicViewerProps {
     fileUuid: string;
@@ -42,7 +43,8 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
 
     // Load page list from the archive
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setPages([]);
@@ -52,26 +54,26 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
 
         (async () => {
             try {
-                const res = await apiFetch(buildArchiveListUrl(fileUuid, shareToken));
+                const res = await apiFetch(buildArchiveListUrl(fileUuid, shareToken), { signal });
                 const entries: ArchiveEntryDto[] = await res.json();
                 const imageEntries = entries
                     .filter(e => !e.is_dir && IMAGE_EXT_RE.test(e.name) && !/(^|\/)__MACOSX\//.test(e.name) && !/(^|\/)\./.test(e.name))
                     .map(e => e.name)
                     .sort(naturalCompare);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 if (imageEntries.length === 0) {
                     setError(t('preview.comic.noPages'));
                 } else {
                     setPages(imageEntries);
                 }
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [fileUuid, shareToken, t]);
 
     // Revoke object URLs on unmount
@@ -80,16 +82,19 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
         objectUrlsRef.current = [];
     }, []);
 
+    const readSignal = useReadSignal(`${fileUuid}|${shareToken ?? ''}`);
     const fetchPage = useCallback(async (entryName: string): Promise<string | null> => {
         const cache = blobCacheRef.current;
         const cached = cache.get(entryName);
         if (cached) return cached;
 
+        const signal = readSignal();
         const promise = (async () => {
             try {
-                const res = await apiFetchOptional(buildArchiveExtractUrl(fileUuid, entryName, shareToken));
+                const res = await apiFetchOptional(buildArchiveExtractUrl(fileUuid, entryName, shareToken), { signal });
                 if (!res) return null;
                 const blob = await res.blob();
+                if (signal.aborted) return null;
                 const url = URL.createObjectURL(blob);
                 objectUrlsRef.current.push(url);
                 return url;
@@ -99,7 +104,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
         })();
         cache.set(entryName, promise);
         return promise;
-    }, [fileUuid, shareToken]);
+    }, [fileUuid, shareToken, readSignal]);
 
     const pagesPerView = layout === 'spread' ? 2 : 1;
 

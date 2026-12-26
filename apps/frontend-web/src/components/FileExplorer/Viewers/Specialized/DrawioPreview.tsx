@@ -80,9 +80,13 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readO
             }
         };
 
+        // The editor asks for the file; the read ends with this listener.
+        const controller = new AbortController();
+        const { signal } = controller;
         const loadFileContent = async () => {
             try {
-                const response = await apiClient.get(contentUrl, { responseType: 'text' });
+                const response = await apiClient.get(contentUrl, { responseType: 'text', signal });
+                if (signal.aborted) return;
                 const xml = response.data;
 
                 if (iframeRef.current?.contentWindow) {
@@ -94,6 +98,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readO
                 }
                 setIsLoading(false);
             } catch (err) {
+                if (signal.aborted) return;
                 console.error('Failed to load draw.io content:', err);
                 setError(t('preview.specialized.drawioLoadFailed'));
                 setIsLoading(false);
@@ -112,7 +117,10 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readO
         };
 
         window.addEventListener('message', handleMessage);
-        return () => window.removeEventListener('message', handleMessage);
+        return () => {
+            window.removeEventListener('message', handleMessage);
+            controller.abort();
+        };
     }, [fileUuid, i18n.language, readOnly, editorOrigin, t, contentUrl]);
 
     if (service.isLoading) return null;

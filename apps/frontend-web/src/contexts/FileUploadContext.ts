@@ -1,5 +1,6 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { Inode } from '../types';
+import type { UploadJobStore } from './uploadJobStore';
 
 export interface UploadJob {
     id: string;
@@ -45,8 +46,8 @@ export interface FileWithOrWithoutPath {
     path?: string;
 }
 
-export interface FileUploadContextType {
-    jobs: UploadJob[];
+/** What a page does with uploads and deletes. One value for as long as the provider is mounted: reading it draws nothing again as they go on. */
+export interface FileUploadActions {
     handleUpload: (files: FileList | File[] | FileWithOrWithoutPath[], destination: UploadDestination, onComplete?: () => void, onFileComplete?: (jobId: string, uploadedFile?: Inode) => void) => Promise<void>;
     /**
      * Creates directory paths (`mkdir -p`) under `targetIno`.
@@ -70,16 +71,28 @@ export interface FileUploadContextType {
     clearCompleted: () => void;
     /** Drop only the completed jobs, so a failure stays on screen. */
     clearSucceeded: () => void;
-    /** The question to ask now; answering it brings the next. */
-    conflictInfo: ConflictInfo | null;
 }
 
-export const FileUploadContext = createContext<FileUploadContextType | undefined>(undefined);
+export const FileUploadActionsContext = createContext<FileUploadActions | undefined>(undefined);
+export const UploadJobStoreContext = createContext<UploadJobStore | undefined>(undefined);
+export const UploadConflictContext = createContext<ConflictInfo | null>(null);
 
-export const useFileUploadGlobal = () => {
-    const context = useContext(FileUploadContext);
-    if (!context) {
-        throw new Error('useFileUploadGlobal must be used within a FileUploadProvider');
-    }
-    return context;
+const required = <T,>(value: T | undefined, hook: string): T => {
+    if (value === undefined) throw new Error(`${hook} must be used within a FileUploadProvider`);
+    return value;
 };
+
+/** The actions alone, for what uploads or deletes and does not draw how far the jobs are. */
+export const useFileUploadActions = (): FileUploadActions => required(useContext(FileUploadActionsContext), 'useFileUploadActions');
+
+/** The question to ask now, or null; answering it brings the next. */
+export const useUploadConflict = (): ConflictInfo | null => useContext(UploadConflictContext);
+
+/** The jobs, for what draws them: drawn again as they go on. */
+export const useUploadJobs = (): readonly UploadJob[] => {
+    const store = required(useContext(UploadJobStoreContext), 'useUploadJobs');
+    return useSyncExternalStore(store.subscribe, store.shown);
+};
+
+/** All of it: the jobs, the question and the actions. What needs one of them reads that one. */
+export const useFileUploadGlobal = () => ({ jobs: useUploadJobs(), conflictInfo: useUploadConflict(), ...useFileUploadActions() });

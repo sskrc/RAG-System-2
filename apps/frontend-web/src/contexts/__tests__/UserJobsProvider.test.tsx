@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, useContext, useEffect } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserJobsContext, type UserJobsContextType } from '../UserJobsContext';
+import { useUserJobs, type UserJobActions, type TrackedJob } from '../UserJobsContext';
 import { UserJobsProvider } from '../UserJobsProvider';
 import type { UserJob } from '../../services/UserJobService';
 
@@ -69,9 +69,9 @@ const job = (id: string, patch: Partial<UserJob> = {}): UserJob => ({
 });
 
 const mount = () => {
-    const seen: { current?: UserJobsContextType } = {};
+    const seen: { current?: UserJobActions & { jobs: TrackedJob[] } } = {};
     const Probe = () => {
-        const context = useContext(UserJobsContext);
+        const context = useUserJobs();
         useEffect(() => {
             seen.current = context;
         });

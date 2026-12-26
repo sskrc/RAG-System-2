@@ -78,15 +78,16 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
     }
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         loadedRef.current = null;
 
         (async () => {
             try {
                 const text = bytes
                     ? new TextDecoder().decode(bytes)
-                    : await (await apiFetch(contentUrl)).text();
-                if (cancelled) return;
+                    : await (await apiFetch(contentUrl, { signal })).text();
+                if (signal.aborted) return;
                 if (!looksLikeXschem(text)) {
                     setNotXschem(text.slice(0, 20000));
                     setLoading(false);
@@ -118,29 +119,29 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                         const symUrl = resolveAsset(candidate);
                         if (symUrl === candidate) continue;
                         try {
-                            const r = await apiFetchOptional(symUrl);
+                            const r = await apiFetchOptional(symUrl, { signal });
                             if (!r) continue;
                             const symText = await r.text();
-                            if (cancelled) return;
+                            if (signal.aborted) return;
                             lib.syms.set(want, parseXschem(symText));
                             changed = true;
                             break;
                         } catch { /* ignore individual failures */ }
                     }
                 }
-                if (changed && !cancelled) {
+                if (changed && !signal.aborted) {
                     lib.missing.clear();
                     bboxSch(doc, lib); // repopulates lib.missing for the still-unresolved ones
                     setMissing([...lib.missing]);
                     fit(bboxSch(doc, lib));
                 }
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setError(e instanceof Error ? e.message : String(e));
                 setLoading(false);
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [fileUuid, assetResolver, bytes, fit, contentUrl]);
 
     const nets = React.useMemo(() => {

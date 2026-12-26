@@ -4,9 +4,9 @@ import type { PhotoAsset } from './photoShared';
 import type { PhotoSelectionActivationEvent } from './usePhotoMultiSelect';
 
 /**
- * What every photo tile needs from the view around it: whether it is
- * selected, what a click on it does, and whether its preview is being made
- * again. The timeline, the search results, a person's photos and the similar
+ * What the photo tiles need from the view around them: which are
+ * selected, what a click on one does, and whose preview is being made
+ * again (`PhotoTiles` reads it and tells each tile its own part). The timeline, the search results, a person's photos and the similar
  * groups all draw the same tile; this saves passing the same six values
  * through each of them.
  */

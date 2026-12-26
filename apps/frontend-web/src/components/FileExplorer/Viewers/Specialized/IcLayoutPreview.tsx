@@ -101,28 +101,29 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
     }, [fit]);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setGds(null);
         gdsRef.current = null;
         (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const buf = await res.arrayBuffer();
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const lib = looksLikeOasis(new Uint8Array(buf, 0, Math.min(buf.byteLength, 16))) ? parseOasis(buf) : parseGDS(buf);
                 const top = pickDefaultTop(lib);
                 if (!top) throw new Error('NO_CELLS');
                 applyTop(lib, top);
                 setLoading(false);
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setError(e instanceof Error ? e.message : String(e));
                 setLoading(false);
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [applyTop, contentUrl]);
 
     useEffect(() => {

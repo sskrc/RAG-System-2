@@ -96,29 +96,29 @@ const AbcScoreViewer: React.FC<AbcScoreViewerProps> = ({
     const drawing = useScoreRender(text, shareToken);
 
     useEffect(() => {
-        let dead = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         const load = async () => {
             setLoading(true);
             setLoadError(null);
             try {
-                const source = bytes ?? new Uint8Array(await (await apiFetch(contentUrl)).arrayBuffer());
-                if (dead) return;
+                const source = bytes ?? new Uint8Array(await (await apiFetch(contentUrl, { signal })).arrayBuffer());
+                if (signal.aborted) return;
                 // A leading byte-order mark is dropped by the decoder.
                 const body = new TextDecoder('utf-8').decode(source);
                 setText(body);
                 loaded(body);
             } catch (e) {
+                if (signal.aborted) return;
                 console.error('Failed to read the score:', e);
-                if (!dead) {
-                    setText(null);
-                    setLoadError(e instanceof Error ? e.message : String(e));
-                }
+                setText(null);
+                setLoadError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!dead) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         };
         void load();
-        return () => { dead = true; };
+        return () => controller.abort();
     }, [bytes, loaded, contentUrl]);
 
     const handleChange = (value: string, meta?: TextChangeMeta) => {

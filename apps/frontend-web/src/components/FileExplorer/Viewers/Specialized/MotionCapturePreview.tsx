@@ -41,24 +41,25 @@ type Result = { key: string; loaded?: Loaded; error?: string };
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8').decode(bytes);
 
 /** The skeleton file next to an .amc: the same name with .asf (or .ASF). */
-async function readSkeleton(urlOf: (name: string) => string, filename: string): Promise<{ name: string; text: string } | null> {
+async function readSkeleton(urlOf: (name: string) => string, filename: string, signal: AbortSignal): Promise<{ name: string; text: string } | null> {
     const own = filename.split('/').pop() ?? filename;
     const stem = own.replace(/\.[^.]+$/, '');
     for (const ext of ['asf', 'ASF']) {
         const name = `${stem}.${ext}`;
         try {
-            const read = await fetchHead(urlOf(name), MAX_SKELETON_BYTES);
+            const read = await fetchHead(urlOf(name), MAX_SKELETON_BYTES, { signal });
             return { name, text: decode(read.bytes) };
-        } catch {
+        } catch (error) {
+            if (signal.aborted) throw error;
             // not there; try the next spelling
         }
     }
     return null;
 }
 
-async function load(url: string, urlOf: (name: string) => string, filename: string, label: (key: string) => string): Promise<Loaded> {
+async function load(url: string, urlOf: (name: string) => string, filename: string, label: (key: string) => string, signal: AbortSignal): Promise<Loaded> {
     const ext = (filename.split('.').pop() ?? '').toLowerCase();
-    const head = await fetchHead(url, MAX_BYTES);
+    const head = await fetchHead(url, MAX_BYTES, { signal });
     if (ext === 'c3d') {
         const c3d = parseC3d(head.bytes);
         return { kind: 'scene', motion: c3d.motion, skeleton: null, analog: c3d.analog };
@@ -72,7 +73,7 @@ async function load(url: string, urlOf: (name: string) => string, filename: stri
     }
     if (ext === 'amc') {
         const amc = parseAmc(decode(head.bytes));
-        const asf = await readSkeleton(urlOf, filename);
+        const asf = await readSkeleton(urlOf, filename, signal);
         if (!asf) return { kind: 'angles', amc };
         return { kind: 'scene', motion: acclaimMotion(parseAsf(asf.text), amc), skeleton: asf.name };
     }
@@ -323,12 +324,13 @@ const MotionCapturePreview: React.FC<MotionCapturePreviewProps> = ({ fileUuid, f
     const [result, setResult] = useState<Result | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
-        load(urls.contentUrl(fileUuid), (name) => urls.relativeAssetUrl(fileUuid, name), filename, (k) => t(`preview.opensim.${k}`)).then(
-            (loaded) => { if (!cancelled) setResult({ key, loaded }); },
-            (error: unknown) => { if (!cancelled) setResult({ key, error: error instanceof Error ? error.message : String(error) }); },
+        const controller = new AbortController();
+        const { signal } = controller;
+        load(urls.contentUrl(fileUuid), (name) => urls.relativeAssetUrl(fileUuid, name), filename, (k) => t(`preview.opensim.${k}`), signal).then(
+            (loaded) => { if (!signal.aborted) setResult({ key, loaded }); },
+            (error: unknown) => { if (!signal.aborted) setResult({ key, error: error instanceof Error ? error.message : String(error) }); },
         );
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [key, urls, fileUuid, filename, t]);
 
     if (!result || result.key !== key) return <StatusPane tone="loading">{t('preview.model3dExtra.loading')}</StatusPane>;

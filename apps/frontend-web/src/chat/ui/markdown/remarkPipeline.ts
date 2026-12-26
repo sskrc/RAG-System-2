@@ -29,3 +29,12 @@ export const CHAT_REMARK_PLUGINS: NonNullable<Options['remarkPlugins']> = [
     remarkChatAlerts,
     remarkChatWikiLinks,
 ];
+
+/** The ones among them that teach the parser its syntax, for a reading of the document's blocks alone (`markdownBlocks.ts`). */
+export const CHAT_SYNTAX_PLUGINS: NonNullable<Options['remarkPlugins']> = [
+    remarkDirective,
+    remarkGfm,
+    remarkCjkFriendly,
+    remarkCjkFriendlyGfmStrikethrough,
+    remarkMath,
+];

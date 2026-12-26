@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import useEventCallback from './ui/useEventCallback';
+import { useVisiblePolling } from './ui/useVisiblePolling';
 import { useChatHost } from './chatHost';
 import { useChatTransport } from './chatTransport';
 import { readAlwaysAllow, readChatPreference, writeAlwaysAllow, writeChatPreference } from './chatPreferences';
@@ -10,6 +11,8 @@ import type { AiStatus, ThinkingLevel } from './types/chatApi.generated';
 
 /** How long `fetchStatus` may take. */
 const STATUS_TIMEOUT_MS = 3000;
+/** How often it is read again while the page is shown. */
+const STATUS_EVERY_MS = 30_000;
 
 const savedPermissionMode = (userId: string | undefined): PermissionMode => (
     readChatPreference('permissionMode', userId) === 'full' ? 'full' : 'ask'
@@ -69,27 +72,18 @@ export const useChatAgentSettings = (
     // (chat-voice-call-2026-10-24.md). Null while there is no conversation.
     const [spoken, setSpoken] = useState<{ thinking: boolean; level: ThinkingLevel | null } | null>(null);
 
-    useEffect(() => {
-        let mounted = true;
-        // The backend answers from what its background rounds found, without
-        // asking any server (ai-liveness-polling-2026-10-16.md), so this
-        // waits no longer than any other read.
-        const fetchStatus = async () => {
-            try {
-                const answer = await transport.fetchStatus({ timeoutMs: STATUS_TIMEOUT_MS });
-                if (mounted) setStatus(answer);
-            } catch {
-                // A failed read keeps the rows read before: dropping them took
-                // the model switcher away (chat-model-switcher-missing-2026-10-16.md).
-            }
-        };
-        void fetchStatus();
-        const timer = window.setInterval(fetchStatus, 30000);
-        return () => {
-            mounted = false;
-            window.clearInterval(timer);
-        };
-    }, [transport]);
+    // The backend answers from what its background rounds found, without
+    // asking any server (ai-liveness-polling-2026-10-16.md), so this
+    // waits no longer than any other read.
+    useVisiblePolling(async (current) => {
+        try {
+            const answer = await transport.fetchStatus({ timeoutMs: STATUS_TIMEOUT_MS });
+            if (current()) setStatus(answer);
+        } catch {
+            // A failed read keeps the rows read before: dropping them took
+            // the model switcher away (chat-model-switcher-missing-2026-10-16.md).
+        }
+    }, STATUS_EVERY_MS, transport);
 
     const chat = status?.models.chat;
     const models = chat?.available ?? [];

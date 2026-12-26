@@ -90,7 +90,7 @@ describe('the scope of a part with no AIChat around it', () => {
         expect(scopes()[0].textContent).toBe('Save the note');
         act(() => root.render(
             <WithChatHost>
-                <ToolTraceView traces={[]} isMobile={false} jobRows={{ rowFor: () => ({}) as never }} onExecuteOperation={async () => undefined} onRejectOperation={() => undefined} onAnswerQuestion={() => undefined} onAllowKindAlways={() => undefined} />
+                <ToolTraceView traces={[]} isMobile={false} onExecuteOperation={async () => undefined} onRejectOperation={() => undefined} onAnswerQuestion={() => undefined} onAllowKindAlways={() => undefined} />
             </WithChatHost>,
         ));
         expect(scopes()).toHaveLength(1);

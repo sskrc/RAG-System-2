@@ -62,16 +62,17 @@ const Cae2dPreview: React.FC<Cae2dPreviewProps> = ({ fileUuid, filename, shareTo
     const [load, setLoad] = useState<Loaded | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const result = await loadCae2d(url, filename);
-                if (!cancelled) setLoad({ key: loadKey, result });
+                const result = await loadCae2d(url, filename, signal);
+                if (!signal.aborted) setLoad({ key: loadKey, result });
             } catch (e) {
-                if (!cancelled) setLoad({ key: loadKey, error: e instanceof Error ? e.message : String(e) });
+                if (!signal.aborted) setLoad({ key: loadKey, error: e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, filename, loadKey]);
 
     const cur = load && load.key === loadKey ? load : null;

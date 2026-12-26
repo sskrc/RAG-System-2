@@ -191,7 +191,8 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     );
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
 
         const load = async () => {
             setLoading(true);
@@ -203,7 +204,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 const tooManyRepeats: string[] = [];
                 const fetched = await Promise.all(gerberFiles.map(async (path) => {
                     try {
-                        const res = await apiFetch(resolveUrl(path));
+                        const res = await apiFetch(resolveUrl(path), { signal });
                         if (!res.ok) return null;
                         const text = await res.text();
                         if (!text.trim()) return null;
@@ -229,7 +230,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 }));
 
                 const inputs = fetched.filter((f): f is { filename: string; gerber: string } => f !== null);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 if (inputs.length === 0) {
                     setError(tooManyRepeats.length > 0
                         ? t('preview.gerberTooManyRepeats', { files: tooManyRepeats.map(baseName).join(', ') })
@@ -243,7 +244,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         setTimeout(() => reject(new Error('gerber parse timed out')), PARSE_TIMEOUT_MS);
                     }),
                 ]);
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 // The board is clipped to its outline, and an outline that
                 // comes as loose pieces clips away most of the board. When
@@ -260,7 +261,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         { id: STACKUP_ID },
                     )
                     : stackup;
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const box = board.top.viewBox;
                 const units = (board.top.units || 'mm') as GerberUnits;
@@ -311,10 +312,11 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 setMode(hasBoard ? 'board' : 'layers');
                 if (layers.length === 0) setError(t('preview.gerberNoLayers'));
             } catch (e) {
+                if (signal.aborted) return;
                 console.error('Gerber load error:', e);
-                if (!cancelled) setError(t('preview.gerberLoadError'));
+                setError(t('preview.gerberLoadError'));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         };
 
@@ -329,7 +331,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 : t('preview.gerberNoMetadata'));
         }
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [gerberFiles, colorSilkscreen, resolveUrl, t]);
 
     /* ---- pan and zoom ------------------------------------------------ */

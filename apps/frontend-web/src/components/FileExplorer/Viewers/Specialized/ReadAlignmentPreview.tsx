@@ -205,22 +205,23 @@ const ReadAlignmentPreview: React.FC<ReadAlignmentPreviewProps> = ({ fileUuid, f
     const [load, setLoad] = useState<Loaded | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(url, MAX_BYTES);
+                const head = await fetchHead(url, MAX_BYTES, { signal });
                 await new Promise(r => setTimeout(r, 0));
                 const n = filename.toLowerCase();
                 const out: Loaded = { key: loadKey };
                 if (n.endsWith('.bai')) out.bai = parseBai(head.bytes);
                 else if (n.endsWith('.bam')) out.read = parseBam(head.bytes, head.truncated);
                 else out.read = parseSam(new TextDecoder().decode(head.bytes), head.truncated);
-                if (!cancelled) setLoad(out);
+                if (!signal.aborted) setLoad(out);
             } catch (e) {
-                if (!cancelled) setLoad({ key: loadKey, error: e instanceof ReadAlignError ? e.code : (e instanceof Error ? e.message : String(e)) });
+                if (!signal.aborted) setLoad({ key: loadKey, error: e instanceof ReadAlignError ? e.code : (e instanceof Error ? e.message : String(e)) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, filename, loadKey]);
 
     const cur = useMemo(() => (load && load.key === loadKey ? load : null), [load, loadKey]);

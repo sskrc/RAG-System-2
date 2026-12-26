@@ -1,7 +1,7 @@
 import { createElement, useContext, useMemo, type ComponentType } from 'react';
 import { PlantUmlServerContext } from '../Markdown/plantUmlServer';
 import { useConfig } from '../../contexts/ConfigContext';
-import { useUserJobs } from '../../contexts/UserJobsContext';
+import { useUserJobActions } from '../../contexts/UserJobsContext';
 import { pollFailureIsFinal } from '../../contexts/jobOutcome';
 import { currentUrl, navigate } from '../../router';
 import { getJob } from '../../services/UserJobService';
@@ -67,7 +67,7 @@ export const RAG_CHAT_WORDS: NonNullable<ChatHost['words']> = { ja: jaTranslatio
 export const useRagChatHost = (): ChatHost => {
     const { user } = useUser();
     const { config } = useConfig();
-    const { jobs, track } = useUserJobs();
+    const { track } = useUserJobActions();
     // The server ConfigProvider says there is, or none: the chat draws PlantUML only when it is told.
     const plantUmlServer = useContext(PlantUmlServerContext);
     const uid = user?.uid;
@@ -75,10 +75,9 @@ export const useRagChatHost = (): ChatHost => {
     const fullAccessEnabled = config?.ai_chat_full_access_enabled !== false;
     const sharingAllowed = config?.allow_sharing !== false;
     const chatJobs = useMemo<ChatHostJobs>(() => ({
-        list: jobs.map(chatJobOf),
         track: (seed, options) => track(userJobSeedOf(seed), options),
         look: lookUpJob,
-    }), [jobs, track]);
+    }), [track]);
     return useMemo<ChatHost>(() => ({
         // The key the chat keeps the user's choices under is the uid's digits, as before.
         user: uid === undefined ? null : { id: String(uid), isAdmin: isAdmin === true },

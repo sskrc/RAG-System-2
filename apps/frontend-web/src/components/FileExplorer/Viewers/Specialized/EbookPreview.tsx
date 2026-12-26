@@ -55,7 +55,8 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
         const container = containerRef.current;
         if (!container) return;
 
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setTitle(null);
@@ -67,9 +68,9 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
                 const { makeBook } = (await import('foliate-js/view.js')) as {
                     makeBook: (file: File) => Promise<FoliateBook>;
                 };
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const blob = await res.blob();
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const view = document.createElement('foliate-view') as FoliateView;
                 view.style.width = '100%';
@@ -87,15 +88,15 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
                 // sections can be cleaned first: foliate renders author HTML
                 // in a same-origin iframe with scripts allowed.
                 const book = await makeBook(new File([blob], filename));
-                if (cancelled) return;
+                if (signal.aborted) return;
                 sanitizeBookSections(book);
                 await view.open(book);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setTitle(bookTitleOf(view));
                 await view.goRight();
                 setLoading(false);
             } catch (e) {
-                if (!cancelled) {
+                if (!signal.aborted) {
                     setError(e instanceof Error ? e.message : String(e));
                     setLoading(false);
                 }
@@ -103,7 +104,7 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
         })();
 
         return () => {
-            cancelled = true;
+            controller.abort();
             try { viewRef.current?.close(); } catch { /* already closed */ }
             viewRef.current?.remove();
             viewRef.current = null;

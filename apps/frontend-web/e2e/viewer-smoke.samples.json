@@ -2655,5 +2655,108 @@
   "viewer": "lego",
   "file": "valid-ldd.lxf",
   "path": "~/preview-samples-2026-12-05/M/src/valid-ldd.lxf"
+ },
+ {
+  "viewer": "3d",
+  "file": "b.glb",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/glb/b.glb"
+ },
+ {
+  "viewer": "3d",
+  "file": "b.gltf",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/gltf/b.gltf",
+  "with": [
+   "~/preview-samples-all-2026-12-07/by-ext/gltf/b.bin"
+  ]
+ },
+ {
+  "viewer": "3d",
+  "file": "Annie.vrm",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/vrm/Annie.vrm"
+ },
+ {
+  "viewer": "3d",
+  "file": "pyramid.stl",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/stl/pyramid.stl"
+ },
+ {
+  "viewer": "3d",
+  "file": "b.ply",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/ply/b.ply"
+ },
+ {
+  "viewer": "3d",
+  "file": "s.pcd",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/pcd/s.pcd"
+ },
+ {
+  "viewer": "3d",
+  "file": "s.xyz",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/xyz/s.xyz"
+ },
+ {
+  "viewer": "3d",
+  "file": "s.vtk",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/vtk/s.vtk"
+ },
+ {
+  "viewer": "3d",
+  "file": "cube.obj",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/obj/cube.obj"
+ },
+ {
+  "viewer": "3d",
+  "file": "b.fbx",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/fbx/b.fbx"
+ },
+ {
+  "viewer": "3d",
+  "file": "s.dae",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/dae/s.dae"
+ },
+ {
+  "viewer": "3d",
+  "file": "s.wrl",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/wrl/s.wrl"
+ },
+ {
+  "viewer": "mmd",
+  "file": "tri.pmx",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/pmx/tri.pmx"
+ },
+ {
+  "viewer": "psd",
+  "file": "layers.psd",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/psd/layers.psd"
+ },
+ {
+  "viewer": "xcf",
+  "file": "layers.xcf",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/xcf/layers.xcf"
+ },
+ {
+  "viewer": "ipynb",
+  "file": "sample.ipynb",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/ipynb/sample.ipynb"
+ },
+ {
+  "viewer": "url",
+  "file": "example.url",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/url/example.url"
+ },
+ {
+  "viewer": "dicom",
+  "file": "test.dcm",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/dcm/test.dcm"
+ },
+ {
+  "viewer": "vocaloid",
+  "file": "vsqx_export.vsqx",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/vsqx/vsqx_export.vsqx"
+ },
+ {
+  "viewer": "phoneticAnnotation",
+  "file": "mary.TextGrid",
+  "path": "~/preview-samples-all-2026-12-07/by-ext/textgrid/mary.TextGrid"
  }
 ]

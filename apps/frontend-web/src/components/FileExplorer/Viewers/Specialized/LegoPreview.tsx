@@ -67,20 +67,21 @@ const LegoPreview: React.FC<LegoPreviewProps> = ({ fileUuid, filename, shareToke
     const [pictureUrl, setPictureUrl] = useState<{ key: string; url: string } | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, MAX_FILE_BYTES);
+                const head = await fetchHead(contentUrl, MAX_FILE_BYTES, { signal });
                 if (head.truncated) throw new LegoArchiveError('NO_MODEL');
                 const opened = await openModel(filename, head.bytes);
-                if (!cancelled) setResult({ key: loadKey, model: opened });
+                if (!signal.aborted) setResult({ key: loadKey, model: opened });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const code = e instanceof LegoArchiveError || e instanceof LdrawError || e instanceof LxfmlError ? e.code : e instanceof Error ? e.message : String(e);
                 setResult({ key: loadKey, error: code });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, filename, loadKey]);
 
     // The picture the file carries, as an object URL that is given back when it goes.

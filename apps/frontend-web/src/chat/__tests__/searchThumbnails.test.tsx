@@ -43,7 +43,6 @@ const show = () => act(() => root.render(
         <ToolTraceView
             traces={[{ type: 'tool_start', tool: 'web_search', call_id: 'c1', step: 1 }, search]}
             isMobile={false}
-            jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
             onExecuteOperation={async () => undefined}
             onRejectOperation={noop}
             onAnswerQuestion={noop}

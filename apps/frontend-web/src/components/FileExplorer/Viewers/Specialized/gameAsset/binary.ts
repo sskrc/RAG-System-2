@@ -12,7 +12,7 @@ export interface Io {
 }
 
 /** A parse failure that is the file's fault, not the code's. */
-export class GameAssetError extends Error {}
+class GameAssetError extends Error {}
 
 export const fail = (message: string): never => {
     throw new GameAssetError(message);

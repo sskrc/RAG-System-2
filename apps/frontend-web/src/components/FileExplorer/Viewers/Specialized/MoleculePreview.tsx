@@ -122,14 +122,15 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
 
     // ───────────── load ─────────────
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
                 // Only LIMITS.maxBytes of the file is read (PA-211).
-                const head = await fetchHead(contentUrl, LIMITS.maxBytes);
-                if (cancelled) return;
+                const head = await fetchHead(contentUrl, LIMITS.maxBytes, { signal });
+                if (signal.aborted) return;
                 const parsed = parseSimulationBytes(head.bytes, filename, head.truncated) ?? parseMoleculeBytes(head.buffer, filename, head.truncated);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 fitPendingRef.current = true;
                 setFile(parsed);
                 setEntryIdx(0);
@@ -140,13 +141,13 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                 setError(null);
                 setLoading(false);
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setFile(null);
                 setError(toError(e));
                 setLoading(false);
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [filename, contentUrl]);
 
     // ───────────── derived structure ─────────────

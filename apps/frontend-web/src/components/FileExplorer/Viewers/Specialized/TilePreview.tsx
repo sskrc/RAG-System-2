@@ -7,7 +7,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useFileUrls } from '../Common/ShareContext';
 import { apiFetchOptional } from '../../../../lib/api';
 import { toHex } from './palette/color';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { drawNametable, drawTileSheet, emphasisVariants, systemPaletteOf, tileCount } from './tile/chr';
 import { PRESETS, type PaletteRgb } from './tile/nesPalette';
 import styles from './TilePreview.module.css';
@@ -93,17 +93,18 @@ const TilePreview: React.FC<TilePreviewProps> = ({ fileUuid, filename, shareToke
 
     useEffect(() => {
         if (kind === 'pal') return;
-        let alive = true;
+        const controller = new AbortController();
+        const { signal } = controller;
         const stem = stemOf(filename);
         const read = async (name: string) => {
-            const res = await apiFetchOptional(urls.relativeAssetUrl(fileUuid, name));
+            const res = await apiFetchOptional(urls.relativeAssetUrl(fileUuid, name), { signal });
             return res ? new Uint8Array(await res.arrayBuffer()).subarray(0, MAX_BYTES) : null;
         };
         void (async () => {
             const [chr, pal] = await Promise.all([kind === 'nam' ? read(`${stem}.chr`) : Promise.resolve(null), read(`${stem}.pal`).catch(() => null)]);
-            if (alive) setSiblings({ forFile: fileUuid, chr, pal });
-        })().catch(() => { if (alive) setSiblings({ forFile: fileUuid, chr: null, pal: null }); });
-        return () => { alive = false; };
+            if (!signal.aborted) setSiblings({ forFile: fileUuid, chr, pal });
+        })().catch(() => { if (!signal.aborted) setSiblings({ forFile: fileUuid, chr: null, pal: null }); });
+        return () => controller.abort();
     }, [fileUuid, filename, kind, urls]);
 
     const sib = siblings?.forFile === fileUuid ? siblings : null;

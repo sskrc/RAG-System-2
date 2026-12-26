@@ -58,20 +58,21 @@ const IndustrialPreview: React.FC<IndustrialPreviewProps> = ({ fileUuid, filenam
     const [tableIndex, setTableIndex] = useState(0);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const opened = await openIndustrial(contentUrl, filename);
-                if (!cancelled) setResult({ key: loadKey, doc: opened.doc, truncated: opened.truncated });
+                const opened = await openIndustrial(contentUrl, filename, signal);
+                if (!signal.aborted) setResult({ key: loadKey, doc: opened.doc, truncated: opened.truncated });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const err = e instanceof IndustrialError
                     ? { code: e.code, detail: e.message }
                     : { code: 'OTHER', detail: e instanceof Error ? e.message : String(e) };
                 setResult({ key: loadKey, error: err });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [loadKey, contentUrl, filename]);
 
     const tabItems = useMemo(() => {

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
+import LazyPreviewOverlay from '../FileExplorer/LazyPreviewOverlay';
 import type { Inode } from '../../types';
 import type { PhotoAsset } from './photoShared';
 import { previewPosterUrl } from './photoGallery';
@@ -41,7 +41,7 @@ const PhotoLightbox: React.FC<PhotoLightboxProps> = ({ lightbox, shareToken, onF
   const inode = useMemo(() => (asset ? photoAssetInode(asset) : undefined), [asset]);
   if (!asset) return null;
   return (
-    <FullPreviewOverlay
+    <LazyPreviewOverlay
       file={inode}
       fileUuid={asset.file_uuid}
       filename={asset.filename}

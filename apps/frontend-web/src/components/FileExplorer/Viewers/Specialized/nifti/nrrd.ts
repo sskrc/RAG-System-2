@@ -124,7 +124,7 @@ async function decodeRegion(f: Map<string, string>, spec: RawSpec, region: Uint8
             if (byteSkip === -1) body = region.subarray(Math.max(0, region.length - need));
             break;
         case 'gzip': case 'gz':
-            body = await gunzipCapped(body, { limit: need, isCancelled: ctx.isCancelled });
+            body = await gunzipCapped(body, { limit: need, isCancelled: () => ctx.signal.aborted });
             break;
         case 'bzip2': case 'bz2':
             try {
@@ -151,8 +151,8 @@ async function decodeRegion(f: Map<string, string>, spec: RawSpec, region: Uint8
 }
 
 export async function loadNrrd(ctx: MedContext): Promise<MedVolume> {
-    const bytes = (await fetchBytes(ctx.contentUrl))!;
-    if (ctx.isCancelled()) throw new AbortedError();
+    const bytes = (await fetchBytes(ctx.contentUrl, { signal: ctx.signal }))!;
+    if (ctx.signal.aborted) throw new AbortedError();
     const { fields, dataStart } = parseNrrdHeader(bytes);
     const spec = nrrdSpec(fields);
     const dataFile = fields.get('data file') ?? fields.get('datafile');
@@ -162,7 +162,7 @@ export async function loadNrrd(ctx: MedContext): Promise<MedVolume> {
             throw new NiftiError('UNSUPPORTED_ENCODING', 'data file: list / pattern');
         }
         const path = siblingPath(dataFile, ctx.filename);
-        const sibling = await fetchBytes(ctx.siblingUrl(path), undefined, true);
+        const sibling = await fetchBytes(ctx.siblingUrl(path), { signal: ctx.signal, optional: true });
         if (!sibling) throw new NiftiError('MISSING_DATA', path);
         region = sibling;
     } else {

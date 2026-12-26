@@ -74,7 +74,7 @@ const TrackClipPreview: React.FC<{
 
                 // Drawing data: the note marks carry the track's own hue (or the
                 // red that means "this note failed to synthesise"), and the
-                // playhead below is the same fixed red the piano roll uses. None
+                // playhead over it is the same fixed red the piano roll uses. None
                 // of it is re-tinted with the chrome, and a canvas cannot read a
                 // custom property in any case.
                 const status = statuses[idx];
@@ -88,12 +88,6 @@ const TrackClipPreview: React.FC<{
                 ctx.fillRect(align(x), align(y), Math.max(1 / dpr, align(w)), 2.5);
             });
 
-            // Draw Playhead
-            const playheadX = (currentTime / duration) * W;
-            ctx.fillStyle = '#ff3333';
-            ctx.globalAlpha = 1.0;
-            ctx.fillRect(align(playheadX) - 0.5, 0, 1.5, H);
-
             ctx.restore();
         };
 
@@ -101,7 +95,7 @@ const TrackClipPreview: React.FC<{
         ro.observe(canvas);
         update();
         return () => ro.disconnect();
-    }, [notes, times, color, currentTime, duration, statuses]);
+    }, [notes, times, color, duration, statuses]);
 
     const handleClick = (e: React.MouseEvent) => {
         if (!onSeek || !canvasRef.current || duration <= 0) return;
@@ -111,13 +105,20 @@ const TrackClipPreview: React.FC<{
         onSeek(Math.max(0, Math.min(duration, targetTime)));
     };
 
-    // pointer-only: a click seeks there; the toolbar's seek bar does it
-    // from the keyboard.
-    return <canvas
-        ref={canvasRef}
-        onClick={handleClick}
-        className={styles.clipCanvas}
-    />;
+    // The playhead is an element of its own: it moves thirty times a second, and
+    // drawn into the canvas it repainted every note of every track with it.
+    return (
+        <>
+            {/* pointer-only: a click seeks there; the toolbar's seek bar does it
+                from the keyboard. */}
+            <canvas
+                ref={canvasRef}
+                onClick={handleClick}
+                className={styles.clipCanvas}
+            />
+            {duration > 0 && <div className={styles.clipPlayhead} style={{ left: `${(currentTime / duration) * 100}%` }} />}
+        </>
+    );
 };
 
 const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, filename, shareToken }) => {
@@ -332,10 +333,11 @@ const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, filename, s
     // declaration is a hazard the next edit can turn into a crash.
     useEffect(() => {
         let cancelled = false;
+        const controller = new AbortController();
         synthRunRef.current = {};
         const fail = (stage: 'file' | 'synth', e: unknown) => {
-            console.error('VocaloidPreview Init Error', e);
             if (cancelled) return;
+            console.error('VocaloidPreview Init Error', e);
             setLoadError({ stage, message: e instanceof Error ? e.message : String(e) });
             setIsLoading(false);
         };
@@ -345,7 +347,7 @@ const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, filename, s
                 const fetchUrl = contentUrl;
 
                 // We need to fetch the file blob first because UtaformatixService.getUfData expects a File object
-                const res = await apiFetch(fetchUrl);
+                const res = await apiFetch(fetchUrl, { signal: controller.signal });
                 const blob = await res.blob();
                 const fileObj = new File([blob], filename);
 
@@ -463,6 +465,7 @@ const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, filename, s
 
         return () => {
             cancelled = true;
+            controller.abort();
             stopPlayback();
             synthRunRef.current = null;
             isSynthesizingRef.current = false;

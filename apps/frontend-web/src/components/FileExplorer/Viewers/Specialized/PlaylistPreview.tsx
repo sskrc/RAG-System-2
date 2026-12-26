@@ -12,6 +12,7 @@ import { usePlayerShortcuts } from '../Common/mediaShortcuts';
 import { attachHls, type HlsManifest } from '../Video/mediaSources';
 import styles from './PlaylistPreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
+import { useReadSignal } from '../Common/useReadSignal';
 
 // Playlist viewer for M3U / M3U8 / PLS / CUE. Entries pointing at files in
 // the same folder are resolved through the sibling listing (same mechanism
@@ -207,7 +208,8 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     const audioRef = useRef<HTMLAudioElement>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setPlaylist(null);
@@ -216,22 +218,22 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
         (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const text = (await res.text()).replace(/^\uFEFF/, '').replace(/\r/g, '');
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setRawText(text);
 
                 const ext = filename.split('.').pop()?.toLowerCase();
                 const parsed = ext === 'cue' ? parseCue(text) : (ext === 'pls' ? parsePls(text) : parseM3u(text));
                 setPlaylist(parsed);
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [filename, contentUrl]);
 
     // Location → content URL, for HLS segments and nested playlists (no
@@ -254,17 +256,18 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
         return new URL(url, window.location.href).href;
     }, [resolveAsset]);
 
+    const readSignal = useReadSignal(fileUuid);
     const fetchLocationText = useCallback(async (location: string): Promise<string | null> => {
         const url = resolveLocation(location);
         if (!url) return null;
         try {
-            const res = await apiFetchOptional(url);
+            const res = await apiFetchOptional(url, { signal: readSignal() });
             if (!res) return null;
             return (await res.text()).replace(/^\uFEFF/, '');
         } catch {
             return null;
         }
-    }, [resolveLocation]);
+    }, [resolveLocation, readSignal]);
 
     const resolveEntry = useCallback((entry: PlaylistEntry): string | null => {
         if (entry.isExternal) return null;

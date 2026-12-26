@@ -65,22 +65,23 @@ const NukePreview: React.FC<NukePreviewProps> = ({ fileUuid, filename, shareToke
     const [drawing, setDrawing] = useState(false);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setText(null);
         setError(null);
         setSelected(null);
         setScopeIndex(0);
         void (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const buf = await res.arrayBuffer();
                 if (buf.byteLength > MAX_BYTES) throw new Error(t('preview.nuke.tooLarge'));
-                if (!cancelled) setText(new TextDecoder('utf-8').decode(buf));
+                if (!signal.aborted) setText(new TextDecoder('utf-8').decode(buf));
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, t]);
 
     const script: NukeScript | null = useMemo(() => {

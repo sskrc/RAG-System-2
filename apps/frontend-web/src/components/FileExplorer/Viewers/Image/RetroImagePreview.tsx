@@ -146,19 +146,20 @@ const RetroImagePreview: React.FC<RetroImagePreviewProps> = ({ fileUuid, filenam
     const [result, setResult] = useState<{ url: string; decoded?: Decoded; error?: string } | null>(null);
 
     useEffect(() => {
-        let alive = true;
+        const controller = new AbortController();
+        const { signal } = controller;
         void (async () => {
             try {
                 const decode = retroDecoderFor(filename ?? '');
                 if (!decode) throw new Error('unsupported extension');
-                const bytes = await readCapped(await apiFetch(url), RETRO_MAX_BYTES);
+                const bytes = await readCapped(await apiFetch(url, { signal }), RETRO_MAX_BYTES);
                 const decoded = await decode(bytes);
-                if (alive) setResult({ url, decoded });
+                if (!signal.aborted) setResult({ url, decoded });
             } catch (error) {
-                if (alive) setResult({ url, error: error instanceof Error ? error.message : String(error) });
+                if (!signal.aborted) setResult({ url, error: error instanceof Error ? error.message : String(error) });
             }
         })();
-        return () => { alive = false; };
+        return () => controller.abort();
     }, [url, filename]);
 
     const current = result?.url === url ? result : null;

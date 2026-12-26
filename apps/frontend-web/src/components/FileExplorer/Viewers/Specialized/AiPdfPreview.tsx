@@ -26,7 +26,8 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
     const objectUrlRef = useRef<string | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setUnsupported(false);
@@ -34,9 +35,9 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
 
         (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const buffer = await res.arrayBuffer();
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 // PDF-compatible .ai files start with %PDF (possibly after a BOM)
                 const head = new TextDecoder('ascii').decode(new Uint8Array(buffer, 0, Math.min(1024, buffer.byteLength)));
@@ -50,13 +51,13 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
                 objectUrlRef.current = url;
                 setPdfUrl(url);
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl]);
 
     useEffect(() => () => {

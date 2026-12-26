@@ -143,9 +143,10 @@ const isTranscriptUnit = (unit: AiIndexUnit | null | undefined) => {
 // carries them, so there is no fallback URL. A file with no transcript is
 // answered 200 with no units: that is an empty list, not a failure (only
 // `apiFetch` throws, on a request that really failed).
-const loadTranscriptReport = async (fileUuid: string, shareToken?: string) => {
+const loadTranscriptReport = async (fileUuid: string, shareToken: string | undefined, signal: AbortSignal) => {
     const response = await apiFetch(buildTranscriptUrl(fileUuid, shareToken), {
         credentials: 'include',
+        signal,
     });
     const report = (await response.json()) as AiIndexReport;
     return (report?.units || []).filter(isTranscriptUnit);
@@ -395,39 +396,37 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         if (!needsTranscript || !fileUuid) return;
         if (loadedKeyRef.current === cacheKey) return;
 
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
 
         (async () => {
             try {
-                const transcriptUnits = await loadTranscriptReport(fileUuid, shareToken);
+                const transcriptUnits = await loadTranscriptReport(fileUuid, shareToken, signal);
                 const primaryUnit = transcriptUnits[0] || null;
                 const allChunks = transcriptUnits.flatMap((unit) => extractTranscriptChunks(unit));
                 const orderedChunks = [...allChunks].sort((a, b) => a.start - b.start || a.end - b.end);
                 const nextSegments = groupTranscriptChunks(orderedChunks, asText(primaryUnit?.source_text));
 
-                if (!cancelled) {
+                if (!signal.aborted) {
                     setSegments(nextSegments);
                     // An empty answer is not kept: the transcription may
                     // still be running, so opening the panel again asks again.
                     if (transcriptUnits.length > 0) loadedKeyRef.current = cacheKey;
                 }
             } catch (fetchError) {
-                if (!cancelled) {
-                    setError(t('preview.transcriptUnavailable'));
-                }
+                if (signal.aborted) return;
+                setError(t('preview.transcriptUnavailable'));
                 console.error('Failed to load transcript:', fetchError);
             } finally {
-                if (!cancelled) {
+                if (!signal.aborted) {
                     setLoading(false);
                 }
             }
         })();
 
-        return () => {
-            cancelled = true;
-        };
+        return () => controller.abort();
     }, [cacheKey, fileUuid, needsTranscript, shareToken, t]);
 
     // The list: the original lines, or the sentences of the translation where

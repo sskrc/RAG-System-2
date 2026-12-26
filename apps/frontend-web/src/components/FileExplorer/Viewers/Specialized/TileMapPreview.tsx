@@ -44,7 +44,7 @@ const TileMapPreview: React.FC<TileMapPreviewProps> = ({ fileUuid, filename, sha
     const urls = useFileUrls({ shareToken });
     const ext = filename.toLowerCase().split('.').pop() ?? '';
     const load = useMemo(() => (io: Io) => loadTileMap(io, ext), [ext]);
-    const file = useGameFile(fileUuid, shareToken, filename, load);
+    const file = useGameFile(fileUuid, shareToken, load);
     const [assets, setAssets] = useState<Assets | null>(null);
     const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
     const [levelIndex, setLevelIndex] = useState(0);
@@ -55,15 +55,16 @@ const TileMapPreview: React.FC<TileMapPreviewProps> = ({ fileUuid, filename, sha
     // The tileset pictures sit next to the map (a .tsx names its own image): read them as siblings, without them tiles are drawn as colours.
     useEffect(() => {
         if (!parsed) return;
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         const image = async (path: string): Promise<ImageBitmap | null> => {
             try {
-                const res = await apiFetch(urls.relativeAssetUrl(fileUuid, path));
+                const res = await apiFetch(urls.relativeAssetUrl(fileUuid, path), { signal });
                 return await createImageBitmap(await res.blob());
             } catch { return null; }
         };
         const text = async (path: string): Promise<string | null> => {
-            try { return await (await apiFetch(urls.relativeAssetUrl(fileUuid, path))).text(); } catch { return null; }
+            try { return await (await apiFetch(urls.relativeAssetUrl(fileUuid, path), { signal })).text(); } catch { return null; }
         };
         (async () => {
             const sources: TileSource[] = [];
@@ -78,14 +79,14 @@ const TileMapPreview: React.FC<TileMapPreviewProps> = ({ fileUuid, filename, sha
                         if (xml) { try { set = parseTsx(xml, ts.firstgid, ts.source); } catch { /* the colours stay */ } }
                     }
                     sources.push({ set, image: set.image ? await image(joinPath(base, set.image)) : null });
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                 }
             } else {
                 for (const ts of parsed.project.tilesets) images.set(ts.uid, ts.relPath ? await image(joinPath('', ts.relPath)) : null);
             }
-            if (!cancelled) setAssets({ key: assetKey, sources, images });
+            if (!signal.aborted) setAssets({ key: assetKey, sources, images });
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [parsed, urls, fileUuid, assetKey]);
 
     const readyAssets = assets?.key === assetKey ? assets : null;

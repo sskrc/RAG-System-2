@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import StatusPane from '../../../common/StatusPane';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useFileUrls } from '../Common/ShareContext';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { splitLivp, splitMotionPhoto } from './stereo/live';
 import styles from './LivePhotoPreview.module.css';
 

@@ -11,7 +11,9 @@ import { parseStepmania } from './chartScore/stepmania';
 import { parseSus, parseUsc } from './chartScore/sus';
 import { decodeBytes, extOf } from './chartScore/text';
 import { parseTja } from './chartScore/tja';
-import { TEXT_LIMIT, useFileBytes } from './chartScore/useFileBytes';
+import { useContentUrl } from '../Common/ShareContext';
+import { useFileBytes } from '../Common/useFileLoad';
+import { TEXT_LIMIT } from './chartScore/limits';
 import styles from './RhythmChartPreview.module.css';
 
 // Rhythm-game charts: BMS / BME / BML / PMS, bmson, StepMania (.sm .ssc), TJA, SUS / USC and
@@ -47,7 +49,9 @@ const seconds = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60
 
 const RhythmChartPreview: React.FC<RhythmChartPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
-    const file = useFileBytes(fileUuid, shareToken, TEXT_LIMIT);
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
+    const file = useFileBytes(contentUrl, TEXT_LIMIT);
+    const bytes = file.status === 'ready' ? file.bytes : null;
     const [tab, setTab] = useState<Tab>('chart');
     const [picked, setPicked] = useState(0);
     const [roll, setRoll] = useState(1);
@@ -58,15 +62,15 @@ const RhythmChartPreview: React.FC<RhythmChartPreviewProps> = ({ fileUuid, filen
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
     const parsed = useMemo(() => {
-        if (!file.bytes) return null;
+        if (!bytes) return null;
         const ext = extOf(filename);
-        const text = decodeBytes(file.bytes, 'shift_jis');
+        const text = decodeBytes(bytes, 'shift_jis');
         try {
             return { text, song: parseChart(text, ext, roll), error: null };
         } catch (e) {
             return { text, song: null, error: e instanceof Error ? e.message : String(e) };
         }
-    }, [file.bytes, filename, roll]);
+    }, [bytes, filename, roll]);
 
     const song = parsed?.song ?? null;
     const chart = song ? song.charts[Math.min(picked, song.charts.length - 1)] : null;
@@ -132,8 +136,8 @@ const RhythmChartPreview: React.FC<RhythmChartPreviewProps> = ({ fileUuid, filen
         };
     }, [chart, pixelsPerBeat, maxBeat0, view, tab]);
 
-    if (file.error) return <StatusPane tone="error">{file.error}</StatusPane>;
-    if (file.loading || !parsed) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
+    if (file.status === 'error') return <StatusPane tone="error">{file.message}</StatusPane>;
+    if (file.status === 'loading' || !parsed) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     if (!song || !chart || !stats) {
         return <StatusPane tone="error">{t('preview.chartScore.chartError', { detail: parsed.error ?? '' })}</StatusPane>;
     }

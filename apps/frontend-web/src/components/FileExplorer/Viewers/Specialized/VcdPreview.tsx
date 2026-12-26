@@ -92,7 +92,8 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
 
     // ───────────────────────── load ─────────────────────────
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setFile(null);
@@ -101,12 +102,12 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
             try {
                 let bytes: Uint8Array;
                 try {
-                    bytes = givenBytes ?? new Uint8Array(await (await apiFetch(contentUrl)).arrayBuffer());
+                    bytes = givenBytes ?? new Uint8Array(await (await apiFetch(contentUrl, { signal })).arrayBuffer());
                 } catch (e) {
-                    if (!cancelled) { setError({ code: 'FETCH', detail: e instanceof Error ? e.message : String(e) }); setLoading(false); }
+                    if (!signal.aborted) { setError({ code: 'FETCH', detail: e instanceof Error ? e.message : String(e) }); setLoading(false); }
                     return;
                 }
-                if (cancelled) return;
+                if (signal.aborted) return;
                 // Binary content under a .vcd name (a disc image, say) is not a dump; an FST or GHW file is one.
                 const head = bytes.subarray(0, 4096);
                 const binary = looksLikeFst(head) ? parseFst : looksLikeGhw(head) ? parseGhw : null;
@@ -116,7 +117,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                 let f: VcdFile;
                 if (binary) {
                     await nextFrame();
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                     f = binary(bytes);
                 } else {
                     const text = new TextDecoder().decode(cut ? bytes.subarray(0, MAX_BYTES) : bytes);
@@ -124,7 +125,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                     while (!parser.step()) {
                         setProgress(parser.progress);
                         await nextFrame();
-                        if (cancelled) return;
+                        if (signal.aborted) return;
                     }
                     f = parser.file;
                 }
@@ -136,13 +137,13 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                 setSelected(-1);
                 setLoading(false);
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 if (e instanceof VcdError) setError(e.code === 'NO_SIGNALS' ? { code: 'NO_SIGNALS' } : e.code === 'BAD_HEADER' ? { code: 'PARSE', detail: e.message } : { code: 'NOT_VCD' });
                 else setError({ code: 'PARSE', detail: e instanceof Error ? e.message : String(e) });
                 setLoading(false);
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [givenBytes, contentUrl]);
 
     const rows = useMemo<DrawRow[]>(() => {

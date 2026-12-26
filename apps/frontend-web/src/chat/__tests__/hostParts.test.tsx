@@ -38,7 +38,7 @@ const mountTrace = (trace: ToolTraceItem, cardKinds: Record<string, React.Compon
     act(() => root.render(
         <WithChatHost host={fakeChatHost({ cardKinds })}>
             <InsideChatContext.Provider value>
-                <ToolTraceView traces={[trace]} isMobile={false} jobRows={{ rowFor: () => ({ kind: 'unknown' }) }} onExecuteOperation={async () => undefined}
+                <ToolTraceView traces={[trace]} isMobile={false} onExecuteOperation={async () => undefined}
                     onRejectOperation={() => undefined} onAnswerQuestion={() => undefined} onAllowKindAlways={() => undefined} />
             </InsideChatContext.Provider>
         </WithChatHost>,

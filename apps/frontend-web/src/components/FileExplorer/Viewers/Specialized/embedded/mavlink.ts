@@ -5,7 +5,7 @@
  * not checked and message fields are not decoded beyond the position ones.
  */
 
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 
 export interface MavMessage {
     id: number;

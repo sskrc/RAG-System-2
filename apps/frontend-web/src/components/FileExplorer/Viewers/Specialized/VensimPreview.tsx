@@ -10,6 +10,7 @@ import { randomUUID } from '../../../../utils/randomId';
 import { WEBVENSIM_EMBED_URL, WEBVENSIM_PROTOCOL, isWebVensimMessage, type WebVensimMessage } from './vensim/webvensimEmbed';
 import styles from './VensimPreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
+import { useReadSignal } from '../Common/useReadSignal';
 
 // Vensim .mdl models, opened in WebVensim's editor (webvensim-integration-2026-10-28.md).
 //
@@ -92,21 +93,25 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
         onDirtyStateChange?.(next);
     }, [onDirtyStateChange]);
 
-    const readFile = useCallback(async () => (await apiFetch(contentUrl)).arrayBuffer(), [contentUrl]);
+    const readFile = useCallback(async (signal: AbortSignal) => (await apiFetch(contentUrl, { signal })).arrayBuffer(), [contentUrl]);
+    const readSignal = useReadSignal(contentUrl);
 
     const load = useCallback(async () => {
+        const signal = readSignal();
         setStatus('loading');
         setError(null);
         try {
             const version = contentVersion;
-            const data = await readFile();
+            const data = await readFile(signal);
+            if (signal.aborted) return;
             sentVersion.current = version;
             post({ type: 'wv:load', data, name: filename, readOnly, theme: scheme, lang }, [data]);
         } catch (e) {
+            if (signal.aborted) return;
             setStatus('error');
             setError(e instanceof Error ? e.message : String(e));
         }
-    }, [contentVersion, filename, lang, post, readFile, readOnly, scheme]);
+    }, [contentVersion, filename, lang, post, readFile, readOnly, readSignal, scheme]);
 
     const requestBytes = useCallback((requestId: string) => new Promise<ArrayBuffer>((resolve, reject) => {
         pendingSaves.current.set(requestId, { resolve, reject });
@@ -238,9 +243,12 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
         if (status !== 'ready' || contentVersion === undefined || sentVersion.current === undefined) return;
         if (contentVersion <= sentVersion.current) return;
         sentVersion.current = contentVersion;
-        readFile()
-            .then((data) => post({ type: 'wv:external-change', data }, [data]))
-            .catch((e: unknown) => console.error('Vensim reload failed:', e));
+        const controller = new AbortController();
+        const { signal } = controller;
+        readFile(signal)
+            .then((data) => { if (!signal.aborted) post({ type: 'wv:external-change', data }, [data]); })
+            .catch((e: unknown) => { if (!signal.aborted) console.error('Vensim reload failed:', e); });
+        return () => controller.abort();
     }, [contentVersion, post, readFile, status]);
 
     const statusText = saving ? t('preview.vensim.saving') : saveError ? `${t('preview.vensim.saveFailed')}: ${saveError}` : '';

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { describeRifx, describeXmlTree, describeZip, isZip } from './media2/project';
 import { kv } from './gameAsset/report';
 import ReportView from './ReportView';

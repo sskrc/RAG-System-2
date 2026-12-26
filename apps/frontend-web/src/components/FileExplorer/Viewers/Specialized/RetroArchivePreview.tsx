@@ -82,7 +82,7 @@ interface Picked { key: string; detail?: Detail; error?: string }
 const RetroArchivePreview: React.FC<RetroArchivePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const load = useMemo(() => (io: Io) => openArchive(io, filename), [filename]);
-    const file = useGameFile(fileUuid, shareToken, filename, load);
+    const file = useGameFile(fileUuid, shareToken, load);
     const [filter, setFilter] = useState('');
     const [selected, setSelected] = useState<number | null>(null);
     const [picked, setPicked] = useState<Picked | null>(null);

@@ -103,9 +103,9 @@ async function inflateSamples(body: Uint8Array, isCancelled: () => boolean): Pro
 }
 
 export async function loadMgh(ctx: MedContext): Promise<MedVolume> {
-    const body = (await fetchBytes(ctx.contentUrl))!;
-    if (ctx.isCancelled()) throw new AbortedError();
-    const bytes = isGzip(body) ? await inflateSamples(body, ctx.isCancelled) : body;
+    const body = (await fetchBytes(ctx.contentUrl, { signal: ctx.signal }))!;
+    if (ctx.signal.aborted) throw new AbortedError();
+    const bytes = isGzip(body) ? await inflateSamples(body, () => ctx.signal.aborted) : body;
     const { spec, info } = parseHeader(bytes);
     const need = sampleBytes(spec);
     if (bytes.length < HEADER_BYTES + need) throw new NiftiError('TRUNCATED', `${bytes.length - HEADER_BYTES} < ${need}`);

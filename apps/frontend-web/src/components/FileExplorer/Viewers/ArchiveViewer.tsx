@@ -56,28 +56,29 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
     const [loadedInfo, setLoadedInfo] = useState<{ key: string; info: PackageInfo | null; iconUrl?: string } | null>(null);
     useEffect(() => {
         if (!infoKey || !filename || (!infoEntry && !mobile)) return;
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         let iconUrl: string | undefined;
         void (async () => {
             let info: PackageInfo | null = null;
             try {
                 if (mobile) {
                     info = await readMobilePackage(filename, entries, async (name) => {
-                        const res = await apiFetchOptional(archiveExtractUrl(fileUuid, name));
+                        const res = await apiFetchOptional(archiveExtractUrl(fileUuid, name), { signal });
                         return res ? new Uint8Array(await res.arrayBuffer()) : null;
                     });
-                    if (info?.icon && !cancelled) iconUrl = URL.createObjectURL(new Blob([info.icon.bytes as BlobPart], { type: info.icon.mime }));
+                    if (info?.icon && !signal.aborted) iconUrl = URL.createObjectURL(new Blob([info.icon.bytes as BlobPart], { type: info.icon.mime }));
                 } else if (infoEntry) {
-                    const res = await apiFetchOptional(archiveExtractUrl(fileUuid, infoEntry));
+                    const res = await apiFetchOptional(archiveExtractUrl(fileUuid, infoEntry), { signal });
                     info = parsePackageInfo(filename, res ? await res.text() : '');
                 }
             } catch {
                 // The listing is what was asked for; a package that does not name itself is shown without.
             }
-            if (!cancelled) setLoadedInfo({ key: infoKey, info, iconUrl });
+            if (!signal.aborted) setLoadedInfo({ key: infoKey, info, iconUrl });
         })();
         return () => {
-            cancelled = true;
+            controller.abort();
             if (iconUrl) URL.revokeObjectURL(iconUrl);
         };
     }, [infoKey, infoEntry, mobile, entries, filename, fileUuid, archiveExtractUrl]);

@@ -4,7 +4,7 @@ import { FileCode } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import { parseIdl, type IdlNode } from './idl/parse';
 import styles from './IdlPreview.module.css';
 
@@ -35,7 +35,7 @@ function flatten(nodes: IdlNode[], depth = 0, prefix = ''): Flat[] {
 const IdlPreview: React.FC<IdlPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(url, MAX_BYTES, React.useCallback((bytes: Uint8Array) => parseIdl(bytes, filename), [filename]));
+    const state = useParsedHead(url, MAX_BYTES, React.useCallback((bytes: Uint8Array) => parseIdl(bytes, filename), [filename]));
     const [mode, setMode] = useState<Mode>('structure');
     const [selected, setSelected] = useState<string>('0');
 

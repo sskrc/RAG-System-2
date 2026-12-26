@@ -74,7 +74,8 @@ const ProjectTimelinePreview: React.FC<ProjectTimelinePreviewProps> = ({ fileUui
     const [selected, setSelected] = useState<{ track: number; clip: number } | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setModel(null);
         setError(null);
         setSelected(null);
@@ -83,16 +84,16 @@ const ProjectTimelinePreview: React.FC<ProjectTimelinePreviewProps> = ({ fileUui
         setZoom(1);
         void (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const bytes = new Uint8Array(await res.arrayBuffer());
                 if (bytes.length > MAX_PROJECT_BYTES) throw new Error(t('preview.projectTimeline.tooLarge'));
                 const parsed = openProject(bytes, filename);
-                if (!cancelled) setModel(parsed);
+                if (!signal.aborted) setModel(parsed);
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, filename, t]);
 
     const timeline: Timeline | undefined = model?.timelines[Math.min(tlIndex, (model?.timelines.length ?? 1) - 1)];

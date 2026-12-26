@@ -41,7 +41,6 @@ const view = (trace: ToolTraceItem) => (
         <ToolTraceView
             traces={[trace]}
             isMobile={false}
-            jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
             onExecuteOperation={async () => undefined}
             onRejectOperation={noop}
             onAnswerQuestion={noop}

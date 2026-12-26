@@ -6,7 +6,7 @@
 
 import { unzlibSync } from 'fflate';
 import { latin1Text, splitLines } from './format';
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 
 export interface CanFrame {
     /** Seconds from the start of the log. */

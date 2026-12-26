@@ -8,8 +8,8 @@
  * Split out of `AIChat.tsx` (4,092 lines). Which panels are open is kept
  * here, per message: the row is keyed by its message, so a panel opened in
  * one conversation (or before an edit) does not open another message's panel
- * at the same position. The job lists and the approval actions come in as
- * props.
+ * at the same position. How the jobs stand comes by a context
+ * (`JobRowContext`), the approval actions as props.
  */
 
 import React, { useCallback, useContext, useState } from 'react';
@@ -31,7 +31,7 @@ import MessageAttachments from './MessageAttachments';
 import type { ChatAttachment, Message, RunCodeFigure, ToolTraceItem } from './chatTypes';
 import { drawnSearchImages, generatedFilesOf } from './chatMessages';
 import { jobOutputAttachments } from './chatAttachments';
-import type { JobRow } from './useJobRows';
+import { JobRowContext } from './useJobRows';
 import type { QuestionAnswer } from './operationFollowUp';
 import { isQuestionCard } from './askUser';
 import { QuestionCard, QuestionOutcome } from './QuestionCard';
@@ -140,7 +140,6 @@ export const TodoList: React.FC<{ message: Message }> = ({ message }) => {
 interface ToolTraceViewProps {
     traces: ToolTraceItem[];
     isMobile: boolean;
-    jobRows: { rowFor: (jobId: string) => JobRow };
     onExecuteOperation: (operation: PendingOperation) => Promise<void>;
     onRejectOperation: (operation: PendingOperation) => void;
     /** A question's card answered (`ask_user`). */
@@ -155,10 +154,69 @@ interface ToolTraceViewProps {
     live?: boolean;
 }
 
+/**
+ * The jobs a call started (`chat_job`), a row each: the kind's icon, what it makes, where it stands, a bar while
+ * it runs and, once it is done, the pictures, sounds and scores it made (chat-media-output-and-noise-2026-10-28.md).
+ */
+const TraceJobs: React.FC<{
+    jobs: NonNullable<ToolTraceItem['jobs']>;
+    /** What a job with no name of its own is called: its tool. */
+    fallbackName: string;
+    onOpenAttachment: ToolTraceViewProps['onOpenAttachment'];
+}> = ({ jobs, fallbackName, onOpenAttachment }) => {
+    const { t } = useTranslation();
+    const { fileUrl } = useChatTransport();
+    const rowFor = useContext(JobRowContext);
+    return (
+        <div className={styles.jobList}>
+            {jobs.map((job, index) => {
+                const jobId = String(job.job_id || '');
+                const row = rowFor(jobId);
+                const known = row.kind === 'known' ? row : undefined;
+                const kind = known?.jobKind ?? job.kind;
+                const Icon = (kind && JOB_ICONS[kind]) || Wrench;
+                const made = known?.outputs[0]?.name || job.output_name;
+                const from = job.source ? baseName(job.source) : known?.sourceName;
+                const active = known?.state === 'pending' || known?.state === 'running';
+                const status = !known
+                    ? t(row.kind === 'gone' ? 'chat.progress.jobGone' : 'chat.progress.jobChecking')
+                    : known.state === 'pending'
+                        ? t('chat.progress.queued')
+                        : known.state === 'running'
+                            ? `${Math.round(known.progress)}%`
+                            : known.state === 'completed'
+                                ? t('chat.progress.completed')
+                                : known.state === 'failed'
+                                    ? t('chat.progress.failed')
+                                    : t('chat.progress.cancelled');
+                const shown = known?.state === 'completed' ? jobOutputAttachments(known.outputs, fileUrl) : [];
+                return (
+                    <div key={jobId || index} className={styles.job}>
+                        <div className={styles.jobLine}>
+                            <Icon size={13} className={styles.jobIcon} />
+                            <span className={`${controls.ellipsis} ${styles.jobName}`}>{made || from || fallbackName}</span>
+                            {made && from && <span className={`${controls.ellipsis} ${styles.jobFrom}`}>{from}</span>}
+                            <span className={known?.state === 'failed' ? styles.jobStatusFailed : styles.jobStatus}>{status}</span>
+                        </div>
+                        {active && (
+                            <div className={controls.progressTrack}>
+                                <div className={`${styles.jobBar} ${styles.progressRunning}`} style={{ width: `${known.progress}%` }} />
+                            </div>
+                        )}
+                        {known?.state === 'failed' && known.error && (
+                            <div className={styles.jobError}>{known.error}</div>
+                        )}
+                        {shown.length > 0 && <MessageAttachments items={shown} flush onOpenAttachment={onOpenAttachment} />}
+                    </div>
+                );
+            })}
+        </div>
+    );
+};
+
 const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     traces,
     isMobile,
-    jobRows,
     onExecuteOperation,
     onRejectOperation,
     onAnswerQuestion,
@@ -171,7 +229,6 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     // Thinking, calls, folded runs, diffs and arguments (collapsed until
     // asked for) and sub-agents.
     const panels = useOpenPanels();
-    const transport = useChatTransport();
     const urls = useAttachmentUrls();
     const readOnly = useChatReadOnly();
     const pictures = useChatPictures();
@@ -225,7 +282,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                         {t(`chat.discardedReply.${trace.discarded}`, { defaultValue: t('chat.discardedReply.default') })}
                     </div>
                 )}
-                <ChatMarkdown content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
+                <ChatMarkdown content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} streaming={live} />
             </div>
         );
     };
@@ -295,59 +352,12 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
         );
     };
 
-    // The jobs a call started (`chat_job`), a row each: the kind's icon,
-    // what it makes, where it stands, a bar while it runs and, once it is
-    // done, the pictures, sounds and scores it made
-    // (chat-media-output-and-noise-2026-10-28.md). Only in an app that follows
-    // jobs (`ChatHost.jobs`): elsewhere nothing would ever say how one stands.
-    const renderJobs = (trace: ToolTraceItem) => {
-        if (!followsJobs || !trace.jobs || trace.jobs.length === 0) return null;
-        return (
-            <div className={styles.jobList}>
-                {trace.jobs.map((job, index) => {
-                    const jobId = String(job.job_id || '');
-                    const row = jobRows.rowFor(jobId);
-                    const known = row.kind === 'known' ? row : undefined;
-                    const kind = known?.jobKind ?? job.kind;
-                    const Icon = (kind && JOB_ICONS[kind]) || Wrench;
-                    const made = known?.outputs[0]?.name || job.output_name;
-                    const from = job.source ? baseName(job.source) : known?.sourceName;
-                    const active = known?.state === 'pending' || known?.state === 'running';
-                    const status = !known
-                        ? t(row.kind === 'gone' ? 'chat.progress.jobGone' : 'chat.progress.jobChecking')
-                        : known.state === 'pending'
-                            ? t('chat.progress.queued')
-                            : known.state === 'running'
-                                ? `${Math.round(known.progress)}%`
-                                : known.state === 'completed'
-                                    ? t('chat.progress.completed')
-                                    : known.state === 'failed'
-                                        ? t('chat.progress.failed')
-                                        : t('chat.progress.cancelled');
-                    const shown = known?.state === 'completed' ? jobOutputAttachments(known.outputs, transport.fileUrl) : [];
-                    return (
-                        <div key={jobId || index} className={styles.job}>
-                            <div className={styles.jobLine}>
-                                <Icon size={13} className={styles.jobIcon} />
-                                <span className={`${controls.ellipsis} ${styles.jobName}`}>{made || from || toolName(trace)}</span>
-                                {made && from && <span className={`${controls.ellipsis} ${styles.jobFrom}`}>{from}</span>}
-                                <span className={known?.state === 'failed' ? styles.jobStatusFailed : styles.jobStatus}>{status}</span>
-                            </div>
-                            {active && (
-                                <div className={controls.progressTrack}>
-                                    <div className={`${styles.jobBar} ${styles.progressRunning}`} style={{ width: `${known.progress}%` }} />
-                                </div>
-                            )}
-                            {known?.state === 'failed' && known.error && (
-                                <div className={styles.jobError}>{known.error}</div>
-                            )}
-                            {shown.length > 0 && <MessageAttachments items={shown} flush onOpenAttachment={onOpenAttachment} />}
-                        </div>
-                    );
-                })}
-            </div>
-        );
-    };
+    // Only in an app that follows jobs (`ChatHost.jobs`): elsewhere nothing would ever say how one stands.
+    const renderJobs = (trace: ToolTraceItem) => (
+        followsJobs && trace.jobs && trace.jobs.length > 0
+            ? <TraceJobs jobs={trace.jobs} fallbackName={toolName(trace)} onOpenAttachment={onOpenAttachment} />
+            : null
+    );
 
     // The card of an operation that waits for the user's click, or runs
     // after it (ApprovalCard.tsx). Settled, it is its call's line: what it

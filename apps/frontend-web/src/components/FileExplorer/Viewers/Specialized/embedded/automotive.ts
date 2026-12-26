@@ -8,7 +8,7 @@ import { parseCanLog, type CanFrame } from './canLog';
 import { dbcKey, decodeFrame, parseDbc, type DbcDoc } from './dbc';
 import { hex, num } from './format';
 import { parseFmu } from './fmu';
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 import type { TreeNode } from './TreeView';
 
 export interface Column {

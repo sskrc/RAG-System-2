@@ -2,7 +2,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FileUploadContextType } from '../FileUploadContext';
 
 const post = vi.fn();
 const del = vi.fn();
@@ -27,9 +26,10 @@ const { useFileUploadGlobal } = await import('../FileUploadContext');
 
 let host: HTMLElement;
 let root: Root;
-let uploads: FileUploadContextType;
+type Uploads = ReturnType<typeof useFileUploadGlobal>;
+let uploads: Uploads;
 
-const Probe = ({ out }: { out: (value: FileUploadContextType) => void }) => {
+const Probe = ({ out }: { out: (value: Uploads) => void }) => {
     out(useFileUploadGlobal());
     return null;
 };
@@ -202,7 +202,8 @@ describe('FileUploadProvider progress (feature-review 13)', () => {
         });
         const [done] = await begin(() => uploads.handleUpload([fileOf('big', 101 * MB)], FOLDER));
         await vi.waitFor(() => expect(finish).toBeDefined());
-        await act(async () => undefined);
+        // The rows are drawn at most once in 100 ms.
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 120); }); });
         // Ten chunks of 10 MiB are 100 of 101 MiB; the last one is 1 MiB.
         expect(uploads.jobs[0]).toMatchObject({ status: 'uploading', progress: 99, saving: true });
         await act(async () => { finish?.(); await done; });

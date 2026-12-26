@@ -116,7 +116,9 @@
   margin: 0 0 var(--space-6);
 }
 
+/* The SVG is the file's own: whatever it says or wears, it is drawn inside this box. */
 .picture {
+  contain: paint;
   max-width: 100%;
   background: var(--bg-inset);
   border-radius: var(--radius-2);

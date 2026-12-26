@@ -26,7 +26,8 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, shareToken }) => {
         if (!host) return;
 
         let messageHandler: ((event: MessageEvent) => void) | null = null;
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
 
         const render = async () => {
             setRenderError(null);
@@ -47,7 +48,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, shareToken }) => {
             const MAX_INLINE_ASSET_BYTES = 20 * 1024 * 1024;
             let xmlText: string | null = null;
             try {
-                const res = await apiFetch(sourceUrl);
+                const res = await apiFetch(sourceUrl, { signal });
                 if (res.ok) {
                     const text = await res.text();
                     console.info('[X3dPreview] fetched source', { bytes: text.length });
@@ -75,13 +76,14 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, shareToken }) => {
                     let inlined = rewritten;
                     for (const apiUrl of referencedApiUrls) {
                         try {
-                            const assetRes = await apiFetchOptional(apiUrl, { credentials: 'include' });
+                            const assetRes = await apiFetchOptional(apiUrl, { credentials: 'include', signal });
                             if (!assetRes) continue;
                             const blob = await assetRes.blob();
                             if (blob.size > MAX_INLINE_ASSET_BYTES) continue;
                             const dataUrl = await toDataUrl(blob);
                             inlined = inlined.split(apiUrl).join(dataUrl);
                         } catch {
+                            if (signal.aborted) return;
                             // leave the reference as-is; the asset will simply not render
                         }
                     }
@@ -91,11 +93,12 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, shareToken }) => {
                     setRenderError(`Failed to load X3D (${res.status})`);
                 }
             } catch (e) {
+                if (signal.aborted) return;
                 console.error('[X3dPreview] render fetch error', e);
                 setRenderError('Failed to load X3D');
             }
 
-            if (cancelled || xmlText === null) return;
+            if (signal.aborted || xmlText === null) return;
 
             host.innerHTML = '';
             const iframe = document.createElement('iframe');
@@ -129,7 +132,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, shareToken }) => {
         render();
 
         return () => {
-            cancelled = true;
+            controller.abort();
             host.innerHTML = '';
             if (messageHandler) window.removeEventListener('message', messageHandler);
         };

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Layers, Trash2 } from 'lucide-react';
 import DuplicateDeleteModal from './DuplicateDeleteModal';
 import EmptyState from './EmptyState';
-import PhotoAssetTile from './PhotoAssetTile';
+import PhotoTiles from './PhotoTiles';
 import type { SimilarityGroup } from './photoTypes';
 import { useDuplicateDelete } from './utils/useDuplicateDelete';
 import styles from './SimilarGroupsView.module.css';
@@ -62,7 +62,7 @@ const SimilarGroupsView: React.FC<SimilarGroupsViewProps> = ({
                 )}
               </div>
               <div className={styles.photoGrid} style={{ gridTemplateColumns: gridColumns, gap: gridGap }}>
-                {group.items.map((item) => <PhotoAssetTile key={item.asset.id} asset={item.asset} items={groupAssets} />)}
+                <PhotoTiles assets={groupAssets} items={groupAssets} />
               </div>
             </section>
           );

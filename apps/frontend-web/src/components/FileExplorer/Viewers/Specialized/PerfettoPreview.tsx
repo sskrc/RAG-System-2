@@ -7,7 +7,7 @@ import { useElementWidth } from '../Common/useElementWidth';
 import { useContentUrl } from '../Common/ShareContext';
 import { parsePerfetto, type PerfettoTrace, type PfSlice, type PfTrack } from './devForensic/perfetto';
 import { RULER_H, drawLanes, drawRuler, formatNs, hit, layoutLanes } from './devForensic/timeline';
-import { useForensic } from './devForensic/useForensic';
+import { useParsedHead } from '../Common/useFileLoad';
 import styles from './PerfettoPreview.module.css';
 
 // A Perfetto trace: its tracks as a timeline (zoom with the wheel, drag to move,
@@ -26,7 +26,7 @@ const ROWS_LIMIT = 500;
 const PerfettoPreview: React.FC<PerfettoPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const contentUrl = useContentUrl(fileUuid, { shareToken });
-    const state = useForensic(contentUrl, MAX_BYTES, useCallback((bytes: Uint8Array) => parsePerfetto(bytes), []));
+    const state = useParsedHead(contentUrl, MAX_BYTES, useCallback((bytes: Uint8Array) => parsePerfetto(bytes), []));
     const [tab, setTab] = useState<Tab>('timeline');
     const [view, setView] = useState<{ a: number; b: number } | null>(null);
     const [hover, setHover] = useState<{ x: number; y: number; slice: PfSlice; track: PfTrack } | null>(null);

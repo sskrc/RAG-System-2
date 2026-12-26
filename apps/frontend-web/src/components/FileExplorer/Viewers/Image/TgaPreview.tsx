@@ -35,16 +35,17 @@ const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, shareToken 
     const [result, setResult] = useState<{ url: string; canvas?: HTMLCanvasElement } | null>(null);
 
     useEffect(() => {
-        let alive = true;
+        const controller = new AbortController();
+        const { signal } = controller;
         void (async () => {
             try {
-                const canvas = decodeTga(await (await apiFetch(url)).arrayBuffer());
-                if (alive) setResult({ url, canvas });
+                const canvas = decodeTga(await (await apiFetch(url, { signal })).arrayBuffer());
+                if (!signal.aborted) setResult({ url, canvas });
             } catch {
-                if (alive) setResult({ url });
+                if (!signal.aborted) setResult({ url });
             }
         })();
-        return () => { alive = false; };
+        return () => controller.abort();
     }, [url]);
 
     const current = result?.url === url ? result : null;

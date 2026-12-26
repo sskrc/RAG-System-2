@@ -8,7 +8,7 @@ import BitLayout from './embedded/BitLayout';
 import TreeView, { type TreeNode } from './embedded/TreeView';
 import { hex } from './embedded/format';
 import { parseHwDesc, type HwDoc } from './embedded/hwDesc';
-import { useLoaded } from './embedded/load';
+import { useParsedHead } from '../Common/useFileLoad';
 import type { SvdPeripheral, SvdRegister, SvdSelection } from './embedded/svd';
 import styles from './HwDescPreview.module.css';
 
@@ -143,7 +143,7 @@ const HwDescPreview: React.FC<HwDescPreviewProps> = ({ fileUuid, filename, share
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
     const parse = useCallback((bytes: Uint8Array) => parseHwDesc(bytes, filename), [filename]);
-    const state = useLoaded<HwDoc>(url, MAX_BYTES, parse);
+    const state = useParsedHead<HwDoc>(url, MAX_BYTES, parse);
     const [tab, setTab] = useState<Tab>('tree');
     const [selected, setSelected] = useState<{ id: string; selection: SvdSelection } | null>(null);
 

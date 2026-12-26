@@ -4,7 +4,7 @@ import { apiClient, buildUploadForm, isApiError, apiUrl, routes } from '../lib/a
 import { BATCH_MOVE_MAX_INOS, chunkInos, chunked, copyFailureKey } from './batchCopy';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../types';
-import { useFileUploadGlobal } from '../contexts/FileUploadContext';
+import { useFileUploadActions } from '../contexts/FileUploadContext';
 import { useNewItemDraft } from './useNewItemDraft';
 import { useItemDownload } from './useItemDownload';
 
@@ -108,7 +108,7 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
         beginCreating('file');
     }, [beginCreating]);
 
-    const { handleDelete: handleJobDelete } = useFileUploadGlobal();
+    const { handleDelete: handleJobDelete } = useFileUploadActions();
 
     /** Delete `items` (asked first by the caller, or not: Shift+Delete; there is no trash). */
     const deleteItems = useCallback(async (items: Inode[]) => {

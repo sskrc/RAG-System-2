@@ -502,10 +502,6 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@alexaltea/capstone-js': '@alexaltea/capstone-js/dist/capstone.min.js',
-        '@cornerstonejs/codec-libjpeg-turbo-8bit/decodewasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecLibjpegDecodeWasm.ts', import.meta.url)),
-        '@cornerstonejs/codec-charls/decodewasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecCharlsDecodeWasm.ts', import.meta.url)),
-        '@cornerstonejs/codec-openjpeg/decodewasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecOpenjpegDecodeWasm.ts', import.meta.url)),
-        '@cornerstonejs/codec-openjph/wasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecOpenjphWasm.ts', import.meta.url)),
         // y-monaco 0.1.6 (the latest) imports this path. Since monaco-editor
         // 0.56 the package's `exports` map serves `monaco-editor/<x>` from
         // esm/vs/<x>.js, so the old spelling no longer resolves and the build
@@ -521,17 +517,8 @@ export default defineConfig(({ mode }) => {
       },
     },
     optimizeDeps: {
-      exclude: [
-        // Cornerstone's DICOM loader creates an ESM worker via import.meta.url.
-        // Vite's dep optimizer rewrites that URL into the deps cache, where the
-        // worker file is not emitted, leaving image loads stuck indefinitely.
-        '@cornerstonejs/dicom-image-loader',
-      ],
       include: [
-        '@cornerstonejs/codec-libjpeg-turbo-8bit',
-        '@cornerstonejs/codec-charls',
         '@cornerstonejs/codec-openjpeg',
-        '@cornerstonejs/codec-openjph',
         'wabt',
         '@alexaltea/capstone-js',
         'util',

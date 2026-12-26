@@ -8,18 +8,21 @@ import { MicroscopyError, type InfoRows, type MicroPlane, type MicroSeries } fro
 
 export type Ini = Record<string, Record<string, string>>;
 
+/** A holder without a prototype: the file names its keys, and `__proto__` or `constructor` in a plain object is the page's own. */
+const holder = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
+
 /** `[Section]` and `key = value` lines. A key outside a section goes to `''` (the VMS file has a header section like any other). */
 export function parseIni(text: string): Ini {
-    const ini: Ini = {};
+    const ini: Ini = holder();
     let current = '';
     for (const raw of (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).split(/\r?\n/)) {
         const line = raw.trim();
         if (!line || line.startsWith(';')) continue;
         const head = /^\[(.*)\]$/.exec(line);
-        if (head) { current = head[1]; ini[current] ??= {}; continue; }
+        if (head) { current = head[1]; ini[current] ??= holder(); continue; }
         const eq = line.indexOf('=');
         if (eq < 0) continue;
-        (ini[current] ??= {})[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+        (ini[current] ??= holder())[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
     }
     return ini;
 }

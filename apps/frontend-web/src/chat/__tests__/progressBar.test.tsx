@@ -38,7 +38,6 @@ describe('the track of a bar of progress', () => {
                 <ToolTraceView
                     traces={[{ type: 'tool_start', tool: 'ffmpeg_convert', call_id: 'c1', step: 1 }]}
                     isMobile={false}
-                    jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
                     onExecuteOperation={async () => undefined}
                     onRejectOperation={noop}
                     onAnswerQuestion={noop}
@@ -59,7 +58,6 @@ describe('the track of a bar of progress', () => {
                 <ToolTraceView
                     traces={[{ type: 'tool_start', tool: 'generate_video', call_id: 'c2', step: 1, progress: '42% 生成中' }]}
                     isMobile={false}
-                    jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
                     onExecuteOperation={async () => undefined}
                     onRejectOperation={noop}
                     onAnswerQuestion={noop}

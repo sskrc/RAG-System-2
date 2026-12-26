@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import PictureCanvas from './imageExtra/PictureCanvas';
 import { CHANNEL_COLORS } from './icc/palette';
 import { applyLut, buildSample, parseLut, type LutModel } from './lut/parse';

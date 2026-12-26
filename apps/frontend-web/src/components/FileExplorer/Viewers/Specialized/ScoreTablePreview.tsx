@@ -8,7 +8,9 @@ import { parseMml, type MmlFile } from './chartScore/mml';
 import { VOICE_COLORS } from './chartScore/palette';
 import { drawRoll, rollSize, type Roll } from './chartScore/roll';
 import { decodeBytes, extOf } from './chartScore/text';
-import { TEXT_LIMIT, useFileBytes } from './chartScore/useFileBytes';
+import { useContentUrl } from '../Common/ShareContext';
+import { useFileBytes } from '../Common/useFileLoad';
+import { TEXT_LIMIT } from './chartScore/limits';
 import styles from './ScoreTablePreview.module.css';
 
 // Scores that come as text and are not engraved here: Humdrum **kern as the grid of its spines,
@@ -136,19 +138,21 @@ const MmlTable: React.FC<{ mml: MmlFile }> = ({ mml }) => {
 
 const ScoreTablePreview: React.FC<ScoreTablePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
-    const file = useFileBytes(fileUuid, shareToken, TEXT_LIMIT);
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
+    const file = useFileBytes(contentUrl, TEXT_LIMIT);
+    const bytes = file.status === 'ready' ? file.bytes : null;
     const [tab, setTab] = useState<Tab>('table');
     const ext = extOf(filename);
     const parsed = useMemo(() => {
-        if (!file.bytes) return null;
-        const text = decodeBytes(file.bytes, ext === 'mml' ? 'shift_jis' : 'windows-1252');
+        if (!bytes) return null;
+        const text = decodeBytes(bytes, ext === 'mml' ? 'shift_jis' : 'windows-1252');
         return ext === 'mml'
             ? { text, mml: parseMml(text), kern: null }
             : { text, mml: null, kern: parseKern(text) };
-    }, [file.bytes, ext]);
+    }, [bytes, ext]);
 
-    if (file.error) return <StatusPane tone="error">{file.error}</StatusPane>;
-    if (file.loading || !parsed) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
+    if (file.status === 'error') return <StatusPane tone="error">{file.message}</StatusPane>;
+    if (file.status === 'loading' || !parsed) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     const roll = (parsed.kern ?? parsed.mml)?.roll as Roll;
     const note = parsed.kern
         ? t('preview.chartScore.kernSummary', { spines: parsed.kern.spines.length, rows: parsed.kern.rows.length })

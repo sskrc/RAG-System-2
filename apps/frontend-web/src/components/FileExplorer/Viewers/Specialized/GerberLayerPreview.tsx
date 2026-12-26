@@ -68,11 +68,12 @@ const GerberLayerPreview: React.FC<GerberLayerPreviewProps> = ({ fileUuid, filen
     }, [filename]);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         void (async () => {
-            const done = (r: Omit<Loaded, 'key'>) => { if (!cancelled) setResult({ key, ...r }); };
+            const done = (r: Omit<Loaded, 'key'>) => { if (!signal.aborted) setResult({ key, ...r }); };
             try {
-                const head = await fetchHead(contentUrl, MAX_BYTES);
+                const head = await fetchHead(contentUrl, MAX_BYTES, { signal });
                 if (head.truncated) return done({ error: 'TOO_BIG' });
                 const text = new TextDecoder().decode(head.bytes).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
                 if (!text.trim() || !looksLikeGerberText(text)) return done({ error: 'NOT_GERBER' });
@@ -84,7 +85,7 @@ const GerberLayerPreview: React.FC<GerberLayerPreviewProps> = ({ fileUuid, filen
                 done({ error: 'PARSE' });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [key, contentUrl, filename]);
 
     // Pan and zoom move the frame with a transform, which the gestures write straight to it.

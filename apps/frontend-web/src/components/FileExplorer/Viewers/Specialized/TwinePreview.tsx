@@ -5,7 +5,7 @@ import StatusPane from '../../../common/StatusPane';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
 import { sanitizeSvgElement } from '../../../../utils/svgSanitize';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import { MAX_GRAPH_PASSAGES, parseTwee, twineToDot } from './twine/parse';
 import styles from './TwinePreview.module.css';
 
@@ -28,7 +28,7 @@ const parse = (bytes: Uint8Array) => parseTwee(new TextDecoder('utf-8').decode(b
 const TwinePreview: React.FC<TwinePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(url, MAX_BYTES, parse);
+    const state = useParsedHead(url, MAX_BYTES, parse);
     const [mode, setMode] = useState<Mode>('passages');
     const [selected, setSelected] = useState<string | null>(null);
     const [filter, setFilter] = useState('');

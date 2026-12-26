@@ -5,7 +5,9 @@ import StatusPane from '../../../common/StatusPane';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { parseChordPro, transposeChord, type ChordProBlock, type ChordProLine } from './chartScore/chordpro';
 import { decodeBytes } from './chartScore/text';
-import { TEXT_LIMIT, useFileBytes } from './chartScore/useFileBytes';
+import { useContentUrl } from '../Common/ShareContext';
+import { useFileBytes } from '../Common/useFileLoad';
+import { TEXT_LIMIT } from './chartScore/limits';
 import styles from './ChordProPreview.module.css';
 
 // ChordPro song sheet: chords set above the lyrics they fall on, the {directives} as the
@@ -45,20 +47,22 @@ const Line: React.FC<{ line: ChordProLine; shift: (chord: string) => string; cho
 
 const ChordProPreview: React.FC<ChordProPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
-    const file = useFileBytes(fileUuid, shareToken, TEXT_LIMIT);
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
+    const file = useFileBytes(contentUrl, TEXT_LIMIT);
+    const bytes = file.status === 'ready' ? file.bytes : null;
     const [tab, setTab] = useState<Tab>('sheet');
     const [offset, setOffset] = useState(0);
     const [accidental, setAccidental] = useState<Accidental | null>(null);
     const [chords, setChords] = useState(true);
 
     const parsed = useMemo(() => {
-        if (!file.bytes) return null;
-        const text = decodeBytes(file.bytes, 'windows-1252');
+        if (!bytes) return null;
+        const text = decodeBytes(bytes, 'windows-1252');
         return { text, song: parseChordPro(text) };
-    }, [file.bytes]);
+    }, [bytes]);
 
-    if (file.error) return <StatusPane tone="error">{file.error}</StatusPane>;
-    if (file.loading || !parsed) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
+    if (file.status === 'error') return <StatusPane tone="error">{file.message}</StatusPane>;
+    if (file.status === 'loading' || !parsed) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     const { song, text } = parsed;
     const flats = (accidental ?? (song.prefersFlats ? 'flat' : 'sharp')) === 'flat';
     const shift = (chord: string) => (offset === 0 && accidental === null ? chord : transposeChord(chord, offset, flats));

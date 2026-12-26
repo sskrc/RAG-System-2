@@ -31,12 +31,13 @@ const SwfStage: React.FC<{ url: string; filename: string }> = ({ url, filename }
     // A layout effect, so the listener is in place before the frame can load
     // and say it is ready (as in ScriptedPreviewFrame).
     useLayoutEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         let movie: ArrayBuffer | null = null;
         let frameReady = false;
         let handedOver = false;
         const fail = (message: string) => {
-            if (cancelled) return;
+            if (signal.aborted) return;
             setError(message.slice(0, MAX_ERROR_LENGTH));
             setLoading(false);
         };
@@ -50,7 +51,7 @@ const SwfStage: React.FC<{ url: string; filename: string }> = ({ url, filename }
             frame.postMessage({ type: 'swf-frame:load', swf: movie, name: filename, ground: STAGE.ground }, '*', [movie]);
         };
         const onMessage = (event: MessageEvent) => {
-            if (cancelled || event.source !== frameRef.current?.contentWindow) return;
+            if (signal.aborted || event.source !== frameRef.current?.contentWindow) return;
             const data = event.data as FrameMessage;
             if (data?.type === 'swf-frame:ready') {
                 frameReady = true;
@@ -62,16 +63,16 @@ const SwfStage: React.FC<{ url: string; filename: string }> = ({ url, filename }
             }
         };
         window.addEventListener('message', onMessage);
-        apiFetch(url)
+        apiFetch(url, { signal })
             .then((response) => response.arrayBuffer())
             .then((bytes) => {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 movie = bytes;
                 handOver();
             })
             .catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
         return () => {
-            cancelled = true;
+            controller.abort();
             window.removeEventListener('message', onMessage);
         };
     }, [url, filename]);

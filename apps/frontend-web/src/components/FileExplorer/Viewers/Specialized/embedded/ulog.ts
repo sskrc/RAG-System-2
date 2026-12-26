@@ -6,7 +6,7 @@
  * https://docs.px4.io/main/en/dev_log/ulog_file_format.html
  */
 
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 
 export interface UlogLeaf {
     path: string;

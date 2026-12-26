@@ -2,7 +2,7 @@ import React, { useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Play, AlertTriangle, FileVideo, SlidersHorizontal } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useUserJobs } from '../../../contexts/UserJobsContext';
+import { useUserJobActions } from '../../../contexts/UserJobsContext';
 import { useTranslation } from 'react-i18next';
 import { isWebmAudioOnly } from '../../../utils/fileUtils';
 import { useJobCapabilities, type StartJobRequest } from '../../../services/UserJobService';
@@ -44,7 +44,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose: clos
     };
     const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const titleId = useId();
-    const { start } = useUserJobs();
+    const { start } = useUserJobActions();
     const [targetFormat, setTargetFormat] = useState('mp4');
     const [quality, setQuality] = useState('medium');
     const [advancedMode, setAdvancedMode] = useState(false);

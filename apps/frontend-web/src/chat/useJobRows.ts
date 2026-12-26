@@ -14,10 +14,10 @@
  * restarted, or the job expired) is shown as such.
  */
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { isActiveState } from './jobState';
 import type { ChatJobKind, ChatJobOutput, ChatJobState, ChatJob } from './types/chatJobs.generated';
-import { useChatHost, type ChatHostJobs } from './chatHost';
+import { ChatHostJobListContext, useChatHost, type ChatHostJobs } from './chatHost';
 import type { Message } from './chatTypes';
 
 /** A job's row: `gone` when the server has no record of it, `unknown` while it is being asked. */
@@ -67,10 +67,19 @@ const jobRow = (job: ChatJob | 'gone' | undefined): JobRow => {
 };
 
 /** The jobs of an app that follows none (`ChatHost.jobs` not given): no row is drawn (`ToolTraceView`), and none is asked about. */
-const NO_JOBS: ChatHostJobs = { list: [], track: () => {}, look: () => Promise.resolve('gone') };
+const NO_JOBS: ChatHostJobs = { track: () => {}, look: () => Promise.resolve('gone') };
+
+/**
+ * How a job stands, for the one part of a message that draws it (`TraceJobs`). It changes with every step of
+ * every job, so it goes by a context past the message rows, which are memoized: as a prop of theirs it drew the
+ * whole conversation again. With no provider (a shared conversation, whose reader has none of its owner's jobs)
+ * every job is gone.
+ */
+export const JobRowContext = createContext<(jobId: string) => JobRow>(() => ({ kind: 'gone' }));
 
 export const useJobRows = () => {
-    const { list: jobs, track, look } = useChatHost().jobs ?? NO_JOBS;
+    const { track, look } = useChatHost().jobs ?? NO_JOBS;
+    const jobs = useContext(ChatHostJobListContext);
     const [finished, setFinished] = useState<Record<string, ChatJob | 'gone'>>({});
     // The widget's list as of the last render: a job that finished in it is
     // remembered before the widget lets it go.
@@ -112,7 +121,5 @@ export const useJobRows = () => {
         jobRow(jobs.find((job) => job.id === jobId) ?? finished[jobId])
     ), [finished, jobs]);
 
-    // One object while the jobs stand still: the chat's message rows are
-    // memoized and take it as a prop.
     return useMemo(() => ({ rowFor, lookUp }), [lookUp, rowFor]);
 };

@@ -34,7 +34,6 @@ const mount = (trace: ToolTraceItem, chatHost: ChatHost = fakeChatHost()) => {
         <ToolTraceView
             traces={[trace]}
             isMobile={false}
-            jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
             onExecuteOperation={async () => undefined}
             onRejectOperation={noop}
             onAnswerQuestion={(_: PendingOperation, given: QuestionAnswer[]) => { answers.push(given); }}

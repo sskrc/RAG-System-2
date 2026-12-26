@@ -111,14 +111,15 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
 
     // ───────────────────────── load ─────────────────────────
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
                 // Only the head is downloaded; the records after it are not
                 // shown. The whole file used to be read first (PA-211).
                 // An MFF is a folder: it has no bytes of its own, its parts are read as the files in it.
-                const head = /\.mff$/i.test(filename) ? { bytes: new Uint8Array(0), truncated: false } : await fetchHead(contentUrl, MAX_EDF_BYTES);
-                if (cancelled) return;
+                const head = /\.mff$/i.test(filename) ? { bytes: new Uint8Array(0), truncated: false } : await fetchHead(contentUrl, MAX_EDF_BYTES, { signal });
+                if (signal.aborted) return;
                 // EDF / BDF open here; BrainVision, GDF, XDF, WFDB and ISHNE bring their own reader
                 // for the same model, and the first three look up files next to this one.
                 const opened = await openBiosignal({
@@ -127,18 +128,18 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                     maxBytes: MAX_EDF_BYTES,
                     sibling: async (path, limit): Promise<LoadedBytes | null> => {
                         try {
-                            const r = await fetchHead(urls.relativeAssetUrl(fileUuid, path), limit);
+                            const r = await fetchHead(urls.relativeAssetUrl(fileUuid, path), limit, { signal });
                             return { bytes: r.bytes, truncated: r.truncated };
                         } catch {
                             return null;
                         }
                     },
                 }, bytes => openEdf(bytes));
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const file = opened.file;
                 const first = Math.min(10, file.duration || 10);
                 const scales = computeScales(file, file.dataSignals, file.recordStarts[0] ?? 0, first, NO_FILTERS);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setResult({ key: loadKey, loaded: { file, scales, headOnly: opened.headOnly } });
                 setHidden(new Set(file.dataSignals.slice(DEFAULT_VISIBLE).map(s => s.index)));
                 setChanGain(new Map());
@@ -146,14 +147,14 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                 setT0(0);
                 setAxis(file.header.start ? 'clock' : 'relative');
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const err = e instanceof EdfError
                     ? { code: e.code, detail: e.message }
                     : { code: 'OTHER', detail: e instanceof Error ? e.message : String(e) };
                 setResult({ key: loadKey, error: err });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [loadKey, contentUrl, filename, fileUuid, urls]);
 
     // ───────────────────────── canvas size ─────────────────────────

@@ -5,7 +5,7 @@ import ImageStage from '../Image/ImageStage';
 import StatusPane from '../../../common/StatusPane';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useFileUrls } from '../Common/ShareContext';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { composeStereo, eyeFrom, type StereoMode } from './stereo/compose';
 import { extractMpo } from './stereo/mpo';
 import styles from './StereoPhotoPreview.module.css';

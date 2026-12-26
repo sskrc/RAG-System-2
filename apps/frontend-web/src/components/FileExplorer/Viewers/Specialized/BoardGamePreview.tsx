@@ -153,22 +153,23 @@ const BoardGamePreview: React.FC<BoardGamePreviewProps> = ({ fileUuid, filename,
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, MAX_BYTES);
-                if (cancelled) return;
+                const head = await fetchHead(contentUrl, MAX_BYTES, { signal });
+                if (signal.aborted) return;
                 const loaded = parseFile(filename, head.bytes, head.truncated);
                 setSelected(0);
                 setTab('view');
                 setResult({ key: loadKey, loaded });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const code = e instanceof FormatError ? e.message : 'other';
                 setResult({ key: loadKey, error: code === 'other' && e instanceof Error ? `other:${e.message}` : code });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [loadKey, contentUrl, filename]);
 
     const current = result?.key === loadKey ? result : null;

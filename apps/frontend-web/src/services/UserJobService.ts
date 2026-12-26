@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useVisiblePolling } from '../hooks/useVisiblePolling';
 import { apiClient, apiUrl, routes } from '../lib/api';
 import { extensionOf } from '../utils/fileExtensions';
 import type { AdvancedCapabilities, AdvancedConversion } from '../types/conversionAdvanced.generated';
@@ -147,22 +148,13 @@ export const useJobCapabilities = (): { capabilities: JobCapabilities | null; fa
         capabilities: loadedCapabilities,
         failed: false,
     }));
-    useEffect(() => {
-        let live = true;
-        const ask = () => loadJobCapabilities().then(
-            (capabilities) => {
-                if (live) setState((was) => (was.capabilities === capabilities && !was.failed ? was : { capabilities, failed: false }));
-            },
-            () => {
-                if (live) setState((was) => (was.capabilities ? was : { capabilities: null, failed: true }));
-            },
-        );
-        void ask();
-        const timer = window.setInterval(() => void ask(), CAPABILITIES_TTL_MS);
-        return () => {
-            live = false;
-            window.clearInterval(timer);
-        };
-    }, []);
+    useVisiblePolling((current) => loadJobCapabilities().then(
+        (capabilities) => {
+            if (current()) setState((was) => (was.capabilities === capabilities && !was.failed ? was : { capabilities, failed: false }));
+        },
+        () => {
+            if (current()) setState((was) => (was.capabilities ? was : { capabilities: null, failed: true }));
+        },
+    ), CAPABILITIES_TTL_MS);
     return state;
 };

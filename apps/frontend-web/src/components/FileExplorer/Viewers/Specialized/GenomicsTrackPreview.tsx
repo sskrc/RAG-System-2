@@ -490,17 +490,18 @@ const GenomicsTrackPreview: React.FC<GenomicsTrackPreviewProps> = ({ fileUuid, f
     const [bigBusy, setBigBusy] = useState(false);
 
     useEffect(() => {
-        let cancelled = false;
         if (!kind) return;
-        loadTrack(kind, filename, url, s => { if (!cancelled) setStage(s); }).then(
-            loaded => { if (!cancelled) setLoad({ key: loadKey, loaded }); },
+        const controller = new AbortController();
+        const { signal } = controller;
+        loadTrack(kind, filename, url, signal, s => { if (!signal.aborted) setStage(s); }).then(
+            loaded => { if (!signal.aborted) setLoad({ key: loadKey, loaded }); },
             (e: unknown) => {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const code = e instanceof TrackParseError || e instanceof VcfError || e instanceof GffError ? e.code : 'OTHER';
                 setLoad({ key: loadKey, error: { code, message: e instanceof Error ? e.message : String(e) } });
             },
         );
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [kind, filename, url, loadKey]);
 
     const current = load && load.key === loadKey ? load : null;

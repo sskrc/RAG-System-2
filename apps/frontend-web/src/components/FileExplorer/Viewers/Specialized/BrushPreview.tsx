@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { parseBrushFile, type BrushTip } from './media2/brush';
 import styles from './BrushPreview.module.css';
 

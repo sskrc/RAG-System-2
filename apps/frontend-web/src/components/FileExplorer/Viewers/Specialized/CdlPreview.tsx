@@ -108,25 +108,26 @@ const CdlPreview: React.FC<CdlPreviewProps> = ({ fileUuid, filename, shareToken 
     const [file, setFile] = useState<CdlFile | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setText(null);
         setFile(null);
         setError(null);
         void (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const buf = await res.arrayBuffer();
                 if (buf.byteLength > MAX_BYTES) throw new Error(t('preview.cdl.tooLarge'));
                 const decoded = new TextDecoder('utf-8').decode(buf);
                 const parsed = parseCdl(decoded);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setText(decoded);
                 setFile(parsed);
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, t]);
 
     if (error) return <StatusPane tone="error">{error}</StatusPane>;

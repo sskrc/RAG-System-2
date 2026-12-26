@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Thumbnail } from '../Components/Thumbnail';
 import { formatSize } from '../../../utils/fileUtils';
 import { useIsMobile } from '../../../hooks/useIsMobile';
-import { useUserJobs } from '../../../contexts/UserJobsContext';
+import { useUserJobActions } from '../../../contexts/UserJobsContext';
 import { canUpscale, useJobCapabilities, type UpscaleModel } from '../../../services/UserJobService';
 import type { Inode } from '../../../types';
 import { errorMessage } from '../../../lib/api';
@@ -23,7 +23,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
     const { t } = useTranslation();
     const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const titleId = useId();
-    const { start } = useUserJobs();
+    const { start } = useUserJobActions();
     const isCompact = useIsMobile();
     const jobs = useJobCapabilities();
     const capabilities = jobs.capabilities?.upscale ?? null;

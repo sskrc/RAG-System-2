@@ -509,7 +509,8 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
     const contentUrl = useContentUrl(fileUuid, { shareToken });
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
 
         const run = async () => {
             setLoading(true);
@@ -520,26 +521,26 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
             resourceCacheRef.current = new Map();
 
             try {
-                const response = await apiFetch(contentUrl);
+                const response = await apiFetch(contentUrl, { signal });
                 const zip = await JSZip.loadAsync(await response.arrayBuffer());
                 const loadedBook = await loadBook(zip);
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 zipRef.current = zip;
                 setBook(loadedBook);
             } catch (err) {
-                if (!cancelled) {
+                if (!signal.aborted) {
                     setError(err instanceof Error ? err.message : String(err));
                     zipRef.current = null;
                 }
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         };
 
         run();
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [contentUrl]);
 

@@ -135,21 +135,22 @@ const CapturePreview: React.FC<CapturePreviewProps> = ({ fileUuid, filename, sha
     const [filter, setFilter] = useState('');
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, MAX_BYTES);
-                if (cancelled) return;
+                const head = await fetchHead(contentUrl, MAX_BYTES, { signal });
+                if (signal.aborted) return;
                 const parsed = await loadCapture(filename, head.bytes);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setTruncated(head.truncated);
                 setCapture(parsed);
                 setSelected(null);
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, filename]);
 
     const rows = useMemo(() => {

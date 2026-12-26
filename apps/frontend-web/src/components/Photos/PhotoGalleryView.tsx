@@ -5,7 +5,7 @@ import EmptyState from './EmptyState';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import InfiniteScrollSentinel from './InfiniteScrollSentinel';
 import MapAreaPicker from './MapAreaPicker';
-import PhotoAssetTile from './PhotoAssetTile';
+import PhotoTiles from './PhotoTiles';
 import PhotoFilterBar, { type PhotoFilterValues } from './PhotoFilterBar';
 import type { PhotoAsset } from './photoShared';
 import { dateLabel } from './photoGallery';
@@ -89,7 +89,7 @@ const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
               </span>
             </div>
             <div className={styles.photoGrid} style={{ gridTemplateColumns: gridColumns, gap: gridGap }}>
-              {items.map((asset) => <PhotoAssetTile key={asset.id} asset={asset} items={timelineAssets} />)}
+              <PhotoTiles assets={items} items={timelineAssets} />
             </div>
           </section>
         ))}
@@ -189,7 +189,7 @@ const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
         ) : (
           <>
             <div className={styles.photoGrid} style={{ gridTemplateColumns: gridColumns, gap: gridGap }}>
-              {assets.map((asset) => <PhotoAssetTile key={asset.id} asset={asset} items={assets} showMatch />)}
+              <PhotoTiles assets={assets} items={assets} showMatch />
             </div>
             {sentinel}
           </>

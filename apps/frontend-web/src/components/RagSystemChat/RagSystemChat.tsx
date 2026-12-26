@@ -6,6 +6,7 @@ import { useTheme } from '../../theme';
 import { ChatHostContext } from '../../chat/chatHost';
 import { ChatTransportContext } from '../../chat/chatTransport';
 import { ragChatTransport } from './ragChatTransport';
+import RagJobList from './RagJobList';
 import { useRagChatHost } from './useRagChatHost';
 import styles from './RagSystemChat.module.css';
 
@@ -71,6 +72,7 @@ const RagSystemChat: React.FC<RagSystemChatProps> = ({ followsAddress = false, .
         <ChatHostContext.Provider value={host}>
             <ChatTransportContext.Provider value={ragChatTransport}>
                 <div className={filesOpen ? styles.underFiles : styles.chat}>
+                    <RagJobList>
                     <AIChat
                         {...props}
                         // The side chat (Ctrl+L) is too narrow for a canvas: its pages stay cards.
@@ -78,6 +80,7 @@ const RagSystemChat: React.FC<RagSystemChatProps> = ({ followsAddress = false, .
                         theme={theme}
                         {...(followsAddress ? { openSessionId: addressed, onActiveSessionChange } : {})}
                     />
+                    </RagJobList>
                 </div>
                 {filesOpen && (
                     <Suspense fallback={null}>

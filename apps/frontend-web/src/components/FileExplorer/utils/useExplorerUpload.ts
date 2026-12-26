@@ -2,7 +2,7 @@ import type React from 'react';
 import { useRef, useState } from 'react';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
-import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../../../contexts/FileUploadContext';
+import { useFileUploadActions, useUploadConflict, type FileWithOrWithoutPath } from '../../../contexts/FileUploadContext';
 import { collectDroppedFiles } from './droppedFiles';
 import { useOsFileDrop } from './useOsFileDrop';
 import { scanDirectoryHandle, type FileSystemHandleLike } from './directoryHandles';
@@ -26,7 +26,8 @@ interface ExplorerUploadOptions {
  * their path.
  */
 export const useExplorerUpload = ({ currentIno, putUploaded, reveal }: ExplorerUploadOptions) => {
-    const { handleUpload, createDirectories, conflictInfo } = useFileUploadGlobal();
+    const { handleUpload, createDirectories } = useFileUploadActions();
+    const conflictInfo = useUploadConflict();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const folderInputRef = useRef<HTMLInputElement>(null);
 

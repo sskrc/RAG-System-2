@@ -17,7 +17,7 @@ interface GameReportPreviewProps {
 const GameReportPreview: React.FC<GameReportPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const load = useMemo(() => (io: Parameters<typeof describeGameFile>[0]) => describeGameFile(io, filename), [filename]);
-    const file = useGameFile(fileUuid, shareToken, filename, load);
+    const file = useGameFile(fileUuid, shareToken, load);
     if (file.error) return <StatusPane tone="error">{t('preview.gameAsset.error', { detail: file.error })}</StatusPane>;
     if (file.loading || !file.value) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     return <ReportView filename={filename} report={file.value} />;

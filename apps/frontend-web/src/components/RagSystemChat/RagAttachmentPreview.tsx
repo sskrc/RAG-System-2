@@ -1,6 +1,6 @@
 import { useContext, type ComponentType } from 'react';
 import type { ChatAttachmentPreviewProps } from '../../chat/chatHost';
-import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
+import LazyPreviewOverlay from '../FileExplorer/LazyPreviewOverlay';
 import { ShareContext } from '../FileExplorer/Viewers/Common/ShareContext';
 import { officeUrlOf } from './attachmentOffice';
 
@@ -24,10 +24,10 @@ const RagAttachmentPreview: ComponentType<ChatAttachmentPreviewProps> = ({ attac
     // The chat's player's place in the sound: the explorer's player goes on from it (chat-mini-player-seamless-2026-12-15.md).
     const openAt = playback ? { seconds: playback.seconds, handoff: { playing: playback.playing, onLeave: playback.onLeave } } : undefined;
     if (attachment.appFileId) {
-        return <FullPreviewOverlay {...rest} openAt={openAt} fileUuid={attachment.appFileId} filename={attachment.name} shareToken={shareToken} />;
+        return <LazyPreviewOverlay {...rest} openAt={openAt} fileUuid={attachment.appFileId} filename={attachment.name} shareToken={shareToken} />;
     }
     return (
-        <FullPreviewOverlay
+        <LazyPreviewOverlay
             {...rest}
             openAt={openAt}
             filename={attachment.name}

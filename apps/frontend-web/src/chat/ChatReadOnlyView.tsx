@@ -13,7 +13,6 @@ import ChatMessage from './ChatMessage';
 import ChatThreadView from './ChatThreadView';
 import ChatScoreDialog from './ChatScoreDialog';
 import { useChatFilePreview } from './useChatFilePreview';
-import type { JobRow } from './useJobRows';
 import { ChatReadOnlyContext } from './chatReadOnly';
 import { useChatHost, type ChatBackLayerProps } from './chatHost';
 import { ChatLayerContext, InsideChatContext, useChatLayer } from './chatLayer';
@@ -28,8 +27,6 @@ export interface ChatReadOnlyViewProps {
     theme?: ChatTheme;
 }
 
-/** A shared conversation follows no jobs: the reader has none of its owner's. */
-const NO_JOBS = { rowFor: (): JobRow => ({ kind: 'gone' }) };
 const nothing = () => undefined;
 const nothingAsync = () => Promise.resolve();
 
@@ -202,7 +199,6 @@ const ChatReadOnlyView: React.FC<ChatReadOnlyViewProps> = ({ theme = DEFAULT_CHA
                                                 message={msg}
                                                 index={i}
                                                 isMobile={isMobile}
-                                                jobRows={NO_JOBS}
                                                 onExecuteOperation={nothingAsync}
                                                 onRejectOperation={nothing}
                                                 onAnswerQuestion={nothing}

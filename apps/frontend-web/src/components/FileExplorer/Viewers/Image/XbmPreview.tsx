@@ -80,16 +80,18 @@ const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, filename, shareToken 
     const [result, setResult] = useState<{ url: string; canvas?: HTMLCanvasElement; error?: string } | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
-        apiClient.get(url, { responseType: 'text' })
+        const controller = new AbortController();
+        const { signal } = controller;
+        apiClient.get(url, { signal, responseType: 'text' })
             .then((res) => {
-                if (!cancelled) setResult({ url, canvas: paintXbm(parseXbm(res.data)) });
+                if (!signal.aborted) setResult({ url, canvas: paintXbm(parseXbm(res.data)) });
             })
             .catch((err: unknown) => {
+                if (signal.aborted) return;
                 console.error('Failed to load XBM:', err);
-                if (!cancelled) setResult({ url, error: errorMessage(err, t('preview.contentLoadFailed')) });
+                setResult({ url, error: errorMessage(err, t('preview.contentLoadFailed')) });
             });
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, t]);
 
     const current = result?.url === url ? result : null;

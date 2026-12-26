@@ -16,8 +16,8 @@ export interface TrackedJob extends UserJob {
 /** What a job started elsewhere (the chat) is known by before the server says more. */
 export type JobSeed = Partial<UserJob> & { id: string; kind: JobKind };
 
-export interface UserJobsContextType {
-    jobs: TrackedJob[];
+/** What a page does with the jobs. One value for as long as the provider is mounted: reading it draws nothing again when a job goes on. */
+export interface UserJobActions {
     /** Start a job and follow it; a refusal is the caller's to show. */
     start: (request: StartJobRequest) => Promise<UserJob>;
     /** Follow a job started elsewhere (the chat). `downloaded`: never download it here. */
@@ -33,12 +33,24 @@ export interface UserJobsContextType {
     onJobSaved: (callback: () => void) => () => void;
 }
 
-export const UserJobsContext = createContext<UserJobsContextType | undefined>(undefined);
+export const UserJobListContext = createContext<TrackedJob[] | undefined>(undefined);
+export const UserJobActionsContext = createContext<UserJobActions | undefined>(undefined);
 
-export const useUserJobs = () => {
-    const context = useContext(UserJobsContext);
-    if (!context) {
+/** The actions alone, for what starts a job or listens for a saved one and does not draw how the jobs stand. */
+export const useUserJobActions = (): UserJobActions => {
+    const actions = useContext(UserJobActionsContext);
+    if (!actions) {
+        throw new Error('useUserJobActions must be used within a UserJobsProvider');
+    }
+    return actions;
+};
+
+/** The jobs and the actions: for what draws the jobs, since it is drawn again each time one goes on. */
+export const useUserJobs = (): UserJobActions & { jobs: TrackedJob[] } => {
+    const actions = useUserJobActions();
+    const jobs = useContext(UserJobListContext);
+    if (!jobs) {
         throw new Error('useUserJobs must be used within a UserJobsProvider');
     }
-    return context;
+    return { jobs, ...actions };
 };

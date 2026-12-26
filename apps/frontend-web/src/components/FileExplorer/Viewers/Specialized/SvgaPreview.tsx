@@ -8,7 +8,7 @@ import StatusPane from '../../../common/StatusPane';
 import { formatSize } from '../../../../utils/fileUtils';
 import AnimControls from './animScore/AnimControls';
 import { decodeSvga, SvgaError, svgaInfo, type SvgaMovie } from './animScore/svgaDecode';
-import { useFileBytes } from './animScore/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import styles from './SvgaPreview.module.css';
 
 const MAX_SVGA_BYTES = 32 * 1024 * 1024;
@@ -202,7 +202,7 @@ const SvgaPreview: React.FC<SvgaPreviewProps> = ({ fileUuid, filename, shareToke
     const urls = useFileUrls({ shareToken });
     const file = useFileBytes(urls.contentUrl(fileUuid), MAX_SVGA_BYTES);
     const decoded = useMemo(() => {
-        if (file.status !== 'ready') return null;
+        if (file.status !== 'ready' || file.truncated) return null;
         try {
             return { movie: decodeSvga(file.bytes) };
         } catch (e) {
@@ -210,11 +210,11 @@ const SvgaPreview: React.FC<SvgaPreviewProps> = ({ fileUuid, filename, shareToke
         }
     }, [file]);
 
-    if (file.status === 'loading' || (file.status === 'ready' && !decoded)) {
+    if (file.status === 'loading') {
         return <StatusPane tone="loading">{t('preview.animScore.parsing')}</StatusPane>;
     }
-    if (file.status === 'error') {
-        return <StatusPane tone="error">{file.tooLarge ? t('preview.animScore.tooLarge') : t('preview.animScore.loadFailed')}</StatusPane>;
+    if (file.status === 'error' || file.truncated) {
+        return <StatusPane tone="error">{file.status === 'ready' ? t('preview.animScore.tooLarge') : t('preview.animScore.loadFailed')}</StatusPane>;
     }
     if (!decoded || 'error' in decoded) {
         return <StatusPane tone="error">{t(decoded && decoded.error === 'large' ? 'preview.animScore.tooLarge' : 'preview.animScore.notSvga')}</StatusPane>;

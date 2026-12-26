@@ -31,7 +31,8 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
     const [stats, setStats] = useState<{ voxels: number; models: number; truncated: boolean } | null>(null);
 
     useEffect(() => {
-        let disposed = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         let cleanup: (() => void) | null = null;
         setLoading(true);
         setError(null);
@@ -42,11 +43,11 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 const [THREE, { createThreeHost }, res] = await Promise.all([
                     import('three'),
                     import('../Common/threeHost'),
-                    apiFetch(contentUrl),
+                    apiFetch(contentUrl, { signal }),
                 ]);
                 const voxFile = parseVox(await res.arrayBuffer());
                 const mount = mountRef.current;
-                if (disposed || !mount) return;
+                if (signal.aborted || !mount) return;
 
                 const host = createThreeHost(mount, {
                     camera: new THREE.PerspectiveCamera(50, (mount.clientWidth || 400) / (mount.clientHeight || 300), 0.1, 5000),
@@ -133,7 +134,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 setStats({ voxels: totalVoxels, models: voxFile.models.length, truncated: voxFile.truncated });
                 setLoading(false);
             } catch (e) {
-                if (!disposed) {
+                if (!signal.aborted) {
                     setError(e instanceof Error ? e.message : String(e));
                     setLoading(false);
                 }
@@ -141,7 +142,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
         })();
 
         return () => {
-            disposed = true;
+            controller.abort();
             cleanup?.();
         };
     }, [contentUrl, view, still]);

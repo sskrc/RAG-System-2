@@ -128,7 +128,8 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
     const isCalendar = filename.toLowerCase().endsWith('.ics');
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setEvents(null);
@@ -136,9 +137,9 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
 
         (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const text = (await res.text()).replace(/^\uFEFF/, '');
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 if (isCalendar) {
                     setEvents(await parseIcs(text));
@@ -146,13 +147,13 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                     setContacts(parseVcf(text));
                 }
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [isCalendar, contentUrl]);
 
     const eventDateLabel = useMemo(() => (event: CalendarEvent) => {

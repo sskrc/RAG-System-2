@@ -32,17 +32,18 @@ const AnkiPreview: React.FC<AnkiPreviewProps> = ({ fileUuid, shareToken }) => {
     const key = `${fileUuid}\n${shareToken ?? ''}`;
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         void (async () => {
             try {
-                const res = await apiClient.get<AnkiCollection>(ankiCardsUrl(fileUuid));
-                if (!cancelled) setLoaded({ key, collection: res.data });
+                const res = await apiClient.get<AnkiCollection>(ankiCardsUrl(fileUuid), { signal });
+                if (!signal.aborted) setLoaded({ key, collection: res.data });
             } catch (e) {
-                if (!cancelled) setLoaded({ key, error: errorMessage(e, t('preview.anki.error')) });
+                if (!signal.aborted) setLoaded({ key, error: errorMessage(e, t('preview.anki.error')) });
             }
         })();
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [fileUuid, key, ankiCardsUrl, t]);
 

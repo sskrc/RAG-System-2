@@ -4,7 +4,7 @@ import { Table } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import { cellKey, colName, evaluate, formatValue, parseSc } from './scSheet/parse';
 import styles from './ScSheetPreview.module.css';
 
@@ -30,7 +30,7 @@ const ALIGN = { left: styles.left, right: styles.right, center: styles.center };
 const ScSheetPreview: React.FC<ScSheetPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(url, MAX_BYTES, parse);
+    const state = useParsedHead(url, MAX_BYTES, parse);
     const [mode, setMode] = useState<Mode>('grid');
     const sheet = state.status === 'ready' ? state.value : null;
     const values = useMemo(() => (sheet ? evaluate(sheet) : null), [sheet]);

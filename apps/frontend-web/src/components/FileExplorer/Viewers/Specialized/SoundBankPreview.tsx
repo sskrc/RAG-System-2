@@ -7,7 +7,7 @@ import { useFileUrls } from '../Common/ShareContext';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { ClipPlayer } from './audioExtra/ClipPlayer';
 import { BankKeyboard } from './BankKeyboard';
-import { useHeadBytes } from './audioExtra/useHeadBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { noteName, type Bank, type BankNode, type BankSample } from './audioExtra/bankModel';
 import { parseSoundFont } from './audioExtra/soundfont';
 import { parseSfz } from './audioExtra/sfz';
@@ -15,6 +15,7 @@ import { parseDls } from './audioExtra/dls';
 import { readSamplerStrings } from './audioExtra/sampler';
 import type { PcmClip } from './audioExtra/pcm';
 import styles from './SoundBankPreview.module.css';
+import { useReadSignal } from '../Common/useReadSignal';
 
 // Sound banks: SoundFont 2/3, SFZ, DLS, GigaStudio and the closed samplers (Kontakt, Logic EXS).
 // A tree of presets / instruments / regions, the sample list, and a player for the sample picked.
@@ -73,19 +74,22 @@ const Inner: React.FC<{ fileUuid: string; filename: string; shareToken?: string 
     const urls = useFileUrls({ shareToken });
     const ext = extOf(filename);
     const textual = ext === 'sfz';
-    const { loading, error, head } = useHeadBytes(urls.contentUrl(fileUuid), textual ? 4 * 1024 * 1024 : ext === 'nki' || ext === 'nkm' || ext === 'exs' ? SMALL : BIG);
+    const file = useFileBytes(urls.contentUrl(fileUuid), textual ? 4 * 1024 * 1024 : ext === 'nki' || ext === 'nkm' || ext === 'exs' ? SMALL : BIG);
+    const head = file.status === 'ready' ? file : null;
+    const error = file.status === 'error' ? file.message : null;
     const [tab, setTab] = useState<Tab>('tree');
     const [picked, setPicked] = useState<number | null>(null);
     const [loaded, setLoaded] = useState<{ id: number; clip?: PcmClip; error?: string } | null>(null);
 
+    const readSignal = useReadSignal(fileUuid);
     const loadSibling = useCallback(async (path: string): Promise<Uint8Array | null> => {
         try {
-            const r = await fetchHead(urls.relativeAssetUrl(fileUuid, path), SFZ_SAMPLE_LIMIT);
+            const r = await fetchHead(urls.relativeAssetUrl(fileUuid, path), SFZ_SAMPLE_LIMIT, { signal: readSignal() });
             return r.bytes;
         } catch {
             return null;
         }
-    }, [urls, fileUuid]);
+    }, [urls, fileUuid, readSignal]);
 
     const text = useMemo(() => (head && textual ? new TextDecoder('utf-8').decode(head.bytes) : ''), [head, textual]);
     const parsed = useMemo<{ bank?: Bank; error?: string }>(() => {
@@ -129,7 +133,7 @@ const Inner: React.FC<{ fileUuid: string; filename: string; shareToken?: string 
             ))}
         </div>
     );
-    const status = loading ? <StatusPane tone="loading">{t('preview.audioExtra.loading')}</StatusPane>
+    const status = file.status === 'loading' ? <StatusPane tone="loading">{t('preview.audioExtra.loading')}</StatusPane>
         : error || parsed.error ? <StatusPane tone="error">{t('preview.audioExtra.openFailed', { detail: error ?? parsed.error })}</StatusPane> : null;
 
     return (

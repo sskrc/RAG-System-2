@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PhotoTileMenu, { type PhotoTileMenuActions } from '../PhotoTileMenu';
-import PhotoAssetTile from '../PhotoAssetTile';
+import PhotoTiles from '../PhotoTiles';
 import { PhotoGridContext, type PhotoGridContextValue } from '../photoGridContext';
 import type { PhotoAsset } from '../photoShared';
 
@@ -94,7 +94,7 @@ describe('a photo tile', () => {
 
     it('asks its view for the menu on a right-click, and keeps the browser\'s own menu shut', () => {
         const openMenu = vi.fn();
-        act(() => root.render(<PhotoGridContext.Provider value={grid(openMenu)}><PhotoAssetTile asset={asset} items={[asset]} /></PhotoGridContext.Provider>));
+        act(() => root.render(<PhotoGridContext.Provider value={grid(openMenu)}><PhotoTiles assets={[asset]} items={[asset]} /></PhotoGridContext.Provider>));
         const tile = host.querySelector<HTMLElement>('[data-photo-gallery-item="7"]')!;
         const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 6 });
         act(() => { tile.dispatchEvent(event); });

@@ -151,17 +151,18 @@ const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, filename, share
     const [result, setResult] = useState<{ url: string; canvas?: HTMLCanvasElement; magic?: string; error?: string } | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
-        apiClient.get(url, { responseType: 'arraybuffer' })
+        const controller = new AbortController();
+        const { signal } = controller;
+        apiClient.get(url, { signal, responseType: 'arraybuffer' })
             .then((res) => {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const { canvas, magic } = parseNetpbm(res.data);
                 setResult({ url, canvas, magic });
             })
             .catch((err: unknown) => {
-                if (!cancelled) setResult({ url, error: errorMessage(err, t('common.errorLoadingFile')) });
+                if (!signal.aborted) setResult({ url, error: errorMessage(err, t('common.errorLoadingFile')) });
             });
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, t]);
 
     const current = result?.url === url ? result : null;

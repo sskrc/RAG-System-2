@@ -1,10 +1,12 @@
-import React, { useRef, useState, useCallback, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { apiClient, buildUploadForm, errorMessage, errorStatus, isAbortLike, apiUrl, routes } from '../lib/api';
 import type { Inode } from '../types';
 import { randomUUID } from '../utils/randomId';
 import { UPLOAD_DIRS_MAX_PATHS, chunked } from '../hooks/batchCopy';
 import {
-    FileUploadContext,
+    FileUploadActionsContext,
+    UploadConflictContext,
+    UploadJobStoreContext,
     type ConflictInfo,
     type ConflictResolution,
     type DeletableItem,
@@ -12,7 +14,8 @@ import {
     type UploadDestination,
     type UploadJob,
 } from './FileUploadContext';
-import { uploadJobOutcome, withoutSucceeded } from './jobOutcome';
+import { uploadJobOutcome } from './jobOutcome';
+import { createUploadJobStore } from './uploadJobStore';
 
 /** A file past this goes in chunks: its progress is the chunks', and it may pass what one request takes. */
 const CHUNKED_ABOVE = 100 * 1024 * 1024;
@@ -64,23 +67,17 @@ const failureReason = (err: unknown): string => errorMessage(err, err instanceof
 const ownInodeUrl = (item: DeletableItem) => apiUrl(routes.inode, { ino: item.id });
 
 export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-    const [jobs, setJobs] = useState<UploadJob[]>([]);
+    const [store] = useState(createUploadJobStore);
+    useEffect(() => store.stop, [store]);
     // The questions waiting for an answer, asked one at a time: two drops can
     // both meet a taken name, and each waits for its own answer.
     const [conflicts, setConflicts] = useState<ConflictInfo[]>([]);
 
-    const updateJob = useCallback((id: string, updates: Partial<UploadJob>) => {
-        // A cancelled job stays cancelled, whatever its requests still say.
-        setJobs(prev => prev.map(job => job.id === id && job.status !== 'cancelled' ? { ...job, ...updates } : job));
-    }, []);
+    const updateJob = store.update;
 
-    const clearCompleted = useCallback(() => {
-        setJobs(prev => prev.filter(j => j.status !== 'completed' && j.status !== 'error' && j.status !== 'cancelled'));
-    }, []);
+    const clearCompleted = useCallback(() => store.retain((job) => uploadJobOutcome(job.status) === 'active'), [store]);
 
-    const clearSucceeded = useCallback(() => {
-        setJobs(prev => withoutSucceeded(prev, j => uploadJobOutcome(j.status)));
-    }, []);
+    const clearSucceeded = useCallback(() => store.retain((job) => uploadJobOutcome(job.status) !== 'completed'), [store]);
 
     // What cancels each unfinished job. The loops below read the signals, not
     // the state: whether React has run an updater yet says nothing about
@@ -90,12 +87,14 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
     /** Lists `prepared` as waiting; each can be cancelled from now until it is `released`. */
     const register = useCallback((prepared: { id: string; name: string; type: UploadJob['type']; controller: AbortController }[]) => {
         for (const { id, controller } of prepared) controllersRef.current.set(id, controller);
-        setJobs(prev => [...prev, ...prepared.map(({ id, name, type }) => ({ id, name, type, progress: 0, status: 'pending' as const }))]);
-    }, []);
+        store.add(prepared.map(({ id, name, type }) => ({ id, name, type, progress: 0, status: 'pending' })));
+    }, [store]);
 
     const release = useCallback((id: string) => {
         controllersRef.current.delete(id);
-    }, []);
+        // The last one's end is shown now, not at the next turn of the clock.
+        if (controllersRef.current.size === 0) store.flush();
+    }, [store]);
 
     /** Asks about a taken name. Cancelling the job answers for it: skip. */
     const askConflict = useCallback((id: string, name: string, remaining: number, signal: AbortSignal) => new Promise<ConflictResolution>((resolve) => {
@@ -115,13 +114,13 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
 
     const cancelJob = useCallback((id: string) => {
         controllersRef.current.get(id)?.abort();
-        setJobs(prev => prev.map(j => j.id === id && uploadJobOutcome(j.status) === 'active' ? { ...j, status: 'cancelled' as const } : j));
-    }, []);
+        store.cancel(id);
+    }, [store]);
 
     const cancelAllJobs = useCallback(() => {
         for (const controller of controllersRef.current.values()) controller.abort();
-        setJobs(prev => prev.map(j => uploadJobOutcome(j.status) === 'active' ? { ...j, status: 'cancelled' as const } : j));
-    }, []);
+        store.cancelAll();
+    }, [store]);
 
     /**
      * How far a file is, by the bytes sent. All of them sent is not done: the
@@ -131,13 +130,11 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
     const reportSent = useCallback((id: string, sent: number, total: number) => {
         const saving = sent >= total;
         const progress = saving ? 99 : Math.min(99, Math.floor((sent * 100) / total));
-        setJobs(prev => {
-            const job = prev.find(j => j.id === id);
-            // Most events move no whole percent: nothing to draw.
-            if (!job || job.status !== 'uploading' || (job.progress === progress && Boolean(job.saving) === saving)) return prev;
-            return prev.map(j => (j === job ? { ...j, progress, saving } : j));
-        });
-    }, []);
+        const job = store.get(id);
+        // Most events move no whole percent: nothing to draw.
+        if (!job || job.status !== 'uploading' || (job.progress === progress && Boolean(job.saving) === saving)) return;
+        store.update(id, { progress, saving });
+    }, [store]);
 
     const uploadNormal = useCallback(async (file: File, transport: UploadTransport, jobId: string, signal: AbortSignal, overwrite = false, path?: string): Promise<Inode> => {
         const { url, form } = transport.single(file, overwrite, path);
@@ -324,9 +321,17 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         return left;
     }, [updateJob, register, release]);
 
+    const actions = useMemo(
+        () => ({ handleUpload, createDirectories, handleDelete, cancelJob, cancelAllJobs, clearCompleted, clearSucceeded }),
+        [handleUpload, createDirectories, handleDelete, cancelJob, cancelAllJobs, clearCompleted, clearSucceeded],
+    );
     return (
-        <FileUploadContext.Provider value={{ jobs, handleUpload, createDirectories, handleDelete, cancelJob, cancelAllJobs, clearCompleted, clearSucceeded, conflictInfo: conflicts[0] ?? null }}>
-            {children}
-        </FileUploadContext.Provider>
+        <FileUploadActionsContext.Provider value={actions}>
+            <UploadJobStoreContext.Provider value={store}>
+                <UploadConflictContext.Provider value={conflicts[0] ?? null}>
+                    {children}
+                </UploadConflictContext.Provider>
+            </UploadJobStoreContext.Provider>
+        </FileUploadActionsContext.Provider>
     );
 };

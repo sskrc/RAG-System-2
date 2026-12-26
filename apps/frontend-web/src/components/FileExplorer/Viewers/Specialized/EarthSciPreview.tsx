@@ -103,23 +103,24 @@ const EarthSciPreview: React.FC<EarthSciPreviewProps> = ({ fileUuid, filename, s
     const [picked, setPicked] = useState<{ key: string; view: View } | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, MAX_BYTES);
-                if (cancelled) return;
+                const head = await fetchHead(contentUrl, MAX_BYTES, { signal });
+                if (signal.aborted) return;
                 await new Promise(r => setTimeout(r, 0));
                 // LAZ is unpacked by laz-perf (WASM, loaded here) and then read as a LAS (geo3d/laz.ts).
                 if (filename.toLowerCase().endsWith('.laz') && head.truncated) throw new Error(`TOO_LARGE: over ${MAX_BYTES} bytes`);
                 const doc = filename.toLowerCase().endsWith('.laz')
                     ? await (await import('./geo3d/laz')).readLaz(head.bytes)
                     : readEarthSci(filename, head.bytes, head.truncated);
-                if (!cancelled) setLoaded({ key, doc });
+                if (!signal.aborted) setLoaded({ key, doc });
             } catch (e) {
-                if (!cancelled) setLoaded({ key, error: e instanceof Error ? e.message : String(e) });
+                if (!signal.aborted) setLoaded({ key, error: e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, filename, key]);
 
     const current = loaded && loaded.key === key ? loaded : null;

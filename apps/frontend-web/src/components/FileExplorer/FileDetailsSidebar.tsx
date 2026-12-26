@@ -13,7 +13,7 @@ import type { Inode } from '../../types';
 import { formatSize, isUtaformatixSupported, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
 import { canOpenAsEmulator, routeArchive } from './Preview/archiveRoute';
 import { canRemoveBackground, canSeparate, canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
-import { useUserJobs } from '../../contexts/UserJobsContext';
+import { useUserJobActions } from '../../contexts/UserJobsContext';
 import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import PublishModal from './Modals/PublishModal';
@@ -104,7 +104,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     // What the server converts and upscales, as the dialogs see it.
     const { capabilities: jobCapabilities } = useJobCapabilities();
     const isConvertible = (fileName: string) => conversionMediaType(jobCapabilities, fileName) !== null;
-    const { start: startUserJob } = useUserJobs();
+    const { start: startUserJob } = useUserJobActions();
     // No options to choose: the job starts at once, and its PNG goes beside the picture.
     const removeBackground = async (file: Inode) => {
         if (!file.file_uuid) return;

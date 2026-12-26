@@ -6,7 +6,7 @@
  * named, not drawn.
  */
 
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 
 export type Vec3 = [number, number, number];
 /** x, y, z, w. */

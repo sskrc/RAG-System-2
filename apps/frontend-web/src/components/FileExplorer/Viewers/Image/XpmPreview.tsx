@@ -52,15 +52,16 @@ const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, filename, shareToken 
     const [result, setResult] = useState<{ url: string; canvas?: HTMLCanvasElement; error?: string } | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
-        apiClient.get(url, { responseType: 'text' })
+        const controller = new AbortController();
+        const { signal } = controller;
+        apiClient.get(url, { signal, responseType: 'text' })
             .then((res) => {
-                if (!cancelled) setResult({ url, canvas: paintXpm(parseXpm(res.data)) });
+                if (!signal.aborted) setResult({ url, canvas: paintXpm(parseXpm(res.data)) });
             })
             .catch((err: unknown) => {
-                if (!cancelled) setResult({ url, error: errorMessage(err, t('common.errorLoadingFile')) });
+                if (!signal.aborted) setResult({ url, error: errorMessage(err, t('common.errorLoadingFile')) });
             });
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, t]);
 
     // Another file reads as "loading" until its own result is in.

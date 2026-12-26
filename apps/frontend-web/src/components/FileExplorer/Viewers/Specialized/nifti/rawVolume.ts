@@ -219,12 +219,13 @@ export interface MedContext {
     contentUrl: string;
     /** A file in the same folder, by relative path. */
     siblingUrl: (relativePath: string) => string;
-    isCancelled: () => boolean;
+    /** Aborted when the viewer closes or shows another file. */
+    signal: AbortSignal;
 }
 
 /** The whole body; refused up front when it announces more than `limit` bytes. */
-export async function fetchBytes(url: string, limit = MAX_BYTES + (1 << 20), optional = false): Promise<Uint8Array | null> {
-    const res = optional ? await apiFetchOptional(url) : await apiFetch(url);
+export async function fetchBytes(url: string, { signal, limit = MAX_BYTES + (1 << 20), optional = false }: { signal: AbortSignal; limit?: number; optional?: boolean }): Promise<Uint8Array | null> {
+    const res = optional ? await apiFetchOptional(url, { signal }) : await apiFetch(url, { signal });
     if (!res) return null;
     const announced = Number(res.headers.get('content-length'));
     if (announced > limit) throw new InflateTooLargeError(limit);

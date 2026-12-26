@@ -172,21 +172,22 @@ const MassSpecPreview: React.FC<MassSpecPreviewProps> = ({ fileUuid, filename, s
     const [tab, setTab] = useState<Tab>('view');
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(url, MAX_BYTES);
+                const head = await fetchHead(url, MAX_BYTES, { signal });
                 await new Promise(r => setTimeout(r, 0));
                 const text = new TextDecoder().decode(head.bytes);
                 const n = filename.toLowerCase();
                 const file = n.endsWith('.mzxml') ? parseMzxml(text, head.truncated) : n.endsWith('.mgf') ? parseMgf(text, head.truncated) : parseMzml(text, head.truncated);
                 fillTic(file);
-                if (!cancelled) setLoad({ key: loadKey, file, raw: text.slice(0, 256 * 1024) });
+                if (!signal.aborted) setLoad({ key: loadKey, file, raw: text.slice(0, 256 * 1024) });
             } catch (e) {
-                if (!cancelled) setLoad({ key: loadKey, error: e instanceof MassSpecError ? e.code : (e instanceof Error ? e.message : String(e)) });
+                if (!signal.aborted) setLoad({ key: loadKey, error: e instanceof MassSpecError ? e.code : (e instanceof Error ? e.message : String(e)) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, filename, loadKey]);
 
     const cur = load && load.key === loadKey ? load : null;

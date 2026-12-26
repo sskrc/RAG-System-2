@@ -247,7 +247,7 @@ describe('each piece the app gives adds its own operations, and no other', () =>
 
     it('jobs: the jobs an app\'s tool started are followed and drawn', async () => {
         const track = vi.fn();
-        await show(fakeChatHost({ jobs: { list: [], track, look: () => new Promise(() => {}) } }));
+        await show(fakeChatHost({ jobs: { track, look: () => new Promise(() => {}) } }));
         expect(text()).toContain('clip.mp4');
         expect(nothingOfTheApp.jobs()).toBe(1);
         expect([nothingOfTheApp.save(), nothingOfTheApp.showInApp(), nothingOfTheApp.opens()]).toEqual([0, 0, 0]);

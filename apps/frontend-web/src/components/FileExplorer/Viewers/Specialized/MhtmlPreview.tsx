@@ -124,16 +124,17 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
     const [title, setTitle] = useState<string | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setHtml(null);
 
         (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const buffer = await res.arrayBuffer();
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const parts = parseMhtml(buffer);
                 const htmlPart = parts.find(p => p.contentType === 'text/html');
@@ -173,13 +174,13 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
                 setTitle(titleMatch ? titleMatch[1].trim() : null);
                 setHtml(doc);
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [t, contentUrl]);
 
     if (loading) {

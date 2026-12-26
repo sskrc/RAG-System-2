@@ -56,16 +56,16 @@ function cachedReader(slice: (a: number, b: number) => Promise<ArrayBuffer>): Re
     };
 }
 
-export async function loadTrack(kind: TrackKind, filename: string, url: string, onStage?: (stage: 'fetch' | 'parse') => void): Promise<Loaded> {
+export async function loadTrack(kind: TrackKind, filename: string, url: string, signal: AbortSignal, onStage?: (stage: 'fetch' | 'parse') => void): Promise<Loaded> {
     const name = filename.toLowerCase();
     if (kind === 'big') {
-        const buf = await openRangeBuffer(url);
+        const buf = await openRangeBuffer(url, { signal });
         onStage?.('parse');
         const file = await openBig(cachedReader((a, b) => buf.slice(a, b)), buf.byteLength);
         return { kind: 'big', file };
     }
     if (kind === 'vcf') {
-        const head = await fetchHead(url, MAX_VCF_COMPRESSED);
+        const head = await fetchHead(url, MAX_VCF_COMPRESSED, { signal });
         onStage?.('parse');
         await new Promise(r => setTimeout(r, 0));
         let bytes = head.bytes;
@@ -93,7 +93,7 @@ export async function loadTrack(kind: TrackKind, filename: string, url: string, 
         }
         return { kind: 'vcf', file, byChrom, maxLen };
     }
-    const head = await fetchHead(url, MAX_TEXT_BYTES);
+    const head = await fetchHead(url, MAX_TEXT_BYTES, { signal });
     onStage?.('parse');
     await new Promise(r => setTimeout(r, 0));
     const text = decoder.decode(head.bytes);

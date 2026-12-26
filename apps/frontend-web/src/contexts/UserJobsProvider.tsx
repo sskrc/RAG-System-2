@@ -10,8 +10,9 @@ import {
     type UserJob,
 } from '../services/UserJobService';
 import { isActiveState } from '../chat/jobState';
-import { UserJobsContext, type JobSeed, type TrackedJob } from './UserJobsContext';
+import { UserJobActionsContext, UserJobListContext, type JobSeed, type TrackedJob } from './UserJobsContext';
 import { userJobOutcome, withoutSucceeded } from './jobOutcome';
+import useEventCallback from '../hooks/useEventCallback';
 import { useReconnectingEventSource } from '../hooks/useReconnectingEventSource';
 import { watchUserNews } from '../lib/userNews';
 
@@ -208,9 +209,9 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
         }
     }, []);
 
-    const cancelAll = useCallback(async () => {
+    const cancelAll = useEventCallback(async () => {
         await Promise.all(jobs.filter((job) => isActiveState(job.state)).map((job) => cancel(job.id)));
-    }, [cancel, jobs]);
+    });
 
     const clearCompleted = useCallback(() => {
         setJobs((prev) => prev.filter((job) => isActiveState(job.state)));
@@ -227,9 +228,13 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
         };
     }, []);
 
-    const value = useMemo(
-        () => ({ jobs, start, track, cancel, cancelAll, clearCompleted, clearSucceeded, onJobSaved }),
-        [jobs, start, track, cancel, cancelAll, clearCompleted, clearSucceeded, onJobSaved],
+    const actions = useMemo(
+        () => ({ start, track, cancel, cancelAll, clearCompleted, clearSucceeded, onJobSaved }),
+        [start, track, cancel, cancelAll, clearCompleted, clearSucceeded, onJobSaved],
     );
-    return <UserJobsContext.Provider value={value}>{children}</UserJobsContext.Provider>;
+    return (
+        <UserJobActionsContext.Provider value={actions}>
+            <UserJobListContext.Provider value={jobs}>{children}</UserJobListContext.Provider>
+        </UserJobActionsContext.Provider>
+    );
 };

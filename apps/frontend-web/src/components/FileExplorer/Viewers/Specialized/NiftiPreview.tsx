@@ -291,7 +291,8 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
     }
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
                 // NRRD and MetaImage bring their own readers for the same volume model.
@@ -302,22 +303,22 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                     const opened = await medReader({
                         filename, contentUrl,
                         siblingUrl: path => urls.relativeAssetUrl(fileUuid, path),
-                        isCancelled: () => cancelled,
+                        signal,
                     });
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                     vol = opened.vol;
                     med = { format: opened.format, info: opened.info };
                 } else {
                     // Streamed, inflated on the way, and read only as far as the
                     // header says the volume reaches (fetchNifti.ts).
                     const bytes = await fetchNiftiBytes(contentUrl, {
-                        isCancelled: () => cancelled,
-                        onInflate: n => { if (!cancelled) setPhase({ kind: 'inflate', mb: Math.round(n / 1048576) }); },
+                        signal,
+                        onInflate: n => { if (!signal.aborted) setPhase({ kind: 'inflate', mb: Math.round(n / 1048576) }); },
                     });
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                     setPhase({ kind: 'parse' });
                     await new Promise(r => setTimeout(r, 0));
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                     vol = loadNifti(bytes);
                 }
                 const { affine, source } = voxelToWorld(vol.header);
@@ -330,12 +331,12 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                 setPreset(h.calMax > h.calMin && Number.isFinite(h.calMax) && Number.isFinite(h.calMin) ? 'header' : 'auto');
                 setPhase(null);
             } catch (e) {
-                if (cancelled || e instanceof AbortedError) return;
+                if (signal.aborted || e instanceof AbortedError) return;
                 setError(toError(e));
                 setPhase(null);
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, urls, fileUuid, filename]);
 
     const vol = loaded?.vol ?? null;

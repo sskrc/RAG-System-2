@@ -13,14 +13,17 @@ type StructuredRecord = Record<string, StructuredData>;
 
 export type StructureFormat = 'json' | 'json5' | 'toml' | 'ini' | 'toon' | 'list' | 'yaml' | 'xml';
 
+/** The file names the keys: without a prototype, `__proto__` and `constructor` are keys like any other. */
+const emptyRecord = (): StructuredRecord => Object.create(null) as StructuredRecord;
+
 const parseIni = (value: string): StructuredRecord => {
-    const result: StructuredRecord = {};
+    const result = emptyRecord();
     let currentSection: StructuredRecord = result;
     for (const line of value.split(/\r?\n/)) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith(';') || trimmed.startsWith('#')) continue;
         if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-            const section: StructuredRecord = {};
+            const section = emptyRecord();
             result[trimmed.substring(1, trimmed.length - 1)] = section;
             currentSection = section;
         } else {
@@ -32,7 +35,7 @@ const parseIni = (value: string): StructuredRecord => {
 };
 
 const parseToon = (value: string): StructuredRecord => {
-    const result: StructuredRecord = {};
+    const result = emptyRecord();
     for (const line of value.split(/\r?\n/)) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) continue;
@@ -49,7 +52,7 @@ const parseXml = (value: string): StructuredData => {
         if (node.nodeType === 3) return node.nodeValue?.trim() || null;
         if (node.nodeType !== 1) return null;
         const el = node as Element;
-        const obj: StructuredRecord = {};
+        const obj = emptyRecord();
         for (let i = 0; i < el.attributes.length; i++) {
             const attr = el.attributes[i];
             obj[`@${attr.name}`] = attr.value;

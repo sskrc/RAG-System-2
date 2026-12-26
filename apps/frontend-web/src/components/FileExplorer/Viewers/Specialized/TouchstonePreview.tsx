@@ -96,14 +96,15 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
 
     // ── load ──
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         const key = `${fileUuid}|${shareToken ?? ''}`;
         (async () => {
             try {
                 // Only the head is downloaded: the cap used to be applied after
                 // the whole file was already in memory (PA-211).
-                const read = await fetchHead(contentUrl, MAX_BYTES);
-                if (cancelled) return;
+                const read = await fetchHead(contentUrl, MAX_BYTES, { signal });
+                if (signal.aborted) return;
                 const bytesTruncated = read.truncated;
                 const bytes = read.bytes;
                 // A NUL in the head means binary content under a Touchstone name.
@@ -112,12 +113,12 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                 let text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
                 if (bytesTruncated) text = text.slice(0, text.lastIndexOf('\n') + 1);
                 const ts = parseTouchstone(text, filename);
-                if (!cancelled) setLoaded({ key, ts, error: null, bytesTruncated });
+                if (!signal.aborted) setLoaded({ key, ts, error: null, bytesTruncated });
             } catch (e) {
-                if (!cancelled) setLoaded({ key, ts: null, error: e instanceof Error ? e.message : String(e), bytesTruncated: false });
+                if (!signal.aborted) setLoaded({ key, ts: null, error: e instanceof Error ? e.message : String(e), bytesTruncated: false });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [fileUuid, shareToken, filename, contentUrl]);
 
     const current = loaded && loaded.key === `${fileUuid}|${shareToken ?? ''}` ? loaded : null;

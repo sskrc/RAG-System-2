@@ -6,7 +6,7 @@
 // beside it that the viewer reads too: a BrainVision header's data and markers; `folder: true` when `path` is a folder
 // that opens as one file (`x.ufo`, `x.gdb`: the whole tree below it is served as its children)). A row whose sample is missing is
 // skipped as "no sample". ONLY=<id,id|file> keeps the rows of those viewers (or those file names); APP is the
-// app's URL (see README.md). Output: one line per row, e2e/out/<label>/<id>.png, results.json; exit 1 on any problem.
+// app's URL (see README.md); SAMPLES another table than the one above. Output: one line per row, e2e/out/<label>/<id>.png, results.json; exit 1 on any problem.
 import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, dblclick, byText, join, mkdirSync, writeFileSync, readFileSync } from './lib.mjs';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -22,7 +22,7 @@ const SETTLE_MS = Number(process.env.SETTLE_MS || 20000);
 const only = (process.env.ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
 const home = (p) => (p.startsWith('~/') ? join(homedir(), p.slice(2)) : p);
 
-const rows = JSON.parse(readFileSync(join(HERE, 'viewer-smoke.samples.json'), 'utf8'))
+const rows = JSON.parse(readFileSync(process.env.SAMPLES || join(HERE, 'viewer-smoke.samples.json'), 'utf8'))
   .filter((r) => !only.length || only.includes(r.viewer) || only.includes(r.file));
 const idCount = {};
 for (const r of rows) idCount[r.viewer] = (idCount[r.viewer] || 0) + 1;

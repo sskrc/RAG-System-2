@@ -44,16 +44,17 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken }) => {
     const objectUrlsRef = useRef<string[]>([]);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setMsg(null);
 
         (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const buffer = await res.arrayBuffer();
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const reader = new MsgReader(buffer);
                 const data = reader.getFileData();
@@ -98,13 +99,13 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken }) => {
                     attachments,
                 });
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl]);
 
     useEffect(() => () => {

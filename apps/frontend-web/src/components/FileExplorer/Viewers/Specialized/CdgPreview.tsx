@@ -5,7 +5,8 @@ import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { useFileUrls } from '../Common/ShareContext';
 import { CDG_HEIGHT, CDG_PACKETS_PER_SECOND, CDG_WIDTH, CdgDecoder } from './chartScore/cdg';
-import { TEXT_LIMIT, useFileBytes } from './chartScore/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
+import { TEXT_LIMIT } from './chartScore/limits';
 import styles from './CdgPreview.module.css';
 
 // CD+G karaoke graphics: the 24-byte packets decoded into the 300 x 216 screen and played at
@@ -25,8 +26,9 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const CdgPreview: React.FC<CdgPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const urls = useFileUrls({ shareToken });
-    const file = useFileBytes(fileUuid, shareToken, TEXT_LIMIT);
-    const decoder = useMemo(() => (file.bytes ? new CdgDecoder(file.bytes) : null), [file.bytes]);
+    const file = useFileBytes(urls.contentUrl(fileUuid), TEXT_LIMIT);
+    const bytes = file.status === 'ready' ? file.bytes : null;
+    const decoder = useMemo(() => (bytes ? new CdgDecoder(bytes) : null), [bytes]);
     const [playing, setPlaying] = useState(false);
     const [time, setTime] = useState(0);
     const [audio, setAudio] = useState<{ key: string; url: string | null } | null>(null);
@@ -40,21 +42,23 @@ const CdgPreview: React.FC<CdgPreviewProps> = ({ fileUuid, filename, shareToken 
     const stem = filename.replace(/\.[^.]+$/, '');
     const audioKey = `${fileUuid}|${shareToken ?? ''}`;
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             for (const ext of AUDIO_EXTENSIONS) {
                 const url = urls.relativeAssetUrl(fileUuid, `${stem}.${ext}`);
                 try {
-                    await fetchHead(url, 1);
-                    if (!cancelled) setAudio({ key: audioKey, url });
+                    await fetchHead(url, 1, { signal });
+                    if (!signal.aborted) setAudio({ key: audioKey, url });
                     return;
                 } catch {
+                    if (signal.aborted) return;
                     // not there: try the next extension
                 }
             }
-            if (!cancelled) setAudio({ key: audioKey, url: null });
+            setAudio({ key: audioKey, url: null });
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [urls, fileUuid, stem, audioKey]);
     const audioUrl = audio?.key === audioKey ? audio.url : null;
 
@@ -107,8 +111,8 @@ const CdgPreview: React.FC<CdgPreviewProps> = ({ fileUuid, filename, shareToken 
         };
     }, [playing, decoder, audioUrl, paint]);
 
-    if (file.error) return <StatusPane tone="error">{file.error}</StatusPane>;
-    if (file.loading || !decoder) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
+    if (file.status === 'error') return <StatusPane tone="error">{file.message}</StatusPane>;
+    if (file.status === 'loading' || !decoder) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     if (decoder.packets === 0 || decoder.graphicsPackets() === 0) {
         return <StatusPane tone="error">{t('preview.chartScore.cdgInvalid')}</StatusPane>;
     }

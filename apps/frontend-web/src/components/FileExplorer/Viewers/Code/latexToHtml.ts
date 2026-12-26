@@ -140,6 +140,9 @@ export function latexToHtml(value: string): string {
         // A placeholder (`\includegraphics` or math put in the address) would put
         // markup into the attribute when it is restored.
         if (url.includes(MARK)) return '#';
+        // The document's own quotes and angle brackets are entities by now, so a
+        // bare one is markup an earlier replacement put inside the address.
+        if (/[<>"']/.test(url)) return '#';
         const probe = url.replace(/&amp;/g, '&');
         return /^(https?:\/\/|mailto:|\/|#)/i.test(probe) ? url : '#';
     };
@@ -203,12 +206,12 @@ export function latexToHtml(value: string): string {
     html = html.replace(/\\texttt\{([^}]*)\}/g, '<code>$1</code>');
     html = html.replace(/\\LaTeX(?:\{\})?/g, 'LaTeX');
     html = html.replace(/\\TeX(?:\{\})?/g, 'TeX');
-    html = html.replace(/\\href\{([^}]*)\}\{([^}]*)\}/g, (_m, url, text) =>
-        `<a href="${sanitizeUrl(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`);
-    html = html.replace(/\\url\{([^}]*)\}/g, (_m, url) => {
-        const safe = sanitizeUrl(url);
-        return `<a href="${safe}" target="_blank" rel="noopener noreferrer">${url}</a>`;
-    });
+    // The opening tag is set aside like the blocks: the replacements below, and
+    // `\url` after `\href`, never see the inside of an attribute.
+    const openLink = (url: string) =>
+        stashHtml(`<a href="${sanitizeUrl(url)}" target="_blank" rel="noopener noreferrer">`);
+    html = html.replace(/\\href\{([^}]*)\}\{([^}]*)\}/g, (_m, url, text) => `${openLink(url)}${text}</a>`);
+    html = html.replace(/\\url\{([^}]*)\}/g, (_m, url) => `${openLink(url)}${url}</a>`);
     html = html.replace(/\\begin\{itemize\}/g, '<ul>');
     html = html.replace(/\\end\{itemize\}/g, '</ul>');
     html = html.replace(/\\begin\{enumerate\}/g, '<ol>');

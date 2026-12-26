@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import { ExternalLink, Loader2, AlertCircle, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
-import { apiFetch } from '../../../../lib/api';
+import { apiFetch, errorMessage } from '../../../../lib/api';
+import { useFileLoad } from '../Common/useFileLoad';
 import styles from './UrlPreview.module.css';
 
 interface UrlPreviewProps {
@@ -11,56 +12,29 @@ interface UrlPreviewProps {
     shareToken?: string;
 }
 
+/** The `URL=` line of an `[InternetShortcut]`, or failing that the first thing in the file that looks like an address. */
+const shortcutTarget = (text: string): string | null => {
+    for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (/^URL=/i.test(trimmed)) {
+            const target = trimmed.slice(4).trim();
+            if (target) return target;
+            break;
+        }
+    }
+    return text.match(/https?:\/\/[^\s"'<>]+/)?.[0] ?? null;
+};
+
 const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
-    const [url, setUrl] = useState<string | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [rawContent, setRawContent] = useState<string | null>(null);
+    const source = contentUrl(fileUuid);
+    const load = useFileLoad(useCallback(
+        async (signal: AbortSignal) => (await apiFetch(source, { signal })).text(),
+        [source],
+    ));
 
-    useEffect(() => {
-        const fetchUrl = async () => {
-            setLoading(true);
-            try {
-                const response = await apiFetch(contentUrl(fileUuid));
-                const text = await response.text();
-                setRawContent(text);
-
-                // Parse standard .url format
-                // [InternetShortcut]
-                // URL=...
-                const lines = text.split(/\r?\n/);
-                let foundUrl = null;
-                for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (trimmed.toUpperCase().startsWith('URL=')) {
-                        foundUrl = trimmed.substring(trimmed.indexOf('=') + 1).trim();
-                        break;
-                    }
-                }
-
-                if (foundUrl) {
-                    setUrl(foundUrl);
-                } else {
-                    // Fallback: try to find anything that looks like a URL if it's not standard
-                    const urlRegex = /(https?:\/\/[^\s"'<>]+)/g;
-                    const match = text.match(urlRegex);
-                    if (match) {
-                        setUrl(match[0]);
-                    }
-                }
-            } catch (err: any) {
-                setError(err.message);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchUrl();
-    }, [fileUuid, contentUrl]);
-
-    if (loading) {
+    if (load.status === 'loading') {
         return (
             <div className={`status-pane status-pane--filled ${styles.statusPane}`}>
                 <Loader2 className="animate-spin" size={32} />
@@ -69,14 +43,17 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, shareToken 
         );
     }
 
-    if (error) {
+    if (load.status === 'error') {
         return (
             <div className={`status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error ${styles.statusPane}`}>
                 <AlertCircle size={48} />
-                <p>{error}</p>
+                <p>{errorMessage(load.error, t('preview.contentLoadFailed'))}</p>
             </div>
         );
     }
+
+    const rawContent = load.value;
+    const url = shortcutTarget(rawContent);
 
     return (
         // No ground of its own, deliberately: whatever surface the preview

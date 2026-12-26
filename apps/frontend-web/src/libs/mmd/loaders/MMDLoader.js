@@ -1059,7 +1059,8 @@ class GeometryBuilder {
 		geometry.bones = bones;
 
 		geometry.morphTargets = morphTargets;
-		geometry.morphAttributes.position = morphPositions;
+		// Not an empty list: the renderer takes its presence for morphs, and the shader of none does not compile.
+		if (morphPositions.length > 0) geometry.morphAttributes.position = morphPositions;
 		geometry.morphTargetsRelative = false;
 
 		geometry.userData.MMD = {
@@ -1756,7 +1757,7 @@ class AnimationBuilder {
 		const tracks = [];
 
 		const morphs = {};
-		const morphTargetDictionary = mesh.morphTargetDictionary;
+		const morphTargetDictionary = mesh.morphTargetDictionary ?? {};
 
 		for (let i = 0; i < vmd.metadata.morphCount; i++) {
 

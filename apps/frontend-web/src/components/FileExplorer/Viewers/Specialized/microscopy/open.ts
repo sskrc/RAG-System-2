@@ -42,7 +42,7 @@ export async function openMicroscopy(url: string, filename: string, signal?: Abo
         if (!siblingUrl) throw new MicroscopyError('NOT_FORMAT', 'oif needs its folder');
         const text = await fetchHead(url, OIF_TEXT_LIMIT, { signal });
         if (text.truncated) throw new MicroscopyError('TOO_LARGE', `over ${OIF_TEXT_LIMIT} bytes`);
-        return openOif(text.bytes, filename, siblingUrl);
+        return openOif(text.bytes, filename, siblingUrl, signal);
     }
     if (ext === 'oib') {
         const whole = await fetchHead(url, WHOLE_FILE_LIMIT, { signal });

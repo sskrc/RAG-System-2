@@ -4,7 +4,7 @@
  * parameters) and conversion methods are listed, every other block is counted.
  */
 
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 
 export interface A2lMeasurement {
     name: string;

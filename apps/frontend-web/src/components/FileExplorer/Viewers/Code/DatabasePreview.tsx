@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useEventCallback } from '../../../../hooks/useEventCallback';
 import { useTranslation } from 'react-i18next';
 import { apiClient, errorMessage } from '../../../../lib/api';
@@ -21,11 +21,25 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ fileUuid, shareToken 
     const [dataLoading, setDataLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // One read at a time: picking a table, trying again or another file replaces
+    // the one before, whose answer must not land on what is shown now.
+    const readRef = useRef<AbortController | null>(null);
+    const startRead = () => {
+        readRef.current?.abort();
+        const controller = new AbortController();
+        readRef.current = controller;
+        return controller.signal;
+    };
+
     const fetchTables = useEventCallback(async () => {
+        const signal = startRead();
         setLoading(true);
         setError(null);
+        setSelectedTable(null);
+        setData(null);
         try {
-            const res = await apiClient.get(sqliteTablesUrl(fileUuid));
+            const res = await apiClient.get(sqliteTablesUrl(fileUuid), { signal });
+            if (signal.aborted) return;
             const tableList = res.data?.tables || [];
             setTables(tableList);
             if (tableList.length > 0) {
@@ -34,27 +48,32 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ fileUuid, shareToken 
                 setLoading(false);
             }
         } catch (e) {
+            if (signal.aborted) return;
             setError(errorMessage(e, t('preview.database.error')));
             setLoading(false);
         }
     });
 
     useEffect(() => {
-        fetchTables();
-    }, [fileUuid, fetchTables]);
+        void fetchTables();
+        return () => readRef.current?.abort();
+    }, [fileUuid, shareToken, fetchTables]);
 
 
     const handleTableSelect = async (table: string) => {
+        const signal = startRead();
         setSelectedTable(table);
         setDataLoading(true);
         try {
-            const res = await apiClient.get(sqliteTableContentUrl(fileUuid, table));
-            setData(res.data);
+            const res = await apiClient.get(sqliteTableContentUrl(fileUuid, table), { signal });
+            if (!signal.aborted) setData(res.data);
         } catch (e) {
-            setError(errorMessage(e, t('preview.database.error')));
+            if (!signal.aborted) setError(errorMessage(e, t('preview.database.error')));
         } finally {
-            setDataLoading(false);
-            setLoading(false);
+            if (!signal.aborted) {
+                setDataLoading(false);
+                setLoading(false);
+            }
         }
     };
 

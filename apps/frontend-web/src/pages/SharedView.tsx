@@ -14,7 +14,7 @@ import RenameModal from '../components/FileExplorer/Modals/RenameModal';
 import ConflictModal from '../components/FileExplorer/Modals/ConflictModal';
 import UploadJobMonitor from '../components/UploadJobMonitor';
 import { FileUploadProvider } from '../contexts/FileUploadProvider';
-import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../contexts/FileUploadContext';
+import { useFileUploadActions, useUploadConflict, type FileWithOrWithoutPath } from '../contexts/FileUploadContext';
 import useEventCallback from '../hooks/useEventCallback';
 import { isKeyboardEditableTarget } from '../components/FileExplorer/utils/fileNavigator';
 import { useExplorerSelection } from '../components/FileExplorer/utils/useExplorerSelection';
@@ -169,7 +169,7 @@ const shareTokenFromLocation = () => {
 
 const SharedView: React.FC = () => {
     const { t } = useTranslation();
-    const { handleUpload, handleDelete } = useFileUploadGlobal();
+    const { handleUpload, handleDelete } = useFileUploadActions();
     const [token] = useState(shareTokenFromLocation);
     const [info, setInfo] = useState<SharedItemInfo | null>(null);
     const [loading, setLoading] = useState(true);
@@ -1007,7 +1007,7 @@ const SharedView: React.FC = () => {
 
 /** A share's uploads: the corner's widget and the question about a taken name. */
 const SharedUploads: React.FC = () => {
-    const { conflictInfo } = useFileUploadGlobal();
+    const conflictInfo = useUploadConflict();
     return (
         <>
             <UploadJobMonitor />

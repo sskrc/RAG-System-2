@@ -92,7 +92,7 @@ describe.each([
     it('puts a picture of an answer, enlarged, on the chat\'s layer, a layer of its own when there is none', () => {
         const answer = { role: 'assistant', content: '![a plot](/api/app/chat/attachments/p-2)' } as Message;
         const props = {
-            message: answer, index: 0, isMobile: false, jobRows: { rowFor: () => ({}) as never },
+            message: answer, index: 0, isMobile: false,
             onExecuteOperation: async () => undefined, onRejectOperation: () => undefined, onAnswerQuestion: () => undefined, onAllowKindAlways: () => undefined,
             onOpenPreview: () => undefined, onOpenAttachment: () => undefined, onCopy: () => undefined, onEdit: () => undefined, onLoadDetails: async () => undefined,
         };

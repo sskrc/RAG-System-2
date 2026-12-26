@@ -89,9 +89,11 @@ describe('who draws Markdown', () => {
             .filter(([path]) => /from 'react-markdown'|from 'rehype-raw'|from 'rehype-sanitize'/.test(readFileSync(path, 'utf8')))
             .map(([, rel]) => rel.split(sep).join('/'))
             .sort();
-        // remarkPipeline.ts only imports a type from react-markdown.
+        // remarkPipeline.ts only imports a type from react-markdown, and
+        // markdownBlocks.ts reads where the blocks are with it and draws nothing.
         expect(users).toEqual([
             'chat/ui/markdown/ChatMarkdown.tsx',
+            'chat/ui/markdown/markdownBlocks.ts',
             'chat/ui/markdown/remarkPipeline.ts',
             'chat/ui/markdown/sanitizeSchema.ts',
             'components/Markdown/GrowiMarkdownPreview.tsx',

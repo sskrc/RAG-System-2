@@ -3,6 +3,8 @@
 // small byte helpers every parser uses. Labels are i18n keys under
 // `preview.devArtifact`, never display text, so a parser stays free of the UI.
 
+import { FileFormatError } from '../../Common/fileFormatError';
+
 export type Cell = string | number | null;
 
 export interface Column {
@@ -40,12 +42,7 @@ export interface DocModel {
 }
 
 /** A file the parser cannot read. `code` is an i18n key under `preview.devArtifact.err`. */
-export class FormatError extends Error {
-    constructor(readonly code: string, readonly detail?: string) {
-        super(detail ? `${code}: ${detail}` : code);
-        this.name = 'FormatError';
-    }
-}
+export class FormatError extends FileFormatError {}
 
 /** Rows kept per table; the rest are counted. */
 const MAX_ROWS = 2000;

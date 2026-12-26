@@ -943,7 +943,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const resetFileTempo = useEffectEvent(() => playback.resetTempo());
     const rewind = useEffectEvent(() => playback.rewind());
     useEffect(() => {
-        let dead = false;
+        const controller = new AbortController();
+        const { signal } = controller;
 
         const init = async () => {
             setLoading(true);
@@ -963,9 +964,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 /* Fetch MIDI binary */
                 let buf: ArrayBuffer = bytes
                     ? bytes.slice().buffer
-                    : await (await apiFetch(contentUrl)).arrayBuffer();
+                    : await (await apiFetch(contentUrl, { signal })).arrayBuffer();
 
-                if (dead) return;
+                if (signal.aborted) return;
 
                 if (isMusicXmlFile(filename)) {
                     try {
@@ -1198,14 +1199,14 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 await Promise.all(presetsToLoad.map(async (name) => {
                     if (instrumentsRef.current[name]) return;
                     const preset = await loadWafPreset(player, rawCtx, `${soundfontBase}${name}.js`, presetVariableName(name));
-                    if (dead) return;
+                    if (signal.aborted) return;
                     if (!preset) console.warn(`Soundfont preset ${name} unavailable, using the synth voice for it`);
                     // null pins the fallback for this preset. Nothing rewrites the
                     // entry later, so a slow file cannot switch the sound mid-song.
                     instrumentsRef.current[name] = preset;
                 }));
 
-                if (dead) return;
+                if (signal.aborted) return;
 
                 /* (Tracks already processed earlier for presets and partitions) */
 
@@ -1226,7 +1227,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 if (allNotes.length > 0) {
                     const avg = allNotes.reduce((s, n) => s + n.pitch, 0) / allNotes.length;
                     setTimeout(() => {
-                        if (dead) return;
+                        if (signal.aborted) return;
                         const sc = scrollRef.current;
                         if (sc) {
                             sc.scrollTop = (127 - avg) * keyHeightRef.current - sc.clientHeight / 2;
@@ -1240,6 +1241,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 requestAnimationFrame(drawEvent);
 
             } catch (err) {
+                if (signal.aborted) return;
                 console.error('MIDI Init Error:', err);
                 setLoadError(err instanceof Error ? err.message : String(err));
                 setLoading(false);
@@ -1249,7 +1251,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         init();
 
         return () => {
-            dead = true;
+            controller.abort();
             cancelAnimationFrame(rafRef.current);
             cancelWafQueue();
             disposeLiteVoices();

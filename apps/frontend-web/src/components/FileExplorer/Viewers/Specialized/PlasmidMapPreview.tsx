@@ -262,17 +262,18 @@ const PlasmidMapPreview: React.FC<PlasmidMapPreviewProps> = ({ fileUuid, filenam
     const [selected, setSelected] = useState(-1);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(url, MAX_BYTES);
+                const head = await fetchHead(url, MAX_BYTES, { signal });
                 const plasmid = parsePlasmid(head.bytes, filename);
-                if (!cancelled) setLoad({ key: loadKey, plasmid });
+                if (!signal.aborted) setLoad({ key: loadKey, plasmid });
             } catch (e) {
-                if (!cancelled) setLoad({ key: loadKey, error: e instanceof PlasmidError ? e.code : (e instanceof Error ? e.message : String(e)) });
+                if (!signal.aborted) setLoad({ key: loadKey, error: e instanceof PlasmidError ? e.code : (e instanceof Error ? e.message : String(e)) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, filename, loadKey]);
 
     const cur = load && load.key === loadKey ? load : null;

@@ -32,16 +32,16 @@ function decodeText(bytes: Uint8Array): string {
     }
 }
 
-export async function openIndustrial(url: string, filename: string): Promise<Opened> {
+export async function openIndustrial(url: string, filename: string, signal: AbortSignal): Promise<Opened> {
     const ext = extOf(filename);
     if (ext === 'bag') {
-        const head = await fetchHead(url, BAG_HEAD);
+        const head = await fetchHead(url, BAG_HEAD, { signal });
         const indexPos = bagIndexPosition(head.bytes);
         if (!indexPos) return { doc: parseBag(head.bytes, null, head.totalBytes), truncated: false };
-        const read = await readRange(url, indexPos, indexPos + MAX_BAG_INDEX);
+        const read = await readRange(url, indexPos, indexPos + MAX_BAG_INDEX, { signal });
         return { doc: parseBag(head.bytes, read.bytes, head.totalBytes ?? (read.offset === indexPos ? indexPos + read.bytes.length : null)), truncated: false };
     }
-    const head = await fetchHead(url, MAX_BYTES);
+    const head = await fetchHead(url, MAX_BYTES, { signal });
     const bytes = head.bytes;
     const text = () => decodeText(bytes);
     let doc: IndustrialDoc;

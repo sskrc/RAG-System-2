@@ -32,17 +32,18 @@ const ArchiveListingPreview: React.FC<ArchiveListingPreviewProps> = ({ fileUuid,
     const key = `${fileUuid}\n${shareToken ?? ''}`;
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         void (async () => {
             try {
-                const res = await apiClient.get<ArchiveEntry[]>(archiveListUrl(fileUuid));
-                if (!cancelled) setLoaded({ key, entries: res.data });
+                const res = await apiClient.get<ArchiveEntry[]>(archiveListUrl(fileUuid), { signal });
+                if (!signal.aborted) setLoaded({ key, entries: res.data });
             } catch (e) {
-                if (!cancelled) setLoaded({ key, error: errorMessage(e, t('preview.archiveListing.error')) });
+                if (!signal.aborted) setLoaded({ key, error: errorMessage(e, t('preview.archiveListing.error')) });
             }
         })();
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [fileUuid, key, archiveListUrl, t]);
 

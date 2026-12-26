@@ -9,7 +9,7 @@ import EmptyState from './EmptyState';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import InfiniteScrollSentinel from './InfiniteScrollSentinel';
 import PersonMergeModal from './PersonMergeModal';
-import PhotoAssetTile from './PhotoAssetTile';
+import PhotoTiles from './PhotoTiles';
 import { readError, type PhotoAsset } from './photoShared';
 import { PHOTO_PAGE_SIZE, upsertPhotoAsset } from './photoGallery';
 import { visiblePhotoPersonName, type FaceCluster, type PhotoPerson } from './photoTypes';
@@ -306,7 +306,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
             ) : (
               <>
                 <div className={`photo-person-grid ${styles.photoGrid}`} style={{ gridTemplateColumns: gridColumns }}>
-                  {assets.map((asset) => <PhotoAssetTile key={asset.id} asset={asset} items={assets} />)}
+                  <PhotoTiles assets={assets} items={assets} />
                 </div>
                 <InfiniteScrollSentinel
                   active={photos.hasMore && !photos.loading}

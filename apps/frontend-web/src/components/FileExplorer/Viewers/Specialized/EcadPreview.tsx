@@ -24,6 +24,7 @@ import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import styles from './EcadPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
 import { useFileUrls } from '../Common/ShareContext';
+import { useReadSignal } from '../Common/useReadSignal';
 
 // Electronic CAD viewer.
 //
@@ -192,7 +193,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     /* ------------------------------------------------------------------ loading */
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setFallback(null);
@@ -208,8 +210,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         (async () => {
             try {
                 const raw = givenBytes
-                    ?? new Uint8Array(await (await apiFetch(contentUrl)).arrayBuffer());
-                if (cancelled) return;
+                    ?? new Uint8Array(await (await apiFetch(contentUrl, { signal })).arrayBuffer());
+                if (signal.aborted) return;
                 // Pre-v6 EAGLE is binary, so the bytes are kept whole and only
                 // decoded once they turn out to be one of the text formats.
                 const bytes = looksLikeEagleBin(raw) ? raw : undefined;
@@ -283,12 +285,12 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                 }
                 setLoading(false);
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setError(e instanceof Error ? e.message : String(e));
                 setLoading(false);
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [filename, givenBytes, contentUrl]);
 
     /* -------------------------------------------------- sibling files (schematic) */
@@ -299,12 +301,12 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     // because the share listing reports `is_dir` where the authenticated one
     // reports `kind` - reading only the latter is why this found nothing at all
     // on a share link (viewer-relative-asset-resolution-2026-09-21.md).
-    const listSiblings = useCallback(async (): Promise<Sibling[]> => {
+    const listSiblings = useCallback(async (signal: AbortSignal): Promise<Sibling[]> => {
         if (siblingsRef.current) return siblingsRef.current;
         const url = buildChildrenUrl(parentIno, shareToken, shareParentUuid);
         if (!url) { siblingsRef.current = []; return []; }
         try {
-            const res = await apiFetchOptional(url);
+            const res = await apiFetchOptional(url, { signal });
             if (!res) { siblingsRef.current = []; return []; }
             const out: Sibling[] = normalizeChildrenListing(await res.json())
                 .filter(entry => !entry.isDir && entry.fileUuid)
@@ -312,7 +314,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
             siblingsRef.current = out;
             return out;
         } catch {
-            siblingsRef.current = [];
+            // Stopped is not "there are none": the next question asks again.
+            if (!signal.aborted) siblingsRef.current = [];
             return [];
         }
     }, [parentIno, shareToken, shareParentUuid]);
@@ -321,33 +324,37 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     // files (usually `<project>-cache.lib`) out of the same directory.
     useEffect(() => {
         if (!sch || sch.fmt !== 'legacy') return;
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
-            const siblings = await listSiblings();
-            if (cancelled || !siblings.length) return;
+            const siblings = await listSiblings(signal);
+            if (signal.aborted || !siblings.length) return;
             const libs = siblings.filter(s => /\.lib$/i.test(s.name))
                 .sort((a, b) => Number(/-cache\.lib$/i.test(b.name)) - Number(/-cache\.lib$/i.test(a.name)))
                 .slice(0, 12);
             let changed = false;
             for (const l of libs) {
                 try {
-                    const r = await apiFetchOptional(fileUrls.contentUrl(l.uuid));
+                    const r = await apiFetchOptional(fileUrls.contentUrl(l.uuid), { signal });
                     if (!r) continue;
                     const txt = await r.text();
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                     if (!/EESchema-LIBRARY/.test(txt.slice(0, 400))) continue;
                     parseLibLegacy(txt, l.name, indexRef.current);
                     changed = true;
-                } catch { /* one unreadable library must not stop the rest */ }
+                } catch {
+                    if (signal.aborted) return;
+                    // One unreadable library must not stop the rest.
+                }
             }
-            if (changed && !cancelled) {
+            if (changed && !signal.aborted) {
                 sch.missing.clear();
                 requestDraw();
                 // `missing` is repopulated while drawing, so read it on the next frame.
-                requestAnimationFrame(() => { if (!cancelled) { setMissing([...sch.missing]); setClipped(!!sch.clipped); } });
+                requestAnimationFrame(() => { if (!signal.aborted) { setMissing([...sch.missing]); setClipped(!!sch.clipped); } });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [sch, listSiblings, fileUrls, requestDraw]);
 
     /**
@@ -355,26 +362,30 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
      * relative to this schematic (`sub/power.kicad_sch`), so it is resolved as
      * one rather than reduced to a basename and looked up in a listing.
      */
+    const readSignal = useReadSignal(fileUuid);
     const openSheet = useCallback(async (file: string) => {
         const want = baseName(file).toLowerCase();
         if (!want) return;
+        const signal = readSignal();
         setSheetBusy(want);
         try {
             const resolveAsset = fileUrls.assetResolver(fileUuid);
             const sheetUrl = resolveAsset(file);
-            const res = sheetUrl === file ? null : await apiFetchOptional(sheetUrl);
+            const res = sheetUrl === file ? null : await apiFetchOptional(sheetUrl, { signal });
+            if (signal.aborted) return;
             if (!res) { setError(t('preview.kicad.sheetNotFound', { name: baseName(file) })); return; }
             const txt = await res.text();
+            if (signal.aborted) return;
             const D = parseSchematic(txt, baseName(file), indexRef.current);
             setSch(D);
             setSel(null);
             setError(null);
         } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
+            if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
         } finally {
-            setSheetBusy('');
+            setSheetBusy(busy => (busy === want ? '' : busy));
         }
-    }, [fileUuid, fileUrls, t]);
+    }, [fileUuid, fileUrls, readSignal, t]);
 
     /** Show one EAGLE package on its own, through the board renderer. */
     const showPackage = useCallback((pkg: EaglePackage) => {

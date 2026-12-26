@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, AudioLines, Loader2, Play, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useModalLayer } from '../../../hooks/useModalLayer';
-import { useUserJobs } from '../../../contexts/UserJobsContext';
+import { useUserJobActions } from '../../../contexts/UserJobsContext';
 import { canSeparate, useJobCapabilities, type SeparationModel, type StemFormat } from '../../../services/UserJobService';
 import { errorMessage } from '../../../lib/api';
 import type { Inode } from '../../../types';
@@ -26,7 +26,7 @@ const SeparationModal: React.FC<SeparationModalProps> = ({ isOpen, onClose, file
     const { t } = useTranslation();
     const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const titleId = useId();
-    const { start } = useUserJobs();
+    const { start } = useUserJobActions();
     const jobs = useJobCapabilities();
     const capabilities = jobs.capabilities?.separation ?? null;
     const models = useSeparationModels();

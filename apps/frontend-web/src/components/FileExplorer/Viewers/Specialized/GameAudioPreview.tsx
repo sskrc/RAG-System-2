@@ -6,7 +6,7 @@ import { useFileUrls } from '../Common/ShareContext';
 import { STAGE } from '../Common/viewerPalette';
 import { ChartCanvas } from './audioExtra/ChartCanvas';
 import { ClipPlayer } from './audioExtra/ClipPlayer';
-import { useHeadBytes } from './audioExtra/useHeadBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { fmtSeconds, type DecodedAudio, type FeatureMatrix, type RawOptions } from './audioExtra/decoded';
 import { decodeNintendoStream } from './audioExtra/nintendo';
 import { decodeAdxFile, describeAcb, describeAwb, describeHca, parseHcaKey } from './audioExtra/cri';
@@ -112,7 +112,9 @@ const Inner: React.FC<GameAudioPreviewProps> = ({ fileUuid, filename, shareToken
     const { t } = useTranslation();
     const urls = useFileUrls({ shareToken });
     const ext = extOf(filename);
-    const { loading, error, head } = useHeadBytes(urls.contentUrl(fileUuid), MAX_BYTES);
+    const file = useFileBytes(urls.contentUrl(fileUuid), MAX_BYTES);
+    const head = file.status === 'ready' ? file : null;
+    const error = file.status === 'error' ? file.message : null;
     const [raw, setRaw] = useState<RawOptions>({});
     const [itemId, setItemId] = useState<string | null>(null);
 
@@ -145,7 +147,7 @@ const Inner: React.FC<GameAudioPreviewProps> = ({ fileUuid, filename, shareToken
                 <span className="vw-bar-title">{filename}</span>
                 {audio && <span className="vw-bar-note ui-text-ellipsis">{audio.format}</span>}
             </div>
-            {loading && <StatusPane tone="loading">{t('preview.audioExtra.loading')}</StatusPane>}
+            {file.status === 'loading' && <StatusPane tone="loading">{t('preview.audioExtra.loading')}</StatusPane>}
             {(error || decoded.error) && <StatusPane tone="error">{t('preview.audioExtra.openFailed', { detail: error ?? decoded.error })}</StatusPane>}
             {audio && (
                 <div className={`vw-scroll ${styles.body}`}>

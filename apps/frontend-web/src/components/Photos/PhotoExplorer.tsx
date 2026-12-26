@@ -229,7 +229,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken, 
     });
   };
 
-  // Every tile reads these; the handlers keep one identity so a memoized tile
+  // For every tile (`PhotoTiles`); the handlers keep one identity so a memoized tile
   // re-renders only when its own state does.
   const activateTile = useEventCallback((
     event: PhotoSelectionActivationEvent,

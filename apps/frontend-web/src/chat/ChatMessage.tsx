@@ -14,7 +14,6 @@ import {
     presentedFilesToShow,
 } from './chatMessages';
 import { tokensPerSecond, waitingLabel } from './chatStreamEvents';
-import type { JobRow } from './useJobRows';
 import MessageAttachments from './MessageAttachments';
 import PresentedFiles from './PresentedFiles';
 import AnswerSources from './AnswerSources';
@@ -39,7 +38,6 @@ interface ChatMessageProps {
      * conversation is on a bundle (`answeringRowLabel`).
      */
     answeredBy?: string;
-    jobRows: { rowFor: (jobId: string) => JobRow };
     onExecuteOperation: (operation: PendingOperation) => Promise<void>;
     onRejectOperation: (operation: PendingOperation) => void;
     onAnswerQuestion: (operation: PendingOperation, answers: QuestionAnswer[]) => void;
@@ -93,7 +91,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     index,
     isMobile,
     answeredBy,
-    jobRows,
     onExecuteOperation,
     onRejectOperation,
     onAnswerQuestion,
@@ -153,7 +150,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         <ToolTraceView
                             traces={message.toolTrace}
                             isMobile={isMobile}
-                            jobRows={jobRows}
                             onExecuteOperation={onExecuteOperation}
                             onRejectOperation={onRejectOperation}
                             onAnswerQuestion={onAnswerQuestion}
@@ -174,7 +170,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             }}
                         />
                     ) : (
-                        <ChatMarkdown content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} rawHtml={assistant} />
+                        <ChatMarkdown content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} rawHtml={assistant} streaming={message.isStreaming} />
                     )}
                     {assistant && <PresentedFiles items={presentedFilesToShow(message)} onOpenPreview={onOpenPreview} />}
                     {assistant && !message.isStreaming && <AnswerSources items={message.sources ?? []} onOpenPreview={onOpenPreview} />}

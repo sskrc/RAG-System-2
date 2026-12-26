@@ -5,7 +5,7 @@ import StatusPane from '../../../common/StatusPane';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
 import { useStagePanZoom } from '../../../../hooks/useStagePanZoom';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import { parseSeamly, solvePattern, variablesOf, type SeamlyDoc } from './seamly/parse';
 import styles from './SeamlyPreview.module.css';
 
@@ -83,7 +83,7 @@ const Drawing: React.FC<{ doc: SeamlyDoc; values: Record<string, number> }> = ({
 const SeamlyPreview: React.FC<SeamlyPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(url, MAX_BYTES, parse);
+    const state = useParsedHead(url, MAX_BYTES, parse);
     const [mode, setMode] = useState<Mode>('drawing');
     const [values, setValues] = useState<Record<string, number>>({});
     const doc = state.status === 'ready' ? state.value : null;

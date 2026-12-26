@@ -25,7 +25,7 @@ export const shownRows = (rows: JobRow[]): JobRow[] => {
 };
 
 /** The widget's rows of the uploads and deletes of `FileUploadProvider`. */
-export const uploadJobRows = (jobs: UploadJob[], cancel: (id: string) => void, t: (key: string) => string): JobRow[] =>
+export const uploadJobRows = (jobs: readonly UploadJob[], cancel: (id: string) => void, t: (key: string) => string): JobRow[] =>
     jobs.map(j => ({
         id: j.id,
         type: j.type || 'upload',

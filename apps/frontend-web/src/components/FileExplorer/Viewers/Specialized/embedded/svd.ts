@@ -6,7 +6,7 @@
  */
 
 import { hex0x } from './format';
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 import type { TreeNode } from './TreeView';
 
 export interface SvdField {

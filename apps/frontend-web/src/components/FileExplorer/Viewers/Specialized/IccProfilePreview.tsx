@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { SPECTRAL_LOCUS, SRGB_PRIMARIES } from './icc/locus';
 import { CHANNEL_COLORS, NEUTRAL_CURVE } from './icc/palette';
 import { parseIcc, type IccProfile, type ToneCurve, type Xyz } from './icc/parse';

@@ -4,7 +4,7 @@ import { Download, FileImage } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
 import { useContentUrl } from '../Common/ShareContext';
 import { formatSize } from '../../../../utils/fileUtils';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import { SEGMENT_NAMES, parseJbig2, type Jbig2Doc } from './jbig2/parse';
 import styles from './Jbig2Preview.module.css';
 
@@ -48,7 +48,7 @@ function usePdfUrl(doc: Jbig2Doc | null): string | null {
 const Jbig2Preview: React.FC<Jbig2PreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(url, MAX_BYTES, parse);
+    const state = useParsedHead(url, MAX_BYTES, parse);
     const doc = state.status === 'ready' ? state.value : null;
     const pdfUrl = usePdfUrl(doc);
 

@@ -132,7 +132,8 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
 
         // Set by the cleanup; every async step below checks it before it
         // touches the scene, so nothing is created after the tear-down.
-        let disposed = false;
+        const controller = new AbortController();
+        const { signal } = controller;
 
         // Controls
         const controls: OrbitControlsType | null = host.controls;
@@ -269,7 +270,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
         };
 
         const onModelLoaded = (object: THREE.Object3D, animations?: THREE.AnimationClip[], scalarSet?: ScalarSet) => {
-            if (disposed) return;
+            if (signal.aborted) return;
             clearLoadedContent();
             setScalars(scalarSet ?? null);
             setScalarName(scalarSet?.initial ?? '');
@@ -410,22 +411,27 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
         };
 
         const onError = (err: unknown) => {
-            if (disposed) return;
+            if (signal.aborted) return;
             console.error('Failed to load 3D model:', err);
             setError(`Failed to load: ${err instanceof Error ? err.message : 'Unknown error'}`);
             setLoading(false);
         };
 
+        // The file itself, never read by a three.js loader: its FileLoader joins
+        // a second request for the same URL to the first, so opening the file
+        // again would be handed the failure of the read just stopped.
+        const modelBytes = async (): Promise<ArrayBuffer> => (await apiFetch(url, { signal })).arrayBuffer();
+
         try {
             if (ext === 'glb' || ext === 'gltf') {
-                import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => {
+                Promise.all([modelBytes(), import('three/examples/jsm/loaders/GLTFLoader.js')]).then(([buffer, { GLTFLoader }]) => {
                     // A `.glb` carries everything inside it, but a `.gltf` names
                     // its `.bin` and its textures as relative paths - without
                     // this they were fetched from `/api/fs/files/<path>` and the
                     // model did not appear at all.
                     const loader = new GLTFLoader(assetManager());
                     loader.setResourcePath(ASSET_REFERENCE_BASE);
-                    loader.load(url, (gltf) => onModelLoaded(gltf.scene, gltf.animations), undefined, onError);
+                    loader.parse(buffer, ASSET_REFERENCE_BASE, (gltf) => onModelLoaded(gltf.scene, gltf.animations), onError);
                 }).catch(onError);
             } else if (ext === 'dae') {
                 (async () => {
@@ -433,8 +439,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                         const { ColladaLoader } = await import('three/examples/jsm/loaders/ColladaLoader.js');
                         const loader = new ColladaLoader(assetManager());
                         loader.setResourcePath(ASSET_REFERENCE_BASE);
-                        const res = await apiFetch(url);
+                        const res = await apiFetch(url, { signal });
                         const raw = await res.text();
+                        if (signal.aborted) return;
                         const normalized = normalizeColladaPolygons(raw);
                         const collada: any = loader.parse(normalized, '');
                         onModelLoaded(collada.scene, collada.scene?.animations || collada.animations);
@@ -451,9 +458,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                         // lines and then handed to the parser. `loader.load(url)`
                         // fetched the whole file a second time, and the content
                         // response carries no validators to cache it (PA-233).
-                        const res = await apiFetch(url);
+                        const res = await apiFetch(url, { signal });
                         const objText = await res.text();
-                        if (disposed) return;
+                        if (signal.aborted) return;
                         // The path is kept as written (`mtllib mats/body.mtl`):
                         // it used to be cut down to a basename because the
                         // sibling listing only knew the one folder.
@@ -476,14 +483,14 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                                     // `mats/model.mtl` is relative to `mats/`, so
                                     // the base carries that folder.
                                     mtlLoader.setResourcePath(referenceDirectoryBase(ref));
-                                    const materials = await new Promise<any>((resolve, reject) => {
-                                        mtlLoader.load(mtlUrl, resolve, undefined, reject);
-                                    });
-                                    if (disposed) return;
+                                    const mtlText = await (await apiFetch(mtlUrl, { signal })).text();
+                                    const materials: any = mtlLoader.parse(mtlText, '');
+                                    if (signal.aborted) return;
                                     materials.preload();
                                     loader.setMaterials(materials);
                                     break;
                                 } catch {
+                                    if (signal.aborted) return;
                                     // Try the next `mtllib`, then draw untextured.
                                 }
                             }
@@ -503,9 +510,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                         // so `texture/body.png` arrives as `body.png` and the
                         // folder has to be read back out of the file
                         // (fbxTextureRefs.ts). Same single download either way.
-                        const res = await apiFetch(url);
+                        const res = await apiFetch(url, { signal });
                         const buffer = await res.arrayBuffer();
-                        if (disposed) return;
+                        if (signal.aborted) return;
                         // FBXLoader writes with names the file chooses, and
                         // cannot be moved off the page (fbxReservedNames.ts).
                         assertNoReservedFbxNames(buffer);
@@ -519,48 +526,44 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                     }
                 })();
             } else if (ext === 'stl') {
-                import('three/examples/jsm/loaders/STLLoader.js').then(({ STLLoader }) => {
-                    const loader = new STLLoader();
-                    loader.load(url, (geometry) => {
-                        geometry.computeVertexNormals();
-                        // 0x8888cc is the stand-in material for the formats
-                        // that carry no colour of their own (STL, PLY, XYZ,
-                        // VTK, and the 3MF defaults further down). It is what
-                        // the model is drawn IN, i.e. content, so it is not
-                        // tokenized and does not follow the theme.
-                        const material = new THREE.MeshStandardMaterial({
-                            color: 0x8888cc,
-                            metalness: 0.3,
-                            roughness: 0.5,
-                        });
-                        onModelLoaded(new THREE.Mesh(geometry, material));
-                    }, undefined, onError);
+                Promise.all([modelBytes(), import('three/examples/jsm/loaders/STLLoader.js')]).then(([buffer, { STLLoader }]) => {
+                    const geometry = new STLLoader().parse(buffer);
+                    geometry.computeVertexNormals();
+                    // 0x8888cc is the stand-in material for the formats
+                    // that carry no colour of their own (STL, PLY, XYZ,
+                    // VTK, and the 3MF defaults further down). It is what
+                    // the model is drawn IN, i.e. content, so it is not
+                    // tokenized and does not follow the theme.
+                    const material = new THREE.MeshStandardMaterial({
+                        color: 0x8888cc,
+                        metalness: 0.3,
+                        roughness: 0.5,
+                    });
+                    onModelLoaded(new THREE.Mesh(geometry, material));
                 }).catch(onError);
             } else if (ext === 'ply') {
-                import('three/examples/jsm/loaders/PLYLoader.js').then(({ PLYLoader }) => {
-                    const loader = new PLYLoader();
-                    loader.load(url, (geometry) => {
-                        geometry.computeVertexNormals();
-                        const hasColors = !!geometry.attributes.color;
+                Promise.all([modelBytes(), import('three/examples/jsm/loaders/PLYLoader.js')]).then(([buffer, { PLYLoader }]) => {
+                    const geometry = new PLYLoader().parse(buffer);
+                    geometry.computeVertexNormals();
+                    const hasColors = !!geometry.attributes.color;
 
-                        // If there are no indices, it might be a point cloud
-                        if (!geometry.index && geometry.attributes.position) {
-                            const material = new THREE.PointsMaterial({
-                                size: 0.02,
-                                vertexColors: hasColors,
-                                color: hasColors ? 0xffffff : 0x8888cc,
-                            });
-                            onModelLoaded(new THREE.Points(geometry, material));
-                        } else {
-                            const material = new THREE.MeshStandardMaterial({
-                                color: hasColors ? 0xffffff : 0x8888cc,
-                                vertexColors: hasColors,
-                                metalness: 0.2,
-                                roughness: 0.6,
-                            });
-                            onModelLoaded(new THREE.Mesh(geometry, material));
-                        }
-                    }, undefined, onError);
+                    // If there are no indices, it might be a point cloud
+                    if (!geometry.index && geometry.attributes.position) {
+                        const material = new THREE.PointsMaterial({
+                            size: 0.02,
+                            vertexColors: hasColors,
+                            color: hasColors ? 0xffffff : 0x8888cc,
+                        });
+                        onModelLoaded(new THREE.Points(geometry, material));
+                    } else {
+                        const material = new THREE.MeshStandardMaterial({
+                            color: hasColors ? 0xffffff : 0x8888cc,
+                            vertexColors: hasColors,
+                            metalness: 0.2,
+                            roughness: 0.6,
+                        });
+                        onModelLoaded(new THREE.Mesh(geometry, material));
+                    }
                 }).catch(onError);
             } else if (ext === '3ds') {
                 (async () => {
@@ -570,9 +573,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                         // tree can be checked first: a zero-size sub-chunk
                         // sends TDSLoader round the same chunk for ever, on
                         // this thread (tdsChunkTree.ts, PA-237).
-                        const res = await apiFetch(url);
+                        const res = await apiFetch(url, { signal });
                         const buffer = await res.arrayBuffer();
-                        if (disposed) return;
+                        if (signal.aborted) return;
                         checkTdsChunkTree(buffer);
                         // A `.3ds` always names its textures as external files.
                         const loader = new TDSLoader(assetManager());
@@ -588,28 +591,29 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                 // parsers write with names the file chooses.
                 (async () => {
                     try {
-                        const res = await apiFetch(url);
+                        const res = await apiFetch(url, { signal });
                         const buffer = await res.arrayBuffer();
-                        if (disposed) return;
+                        if (signal.aborted) return;
                         const obj = await importUsd(buffer);
-                        if (disposed) return;
+                        if (signal.aborted) return;
                         if (DEBUG_3D) console.log(`[ThreeDPreview] USDZ Loaded successfully: ${filename}`);
                         onModelLoaded(obj);
                     } catch (err) {
-                        if (disposed) return;
+                        if (signal.aborted) return;
                         console.error(`[ThreeDPreview] USDZ Load Error:`, err);
                         onError(err);
                     }
                 })();
             } else if (ext === 'vrm') {
                 Promise.all([
+                    modelBytes(),
                     import('three/examples/jsm/loaders/GLTFLoader.js'),
                     import('@pixiv/three-vrm'),
-                ]).then(([{ GLTFLoader }, { VRMLoaderPlugin, VRMUtils }]) => {
+                ]).then(([buffer, { GLTFLoader }, { VRMLoaderPlugin, VRMUtils }]) => {
                     const loader = new GLTFLoader(assetManager());
                     loader.setResourcePath(ASSET_REFERENCE_BASE);
                     loader.register((parser) => new VRMLoaderPlugin(parser));
-                    loader.load(url, (gltf) => {
+                    loader.parse(buffer, ASSET_REFERENCE_BASE, (gltf) => {
                         const vrm = gltf.userData.vrm;
                         if (!vrm) {
                             onModelLoaded(gltf.scene, gltf.animations);
@@ -620,49 +624,47 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                         // VRM0 models face away from the default camera
                         VRMUtils.rotateVRM0(vrm);
                         onModelLoaded(vrm.scene);
-                    }, undefined, onError);
+                    }, onError);
                 }).catch(onError);
             } else if (ext === 'pcd') {
-                import('three/examples/jsm/loaders/PCDLoader.js').then(({ PCDLoader }) => {
-                    const loader = new PCDLoader();
-                    loader.load(url, (points) => onModelLoaded(points), undefined, onError);
+                Promise.all([modelBytes(), import('three/examples/jsm/loaders/PCDLoader.js')]).then(([buffer, { PCDLoader }]) => {
+                    onModelLoaded(new PCDLoader().parse(buffer));
                 }).catch(onError);
             } else if (ext === 'xyz') {
-                import('three/examples/jsm/loaders/XYZLoader.js').then(({ XYZLoader }) => {
-                    const loader = new XYZLoader();
-                    loader.load(url, (geometry: THREE.BufferGeometry) => {
-                        const hasColors = !!geometry.attributes.color;
-                        const material = new THREE.PointsMaterial({
-                            size: 0.02,
-                            vertexColors: hasColors,
-                            color: hasColors ? 0xffffff : 0x8888cc,
-                        });
-                        onModelLoaded(new THREE.Points(geometry, material));
-                    }, undefined, onError);
+                Promise.all([modelBytes(), import('three/examples/jsm/loaders/XYZLoader.js')]).then(([buffer, { XYZLoader }]) => {
+                    // The type still has the callback of an older release; `parse` returns the geometry.
+                    const loader = new XYZLoader() as unknown as { parse(text: string): THREE.BufferGeometry };
+                    const geometry = loader.parse(new TextDecoder().decode(buffer));
+                    const hasColors = !!geometry.attributes.color;
+                    const material = new THREE.PointsMaterial({
+                        size: 0.02,
+                        vertexColors: hasColors,
+                        color: hasColors ? 0xffffff : 0x8888cc,
+                    });
+                    onModelLoaded(new THREE.Points(geometry, material));
                 }).catch(onError);
             } else if (ext === 'vtk') {
-                import('three/examples/jsm/loaders/VTKLoader.js').then(({ VTKLoader }) => {
-                    const loader = new VTKLoader();
-                    loader.load(url, (geometry) => {
-                        geometry.computeVertexNormals();
-                        const material = new THREE.MeshStandardMaterial({
-                            color: 0x8888cc,
-                            metalness: 0.2,
-                            roughness: 0.6,
-                            side: THREE.DoubleSide,
-                        });
-                        onModelLoaded(new THREE.Mesh(geometry, material));
-                    }, undefined, onError);
+                Promise.all([modelBytes(), import('three/examples/jsm/loaders/VTKLoader.js')]).then(([buffer, { VTKLoader }]) => {
+                    // The loader looks at the first 250 bytes, and throws at a file with fewer.
+                    const padded = new Uint8Array(Math.max(buffer.byteLength, 250)).fill(10);
+                    padded.set(new Uint8Array(buffer));
+                    const geometry = new VTKLoader().parse(padded.buffer, '');
+                    geometry.computeVertexNormals();
+                    const material = new THREE.MeshStandardMaterial({
+                        color: 0x8888cc,
+                        metalness: 0.2,
+                        roughness: 0.6,
+                        side: THREE.DoubleSide,
+                    });
+                    onModelLoaded(new THREE.Mesh(geometry, material));
                 }).catch(onError);
             } else if (ext === 'wrl') {
-                import('three/examples/jsm/loaders/VRMLLoader.js').then(({ VRMLLoader }) => {
-                    const loader = new VRMLLoader();
-                    loader.load(url, (scene) => onModelLoaded(scene), undefined, onError);
+                Promise.all([modelBytes(), import('three/examples/jsm/loaders/VRMLLoader.js')]).then(([buffer, { VRMLLoader }]) => {
+                    onModelLoaded(new VRMLLoader().parse(new TextDecoder().decode(buffer), THREE.LoaderUtils.extractUrlBase(url)));
                 }).catch(onError);
             } else if (ext === '3mf') {
                 // ── 3MF Loader ───────────────────────────────────────────
-                apiFetch(url)
-                    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+                modelBytes()
                     .then(async (buf) => {
                         const { default: JSZip } = await import('jszip');
                         const zip = await JSZip.loadAsync(buf);
@@ -893,7 +895,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                                 return mesh;
                             },
                         );
-                        if (!disposed) setAssemblyLimited(truncated);
+                        if (!signal.aborted) setAssemblyLimited(truncated);
 
                         if (rootGroup.children.length === 0) throw new Error('No mesh data found in 3MF');
                         onModelLoaded(rootGroup);
@@ -904,15 +906,15 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                 // `.vtm` or `.pvd` also reads the files it names next to it.
                 (async () => {
                     try {
-                        const res = await apiFetch(url);
+                        const res = await apiFetch(url, { signal });
                         if (!res.ok) throw new Error(`HTTP ${res.status}`);
                         const buffer = await res.arrayBuffer();
-                        if (disposed) return;
+                        if (signal.aborted) return;
                         const { loadModel3d } = await import('./model3d');
                         const loaded = await loadModel3d(ext, buffer, {
                             filename,
                             readSibling: async (path) => {
-                                const sibling = await apiFetch(resolveAsset(path));
+                                const sibling = await apiFetch(resolveAsset(path), { signal });
                                 if (!sibling.ok) throw new Error(`HTTP ${sibling.status}`);
                                 return sibling.arrayBuffer();
                             },
@@ -936,7 +938,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
         });
 
         return () => {
-            disposed = true;
+            controller.abort();
             clearLoadedContent();
             // The grid, the lights and the context itself; the model's
             // textures went with clearLoadedContent (threeHost.ts).

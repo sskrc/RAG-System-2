@@ -87,11 +87,12 @@ const SerPreview: React.FC<SerPreviewProps> = ({ fileUuid, filename, shareToken 
 
     // ───────── open: the header, the file's size, the timestamp table ─────────
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         blockRef.current = null;
         (async () => {
             try {
-                const head = await readRange(contentUrl, 0, SER_HEADER_BYTES);
+                const head = await readRange(contentUrl, 0, SER_HEADER_BYTES, { signal });
                 const h = parseSerHeader(head.bytes);
                 const size = head.totalBytes;
                 const whole = size === null ? h.frameCount : Math.floor((size - SER_HEADER_BYTES) / h.frameBytes);
@@ -101,33 +102,34 @@ const SerPreview: React.FC<SerPreviewProps> = ({ fileUuid, filename, shareToken 
                 const tr = size === null ? null : trailerRange(h, size);
                 if (tr) {
                     try {
-                        const r = await readRange(contentUrl, tr[0], tr[1]);
+                        const r = await readRange(contentUrl, tr[0], tr[1], { signal });
                         times = parseTrailer(r.bytes.subarray(tr[0] - r.offset), h.frameCount);
                     } catch { /* the table is optional */ }
                 }
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setOpened({ key: loadKey, header: h, frames: have, size, times });
                 setDecoded(null);
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setOpened({ key: loadKey, error: e instanceof SerError ? e.code : e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, loadKey]);
 
     // ───────── the frame on screen ─────────
     useEffect(() => {
         if (!header) return;
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
                 let block = blockRef.current;
                 if (!block || block.key !== loadKey || index < block.start || index >= block.start + block.count) {
                     const count = Math.max(1, Math.min(frames - index, Math.floor(BLOCK_BYTES / header.frameBytes)));
                     const from = frameOffset(header, index);
-                    const read = await readRange(contentUrl, from, from + count * header.frameBytes);
-                    if (cancelled) return;
+                    const read = await readRange(contentUrl, from, from + count * header.frameBytes, { signal });
+                    if (signal.aborted) return;
                     const skip = from - read.offset;
                     const bytes = read.bytes.subarray(skip, skip + count * header.frameBytes);
                     const got = Math.floor(bytes.length / header.frameBytes);
@@ -136,14 +138,14 @@ const SerPreview: React.FC<SerPreviewProps> = ({ fileUuid, filename, shareToken 
                     blockRef.current = block;
                 }
                 const samples = readSamples(header, block.bytes, (index - block.start) * header.frameBytes);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setFrameError(null);
                 setDecoded({ key: loadKey, index, samples });
             } catch (e) {
-                if (!cancelled) setFrameError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setFrameError(e instanceof Error ? e.message : String(e));
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [header, index, frames, contentUrl, loadKey]);
 
     // ───────── playing ─────────

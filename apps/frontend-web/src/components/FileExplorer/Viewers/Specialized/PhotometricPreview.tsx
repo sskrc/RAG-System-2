@@ -173,21 +173,22 @@ const PhotometricPreview: React.FC<PhotometricPreviewProps> = ({ fileUuid, filen
     const [view, setView] = useState<View>('chart');
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const res = await apiFetch(url);
+                const res = await apiFetch(url, { signal });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const buffer = await res.arrayBuffer();
                 if (buffer.byteLength > MAX_BYTES) throw new Error(t('preview.model3d.photometric.tooLarge'));
                 const text = new TextDecoder('utf-8').decode(buffer);
                 const photometry = filename.toLowerCase().endsWith('.ldt') ? parseLdt(text) : parseIes(text);
-                if (!cancelled) setState({ status: 'ready', text, photometry });
+                if (!signal.aborted) setState({ status: 'ready', text, photometry });
             } catch (e) {
-                if (!cancelled) setState({ status: 'error', message: e instanceof Error ? e.message : String(e) });
+                if (!signal.aborted) setState({ status: 'error', message: e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, filename, t]);
 
     if (state.status === 'loading') return <StatusPane tone="loading">{t('common.loading')}</StatusPane>;

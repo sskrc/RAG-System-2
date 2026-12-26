@@ -763,7 +763,8 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     }, [filename, extra]);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
 
         const load = async () => {
             setLoading(true);
@@ -784,8 +785,8 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
                 const layerKind = layerKindOf(filename);
                 if (layerKind) {
-                    const opened = await openLayer(layerKind, filename, contentUrl, givenBytes ?? undefined);
-                    if (cancelled) return;
+                    const opened = await openLayer(layerKind, filename, contentUrl, givenBytes ?? undefined, signal);
+                    if (signal.aborted) return;
                     const base = finalizeDocument('extra', opened.extra.features);
                     const b = opened.layer?.bounds ?? base.bounds;
                     setDocumentData(opened.extra.planar
@@ -798,10 +799,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 }
 
                 if (isGeoExtraFile(filename)) {
-                    const bytes = givenBytes ?? new Uint8Array(await (await apiFetch(contentUrl)).arrayBuffer());
+                    const bytes = givenBytes ?? new Uint8Array(await (await apiFetch(contentUrl, { signal })).arrayBuffer());
                     if (!sniffGeoExtra(bytes.subarray(0, 64 * 1024), filename)) throw new Error('This file is not in the format its extension names.');
                     const read = await readGeoExtra(filename, bytes);
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                     const base = finalizeDocument('extra', read.features);
                     // A plan's "latitudes" are metres: no bounds for the map, no distance in degrees.
                     setDocumentData(read.planar ? { ...base, bounds: null, center: null, distanceMeters: 0 } : base);
@@ -819,13 +820,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         // parses a copy.
                         buffer = givenBytes.slice().buffer;
                     } else {
-                        const response = await apiFetch(contentUrl);
+                        const response = await apiFetch(contentUrl, { signal });
                         buffer = await response.arrayBuffer();
                     }
                     const parsed = lower.endsWith('.shp')
                         ? await parseShpDocument(buffer)
                         : await parseFitDocument(buffer);
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                     setRawText(parsed.rawText);
                     setDocumentData(parsed.document);
                     return;
@@ -838,7 +839,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         ? await extractKmzText(givenBytes.slice().buffer)
                         : decodeUtf8(givenBytes.slice().buffer);
                 } else {
-                    const response = await apiFetch(contentUrl);
+                    const response = await apiFetch(contentUrl, { signal });
                     if (wantsZipExtraction) {
                         sourceText = await extractKmzText(await response.arrayBuffer());
                     } else {
@@ -846,16 +847,16 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     }
                 }
 
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setRawText(sourceText);
 
                 const parsed = isJsonSource
                     ? parseGeoJsonText(sourceText)
                     : parseGeoDocument(filename, sourceText);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setDocumentData(parsed);
             } catch (error) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const message = error instanceof Error ? error.message : String(error);
                 if (message.includes('XML') || message.includes('parse')) {
                     setParseError(message);
@@ -863,13 +864,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     setFetchError(message);
                 }
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         };
 
         load();
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [filename, givenBytes, contentUrl]);
 

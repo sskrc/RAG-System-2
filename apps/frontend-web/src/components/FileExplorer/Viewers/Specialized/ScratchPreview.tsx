@@ -8,6 +8,7 @@ import { EDITOR_LAYOUT_WIDTH, editorScale } from './scratchLayout';
 import { apiFetch, apiUrl, routes } from '../../../../lib/api';
 import styles from './ScratchPreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
+import { useReadSignal } from '../Common/useReadSignal';
 
 // Scratch 3 projects (.sb3 / .sb2 / .sb) opened in the official editor.
 //
@@ -151,19 +152,23 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
         return registerSaveHandler(save);
     }, [registerSaveHandler, readOnly, save]);
 
+    const readSignal = useReadSignal(contentUrl);
     // Fetch the project and hand it to the editor once it reports ready.
     const loadProject = useCallback(async () => {
+        const signal = readSignal();
         setStatus('loading');
         setError(null);
         try {
-            const res = await apiFetch(contentUrl);
+            const res = await apiFetch(contentUrl, { signal });
             const buffer = await res.arrayBuffer();
+            if (signal.aborted) return;
             postToEditor({ type: 'scratch:load', buffer, name: filename }, [buffer]);
         } catch (e) {
+            if (signal.aborted) return;
             setStatus('error');
             setError(e instanceof Error ? e.message : String(e));
         }
-    }, [filename, postToEditor, contentUrl]);
+    }, [filename, postToEditor, contentUrl, readSignal]);
 
     useEffect(() => {
         const onMessage = (evt: MessageEvent) => {

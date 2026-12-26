@@ -9,7 +9,7 @@
  */
 
 import { hex, hex0x, latin1Text, printableRuns, splitLines } from './format';
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 import type { MemSegment } from './memoryImage';
 
 export interface CommandRow {

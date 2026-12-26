@@ -19,7 +19,7 @@ interface PsdPreviewProps {
     shareToken?: string;
 }
 
-const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const PsdFile: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl, thumbnailUrl } = useFileUrls({ shareToken });
     // ag-psd cannot read every PSD (16-bit RLE image data throws "Invalid bit
@@ -55,19 +55,24 @@ const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken 
 
     // PSDデータの読み込み
     useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
         const fetchPsd = async () => {
             setLoading(true);
             try {
                 const response = await apiClient.get(contentUrl(fileUuid), {
                     responseType: 'arraybuffer',
+                    signal,
                     onDownloadProgress: (progressEvent) => {
-                        if (progressEvent.total) {
+                        if (progressEvent.total && !signal.aborted) {
                             const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
                             setLoadProgress(percent);
                         }
                     }
                 });
 
+                // Decoding is seconds of this thread for a large file nobody is looking at.
+                if (signal.aborted) return;
                 const psd = readPsd(response.data);
                 setPsdData(psd);
                 clearRenderBuffers();
@@ -99,17 +104,19 @@ const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken 
                 setExpandedNodes(initialExpanded);
 
             } catch (err) {
+                if (signal.aborted) return;
                 console.error('Failed to load PSD:', err);
                 // A file that arrived but would not parse: the server may
                 // still draw it. A failed request has nothing to fall back to.
                 if (isApiError(err)) setError(t('preview.contentLoadFailed'));
                 else setFlatOnly(true);
             } finally {
-                setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         };
 
-        fetchPsd();
+        void fetchPsd();
+        return () => controller.abort();
     }, [fileUuid, t, clearRenderBuffers, contentUrl]);
 
     const getGroupCanvas = useCallback((depth: number, width: number, height: number): HTMLCanvasElement => {
@@ -309,5 +316,8 @@ const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken 
         </LayeredImageShell>
     );
 };
+
+/** One mounted reader per file: nothing of the file before (its layers, its error) is carried over. */
+const PsdPreview: React.FC<PsdPreviewProps> = (props) => <PsdFile key={`${props.fileUuid}|${props.shareToken ?? ''}`} {...props} />;
 
 export default PsdPreview;

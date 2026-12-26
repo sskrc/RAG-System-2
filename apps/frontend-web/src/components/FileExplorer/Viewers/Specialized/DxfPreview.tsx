@@ -269,7 +269,8 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken 
     const { canvasRef, fit, zoomCenter } = useCanvasViewport({ yUp: true, minScale: 1e-4, maxScale: 1e6, draw });
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
 
@@ -277,15 +278,15 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken 
             try {
                 const [dxfModule, res] = await Promise.all([
                     import('dxf-parser'),
-                    apiFetch(contentUrl),
+                    apiFetch(contentUrl, { signal }),
                 ]);
                 const text = await res.text();
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const DxfParser = (dxfModule.default || dxfModule) as new () => { parseSync(source: string): unknown };
                 const parsed = new DxfParser().parseSync(text) as DxfDocument | null;
                 if (!parsed || !Array.isArray(parsed.entities)) throw new Error('Failed to parse DXF');
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 dxfRef.current = parsed;
                 setEntityCount(parsed.entities.length);
@@ -296,14 +297,14 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken 
                 fit(bounds ? [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY] : null);
                 setLoading(false);
             } catch (e) {
-                if (!cancelled) {
+                if (!signal.aborted) {
                     setError(e instanceof Error ? e.message : String(e));
                     setLoading(false);
                 }
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [computeBounds, fit, contentUrl]);
 
     if (error) {

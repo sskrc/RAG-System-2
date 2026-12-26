@@ -5425,4 +5425,3 @@ export {
 };
 //endregion
 
-//# sourceMappingURL=kotlinx-serialization-kotlinx-serialization-core-js-ir.mjs.map

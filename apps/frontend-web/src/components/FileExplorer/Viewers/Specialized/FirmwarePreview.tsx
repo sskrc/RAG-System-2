@@ -7,7 +7,7 @@ import { useContentUrl } from '../Common/ShareContext';
 import { formatSize } from '../../../../utils/fileUtils';
 import HexDump from './embedded/HexDump';
 import { hex0x } from './embedded/format';
-import { useLoaded } from './embedded/load';
+import { useParsedHead } from '../Common/useFileLoad';
 import { parseMemoryImage, type MemImage } from './embedded/memoryImage';
 import styles from './FirmwarePreview.module.css';
 
@@ -29,7 +29,7 @@ const FirmwarePreview: React.FC<FirmwarePreviewProps> = ({ fileUuid, filename, s
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
     const parse = useCallback((bytes: Uint8Array, truncated: boolean) => parseMemoryImage(bytes, filename, truncated), [filename]);
-    const state = useLoaded<MemImage>(url, MAX_BYTES, parse);
+    const state = useParsedHead<MemImage>(url, MAX_BYTES, parse);
     const [tab, setTab] = useState<Tab>('summary');
     const [jump, setJump] = useState<{ addr: number; nonce: number } | null>(null);
 

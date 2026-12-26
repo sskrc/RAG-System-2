@@ -1,6 +1,8 @@
+import { useContext } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatHost } from '../../../chat/chatHost';
+import { ChatHostJobListContext, type ChatHost } from '../../../chat/chatHost';
+import type { ChatJob } from '../../../chat/types/chatJobs.generated';
 import type { UserJob } from '../../../services/UserJobService';
 import en from '../../../locales/en/translation.json';
 import ja from '../../../locales/ja/translation.json';
@@ -25,15 +27,16 @@ const thumbnail = vi.fn<(props: Record<string, unknown>) => null>(() => null);
 
 vi.mock('../../UserContext', () => ({ useUser: () => ({ user }) }));
 vi.mock('../../../contexts/ConfigContext', () => ({ useConfig: () => ({ config: { ai_chat_full_access_enabled: false } }) }));
-vi.mock('../../../contexts/UserJobsContext', () => ({ useUserJobs: () => ({ jobs: [job], track }) }));
+vi.mock('../../../contexts/UserJobsContext', () => ({ useUserJobs: () => ({ jobs: [job] }), useUserJobActions: () => ({ track }) }));
 vi.mock('../../../router', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../router')>()), navigate: (to: string) => navigate(to) }));
 vi.mock('../../common/PathPickerModal', () => ({ default: (props: Record<string, unknown>) => picker(props) }));
-vi.mock('../../FileExplorer/FullPreviewOverlay', () => ({ default: (props: Record<string, unknown>) => overlay(props) }));
+vi.mock('../../FileExplorer/LazyPreviewOverlay', () => ({ default: (props: Record<string, unknown>) => overlay(props) }));
 vi.mock('../../FileExplorer/Components/Thumbnail', () => ({ Thumbnail: (props: Record<string, unknown>) => thumbnail(props) }));
 vi.mock('../PresentedThumbnailSync', () => ({ default: () => null }));
 vi.mock('../RagBackLayer', () => ({ default: () => null }));
 
 const { useRagChatHost, RAG_CHAT_WORDS } = await import('../useRagChatHost');
+const { default: RagJobList } = await import('../RagJobList');
 
 /** Hands the host out of the render (the harness's `out` prop). */
 const Probe = ({ out }: { out: (host: ChatHost) => void }) => {
@@ -81,10 +84,16 @@ describe('RAG-System as the chat host', () => {
 
     it('hands the app\'s jobs over in the chat\'s shape, and takes a job the chat started back in the app\'s', () => {
         const { jobs } = hostOf();
-        expect(jobs?.list).toEqual([{
+        const lists: Array<readonly ChatJob[]> = [];
+        const ListProbe = ({ out }: { out: (list: readonly ChatJob[]) => void }) => {
+            out(useContext(ChatHostJobListContext));
+            return null;
+        };
+        renderToStaticMarkup(<RagJobList><ListProbe out={(list) => lists.push(list)} /></RagJobList>);
+        expect(lists).toEqual([[{
             id: 'j1', kind: 'upscale', state: 'completed', error: null, progress: 100, stage: null, created_at: 1,
             source_name: 'a.png', outputs: [{ name: 'a_x4.png', id: 'u-out', ready: true }], save_to_app: true, warnings: [],
-        }]);
+        }]]);
         jobs?.track({ id: 'j2', kind: 'conversion', save_to_app: false, outputs: [{ name: 'b.mp4', id: 'u2', ready: false }] }, { downloaded: true });
         expect(track).toHaveBeenCalledWith({ id: 'j2', kind: 'conversion', save_to_storage: false, outputs: [{ name: 'b.mp4', uuid: 'u2', ready: false }] }, { downloaded: true });
     });

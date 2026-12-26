@@ -27,7 +27,7 @@ function planeNames(c: number, z: number, t: number, sizeZ: number, sizeT: numbe
     return [best, ...forms.filter((f) => f !== best)].map((n) => `${n}.tif`);
 }
 
-export async function openOif(bytes: Uint8Array, filename: string, siblingUrl: (relativePath: string) => string): Promise<MicroFile> {
+export async function openOif(bytes: Uint8Array, filename: string, siblingUrl: (relativePath: string) => string, signal?: AbortSignal): Promise<MicroFile> {
     const text = decodeText(bytes);
     const oif = parseIni(text);
     if (!oif.has('Version Info') && ![...oif.keys()].some((k) => /^Axis \d+ Parameters Common$/.test(k))) {
@@ -44,7 +44,7 @@ export async function openOif(bytes: Uint8Array, filename: string, siblingUrl: (
     const sizeC = sizes.C ?? 1, sizeZ = sizes.Z ?? 1, sizeT = sizes.T ?? 1;
     const folder = `${filename}.files`;
     const fetchTiff = async (name: string) => {
-        const res = await apiFetchOptional(siblingUrl(`${folder}/${name}`));
+        const res = await apiFetchOptional(siblingUrl(`${folder}/${name}`), { signal });
         if (!res || !res.ok) return null;
         if (Number(res.headers.get('content-length')) > MAX_PLANE_FILE) throw new MicroscopyError('TOO_LARGE', name);
         return new Uint8Array(await res.arrayBuffer());

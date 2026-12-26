@@ -36,14 +36,15 @@ const DemPreview: React.FC<DemPreviewProps> = ({ fileUuid, filename, shareToken,
     const [mode, setMode] = useState<'image' | 'map'>('image');
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         const run = async () => {
             setLoaded(null);
             setError(null);
             setMode('image');
             try {
                 const lower = filename.toLowerCase();
-                const response = await apiFetch(urls.contentUrl(fileUuid));
+                const response = await apiFetch(urls.contentUrl(fileUuid), { signal });
                 const buffer = new Uint8Array(await response.arrayBuffer());
                 if (buffer.byteLength > MAX_TEXT_BYTES * 4) throw new Error('too large');
                 let grid: DemGrid;
@@ -58,26 +59,26 @@ const DemPreview: React.FC<DemPreviewProps> = ({ fileUuid, filename, shareToken,
                 } else {
                     // .bil / .flt: the header is a sibling file, and so is the projection.
                     const stem = stemOf(filename);
-                    const hdrRes = await apiFetchOptional(urls.relativeAssetUrl(fileUuid, `${stem}.hdr`));
+                    const hdrRes = await apiFetchOptional(urls.relativeAssetUrl(fileUuid, `${stem}.hdr`), { signal });
                     const hdrText = hdrRes ? await hdrRes.text() : null;
                     hdr = hdrText != null;
                     grid = readBilFlt(buffer, hdrText, lower.endsWith('.flt'));
                     if (grid.extent && !grid.geographic) {
-                        const prjRes = await apiFetchOptional(urls.relativeAssetUrl(fileUuid, `${stem}.prj`));
+                        const prjRes = await apiFetchOptional(urls.relativeAssetUrl(fileUuid, `${stem}.prj`), { signal });
                         const prj = prjRes ? await prjRes.text() : null;
                         // A .prj naming a geographic CRS makes plain degrees of numbers that looked like metres: never the case here (cell < 1 is the test).
                         if (epsgFromPrj(prj) === 4326) grid = { ...grid, geographic: true };
                     }
                 }
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setLoaded({ grid, image: renderDem(grid, DEM_RAMP), hdr });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setError(e instanceof Error ? e.message : errorMessage(e, 'error'));
             }
         };
         void run();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [urls, fileUuid, filename]);
 
     const canvas = useMemo(() => {

@@ -5,7 +5,7 @@ import ExplorerToolbar from '../FileExplorer/Components/ExplorerToolbar';
 import ExplorerSearchRow from '../FileExplorer/Components/ExplorerSearchRow';
 import { FileList } from '../FileExplorer/Components/FileList';
 import { FileGrid } from '../FileExplorer/Components/FileGrid';
-import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
+import LazyPreviewOverlay from '../FileExplorer/LazyPreviewOverlay';
 import { sortExplorerFiles, type ExplorerSort } from '../FileExplorer/utils/useExplorerView';
 import { officeUrlOf } from '../RagSystemChat/attachmentOffice';
 import PathPickerModal from '../common/PathPickerModal';
@@ -286,7 +286,7 @@ const ChatFilesView: React.FC<ChatFilesViewProps> = ({ onMenuClick, onClose, onO
                 </div>
             </div>
             {opened && (
-                <FullPreviewOverlay
+                <LazyPreviewOverlay
                     key={opened.id}
                     filename={opened.name}
                     detachedFile={{ id: opened.id, url: chatFileUrl(opened), size: opened.size, mime: opened.mime || undefined, office: officeUrlOf(chatFileUrl(opened)) }}

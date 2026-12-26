@@ -8,7 +8,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
 import AnimControls from './animScore/AnimControls';
-import { useFileBytes } from './animScore/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import styles from './GuitarProPreview.module.css';
 import './GuitarProPreview.skin.css';
 
@@ -235,8 +235,8 @@ const GuitarProPreview: React.FC<GuitarProPreviewProps> = ({ fileUuid, filename,
     const urls = useFileUrls({ shareToken });
     const file = useFileBytes(urls.contentUrl(fileUuid), MAX_SCORE_BYTES);
     if (file.status === 'loading') return <StatusPane tone="loading">{t('preview.animScore.parsing')}</StatusPane>;
-    if (file.status === 'error') {
-        return <StatusPane tone="error">{file.tooLarge ? t('preview.animScore.tooLarge') : t('preview.animScore.loadFailed')}</StatusPane>;
+    if (file.status === 'error' || file.truncated) {
+        return <StatusPane tone="error">{file.status === 'ready' ? t('preview.animScore.tooLarge') : t('preview.animScore.loadFailed')}</StatusPane>;
     }
     return <GuitarProBody key={`${fileUuid}|${shareToken ?? ''}`} bytes={file.bytes} filename={filename} />;
 };

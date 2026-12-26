@@ -864,26 +864,27 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
     const panel = usePanelOpen(narrow);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
                 // Only the head of a big file is downloaded; the statistics
                 // then cover a prefix. The whole file used to be read first (PA-211).
                 const head = givenBytes
                     ? { bytes: givenBytes.subarray(0, MAX_SEQUENCE_BYTES), truncated: givenBytes.length > MAX_SEQUENCE_BYTES }
-                    : await fetchHead(contentUrl, MAX_SEQUENCE_BYTES);
-                if (cancelled) return;
+                    : await fetchHead(contentUrl, MAX_SEQUENCE_BYTES, { signal });
+                if (signal.aborted) return;
                 // Let the loading pane paint before a long synchronous parse.
                 await new Promise(r => setTimeout(r, 0));
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const file = parseSequenceFile(head.bytes, DEFAULT_LIMITS, head.truncated);
-                if (!cancelled) setLoad({ key: loadKey, file });
+                if (!signal.aborted) setLoad({ key: loadKey, file });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setLoad({ key: loadKey, error: e instanceof SequenceParseError ? e.code : e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [loadKey, givenBytes, contentUrl]);
 
     const current = load && load.key === loadKey ? load : null;

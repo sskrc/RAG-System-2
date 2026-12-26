@@ -111,19 +111,20 @@ const AniPreview: React.FC<AniPreviewProps> = ({ fileUuid, filename, shareToken 
     const [result, setResult] = useState<{ url: string; decoded?: Decoded; error?: string } | null>(null);
 
     useEffect(() => {
-        let alive = true;
+        const controller = new AbortController();
+        const { signal } = controller;
         let decoded: Decoded | undefined;
         void (async () => {
             try {
-                decoded = await decodeAni(await readCapped(await apiFetch(url), ANI_LIMITS.maxFileBytes));
-                if (alive) setResult({ url, decoded });
+                decoded = await decodeAni(await readCapped(await apiFetch(url, { signal }), ANI_LIMITS.maxFileBytes));
+                if (!signal.aborted) setResult({ url, decoded });
                 else decoded.frames.forEach((frame) => frame.close());
             } catch (error) {
-                if (alive) setResult({ url, error: error instanceof AniFormatError ? error.message : String(error) });
+                if (!signal.aborted) setResult({ url, error: error instanceof AniFormatError ? error.message : String(error) });
             }
         })();
         return () => {
-            alive = false;
+            controller.abort();
             decoded?.frames.forEach((frame) => frame.close());
         };
     }, [url]);

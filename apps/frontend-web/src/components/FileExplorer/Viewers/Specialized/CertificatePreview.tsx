@@ -89,7 +89,8 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
     const [items, setItems] = useState<CertificateInfo[]>([]);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setItems([]);
@@ -99,11 +100,11 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
                 const [pkijs, asn1js, res] = await Promise.all([
                     import('pkijs'),
                     import('asn1js'),
-                    apiFetch(contentUrl),
+                    apiFetch(contentUrl, { signal }),
                 ]);
                 const buffer = await res.arrayBuffer();
                 const bytes = new Uint8Array(buffer);
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const rdnToStrings = (rdn: InstanceType<typeof pkijs.RelativeDistinguishedNames>): string[] =>
                     rdn.typesAndValues.map(tv => {
@@ -200,20 +201,20 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
                     if (info) parsed.push(info);
                 }
 
-                if (cancelled) return;
+                if (signal.aborted) return;
                 if (parsed.length === 0) {
                     setError(t('preview.certificate.parseError'));
                 } else {
                     setItems(parsed);
                 }
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [filename, t, contentUrl]);
 
     if (loading) {

@@ -7,7 +7,7 @@ import { useFileUrls } from '../Common/ShareContext';
 import { STAGE } from '../Common/viewerPalette';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { ChartCanvas } from './audioExtra/ChartCanvas';
-import { useHeadBytes } from './audioExtra/useHeadBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { decodeAnnotationText, parseEaf, parseLab, parseTextGrid, type AnnotationDoc, type Tier } from './audioExtra/annotations';
 import { clipSeconds, decodeWithWebAudio, peaksOf } from './audioExtra/pcm';
 import { ACTIVE_BAND, TIER_COLORS, WAVE_CENTRE, WAVE_COLOR, PLAYHEAD_COLOR } from './audioExtra/palette';
@@ -44,13 +44,46 @@ function parseDoc(bytes: Uint8Array, ext: string): AnnotationDoc {
     return parseTextGrid(text);
 }
 
+const isActive = (tier: Tier, a: Tier['items'][number], pos: number): boolean =>
+    pos >= a.start && (tier.kind === 'point' ? pos < a.start + 0.2 : pos < a.end);
+
+/** The listed rows under `pos`, as text: the same text means the table has nothing to redraw. */
+const activeRowsOf = (tier: Tier, pos: number): string => {
+    const rows: number[] = [];
+    for (let i = 0; i < Math.min(tier.items.length, MAX_LIST); i++) if (isActive(tier, tier.items[i], pos)) rows.push(i);
+    return rows.join(',');
+};
+
+/** The annotations of one tier. The position moves every frame while the sound plays; this redraws only when the lit rows change. */
+const TierTable = React.memo<{ tier: Tier; activeRows: string; onSeek: (time: number) => void }>(({ tier, activeRows, onSeek }) => {
+    const { t } = useTranslation();
+    const active = new Set(activeRows.split(','));
+    return (
+        <table className="vw-table vw-table--numeric">
+            <thead><tr><th>{t('preview.audioExtra.col.start')}</th><th>{t('preview.audioExtra.col.end')}</th><th>{t('preview.audioExtra.col.text')}</th></tr></thead>
+            <tbody>
+                {tier.items.slice(0, MAX_LIST).map((a, i) => (
+                    <tr key={i} className={active.has(String(i)) ? styles.activeRow : undefined}>
+                        <td><button type="button" className="vw-row" onClick={() => onSeek(a.start)}>{clock(a.start)}</button></td>
+                        <td>{tier.kind === 'point' ? '' : clock(a.end)}</td>
+                        <td className={styles.text}>{a.text}</td>
+                    </tr>
+                ))}
+            </tbody>
+        </table>
+    );
+});
+TierTable.displayName = 'TierTable';
+
 interface SoundState { key: string; url: string | null; peaks: Float32Array | null; seconds: number }
 
 const Inner: React.FC<AnnotationTierPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const urls = useFileUrls({ shareToken });
     const ext = extOf(filename);
-    const { loading, error, head } = useHeadBytes(urls.contentUrl(fileUuid), MAX_TEXT);
+    const file = useFileBytes(urls.contentUrl(fileUuid), MAX_TEXT);
+    const head = file.status === 'ready' ? file : null;
+    const error = file.status === 'error' ? file.message : null;
     const [pos, setPos] = useState(0);
     const [span, setSpan] = useState<Span>('full');
     const [t0, setT0] = useState(0);
@@ -70,28 +103,29 @@ const Inner: React.FC<AnnotationTierPreviewProps> = ({ fileUuid, filename, share
     const soundKey = `${fileUuid}|${shareToken ?? ''}|${doc ? doc.media.join('|') : ''}`;
     useEffect(() => {
         if (!doc) return;
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         const names = [...doc.media.map(lastSegment), ...AUDIO_EXTS.map(e => `${stemOf(filename)}.${e}`)];
         (async () => {
             for (const name of names) {
                 const url = urls.relativeAssetUrl(fileUuid, name);
-                try { await fetchHead(url, 4); } catch { continue; }
+                try { await fetchHead(url, 4, { signal }); } catch { if (signal.aborted) return; continue; }
                 let peaks: Float32Array | null = null;
                 let seconds = 0;
                 try {
-                    const bytes = await fetchHead(url, MAX_AUDIO);
+                    const bytes = await fetchHead(url, MAX_AUDIO, { signal });
                     if (!bytes.truncated) {
                         const clip = await decodeWithWebAudio(bytes.bytes);
                         peaks = peaksOf(clip, 2400);
                         seconds = clipSeconds(clip);
                     }
                 } catch { /* the sound still plays, without a waveform */ }
-                if (!cancelled) setSound({ key: soundKey, url, peaks, seconds });
+                if (!signal.aborted) setSound({ key: soundKey, url, peaks, seconds });
                 return;
             }
-            if (!cancelled) setSound({ key: soundKey, url: null, peaks: null, seconds: 0 });
+            if (!signal.aborted) setSound({ key: soundKey, url: null, peaks: null, seconds: 0 });
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [doc, filename, fileUuid, urls, soundKey]);
     const snd = sound?.key === soundKey ? sound : null;
 
@@ -101,8 +135,10 @@ const Inner: React.FC<AnnotationTierPreviewProps> = ({ fileUuid, filename, share
     // While playing, the window keeps the playhead a quarter in; paused, the slider decides.
     const view0 = span === 'full' ? lo : Math.min(Math.max(lo, playing ? pos - spanSec * 0.25 : t0), hi);
 
-    // Position: the audio element's clock while playing.
+    // Position: the audio element's clock while playing. The element's own events call this too, so the
+    // frame already asked for is dropped: each `timeupdate` used to start one more loop beside the others.
     const tick = () => {
+        cancelAnimationFrame(frameRef.current);
         const a = audioRef.current;
         if (a) {
             setPos(a.currentTime);
@@ -148,7 +184,7 @@ const Inner: React.FC<AnnotationTierPreviewProps> = ({ fileUuid, filename, share
                 ctx.beginPath(); ctx.moveTo(0, y0); ctx.lineTo(w, y0); ctx.stroke();
                 for (const a of tier.items) {
                     if (a.end < view0 || a.start > view0 + spanSec) continue;
-                    const active = pos >= a.start && (tier.kind === 'point' ? pos < a.start + 0.2 : pos < a.end);
+                    const active = isActive(tier, a, pos);
                     if (tier.kind === 'interval') {
                         const xs = Math.max(0, x(a.start)), xe = Math.min(w, x(a.end));
                         if (active) { ctx.fillStyle = ACTIVE_BAND; ctx.fillRect(xs, y0 + 1, xe - xs, LANE_H - 1); }
@@ -193,7 +229,7 @@ const Inner: React.FC<AnnotationTierPreviewProps> = ({ fileUuid, filename, share
                     </div>
                 )}
             </div>
-            {loading && <StatusPane tone="loading">{t('preview.audioExtra.loading')}</StatusPane>}
+            {file.status === 'loading' && <StatusPane tone="loading">{t('preview.audioExtra.loading')}</StatusPane>}
             {(error || parsed.error) && <StatusPane tone="error">{t('preview.audioExtra.openFailed', { detail: error ?? parsed.error })}</StatusPane>}
             {doc && draw && tier && (
                 <div className={`vw-scroll ${styles.body}`}>
@@ -224,21 +260,7 @@ const Inner: React.FC<AnnotationTierPreviewProps> = ({ fileUuid, filename, share
                         ))}
                     </div>
                     {doc.media.length > 0 && <div className={styles.meta}>{t('preview.audioExtra.mediaNamed', { names: doc.media.join(', ') })}</div>}
-                    <table className="vw-table vw-table--numeric">
-                        <thead><tr><th>{t('preview.audioExtra.col.start')}</th><th>{t('preview.audioExtra.col.end')}</th><th>{t('preview.audioExtra.col.text')}</th></tr></thead>
-                        <tbody>
-                            {tier.items.slice(0, MAX_LIST).map((a, i) => {
-                                const active = pos >= a.start && (tier.kind === 'point' ? pos < a.start + 0.2 : pos < a.end);
-                                return (
-                                    <tr key={i} className={active ? styles.activeRow : undefined}>
-                                        <td><button type="button" className="vw-row" onClick={() => seek(a.start)}>{clock(a.start)}</button></td>
-                                        <td>{tier.kind === 'point' ? '' : clock(a.end)}</td>
-                                        <td className={styles.text}>{a.text}</td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
+                    <TierTable tier={tier} activeRows={activeRowsOf(tier, pos)} onSeek={seek} />
                     {tier.items.length > MAX_LIST && <div className="vw-note">{t('preview.audioExtra.listCapped', { count: MAX_LIST, total: tier.items.length })}</div>}
                 </div>
             )}

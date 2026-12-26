@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useVisiblePolling } from '../../../hooks/useVisiblePolling';
 import { apiClient, apiUrl, routes } from '../../../lib/api';
 import type { ChatEngineStatus } from '../../../types/api.generated';
 
@@ -12,22 +13,13 @@ const EVERY_MS = 15_000;
  */
 export function useChatEngineStatus(): ChatEngineStatus | null {
     const [status, setStatus] = useState<ChatEngineStatus | null>(null);
-    useEffect(() => {
-        let alive = true;
-        const read = async () => {
-            try {
-                const response = await apiClient.get<ChatEngineStatus>(apiUrl(routes.aiChatEngine), { timeout: 5000 });
-                if (alive) setStatus(response.data);
-            } catch {
-                if (alive) setStatus(null);
-            }
-        };
-        void read();
-        const timer = window.setInterval(() => void read(), EVERY_MS);
-        return () => {
-            alive = false;
-            window.clearInterval(timer);
-        };
-    }, []);
+    useVisiblePolling(async (current) => {
+        try {
+            const response = await apiClient.get<ChatEngineStatus>(apiUrl(routes.aiChatEngine), { timeout: 5000 });
+            if (current()) setStatus(response.data);
+        } catch {
+            if (current()) setStatus(null);
+        }
+    }, EVERY_MS);
     return status;
 }

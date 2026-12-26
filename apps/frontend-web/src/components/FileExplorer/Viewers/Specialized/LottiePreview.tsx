@@ -9,7 +9,7 @@ import StatusPane from '../../../common/StatusPane';
 import { formatSize } from '../../../../utils/fileUtils';
 import AnimControls from './animScore/AnimControls';
 import { LottieError, readLottie, type LottieAnimation } from './animScore/lottieFile';
-import { useFileBytes } from './animScore/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import styles from './LottiePreview.module.css';
 
 /** A Lottie file is JSON text, held whole in the page: a few MB is large, tens of MB is not an animation. */
@@ -181,7 +181,7 @@ const LottiePreview: React.FC<LottiePreviewProps> = ({ fileUuid, filename, share
     const file = useFileBytes(urls.contentUrl(fileUuid), MAX_LOTTIE_BYTES);
     const dotLottie = filename.toLowerCase().endsWith('.lottie');
     const parsed = useMemo(() => {
-        if (file.status !== 'ready') return null;
+        if (file.status !== 'ready' || file.truncated) return null;
         try {
             return { animations: readLottie(file.bytes, dotLottie) };
         } catch (e) {
@@ -189,11 +189,11 @@ const LottiePreview: React.FC<LottiePreviewProps> = ({ fileUuid, filename, share
         }
     }, [file, dotLottie]);
 
-    if (file.status === 'loading' || (file.status === 'ready' && !parsed)) {
+    if (file.status === 'loading') {
         return <StatusPane tone="loading">{t('preview.animScore.parsing')}</StatusPane>;
     }
-    if (file.status === 'error') {
-        return <StatusPane tone="error">{file.tooLarge ? t('preview.animScore.tooLarge') : t('preview.animScore.loadFailed')}</StatusPane>;
+    if (file.status === 'error' || file.truncated) {
+        return <StatusPane tone="error">{file.status === 'ready' ? t('preview.animScore.tooLarge') : t('preview.animScore.loadFailed')}</StatusPane>;
     }
     if (!parsed || 'error' in parsed) {
         return <StatusPane tone="error">{t(parsed && parsed.error === 'large' ? 'preview.animScore.tooLarge' : 'preview.animScore.notLottie')}</StatusPane>;

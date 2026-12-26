@@ -79,7 +79,7 @@ const SourceAssetPreview: React.FC<SourceAssetPreviewProps> = ({ fileUuid, filen
     const { t } = useTranslation();
     const ext = filename.toLowerCase().split('.').pop() ?? '';
     const load = useMemo(() => (io: Io) => loadSourceAsset(io, ext), [ext]);
-    const file = useGameFile(fileUuid, shareToken, filename, load);
+    const file = useGameFile(fileUuid, shareToken, load);
     if (file.error) return <StatusPane tone="error">{t('preview.gameAsset.error', { detail: file.error })}</StatusPane>;
     const loaded = file.value;
     if (file.loading || !loaded) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;

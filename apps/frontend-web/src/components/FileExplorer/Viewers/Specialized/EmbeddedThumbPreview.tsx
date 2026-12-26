@@ -44,31 +44,32 @@ const EmbeddedThumbPreview: React.FC<EmbeddedThumbPreviewProps> = ({ fileUuid, f
     const [loaded, setLoaded] = useState<Loaded | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         let objectUrl: string | null = null;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, MAX_BYTES);
-                if (cancelled) return;
+                const head = await fetchHead(contentUrl, MAX_BYTES, { signal });
+                if (signal.aborted) return;
                 await new Promise(r => setTimeout(r, 0));
                 const ext = filename.split('.').pop()?.toLowerCase() ?? '';
                 const doc = readEmbeddedThumb(head.bytes, ext, head.truncated);
                 if (doc.image) {
                     objectUrl = URL.createObjectURL(new Blob([doc.image.bytes as BlobPart], { type: doc.image.mime }));
                 }
-                if (cancelled) {
+                if (signal.aborted) {
                     if (objectUrl) URL.revokeObjectURL(objectUrl);
                     return;
                 }
                 setLoaded({ key, doc, url: objectUrl ?? undefined });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 if (e instanceof ThumbError) setLoaded({ key, errorCode: e.code });
                 else setLoaded({ key, errorCode: 'failed', message: e instanceof Error ? e.message : String(e) });
             }
         })();
         return () => {
-            cancelled = true;
+            controller.abort();
             if (objectUrl) URL.revokeObjectURL(objectUrl);
         };
     }, [contentUrl, filename, key]);

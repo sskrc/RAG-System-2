@@ -7,7 +7,8 @@ import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
 import { PAPER } from '../Common/viewerPalette';
-import { apiFetch } from '../../../../lib/api';
+import { apiFetch, errorMessage } from '../../../../lib/api';
+import { useFileLoad } from '../Common/useFileLoad';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 import styles from './IpynbPreview.module.css';
 
@@ -39,36 +40,24 @@ const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken }) => 
         () => assetResolver(fileUuid),
         [assetResolver, fileUuid]
     );
-    const [data, setData] = React.useState<IpynbData | null>(null);
-    const [loading, setLoading] = React.useState(true);
-    const [error, setError] = React.useState<string | null>(null);
-
-    React.useEffect(() => {
-        const fetchContent = async () => {
-            try {
-                const response = await apiFetch(contentUrl(fileUuid));
-                const json = await response.json();
-                setData(json);
-            } catch (err: any) {
-                setError(err.message);
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchContent();
-    }, [contentUrl, fileUuid]);
+    const url = contentUrl(fileUuid);
+    const load = useFileLoad(React.useCallback(
+        async (signal: AbortSignal): Promise<IpynbData> => (await apiFetch(url, { signal })).json(),
+        [url],
+    ));
 
     // The wait and the failure are the application speaking about its own
     // fetch, not the notebook, so they stay on the ordinary chrome pane and
     // follow the theme - only the page below is pinned light.
-    if (loading) {
+    if (load.status === 'loading') {
         return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     }
 
-    if (error) {
-        return <StatusPane tone="error">{t('common.error')}: {error}</StatusPane>;
+    if (load.status === 'error') {
+        return <StatusPane tone="error">{t('common.error')}: {errorMessage(load.error, t('preview.contentLoadFailed'))}</StatusPane>;
     }
 
+    const data = load.value;
     if (!data || !data.cells) return null;
 
     // A notebook is a printed page: white paper, dark ink, whatever the app

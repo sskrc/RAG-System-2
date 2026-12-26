@@ -76,7 +76,8 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
     const ext = filename.split('.').pop()?.toLowerCase() || '';
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setPreviewUrl(null);
@@ -84,7 +85,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
         setEntryName(null);
 
         const setBlobUrl = (blob: Blob, pdf: boolean) => {
-            if (cancelled) return;
+            if (signal.aborted) return;
             const url = URL.createObjectURL(blob);
             if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
             objectUrlRef.current = url;
@@ -95,7 +96,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
         (async () => {
             try {
                 if (ext === 'clip') {
-                    const res = await apiFetch(contentUrl);
+                    const res = await apiFetch(contentUrl, { signal });
                     const png = extractLargestPng(await res.arrayBuffer());
                     if (!png) throw new Error(t('preview.embedded.noPreviewFound'));
                     setEntryName('embedded thumbnail');
@@ -103,7 +104,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                     return;
                 }
 
-                const listRes = await apiFetch(buildArchiveListUrl(fileUuid, shareToken));
+                const listRes = await apiFetch(buildArchiveListUrl(fileUuid, shareToken), { signal });
                 const entries: ArchiveEntryDto[] = await listRes.json();
                 const files = entries.filter(e => !e.is_dir);
 
@@ -115,18 +116,18 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                 }
                 if (!matched) throw new Error(t('preview.embedded.noPreviewFound'));
 
-                const extractRes = await apiFetch(buildArchiveExtractUrl(fileUuid, matched, shareToken));
+                const extractRes = await apiFetch(buildArchiveExtractUrl(fileUuid, matched, shareToken), { signal });
                 const blob = await extractRes.blob();
                 setEntryName(matched);
                 setBlobUrl(blob, matched.toLowerCase().endsWith('.pdf'));
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [fileUuid, shareToken, ext, t, contentUrl]);
 
     useEffect(() => () => {

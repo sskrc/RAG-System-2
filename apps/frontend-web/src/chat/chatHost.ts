@@ -44,13 +44,11 @@ export interface ChatHostUser {
 export type JobSeed = Partial<ChatJob> & { id: string; kind: ChatJobKind };
 
 /**
- * The jobs the app follows; the chat starts none itself, it hands them over and reads how far they got.
- * A row is the chat's own `ChatJob` (`@sskrc/chat-types/chatJobs`): an app whose jobs have a type of its
- * own hands over rows of that shape, and the chat reads no type of the app's.
+ * What the chat asks of the app that follows its jobs; the chat starts none itself, it hands them over.
+ * How far they got is not here but in `ChatHostJobListContext`: it changes with every step of every job,
+ * and the host is read by every row of the conversation.
  */
 export interface ChatHostJobs {
-    /** The jobs the app follows now. */
-    list: readonly ChatJob[];
     /** Follow a job the chat started. `downloaded`: never fetch its output here (a job of a conversation opened again). */
     track: (seed: JobSeed, options?: { downloaded?: boolean }) => void;
     /**
@@ -359,6 +357,13 @@ export interface ChatHost {
      */
     importDesign?: (sessionId: string, source: string) => Promise<{ id: string }>;
 }
+
+/**
+ * The jobs the app follows now, beside the host (`ChatHost.jobs`) and not in it: only what draws a job is
+ * drawn again when one goes on (project-review-fixes-2026-12-26.md). A row is the chat's own `ChatJob`: an app
+ * whose jobs have a type of its own hands over rows of that shape. An app that follows none provides nothing.
+ */
+export const ChatHostJobListContext = createContext<readonly ChatJob[]>([]);
 
 export const ChatHostContext = createContext<ChatHost | undefined>(undefined);
 

@@ -4,7 +4,7 @@ import { Landmark } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import { accountTree, formatAmount, parseJournal, type AccountNode } from './ledger/parse';
 import styles from './LedgerPreview.module.css';
 
@@ -47,7 +47,7 @@ const Branch: React.FC<{ node: AccountNode; depth: number }> = ({ node, depth })
 const LedgerPreview: React.FC<LedgerPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(url, MAX_BYTES, parse);
+    const state = useParsedHead(url, MAX_BYTES, parse);
     const [mode, setMode] = useState<Mode>('transactions');
     const [filter, setFilter] = useState('');
     const [open, setOpen] = useState<number | null>(null);

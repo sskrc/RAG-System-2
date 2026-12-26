@@ -31,18 +31,24 @@ export const useStoryboard = (fileUuid: string, shareToken: string | undefined, 
         const last = asked.current;
         if (last?.key === key && Date.now() - last.at < ASK_AGAIN_MS) return undefined;
         asked.current = { key, at: Date.now() };
-        let alive = true;
+        const controller = new AbortController();
+        const { signal } = controller;
+        let settled = false;
         void (async () => {
-            const response = await apiFetchOptional(urls.storyboardUrl(fileUuid));
+            const response = await apiFetchOptional(urls.storyboardUrl(fileUuid), { signal }).catch(() => null);
             const layout = response ? parseStoryboardLayout(await response.json().catch(() => null)) : null;
-            if (!alive || !layout) return;
+            if (signal.aborted) return;
+            settled = true;
+            if (!layout) return;
             const imageUrl = urls.storyboardImageUrl(fileUuid, layout.content_version);
             // Fetched now, so the first frame shown is not a blank box.
             new Image().src = imageUrl;
             setFound({ key, board: { layout, imageUrl } });
         })();
         return () => {
-            alive = false;
+            controller.abort();
+            // Cut short, so it was not answered: the next wish asks at once.
+            if (!settled && asked.current?.key === key) asked.current = null;
         };
     }, [wanted, board, key, fileUuid, urls]);
 

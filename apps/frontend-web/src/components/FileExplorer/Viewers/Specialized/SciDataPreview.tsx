@@ -93,21 +93,22 @@ const SciDataPreview: React.FC<SciDataPreviewProps> = ({ fileUuid, filename, sha
     const [showInfo, setShowInfo] = useState(false);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, SCI_LIMITS.maxBytes);
-                if (cancelled) return;
+                const head = await fetchHead(contentUrl, SCI_LIMITS.maxBytes, { signal });
+                if (signal.aborted) return;
                 const doc = await parseSci(head.bytes, filename, head.truncated);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setLoaded({ key, doc, error: null });
                 setViewKey('');
                 setItemIdx(0);
             } catch (e) {
-                if (!cancelled) setLoaded({ key, doc: null, error: e instanceof SciError ? e.message : e instanceof Error ? e.message : String(e) });
+                if (!signal.aborted) setLoaded({ key, doc: null, error: e instanceof SciError ? e.message : e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, filename, key]);
 
     const current = loaded?.key === key ? loaded : null;

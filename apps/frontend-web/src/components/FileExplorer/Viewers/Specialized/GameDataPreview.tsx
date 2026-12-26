@@ -142,7 +142,7 @@ type Tab = 'report' | 'source';
 const GameDataPreview: React.FC<GameDataPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const load = useMemo(() => (io: Io): Promise<GameReport> => describeGameData(io, filename), [filename]);
-    const file = useGameFile(fileUuid, shareToken, filename, load);
+    const file = useGameFile(fileUuid, shareToken, load);
     const [tab, setTab] = useState<Tab>('report');
     if (file.error) return <StatusPane tone="error">{t('preview.gameAsset.error', { detail: file.error })}</StatusPane>;
     if (file.loading || !file.value) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;

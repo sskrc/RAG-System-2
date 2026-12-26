@@ -97,34 +97,34 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
     });
 
     useEffect(() => {
-        let dead = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         const fetchData = async () => {
             setLoading(true);
             setError(null);
             try {
                 const source = bytes
                     ? bytes.slice().buffer
-                    : await (await apiFetch(contentUrl)).arrayBuffer();
-                if (dead) return;
+                    : await (await apiFetch(contentUrl, { signal })).arrayBuffer();
+                if (signal.aborted) return;
 
                 const xmlText = await normalizeMusicXmlSource(filename, source);
-                if (dead) return;
+                if (signal.aborted) return;
 
                 setXmlData(xmlText);
                 loaded(xmlText);
             } catch (e) {
+                if (signal.aborted) return;
                 console.error('Failed to fetch MusicXML data:', e);
-                if (!dead) {
-                    setXmlData(null);
-                    setError(e instanceof Error ? e.message : String(e));
-                }
+                setXmlData(null);
+                setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!dead) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         };
 
         fetchData();
-        return () => { dead = true; };
+        return () => controller.abort();
     }, [filename, bytes, loaded, contentUrl]);
 
     const handleContentChange = (newVal: string, meta?: TextChangeMeta) => {

@@ -5,7 +5,7 @@ import StatusPane from '../../../common/StatusPane';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
 import { parseTestReport, type CaseStatus, type TestCase, type TestSuite } from './devArtifact/testReport';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import styles from './TestReportPreview.module.css';
 
 // Test results (.junit .trx .tap): the suites and cases as a tree, with the
@@ -32,7 +32,7 @@ const seconds = (s: number): string => (s < 0 ? '' : s >= 1 ? `${s.toFixed(2)} s
 const TestReportPreview: React.FC<TestReportPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const contentUrl = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(contentUrl, MAX_BYTES, useCallback((bytes: Uint8Array) => parseTestReport(bytes, filename), [filename]));
+    const state = useParsedHead(contentUrl, MAX_BYTES, useCallback((bytes: Uint8Array) => parseTestReport(bytes, filename), [filename]));
     const [filter, setFilter] = useState<Filter>('all');
     const [closed, setClosed] = useState<Set<TestSuite>>(new Set());
     const [opened, setOpened] = useState<Set<TestCase>>(new Set());

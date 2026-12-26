@@ -12,9 +12,9 @@ const show = (state: DocumentVisibilityState) => {
     visibility = state;
     document.dispatchEvent(new Event('visibilitychange'));
 };
-const start = (read: () => Promise<void>) => {
+const start = (read: (current: () => boolean) => Promise<void>, source?: unknown) => {
     const Probe = () => {
-        useVisiblePolling(read, 1000);
+        useVisiblePolling(read, 1000, source);
         return null;
     };
     act(() => root.render(<Probe />));
@@ -67,5 +67,27 @@ describe('useVisiblePolling', () => {
         finish();
         await pass(1000);
         expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads another source at once, and tells the late answer of the first', async () => {
+        const Probe = ({ read, source }: { read: (current: () => boolean) => Promise<void>; source: string }) => {
+            useVisiblePolling(read, 1000, source);
+            return null;
+        };
+        const kept: string[] = [];
+        let finishFirst = () => {};
+        const first = async (current: () => boolean) => {
+            await new Promise<void>((resolve) => { finishFirst = resolve; });
+            if (current()) kept.push('first');
+        };
+        const second = async (current: () => boolean) => {
+            if (current()) kept.push('second');
+        };
+        act(() => root.render(<Probe read={first} source="a" />));
+        act(() => root.render(<Probe read={second} source="b" />));
+        expect(kept).toEqual(['second']);
+        finishFirst();
+        await pass(0);
+        expect(kept).toEqual(['second']);
     });
 });

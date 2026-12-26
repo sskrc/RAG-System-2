@@ -6,7 +6,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
 import TimeSeriesPlot from './embedded/TimeSeriesPlot';
 import { num } from './embedded/format';
-import { useLoaded } from './embedded/load';
+import { useParsedHead } from '../Common/useFileLoad';
 import { parseTlog, type MavDoc } from './embedded/mavlink';
 import { leafSeries, parseUlog, type UlogDoc, type UlogLeaf, type UlogTopic } from './embedded/ulog';
 import type { Series } from './signalPlot/types';
@@ -89,7 +89,7 @@ const FlightLogPreview: React.FC<FlightLogPreviewProps> = ({ fileUuid, filename,
     const parse = useCallback((bytes: Uint8Array, truncated: boolean): Parsed => (
         filename.toLowerCase().endsWith('.tlog') ? { kind: 'tlog', doc: parseTlog(bytes, truncated) } : { kind: 'ulog', doc: parseUlog(bytes, truncated) }
     ), [filename]);
-    const state = useLoaded<Parsed>(url, MAX_BYTES, parse);
+    const state = useParsedHead<Parsed>(url, MAX_BYTES, parse);
     const [tab, setTab] = useState<Tab | null>(null);
     const [query, setQuery] = useState('');
 

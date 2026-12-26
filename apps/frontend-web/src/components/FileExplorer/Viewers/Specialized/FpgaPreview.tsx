@@ -7,7 +7,7 @@ import { useContentUrl } from '../Common/ShareContext';
 import FuseMap from './embedded/FuseMap';
 import HexDump from './embedded/HexDump';
 import { parseFpga, type FpgaDoc } from './embedded/fpga';
-import { useLoaded } from './embedded/load';
+import { useParsedHead } from '../Common/useFileLoad';
 import styles from './FpgaPreview.module.css';
 
 // FPGA / CPLD files: the header of a bitstream (.bit, .sof, .pof, .rbf) with a
@@ -29,7 +29,7 @@ const FpgaPreview: React.FC<FpgaPreviewProps> = ({ fileUuid, filename, shareToke
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
     const parse = useCallback((bytes: Uint8Array, truncated: boolean) => parseFpga(bytes, filename, truncated), [filename]);
-    const state = useLoaded<FpgaDoc>(url, MAX_BYTES, parse);
+    const state = useParsedHead<FpgaDoc>(url, MAX_BYTES, parse);
     const [tab, setTab] = useState<Tab>('summary');
 
     if (state.status === 'loading') return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;

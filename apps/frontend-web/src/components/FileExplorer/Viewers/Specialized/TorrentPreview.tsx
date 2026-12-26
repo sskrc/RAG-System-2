@@ -83,6 +83,8 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
     // `pause()` or not, so it is not created until the reader presses start
     // (SD-81).
     useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
         disposedRef.current = false;
         bytesRef.current = null;
         setMetadata(null);
@@ -92,18 +94,19 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
 
         (async () => {
             try {
-                const res = await apiFetch(contentUrl(fileUuid));
+                const res = await apiFetch(contentUrl(fileUuid), { signal });
                 const bytes = new Uint8Array(await res.arrayBuffer());
                 const summary = await summarizeTorrent(bytes);
-                if (disposedRef.current) return;
+                if (signal.aborted) return;
                 bytesRef.current = bytes;
                 setMetadata(summary);
             } catch (e) {
-                if (!disposedRef.current) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             }
         })();
 
         return () => {
+            controller.abort();
             disposedRef.current = true;
             clientRef.current?.destroy();
             clientRef.current = null;

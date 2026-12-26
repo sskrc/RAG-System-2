@@ -10,7 +10,7 @@ import TreeView from './embedded/TreeView';
 import { maxBytesFor, openAutomotive, type AutoDoc, type Section, type TableRow } from './embedded/automotive';
 import { signalBits, type DbcMessage } from './embedded/dbc';
 import { num } from './embedded/format';
-import { useLoaded } from './embedded/load';
+import { useParsedHead } from '../Common/useFileLoad';
 import styles from './AutomotivePreview.module.css';
 
 // Automotive and simulation files: a DBC (messages, signals, nodes, and the bit
@@ -121,14 +121,14 @@ const AutomotivePreview: React.FC<AutomotivePreviewProps> = ({ fileUuid, filenam
     const { t } = useTranslation();
     const urls = useFileUrls({ shareToken });
     const url = urls.contentUrl(fileUuid);
-    const parse = useCallback((bytes: Uint8Array, truncated: boolean) => openAutomotive(bytes, filename, truncated, async name => {
+    const parse = useCallback((bytes: Uint8Array, truncated: boolean, signal: AbortSignal) => openAutomotive(bytes, filename, truncated, async name => {
         try {
-            return (await fetchHead(urls.relativeAssetUrl(fileUuid, name), SIBLING_BYTES)).bytes;
+            return (await fetchHead(urls.relativeAssetUrl(fileUuid, name), SIBLING_BYTES, { signal })).bytes;
         } catch {
             return null;
         }
     }), [filename, fileUuid, urls]);
-    const state = useLoaded<AutoDoc>(url, maxBytesFor(filename), parse);
+    const state = useParsedHead<AutoDoc>(url, maxBytesFor(filename), parse);
     const [tab, setTab] = useState<string | null>(null);
 
     if (state.status === 'loading') return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;

@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import ImageStage from '../Image/ImageStage';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import PictureCanvas from './imageExtra/PictureCanvas';
 import { parseSlice, type SliceModel } from './slice';
 import { loadPicture } from './slice/picture';

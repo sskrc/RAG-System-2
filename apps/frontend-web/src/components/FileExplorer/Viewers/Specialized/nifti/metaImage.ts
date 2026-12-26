@@ -92,8 +92,8 @@ function mhdSpec(f: Map<string, string>): RawSpec {
 }
 
 export async function loadMetaImage(ctx: MedContext): Promise<MedVolume> {
-    const bytes = (await fetchBytes(ctx.contentUrl))!;
-    if (ctx.isCancelled()) throw new AbortedError();
+    const bytes = (await fetchBytes(ctx.contentUrl, { signal: ctx.signal }))!;
+    if (ctx.signal.aborted) throw new AbortedError();
     const { fields, dataStart } = parseMhdHeader(bytes);
     const spec = mhdSpec(fields);
     const need = sampleBytes(spec);
@@ -108,7 +108,7 @@ export async function loadMetaImage(ctx: MedContext): Promise<MedVolume> {
     } else {
         if (/^LIST\b/i.test(dataFile) || dataFile.includes('%')) throw new NiftiError('UNSUPPORTED_ENCODING', 'ElementDataFile: list / pattern');
         const path = siblingPath(dataFile, ctx.filename);
-        const sibling = await fetchBytes(ctx.siblingUrl(path), undefined, true);
+        const sibling = await fetchBytes(ctx.siblingUrl(path), { signal: ctx.signal, optional: true });
         if (!sibling) throw new NiftiError('MISSING_DATA', path);
         region = sibling;
     }

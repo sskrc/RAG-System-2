@@ -68,7 +68,8 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
     const isMbox = filename.toLowerCase().endsWith('.mbox');
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setEmail(null);
@@ -77,9 +78,9 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
 
         (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const buffer = await res.arrayBuffer();
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 if (isMbox) {
                     const rawMessages = splitMbox(buffer);
@@ -97,21 +98,21 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                             // Skip unparsable fragments
                         }
                     }
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                     setMailboxItems(items);
                 } else {
                     const parsed = await new PostalMime().parse(buffer);
-                    if (cancelled) return;
+                    if (signal.aborted) return;
                     setEmail(parsed);
                 }
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [isMbox, t, contentUrl]);
 
     // Blob URLs for the current message's attachments, made once and revoked

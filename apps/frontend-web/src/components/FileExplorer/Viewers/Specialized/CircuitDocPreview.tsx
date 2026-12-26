@@ -50,19 +50,20 @@ const CircuitDocPreview: React.FC<CircuitDocPreviewProps> = ({ fileUuid, filenam
     const panel = usePanelOpen(narrow);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         void (async () => {
-            const done = (r: Omit<Loaded, 'key'>) => { if (!cancelled) setResult({ key, ...r }); };
+            const done = (r: Omit<Loaded, 'key'>) => { if (!signal.aborted) setResult({ key, ...r }); };
             try {
                 const zip = ZIP_EXTENSIONS.has(extensionOf(filename));
-                const head = await fetchHead(contentUrl, zip ? MAX_ZIP_BYTES : MAX_TEXT_BYTES);
+                const head = await fetchHead(contentUrl, zip ? MAX_ZIP_BYTES : MAX_TEXT_BYTES, { signal });
                 if (head.truncated && zip) return done({ error: 'TOO_BIG' });
                 done({ doc: openCircuitDoc(filename, head.bytes), truncated: head.truncated });
             } catch (e) {
                 done({ error: e instanceof CircuitError ? e.code : 'OTHER' });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [key, contentUrl, filename]);
 
     const tabs = useMemo(() => {

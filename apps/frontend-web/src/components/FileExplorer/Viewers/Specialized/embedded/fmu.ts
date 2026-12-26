@@ -7,7 +7,7 @@
  */
 
 import { unzipSync } from 'fflate';
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 
 export interface FmuVariable {
     name: string;

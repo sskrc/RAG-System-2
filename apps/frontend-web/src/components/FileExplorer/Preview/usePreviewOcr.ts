@@ -3,6 +3,7 @@ import { apiFetch } from '../../../lib/api';
 import useEventCallback from '../../../hooks/useEventCallback';
 import type { PreviewOcrMetadata } from '../utils/ocrRegions';
 import type { OcrMetadataStatus } from '../ZoomablePreviewImage';
+import { useReadSignal } from '../Viewers/Common/useReadSignal';
 
 interface OcrResult {
   fileUuid: string;
@@ -22,6 +23,7 @@ export const usePreviewOcr = (fileUuid: string, ocrUrl: string) => {
   // Only the newest request may write: an answer for a file left behind must
   // not replace the one for the file on screen.
   const requestIdRef = useRef(0);
+  const readSignal = useReadSignal(fileUuid);
   const current = result?.fileUuid === fileUuid ? result : null;
 
   const request = useEventCallback(() => {
@@ -39,13 +41,19 @@ export const usePreviewOcr = (fileUuid: string, ocrUrl: string) => {
       cacheRef.current.set(uuid, metadata);
       if (requestIdRef.current === requestId) setResult({ fileUuid: uuid, metadata, status: metadata ? 'ready' : 'empty' });
     };
-    apiFetch(ocrUrl)
+    const signal = readSignal();
+    apiFetch(ocrUrl, { signal })
       .then(async (response) => {
         if (response.status === 204) return settle(null);
         const text = await response.text();
         settle(text.trim() ? JSON.parse(text) as PreviewOcrMetadata : null);
       })
       .catch((error: unknown) => {
+        if (signal.aborted) {
+          // Not an answer: coming back to this file may ask again.
+          setResult((previous) => (previous?.fileUuid === uuid && previous.status === 'loading' ? null : previous));
+          return;
+        }
         if (requestIdRef.current === requestId) setResult({ fileUuid: uuid, metadata: null, status: 'error' });
         console.error('Failed to fetch OCR metadata:', error);
       });

@@ -32,14 +32,15 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
     // Fetches a WOPI token and (re)loads the Collabora iframe: only when the
     // document or its permissions change.
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
 
         const buildIframeUrl = async () => {
             const collaboraUrl = window.location.origin;
             // A conversation's file: its owner names it and gives the token at once.
             let detached: { identifier: string; access_token: string } | null = null;
             if (wopiFrom) {
-                const response = await apiFetch(wopiFrom, { credentials: 'include' });
+                const response = await apiFetch(wopiFrom, { credentials: 'include', signal });
                 if (!response.ok) throw new Error(`office token: ${response.status}`);
                 detached = await response.json();
             }
@@ -56,12 +57,13 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
             // back to our own origin when none is configured.
             let wopiSrc = `${window.location.origin}${apiUrl(routes.wopiFile, { uuid: wopiIdentifier })}`;
             try {
-                const wopiSrcResponse = await apiFetch(apiUrl(routes.wopiSrc, { identifier: wopiIdentifier }));
+                const wopiSrcResponse = await apiFetch(apiUrl(routes.wopiSrc, { identifier: wopiIdentifier }), { signal });
                 if (wopiSrcResponse.ok) {
                     const wopiSrcData = await wopiSrcResponse.json();
                     if (wopiSrcData.wopi_src) wopiSrc = wopiSrcData.wopi_src;
                 }
             } catch {
+                if (signal.aborted) return;
                 // Keep the origin-based fallback.
             }
             const lang = i18n.language || 'en';
@@ -75,17 +77,14 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
                 // already passed the share's password check.
                 const response = await apiFetch(
                     apiUrl(routes.shareWopiToken, { token: shareToken }, { query: { uuid: fileUuid || undefined } }),
-                    { credentials: 'include' },
-                );
+                    { credentials: 'include', signal });
                 if (!response.ok) throw new Error(`share wopi token: ${response.status}`);
                 const data = await response.json();
                 accessToken = data.access_token;
             } else {
                 // The share branch above uses the public wopi-token route; this is
                 // the private counterpart.
-                const response = await apiFetch(apiUrl(routes.wopiToken, { uuid: fileUuid }), {
-                    credentials: 'include',
-                });
+                const response = await apiFetch(apiUrl(routes.wopiToken, { uuid: fileUuid }), { credentials: 'include', signal });
                 if (!response.ok) throw new Error(`wopi token: ${response.status}`);
                 const data = await response.json();
                 accessToken = data.access_token;
@@ -100,22 +99,21 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
                 url += '&permission=readonly';
             }
 
-            if (!cancelled) {
+            if (!signal.aborted) {
                 setFailed(false);
                 setIframeUrl(url);
             }
         };
 
         buildIframeUrl().catch((err) => {
+            if (signal.aborted) return;
             console.error('Failed to initialize office preview:', err);
-            if (!cancelled) {
-                setIframeUrl('');
-                setFailed(true);
-            }
+            setIframeUrl('');
+            setFailed(true);
         });
 
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [fileUuid, shareToken, readOnly, wopiFrom, i18n.language]);
 

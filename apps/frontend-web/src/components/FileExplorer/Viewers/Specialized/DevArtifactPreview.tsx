@@ -6,7 +6,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
 import type { Cell, DocModel, Section, TableRow } from './devArtifact/model';
 import { MAX_ARTIFACT_BYTES, parseDevArtifact } from './devArtifact/parse';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import styles from './DevArtifactPreview.module.css';
 
 // Developer artifacts read as a summary plus tables: SBOMs, source maps, API
@@ -25,7 +25,7 @@ const cellText = (c: Cell): string => (c === null ? '' : String(c));
 const DevArtifactPreview: React.FC<DevArtifactPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const contentUrl = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(contentUrl, MAX_ARTIFACT_BYTES, useCallback((bytes: Uint8Array, truncated: boolean) => parseDevArtifact(bytes, filename, truncated), [filename]));
+    const state = useParsedHead(contentUrl, MAX_ARTIFACT_BYTES, useCallback((bytes: Uint8Array, truncated: boolean) => parseDevArtifact(bytes, filename, truncated), [filename]));
     const [tab, setTab] = useState<string | null>(null);
     const [query, setQuery] = useState('');
     const [opened, setOpened] = useState<Set<TableRow>>(new Set());

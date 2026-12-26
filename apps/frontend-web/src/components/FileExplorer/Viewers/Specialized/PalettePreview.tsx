@@ -5,7 +5,7 @@ import StatusPane from '../../../common/StatusPane';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useFileUrls } from '../Common/ShareContext';
 import { copyTextToClipboard } from '../../../../utils/clipboard';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { rgbToCmyk, rgbToLab, toHex } from './palette/color';
 import { parsePalette, type Swatch } from './palette/parse';
 import styles from './PalettePreview.module.css';

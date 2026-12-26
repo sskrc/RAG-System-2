@@ -5,7 +5,7 @@ import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
 import { ChartCanvas } from './audioExtra/ChartCanvas';
 import { ClipPlayer } from './audioExtra/ClipPlayer';
-import { useHeadBytes } from './audioExtra/useHeadBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { analyzeIr } from './audioExtra/impulse';
 import { drawDecay, drawSpectrum } from './audioExtra/impulseDraw';
 import { startsWithTag } from './audioExtra/bytes';
@@ -35,7 +35,9 @@ const sec = (v: number | null) => (v === null ? '-' : `${v.toFixed(2)} s`);
 const Inner: React.FC<ImpulseResponsePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const urls = useFileUrls({ shareToken });
-    const { loading, error, head } = useHeadBytes(urls.contentUrl(fileUuid), MAX_BYTES);
+    const file = useFileBytes(urls.contentUrl(fileUuid), MAX_BYTES);
+    const head = file.status === 'ready' ? file : null;
+    const error = file.status === 'error' ? file.message : null;
     const [channel, setChannel] = useState(0);
 
     const decoded = useMemo<{ clip?: PcmClip; error?: string }>(() => {
@@ -63,7 +65,7 @@ const Inner: React.FC<ImpulseResponsePreviewProps> = ({ fileUuid, filename, shar
                     </label>
                 )}
             </div>
-            {loading && <StatusPane tone="loading">{t('preview.audioExtra.loading')}</StatusPane>}
+            {file.status === 'loading' && <StatusPane tone="loading">{t('preview.audioExtra.loading')}</StatusPane>}
             {(error || decoded.error) && <StatusPane tone="error">{t('preview.audioExtra.irUnsupported', { detail: error ?? decoded.error })}</StatusPane>}
             {clip && analysis && decay && spectrum && (
                 <div className={`vw-scroll ${styles.body}`}>

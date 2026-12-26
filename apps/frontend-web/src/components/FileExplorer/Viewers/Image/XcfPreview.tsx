@@ -65,7 +65,7 @@ interface XcfLayerNode {
     xcfLayer?: any; // Reference to the actual library layer object
 }
 
-const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const XcfFile: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -78,19 +78,23 @@ const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken 
 
     // XCFデータの読み込み
     useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
         const fetchXcf = async () => {
             setLoading(true);
             try {
                 const response = await apiClient.get(contentUrl(fileUuid), {
                     responseType: 'arraybuffer',
+                    signal,
                     onDownloadProgress: (progressEvent) => {
-                        if (progressEvent.total) {
+                        if (progressEvent.total && !signal.aborted) {
                             const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
                             setLoadProgress(percent);
                         }
                     }
                 });
 
+                if (signal.aborted) return;
                 const parserInstance = withShiftJisFallback(() => XCFParser.parseBuffer(response.data));
 
                 setParser(parserInstance);
@@ -136,14 +140,16 @@ const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken 
                 setExpandedNodes(initialExpanded);
 
             } catch (err) {
+                if (signal.aborted) return;
                 console.error('Failed to load XCF:', err);
                 setError(t('preview.contentLoadFailed'));
             } finally {
-                setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         };
 
-        fetchXcf();
+        void fetchXcf();
+        return () => controller.abort();
     }, [fileUuid, t, contentUrl]);
 
     // レンダリング
@@ -264,5 +270,8 @@ const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken 
         </LayeredImageShell>
     );
 };
+
+/** One mounted reader per file: nothing of the file before (its layers, its error) is carried over. */
+const XcfPreview: React.FC<XcfPreviewProps> = (props) => <XcfFile key={`${props.fileUuid}|${props.shareToken ?? ''}`} {...props} />;
 
 export default XcfPreview;

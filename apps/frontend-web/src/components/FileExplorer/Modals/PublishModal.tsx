@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../../common/NestedModalShell';
 import type { Inode } from '../../../types';
 import PublishSection from '../Sidebar/PublishSection';
-import styles from './PublishModal.module.css';
+import ModalTarget from './ModalTarget';
 
 interface PublishModalProps {
     isOpen: boolean;
@@ -25,14 +25,7 @@ const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, file }) =>
             title={t('publish.title')}
             scroll="body"
         >
-            <div className={styles.target}>
-                <p className={styles.targetLabel}>
-                    {t('publish.target')}
-                </p>
-                <p className={styles.targetName}>
-                    {file.name}
-                </p>
-            </div>
+            <ModalTarget label={t('publish.target')} name={file.name} />
 
             <PublishSection file={file} initialShowCreateForm={true} isModal={true} />
         </NestedModalShell>

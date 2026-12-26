@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { LAYOUT_COLORS } from './media2/palette';
 import { parseIdml, parseSla, wrapText, type LayoutItem, type LayoutSpread } from './media2/layout';
 import styles from './LayoutDocPreview.module.css';

@@ -4,7 +4,7 @@ import { Pickaxe } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
 import { useContentUrl } from '../Common/ShareContext';
 import { formatSize } from '../../../../utils/fileUtils';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import { parseMinecraft, type McDoc } from './minecraftPack/parse';
 import TreeView from './TreeView';
 import styles from './MinecraftPackPreview.module.css';
@@ -46,7 +46,7 @@ const MinecraftPackPreview: React.FC<MinecraftPackPreviewProps> = ({ fileUuid, f
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
     const parse = React.useCallback((bytes: Uint8Array, truncated: boolean) => parseMinecraft(bytes, filename, truncated), [filename]);
-    const state = useArtifact(url, MAX_BYTES, parse);
+    const state = useParsedHead(url, MAX_BYTES, parse);
     const doc = state.status === 'ready' ? state.value : null;
     const icons = useIconUrls(doc);
     const byUuid = useMemo(() => new Map((doc?.packs ?? []).map(p => [p.uuid, p.name])), [doc]);

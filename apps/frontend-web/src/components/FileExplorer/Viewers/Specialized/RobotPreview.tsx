@@ -7,7 +7,7 @@ import { useContentUrl } from '../Common/ShareContext';
 import RobotScene from './embedded/RobotScene';
 import TreeView, { type TreeNode } from './embedded/TreeView';
 import { num, utf8Text } from './embedded/format';
-import { useLoaded } from './embedded/load';
+import { useParsedHead } from '../Common/useFileLoad';
 import { parseRobot, type RobotDoc, type RobotLink } from './embedded/robot';
 import styles from './RobotPreview.module.css';
 
@@ -45,7 +45,7 @@ const RobotPreview: React.FC<RobotPreviewProps> = ({ fileUuid, filename, shareTo
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
     const parse = useCallback((bytes: Uint8Array): Loaded => ({ doc: parseRobot(bytes, filename), source: utf8Text(bytes) }), [filename]);
-    const state = useLoaded<Loaded>(url, MAX_BYTES, parse);
+    const state = useParsedHead<Loaded>(url, MAX_BYTES, parse);
     const [tab, setTab] = useState<Tab>('model');
     const [pickedNode, setPickedNode] = useState<{ id: string; link: RobotLink } | null>(null);
     const picked = pickedNode?.link ?? null;

@@ -3,7 +3,7 @@ import { AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileOperations } from '../../hooks/useFileOperations';
-import { useUserJobs } from '../../contexts/UserJobsContext';
+import { useUserJobActions } from '../../contexts/UserJobsContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import { useShowHidden } from '../../hooks/useShowHidden';
@@ -338,7 +338,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     // The folder shown is read again when a conversion or an upscale saves
     // into storage (`useDirectoryListing` reads it when it changes).
-    const { onJobSaved } = useUserJobs();
+    const { onJobSaved } = useUserJobActions();
     const reloadListing = listing.reload;
     useEffect(() => onJobSaved(() => reloadListing()), [onJobSaved, reloadListing]);
 
@@ -480,7 +480,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     // A drop on empty space or a non-folder tile moves the items into the
     // folder shown. Items already in it (or the folder itself) stay.
     const stableDropToCurrent = useEventCallback((inos: number[]) => {
-        const pending = inos.filter((ino) => ino !== currentIno && !files.some((file) => file.id === ino));
+        const here = new Set(files.map((file) => file.id));
+        const pending = inos.filter((ino) => ino !== currentIno && !here.has(ino));
         if (pending.length > 0) void handleBatchMove(pending, currentIno);
     });
     const stableConfirmCreateItem = useEventCallback(() => { void confirmCreateItem(); });

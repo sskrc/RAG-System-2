@@ -54,7 +54,8 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
     useEffect(() => {
         const container = containerRef.current;
         if (!container) return;
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
 
         // Reset refs for clean state (handles React Strict Mode double-mount)
         extrusionLinesRef.current = null;
@@ -97,12 +98,12 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
         return contentUrl;
     };
         const url = resolveUrl();
-        apiFetch(url)
+        apiFetch(url, { signal })
             .then(r => {
                 return r.text();
             })
             .then(text => {
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const { extrusion, travel, layers, bounds, kind } = parseGCode(text);
                 if (layers.length === 0 || !bounds) {
@@ -201,14 +202,14 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
                 setLoading(false);
             })
             .catch(err => {
-                if (!cancelled) {
+                if (!signal.aborted) {
                     setError(t('preview.specialized.gcodeLoadFailed', { message: err.message }));
                     setLoading(false);
                 }
             });
 
         return () => {
-            cancelled = true;
+            controller.abort();
             // The two line sets, the grid, and the WebGL context (threeHost.ts).
             host.dispose();
             extrusionLinesRef.current = null;

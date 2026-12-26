@@ -12,7 +12,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 const start = vi.fn();
-vi.mock('../../../../contexts/UserJobsContext', () => ({ useUserJobs: () => ({ start }) }));
+vi.mock('../../../../contexts/UserJobsContext', () => ({ useUserJobActions: () => ({ start }) }));
 
 const capabilities = { conversion: null, upscale: null, separation: { extensions: ['mp3', 'mp4'], formats: ['flac', 'wav', 'mp3'], max_minutes: 30 } };
 const models = [

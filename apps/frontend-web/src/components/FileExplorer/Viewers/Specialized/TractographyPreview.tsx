@@ -53,26 +53,27 @@ const TractographyPreview: React.FC<TractographyPreviewProps> = ({ fileUuid, fil
     const loading = !current;
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, MAX_BYTES);
-                if (cancelled) return;
+                const head = await fetchHead(contentUrl, MAX_BYTES, { signal });
+                if (signal.aborted) return;
                 await new Promise(r => setTimeout(r, 0));
                 const lower = filename.toLowerCase();
                 const parsed = lower.endsWith('.tck') ? parseTck(head.bytes, head.truncated) : parseTrk(head.bytes, head.truncated);
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setPercent(null);
                 setResult({ key: loadKey, tract: parsed });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setResult({
                     key: loadKey,
                     error: e instanceof TractError ? { code: e.code, detail: e.detail } : { code: 'OTHER', detail: e instanceof Error ? e.message : String(e) },
                 });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, filename, loadKey]);
 
     const lines = tract ? tract.starts.length - 1 : 0;

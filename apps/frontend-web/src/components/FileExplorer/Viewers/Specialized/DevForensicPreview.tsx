@@ -6,7 +6,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
 import type { Cell, Doc, Row, Section } from './devForensic/model';
 import { MAX_FORENSIC_BYTES, openForensic } from './devForensic/open';
-import { useForensic } from './devForensic/useForensic';
+import { useParsedHead } from '../Common/useFileLoad';
 import styles from './DevForensicPreview.module.css';
 
 // Developer and forensic files read as a summary plus tables: crash dumps, PDB,
@@ -25,7 +25,7 @@ const cellText = (c: Cell): string => (c === null ? '' : String(c));
 const DevForensicPreview: React.FC<DevForensicPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const contentUrl = useContentUrl(fileUuid, { shareToken });
-    const state = useForensic(contentUrl, MAX_FORENSIC_BYTES, useCallback((bytes: Uint8Array, truncated: boolean) => openForensic(bytes, filename, truncated), [filename]));
+    const state = useParsedHead(contentUrl, MAX_FORENSIC_BYTES, useCallback((bytes: Uint8Array, truncated: boolean) => openForensic(bytes, filename, truncated), [filename]));
     const [tab, setTab] = useState<string | null>(null);
     const [query, setQuery] = useState('');
     const [opened, setOpened] = useState<Set<Row>>(new Set());

@@ -59,21 +59,22 @@ const Cad3dPreview: React.FC<Cad3dPreviewProps> = ({ fileUuid, filename, shareTo
     const [toggled, setToggled] = useState<{ model: Cad3dModel; ids: Set<number> } | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, MAX_FILE_BYTES);
+                const head = await fetchHead(contentUrl, MAX_FILE_BYTES, { signal });
                 if (head.truncated) throw new Error(t('preview.geo3d.tooLarge', { limit: MAX_FILE_BYTES.toLocaleString() }));
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const model = filename.toLowerCase().endsWith('.3dm')
                     ? await (await import('./cad3d/rhino3dm')).readRhino(head.bytes.slice().buffer)
                     : await (await import('./cad3d/ifc')).readIfc(head.bytes);
-                if (!cancelled) setLoaded({ key, model });
+                if (!signal.aborted) setLoaded({ key, model });
             } catch (e) {
-                if (!cancelled) setLoaded({ key, error: e instanceof Error ? e.message : String(e) });
+                if (!signal.aborted) setLoaded({ key, error: e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, filename, key, t]);
 
     const current = loaded && loaded.key === key ? loaded : null;

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { Fragment, memo, useMemo, useState } from 'react';
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import rehypeRaw from 'rehype-raw';
@@ -7,6 +7,7 @@ import { ALERT_ICONS, ALERT_LABELS, getAlertType } from './alerts';
 import CodeBlock from './codeBlock';
 import { KATEX_LIMITS } from './katexBlock';
 import { ImageSrcPolicyContext } from './markdownContext';
+import { markdownBlocks, type MarkdownBlocks } from './markdownBlocks';
 import { drawnAsText } from './inputLimits';
 import { MarkdownBoundary } from './MarkdownBoundary';
 import PlainText from './PlainText';
@@ -60,6 +61,12 @@ interface ChatMarkdownProps {
      * `<script>` or `<b>` is what they typed, drawn as text (`rehypeRawAsText.ts`).
      */
     rawHtml?: boolean;
+    /**
+     * The document is still being written: it is drawn a block at a time, so a chunk costs its last block and not
+     * the whole of it (`markdownBlocks.ts`). What is on the page stays as it is when this goes back to false,
+     * except where a definition or a footnote joins blocks far apart: that document is then drawn once as a whole.
+     */
+    streaming?: boolean;
 }
 
 /**
@@ -82,7 +89,15 @@ const REHYPE_PLUGINS_TEXT_HTML: NonNullable<Options['rehypePlugins']> = [
     [rehypeKatex, KATEX_LIMITS],
 ];
 
-const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ content, normalizeMathDelimiters = false, zoomableMedia = false, allowImageSrc, rawHtml = true }) => {
+/** One text of Markdown, drawn again only when it changes. No element of its own: the blocks of a document stand side by side in `.chat-md`. */
+const MarkdownText = memo(({ text, components, rawHtml }: { text: string; components: Components; rawHtml: boolean }) => (
+    <ReactMarkdown remarkPlugins={CHAT_REMARK_PLUGINS} rehypePlugins={rawHtml ? REHYPE_PLUGINS : REHYPE_PLUGINS_TEXT_HTML} components={components}>
+        {text}
+    </ReactMarkdown>
+));
+MarkdownText.displayName = 'MarkdownText';
+
+const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ content, normalizeMathDelimiters = false, zoomableMedia = false, allowImageSrc, rawHtml = true, streaming = false }) => {
     const processedContent = useMemo(
         () => (normalizeMathDelimiters ? normalizeLlmMathDelimiters(content) : content),
         [content, normalizeMathDelimiters],
@@ -156,6 +171,13 @@ const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ content, normalizeMathDelim
 
     // A reply made of what the parser takes minutes over is not given to it (inputLimits.ts): its words, as they were written.
     const asText = useMemo(() => drawnAsText(content), [content]);
+
+    // The blocks of a document seen being written, carried from one text to the next while rendering. One that comes
+    // whole (a conversation opened again) has none.
+    const [blocks, setBlocks] = useState<MarkdownBlocks | null>(null);
+    if (!asText && (streaming || blocks) && blocks?.content !== processedContent) {
+        setBlocks(markdownBlocks(blocks, processedContent));
+    }
     if (asText) {
         return (
             <div className="chat-md">
@@ -168,13 +190,17 @@ const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ content, normalizeMathDelim
         <div className="chat-md">
             <ImageSrcPolicyContext.Provider value={allowImageSrc}>
                 <MarkdownBoundary content={content}>
-                    <ReactMarkdown remarkPlugins={CHAT_REMARK_PLUGINS} rehypePlugins={rawHtml ? REHYPE_PLUGINS : REHYPE_PLUGINS_TEXT_HTML} components={components}>
-                        {processedContent}
-                    </ReactMarkdown>
+                    {blocks && (streaming || !blocks.crossReferences) ? blocks.blocks.map((block, index) => (
+                        // By its place: the block being written is the same one when the next begins, so its code or diagram is not made again.
+                        <Fragment key={index}>
+                            {index > 0 && '\n'}
+                            <MarkdownText text={block.text} components={components} rawHtml={rawHtml} />
+                        </Fragment>
+                    )) : <MarkdownText text={processedContent} components={components} rawHtml={rawHtml} />}
                 </MarkdownBoundary>
             </ImageSrcPolicyContext.Provider>
         </div>
     );
 };
 
-export default ChatMarkdown;
+export default memo(ChatMarkdown);

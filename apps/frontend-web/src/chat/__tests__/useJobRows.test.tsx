@@ -44,7 +44,7 @@ const mount = () => {
     const host = document.createElement('div');
     const root = createRoot(host);
     const render = (jobs: ChatJob[]) => act(() => root.render(
-        <WithChatHost host={fakeChatHost({ jobs: { list: jobs, track, look } })}>
+        <WithChatHost host={fakeChatHost({ jobs: { track, look } })} jobs={jobs}>
             <Probe />
         </WithChatHost>,
     ));

@@ -1,6 +1,6 @@
 import { useContext, useEffect, type ComponentType } from 'react';
 import type { ChatFilePreviewProps } from '../../chat/chatHost';
-import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
+import LazyPreviewOverlay from '../FileExplorer/LazyPreviewOverlay';
 import { ShareContext } from '../FileExplorer/Viewers/Common/ShareContext';
 import { appFileOpenAt, appFileUuid } from './presentedFileInode';
 
@@ -26,7 +26,7 @@ const RagFilePreview: ComponentType<ChatFilePreviewProps> = ({ file, onClose, ..
         if (!uuid) onClose();
     }, [uuid, onClose]);
     if (!uuid) return null;
-    return <FullPreviewOverlay {...rest} onClose={onClose} fileUuid={uuid} filename={file.name} shareToken={shareToken} openAt={appFileOpenAt(file)} />;
+    return <LazyPreviewOverlay {...rest} onClose={onClose} fileUuid={uuid} filename={file.name} shareToken={shareToken} openAt={appFileOpenAt(file)} />;
 };
 
 export default RagFilePreview;

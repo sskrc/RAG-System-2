@@ -218,10 +218,11 @@ const AlignmentPreview: React.FC<AlignmentPreviewProps> = ({ fileUuid, filename,
     const [tab, setTab] = useState<Tab>('alignment');
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(url, MAX_BYTES);
+                const head = await fetchHead(url, MAX_BYTES, { signal });
                 await new Promise(r => setTimeout(r, 0));
                 const text = new TextDecoder().decode(head.bytes);
                 const n = filename.toLowerCase();
@@ -229,12 +230,12 @@ const AlignmentPreview: React.FC<AlignmentPreviewProps> = ({ fileUuid, filename,
                     : n.endsWith('.msf') ? parseMsf(text, head.truncated)
                         : n.endsWith('.maf') ? parseMaf(text, head.truncated)
                             : parseClustal(text, head.truncated);
-                if (!cancelled) setLoad({ key: loadKey, file, raw: text.slice(0, 256 * 1024) });
+                if (!signal.aborted) setLoad({ key: loadKey, file, raw: text.slice(0, 256 * 1024) });
             } catch (e) {
-                if (!cancelled) setLoad({ key: loadKey, error: e instanceof AlignmentError ? e.code : e instanceof Error ? e.message : String(e) });
+                if (!signal.aborted) setLoad({ key: loadKey, error: e instanceof AlignmentError ? e.code : e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, filename, loadKey]);
 
     const current = load && load.key === loadKey ? load : null;

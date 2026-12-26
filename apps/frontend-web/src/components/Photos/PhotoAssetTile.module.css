@@ -47,6 +47,9 @@
   aspect-ratio: 1 / 1;
   display: block;
   min-width: 0;
+  /* A long timeline has thousands of these: one out of sight is not laid out or
+     painted. Its size is the column's width and the ratio above, not its content's. */
+  content-visibility: auto;
   backdrop-filter: none;
   border-radius: 0;
 }

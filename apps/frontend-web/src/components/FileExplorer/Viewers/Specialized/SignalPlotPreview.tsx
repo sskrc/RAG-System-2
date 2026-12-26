@@ -53,22 +53,23 @@ const SignalPlotPreview: React.FC<SignalPlotPreviewProps> = ({ fileUuid, filenam
     const panel = usePanelOpen(narrow);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, MAX_SIGNAL_BYTES);
-                if (cancelled) return;
+                const head = await fetchHead(contentUrl, MAX_SIGNAL_BYTES, { signal });
+                if (signal.aborted) return;
                 const parsed = openSignal(filename, head.bytes);
                 setResult({ key: loadKey, doc: parsed, truncated: head.truncated });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const err = e instanceof SignalError
                     ? { code: e.code, detail: e.message }
                     : { code: 'OTHER', detail: e instanceof Error ? e.message : String(e) };
                 setResult({ key: loadKey, error: err });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [loadKey, contentUrl, filename]);
 
     const text = doc ? textOf(doc) : null;

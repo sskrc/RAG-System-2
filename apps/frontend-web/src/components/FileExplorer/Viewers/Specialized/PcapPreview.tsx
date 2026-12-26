@@ -43,28 +43,29 @@ const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToke
     const current = loaded && loaded.key === key ? loaded : null;
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
                 // Only the head is downloaded: MAX_PACKETS used to be applied
                 // after a multi-GB capture was already in memory (PA-211).
                 const head = bytes
                     ? { bytes: bytes.subarray(0, MAX_CAPTURE_BYTES), truncated: bytes.length > MAX_CAPTURE_BYTES, totalBytes: bytes.length }
-                    : await fetchHead(contentUrl, MAX_CAPTURE_BYTES);
-                if (cancelled) return;
+                    : await fetchHead(contentUrl, MAX_CAPTURE_BYTES, { signal });
+                if (signal.aborted) return;
                 const cap = parseCapture(head.bytes);
                 if (head.truncated) {
                     // The cut is ours, not the file's: say so, and show the real size.
                     if (cap.truncated === 'cut') cap.truncated = null;
                     if (head.totalBytes !== null) cap.totalBytes = head.totalBytes;
                 }
-                if (!cancelled) setLoaded({ key, session: new CaptureSession(cap, head.bytes), headOnly: head.truncated });
+                if (!signal.aborted) setLoaded({ key, session: new CaptureSession(cap, head.bytes), headOnly: head.truncated });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setLoaded({ key, error: e instanceof CaptureError ? e.code : e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [key, bytes, contentUrl]);
 
     if (!current) return <StatusPane tone="loading">{t('preview.pcap.loading')}</StatusPane>;

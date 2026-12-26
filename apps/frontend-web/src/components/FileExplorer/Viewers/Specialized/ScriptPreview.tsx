@@ -4,7 +4,7 @@ import { Clapperboard } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import { parseScript, type ScriptElement } from './script/parse';
 import styles from './ScriptPreview.module.css';
 
@@ -59,7 +59,7 @@ const ScriptPreview: React.FC<ScriptPreviewProps> = ({ fileUuid, filename, share
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
     const parse = useCallback((bytes: Uint8Array) => parseScript(bytes, filename), [filename]);
-    const state = useArtifact(url, MAX_BYTES, parse);
+    const state = useParsedHead(url, MAX_BYTES, parse);
     const [mode, setMode] = useState<Mode>('layout');
     const [shown, setShown] = useState(STEP);
 

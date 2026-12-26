@@ -39,7 +39,6 @@ const show = (message: Message, answeredBy?: string) => act(() => root.render(
             index={0}
             isMobile={false}
             answeredBy={answeredBy}
-            jobRows={{ rowFor: () => ({}) as never } as never}
             onExecuteOperation={async () => undefined}
             onRejectOperation={() => undefined}
             onAnswerQuestion={() => undefined}

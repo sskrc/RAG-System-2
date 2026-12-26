@@ -221,10 +221,11 @@ const PhylogenyPreview: React.FC<PhylogenyPreviewProps> = ({ fileUuid, filename,
     const [folds, setFolds] = useState<{ key: string; ids: Set<number> }>({ key: '', ids: new Set() });
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(url, MAX_BYTES);
+                const head = await fetchHead(url, MAX_BYTES, { signal });
                 await new Promise(r => setTimeout(r, 0));
                 const text = new TextDecoder().decode(head.bytes);
                 const n = filename.toLowerCase();
@@ -239,12 +240,12 @@ const PhylogenyPreview: React.FC<PhylogenyPreviewProps> = ({ fileUuid, filename,
                 } else {
                     trees = parseNewick(text);
                 }
-                if (!cancelled) setLoad({ key: loadKey, loaded: { trees, alignment, raw: text.slice(0, 256 * 1024), truncated: head.truncated } });
+                if (!signal.aborted) setLoad({ key: loadKey, loaded: { trees, alignment, raw: text.slice(0, 256 * 1024), truncated: head.truncated } });
             } catch (e) {
-                if (!cancelled) setLoad({ key: loadKey, error: e instanceof TreeError || e instanceof AlignmentError ? e.code : e instanceof Error ? e.message : String(e) });
+                if (!signal.aborted) setLoad({ key: loadKey, error: e instanceof TreeError || e instanceof AlignmentError ? e.code : e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, filename, loadKey]);
 
     const current = load && load.key === loadKey ? load : null;

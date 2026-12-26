@@ -125,7 +125,7 @@ const VoxelPreview: React.FC<VoxelPreviewProps> = ({ fileUuid, filename, shareTo
     const { t } = useTranslation();
     const ext = filename.toLowerCase().split('.').pop() ?? '';
     const load = useMemo(() => (io: Io) => loadVoxelFile(io, ext), [ext]);
-    const file = useGameFile(fileUuid, shareToken, filename, load);
+    const file = useGameFile(fileUuid, shareToken, load);
     const [tab, setTab] = useState<Tab>('blocks');
     const [capped, setCapped] = useState(false);
     if (file.error) return <StatusPane tone="error">{t('preview.gameAsset.error', { detail: file.error })}</StatusPane>;

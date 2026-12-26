@@ -4,7 +4,7 @@
  * signals. Only the structure that names things is read, not the references.
  */
 
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 import type { TreeNode } from './TreeView';
 
 export interface ArxmlDoc {

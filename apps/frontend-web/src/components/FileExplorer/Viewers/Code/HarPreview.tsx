@@ -69,7 +69,8 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
     const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setEntries([]);
@@ -77,20 +78,20 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
 
         (async () => {
             try {
-                const res = await apiFetch(contentUrl);
+                const res = await apiFetch(contentUrl, { signal });
                 const har = await res.json();
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const list = har?.log?.entries;
                 if (!Array.isArray(list)) throw new Error(t('preview.har.invalid'));
                 setEntries(list);
             } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+                if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                if (!cancelled) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [t, contentUrl]);
 
     const timeline = useMemo(() => {

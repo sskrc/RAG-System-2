@@ -62,7 +62,8 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
     const bufferRef = useRef<ArrayBuffer | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         setLoading(true);
         setError(null);
         setMeta(null);
@@ -90,10 +91,10 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                 const chiptuneModuleUrl = new URL('/libs/chiptune3/chiptune3.js', window.location.origin).href;
                 const [module, response] = await Promise.all([
                     import(/* @vite-ignore */ chiptuneModuleUrl),
-                    apiFetch(contentUrl),
+                    apiFetch(contentUrl, { signal }),
                 ]);
                 const buffer = await response.arrayBuffer();
-                if (cancelled) return;
+                if (signal.aborted) return;
                 bufferRef.current = buffer;
 
                 const ChiptuneJsPlayer = (module as { ChiptuneJsPlayer: new (cfg: Record<string, unknown>) => ChiptunePlayer }).ChiptuneJsPlayer;
@@ -101,29 +102,29 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                 playerRef.current = player;
 
                 player.onInitialized(() => {
-                    if (!cancelled) setLoading(false);
+                    if (!signal.aborted) setLoading(false);
                 });
                 player.onMetadata(m => {
-                    if (!cancelled) setMeta(m);
+                    if (!signal.aborted) setMeta(m);
                 });
                 player.onProgress(data => {
-                    if (cancelled || seekingRef.current) return;
+                    if (signal.aborted || seekingRef.current) return;
                     setPosition(data.pos);
                     setPatternPos({ order: data.order, pattern: data.pattern, row: data.row });
                 });
                 player.onEnded(() => {
-                    if (!cancelled) {
+                    if (!signal.aborted) {
                         setPlaying(false);
                         setStarted(false);
                         setPosition(0);
                     }
                 });
                 player.onError(err => {
-                    if (!cancelled) setError(t('preview.tracker.decodeError', { type: err.type }));
+                    if (!signal.aborted) setError(t('preview.tracker.decodeError', { type: err.type }));
                 });
                 player.setVol(volume);
             } catch (e) {
-                if (!cancelled) {
+                if (!signal.aborted) {
                     setError(e instanceof Error ? e.message : String(e));
                     setLoading(false);
                 }
@@ -131,7 +132,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
         })();
 
         return () => {
-            cancelled = true;
+            controller.abort();
             try {
                 playerRef.current?.stop();
                 void playerRef.current?.context?.close();

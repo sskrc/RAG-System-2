@@ -89,17 +89,18 @@ const NmrPreview: React.FC<NmrPreviewProps> = ({ fileUuid, filename, shareToken,
     const [pars, setPars] = useState<{ key: string; value: NmrParameters } | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(url, MAX_BYTES);
+                const head = await fetchHead(url, MAX_BYTES, { signal });
                 if (head.bytes.length < 8) throw new NmrError('empty');
-                if (!cancelled) setLoad({ key: loadKey, bytes: head.bytes, truncated: head.truncated });
+                if (!signal.aborted) setLoad({ key: loadKey, bytes: head.bytes, truncated: head.truncated });
             } catch (e) {
-                if (!cancelled) setLoad({ key: loadKey, error: e instanceof NmrError ? e.code : (e instanceof Error ? e.message : String(e)) });
+                if (!signal.aborted) setLoad({ key: loadKey, error: e instanceof NmrError ? e.code : (e instanceof Error ? e.message : String(e)) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [url, loadKey]);
 
     // `acqus` sits beside a `fid`; a processed spectrum has `procs` beside it and `acqus` two folders up (`pdata/1/1r`).

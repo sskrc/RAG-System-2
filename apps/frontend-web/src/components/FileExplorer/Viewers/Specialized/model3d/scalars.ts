@@ -40,7 +40,8 @@ const materialsOf = (object: ColorTarget['object']): THREE.Material[] =>
 
 export function createScalarSet(targets: ColorTarget[], initial = ''): ScalarSet | null {
     const names: string[] = [];
-    const ranges: Record<string, [number, number]> = {};
+    // The names are the file's: no prototype, so `constructor` is a name like any other.
+    const ranges = Object.create(null) as Record<string, [number, number]>;
     for (const target of targets) {
         for (const [name, values] of target.values) {
             let range = ranges[name];

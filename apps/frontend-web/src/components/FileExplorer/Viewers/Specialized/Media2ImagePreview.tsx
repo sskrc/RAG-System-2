@@ -6,7 +6,7 @@ import FramePlaybackControls from '../Image/FramePlaybackControls';
 import { useFramePlayback } from '../Image/useFramePlayback';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
-import { useFileBytes } from './imageExtra/useFileBytes';
+import { useFileBytes } from '../Common/useFileLoad';
 import { decodeFax, detectFax } from './media2/ccitt';
 import { decodeIvf, decodeMng, type Frames } from './media2/frames';
 import { decodeJbig } from './media2/jbig';

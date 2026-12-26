@@ -31,18 +31,19 @@ const LogicCapturePreview: React.FC<LogicCapturePreviewProps> = ({ fileUuid, fil
     const doc = current?.doc ?? null;
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         void (async () => {
-            const done = (r: Omit<Loaded, 'key'>) => { if (!cancelled) setResult({ key, ...r }); };
+            const done = (r: Omit<Loaded, 'key'>) => { if (!signal.aborted) setResult({ key, ...r }); };
             try {
-                const head = await fetchHead(contentUrl, MAX_BYTES);
+                const head = await fetchHead(contentUrl, MAX_BYTES, { signal });
                 if (head.truncated) return done({ error: 'TOO_BIG' });
                 done({ doc: /\.sal$/i.test(filename) ? parseSaleae(head.bytes) : parseSigrok(head.bytes) });
             } catch (e) {
                 done({ error: e instanceof CircuitError ? e.code : 'OTHER' });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [key, contentUrl, filename]);
 
     const vcdName = useMemo(() => `${filename}.vcd`, [filename]);

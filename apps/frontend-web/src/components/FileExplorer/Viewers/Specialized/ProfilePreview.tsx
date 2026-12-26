@@ -9,7 +9,7 @@ import { FormatError } from './devArtifact/model';
 import { MAX_PROFILE_BYTES, functionStats, type FNode, type Profile } from './devArtifact/profile';
 import { parseProfileFile } from './devArtifact/profileExtra';
 import { ROW_H, boxAt, drawFlame, flameDepth, formatValue } from './devArtifact/flame';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import styles from './ProfilePreview.module.css';
 
 // A JFR recording with no stack trace in it, or one past the flame graph's limit, has no flame graph to draw:
@@ -32,7 +32,7 @@ const TABLE_LIMIT = 500;
 const ProfilePreview: React.FC<ProfilePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const contentUrl = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(contentUrl, MAX_PROFILE_BYTES, useCallback((bytes: Uint8Array, truncated: boolean) => {
+    const state = useParsedHead(contentUrl, MAX_PROFILE_BYTES, useCallback((bytes: Uint8Array, truncated: boolean) => {
         if (truncated) throw new FormatError('tooBig');
         return parseProfileFile(bytes, filename);
     }, [filename]));

@@ -5,7 +5,7 @@
  */
 
 import { latin1Text } from './format';
-import { EmbeddedError } from './load';
+import { EmbeddedError } from './error';
 
 export interface DbcSignal {
     name: string;

@@ -183,11 +183,12 @@ const ChemDrawingPreview: React.FC<ChemDrawingPreviewProps> = ({ fileUuid, filen
     const [zoom, setZoom] = useState(1);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
-                const head = await fetchHead(contentUrl, CHEM_LIMITS.maxBytes);
-                if (cancelled) return;
+                const head = await fetchHead(contentUrl, CHEM_LIMITS.maxBytes, { signal });
+                if (signal.aborted) return;
                 const file = parseChem(head.bytes, filename, head.truncated);
                 const isText = file.format !== 'cdx';
                 const source = isText ? new TextDecoder('utf-8').decode(head.bytes.subarray(0, SOURCE_CAP)) : null;
@@ -195,10 +196,10 @@ const ChemDrawingPreview: React.FC<ChemDrawingPreviewProps> = ({ fileUuid, filen
                 setEntryIdx(0);
                 setView('diagram');
             } catch (e) {
-                if (!cancelled) setLoaded({ key, file: null, source: null, error: e instanceof Error ? e.message : String(e) });
+                if (!signal.aborted) setLoaded({ key, file: null, source: null, error: e instanceof Error ? e.message : String(e) });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [contentUrl, filename, key]);
 
     const current = loaded?.key === key ? loaded : null;

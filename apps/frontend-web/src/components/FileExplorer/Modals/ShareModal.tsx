@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import ShareSection from '../Sidebar/ShareSection';
 import NestedModalShell from '../../common/NestedModalShell';
 import type { Inode } from '../../../types';
-import styles from './ShareModal.module.css';
+import ModalTarget from './ModalTarget';
 
 interface ShareModalProps {
     isOpen: boolean;
@@ -25,14 +25,7 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, file }) => {
             title={t('explorer.shareFile') || 'Share File'}
             scroll="body"
         >
-            <div className={styles.target}>
-                <p className={styles.targetLabel}>
-                    {t('explorer.sharingLinkFor') || 'Sharing link for:'}
-                </p>
-                <p className={styles.targetName}>
-                    {file.name}
-                </p>
-            </div>
+            <ModalTarget label={t('explorer.sharingLinkFor') || 'Sharing link for:'} name={file.name} />
 
             <ShareSection file={file} initialShowCreateForm={true} isModal={true} />
         </NestedModalShell>

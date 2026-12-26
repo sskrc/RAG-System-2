@@ -36,7 +36,6 @@ class ByteSink {
 
 export interface FetchNiftiOptions {
     signal?: AbortSignal;
-    isCancelled?: () => boolean;
     /** Bytes inflated so far, for a .nii.gz. */
     onInflate?: (bytes: number) => void;
     /** Ceiling on the (inflated) bytes held. */
@@ -48,7 +47,7 @@ export async function fetchNiftiBytes(url: string, opts: FetchNiftiOptions = {})
     const res = await apiFetch(url, { signal: opts.signal });
     if (!res.body) {
         const all = new Uint8Array(await res.arrayBuffer());
-        return isGzip(all) ? gunzipCapped(all, { limit, isCancelled: opts.isCancelled, onProgress: opts.onInflate }) : all;
+        return isGzip(all) ? gunzipCapped(all, { limit, isCancelled: () => opts.signal?.aborted ?? false, onProgress: opts.onInflate }) : all;
     }
 
     const reader = res.body.getReader();
@@ -67,7 +66,7 @@ export async function fetchNiftiBytes(url: string, opts: FetchNiftiOptions = {})
     try {
         while (needed === null || out.length < needed) {
             const { done, value } = await reader.read();
-            if (opts.isCancelled?.()) throw new AbortedError();
+            if (opts.signal?.aborted) throw new AbortedError();
             if (done) {
                 finished = true;
                 if (lead) accept(lead); // shorter than a gzip magic: raw

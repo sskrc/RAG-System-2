@@ -5,9 +5,9 @@
  * file viewer's and the chat's) read `cssFetchesOutside` from here (a second
  * copy under `chat/ui/` differed only in its comments:
  * svg-sanitize-one-copy-2026-11-30.md). The generated markup is expected to be pure
- * geometry; anything that could execute or load foreign content is removed:
- * script / foreignObject / iframe-like elements, event handler attributes,
- * and every URL that is not a reference inside the document.
+ * geometry: only the elements of a drawing stay, without event handlers, without
+ * styles that place a box on the page, and without any URL that is not a
+ * reference inside the document.
  *
  * Geometry only ever points at itself (`<use href="#pad">`,
  * `mask="url(#clip)"`). An `<image>`, `<feImage>` or `<use>` naming anything
@@ -16,16 +16,61 @@
  * (`<a>`) keeps an ordinary address, because it needs a click.
  */
 
-const FORBIDDEN_ELEMENTS = new Set([
-    'script',
-    'foreignobject',
-    'iframe',
-    'object',
-    'embed',
-    'animate',
-    'set',
-    'style',
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+/**
+ * The elements a drawing is made of, by the exact (case-sensitive) name SVG
+ * gives them. Anything else goes, and so does every element outside the SVG
+ * namespace: a Fritzing part's SVG is the file's own, and an XHTML `form`,
+ * `meta` or `img` in it would be a live one in the app's page
+ * (project-review-fixes-2026-12-26.md). Not listed on purpose: `script`,
+ * `style`, `foreignObject`, and the animations (they can write the attributes
+ * cleaned below).
+ */
+const DRAWING_ELEMENTS = new Set([
+    'svg', 'g', 'defs', 'symbol', 'use', 'switch', 'view', 'a', 'title', 'desc',
+    'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'image',
+    'text', 'tspan', 'textPath', 'tref',
+    'linearGradient', 'radialGradient', 'stop', 'pattern', 'marker', 'clipPath', 'mask',
+    'filter', 'feBlend', 'feColorMatrix', 'feComponentTransfer', 'feComposite', 'feConvolveMatrix',
+    'feDiffuseLighting', 'feDisplacementMap', 'feDistantLight', 'feDropShadow', 'feFlood', 'feFuncA',
+    'feFuncB', 'feFuncG', 'feFuncR', 'feGaussianBlur', 'feImage', 'feMerge', 'feMergeNode', 'feMorphology',
+    'feOffset', 'fePointLight', 'feSpecularLighting', 'feSpotLight', 'feTile', 'feTurbulence',
 ]);
+
+/** Attributes no drawing has: they send, load or navigate on an HTML element. */
+const FORBIDDEN_ATTRIBUTES = new Set(['srcset', 'action', 'formaction', 'http-equiv', 'srcdoc', 'ping', 'background', 'poster', 'data']);
+
+/**
+ * What a `style` attribute may say: how a shape or a text is painted. An SVG in
+ * the page is a box like any other, so `position`, `inset`, `transform`,
+ * `z-index` and the rest of the layout properties would lay it over the app.
+ */
+const PAINT_PROPERTIES = new Set([
+    'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin',
+    'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'color', 'opacity', 'paint-order', 'vector-effect',
+    'stop-color', 'stop-opacity', 'flood-color', 'flood-opacity', 'lighting-color', 'solid-color', 'solid-opacity',
+    'marker', 'marker-start', 'marker-mid', 'marker-end', 'clip-path', 'clip-rule', 'mask', 'mask-type', 'filter',
+    'mix-blend-mode', 'isolation', 'color-interpolation', 'color-interpolation-filters', 'color-rendering',
+    'shape-rendering', 'text-rendering', 'image-rendering', 'display', 'visibility', 'overflow', 'cursor', 'pointer-events',
+    'font', 'font-family', 'font-size', 'font-size-adjust', 'font-stretch', 'font-style', 'font-variant', 'font-weight',
+    'font-kerning', 'font-feature-settings', 'font-variation-settings', 'font-variant-ligatures', 'font-variant-caps',
+    'font-variant-numeric', 'font-variant-east-asian', 'letter-spacing', 'word-spacing', 'line-height', 'kerning', 'text-anchor', 'text-align',
+    'text-decoration', 'text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-indent',
+    'text-transform', 'white-space', 'writing-mode', 'direction', 'unicode-bidi', 'text-orientation',
+    'glyph-orientation-vertical', 'glyph-orientation-horizontal', 'dominant-baseline', 'alignment-baseline', 'baseline-shift',
+]);
+
+/**
+ * The declarations of `style` that paint. Split at every `;`, so a piece starts
+ * wherever a declaration of the browser's can start; a piece that does not begin
+ * with a plain allowed property name (a comment in front, an escape) goes.
+ */
+const paintOnly = (style: string): string =>
+    style.split(';')
+        .filter((part) => PAINT_PROPERTIES.has(/^\s*([a-z-]+)\s*:[^{}]*$/i.exec(part)?.[1].toLowerCase() ?? ''))
+        .map((part) => part.trim())
+        .join(';');
 
 /**
  * Attributes that name a resource, by local name: `xlink:href` is `href` in
@@ -145,14 +190,14 @@ function scrubSvgTree(root: Element): void {
             continue;
         }
         const node = current as Element;
-        const tag = node.localName.toLowerCase();
-        if (FORBIDDEN_ELEMENTS.has(tag)) {
+        if (node.namespaceURI !== SVG_NAMESPACE || !DRAWING_ELEMENTS.has(node.localName)) {
             toRemove.push(node);
         } else {
-            const isLink = tag === 'a';
+            const isLink = node.localName === 'a';
             for (const attr of Array.from(node.attributes)) {
                 const name = attr.localName.toLowerCase();
-                if (name.startsWith('on')) {
+                // `transform` on an `<svg>` moves the picture's own box, as the style property would.
+                if (name.startsWith('on') || FORBIDDEN_ATTRIBUTES.has(name) || (name === 'transform' && node.localName === 'svg')) {
                     node.removeAttributeNode(attr);
                 } else if (URL_ATTRIBUTES.has(name)) {
                     const value = attr.value.trim();
@@ -160,6 +205,10 @@ function scrubSvgTree(root: Element): void {
                     if (!allowed) node.removeAttributeNode(attr);
                 } else if (cssFetchesOutside(attr.value, isInDocumentReference)) {
                     node.removeAttributeNode(attr);
+                } else if (name === 'style') {
+                    const kept = paintOnly(attr.value);
+                    if (kept) attr.value = kept;
+                    else node.removeAttributeNode(attr);
                 }
             }
         }

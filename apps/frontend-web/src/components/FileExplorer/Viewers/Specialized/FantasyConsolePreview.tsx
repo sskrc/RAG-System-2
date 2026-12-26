@@ -47,7 +47,7 @@ const Canvas: React.FC<{ picture: Picture; label: string; scale?: number }> = ({
 const FantasyConsolePreview: React.FC<FantasyConsolePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const load = useMemo(() => (io: Io) => loadCart(io, filename), [filename]);
-    const file = useGameFile(fileUuid, shareToken, filename, load);
+    const file = useGameFile(fileUuid, shareToken, load);
     const [tab, setTab] = useState<Tab>('code');
     const loaded = file.value;
     const pictures = useMemo(() => {

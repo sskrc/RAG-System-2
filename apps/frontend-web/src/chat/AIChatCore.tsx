@@ -21,7 +21,7 @@ import { DIALOGUE_ROW } from './dialogueSession';
 import ChatScoreDialog from './ChatScoreDialog';
 import ChatPlacesDialog from './ChatPlacesDialog';
 import { useChatSessions } from './useChatSessions';
-import { useJobRows } from './useJobRows';
+import { JobRowContext, useJobRows } from './useJobRows';
 import { useChatJobs } from './useChatJobs';
 import { useChatFilePreview } from './useChatFilePreview';
 import { useChatAgentSettings } from './useChatAgentSettings';
@@ -612,6 +612,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                 <>
                                     <OpenOnCanvasContext.Provider value={Workspace ? openOnCanvas : null}>
                                     <ImportDesignContext.Provider value={importsDesigns ? importDesign : null}>
+                                    <JobRowContext.Provider value={jobRows.rowFor}>
                                     <ChatThreadView messages={thread.messages} older={{ has: thread.hasOlder, load: thread.loadOlder }}>
                                         {thread.messages.map((msg, i) => (
                                             <MessageBoundary key={msg.rowKey ?? i}>
@@ -620,7 +621,6 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                                 index={i}
                                                 isMobile={isMobile}
                                                 answeredBy={msg.rowId === DIALOGUE_ROW ? t('chat.voiceChat.dialogue.rowLabel') : answeringRowLabel(agent.models, agent.activeModel, msg.rowId)}
-                                                jobRows={jobRows}
                                                 onExecuteOperation={approvals.execute}
                                                 onRejectOperation={approvals.reject}
                                                 onAnswerQuestion={approvals.answer}
@@ -637,6 +637,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                             </MessageBoundary>
                                         ))}
                                     </ChatThreadView>
+                                    </JobRowContext.Provider>
                                     </ImportDesignContext.Provider>
                                     </OpenOnCanvasContext.Provider>
 

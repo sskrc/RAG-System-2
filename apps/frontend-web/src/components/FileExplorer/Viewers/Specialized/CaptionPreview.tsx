@@ -11,7 +11,9 @@ import {
 import { parseKar } from './chartScore/karaoke';
 import { parsePgs, pgsPixels, type PgsSet } from './chartScore/pgs';
 import { decodeBytes, extOf } from './chartScore/text';
-import { BINARY_LIMIT, useFileBytes } from './chartScore/useFileBytes';
+import { useContentUrl } from '../Common/ShareContext';
+import { useFileBytes } from '../Common/useFileLoad';
+import { BINARY_LIMIT } from './chartScore/limits';
 import styles from './CaptionPreview.module.css';
 
 // Captions and subtitles the app's subtitle viewer does not read: broadcast (SCC, MCC), TTML /
@@ -138,20 +140,22 @@ const IdxView: React.FC<{ idx: VobSubIndex }> = ({ idx }) => {
 
 const CaptionPreview: React.FC<CaptionPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
-    const file = useFileBytes(fileUuid, shareToken, BINARY_LIMIT);
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
+    const file = useFileBytes(contentUrl, BINARY_LIMIT);
+    const bytes = file.status === 'ready' ? file.bytes : null;
     const [tab, setTab] = useState<Tab>('captions');
     const ext = extOf(filename);
     const parsed = useMemo(() => {
-        if (!file.bytes) return null;
+        if (!bytes) return null;
         try {
-            return { value: parseCaption(ext, file.bytes), error: null };
+            return { value: parseCaption(ext, bytes), error: null };
         } catch (e) {
             return { value: null, error: e instanceof Error ? e.message : String(e) };
         }
-    }, [file.bytes, ext]);
+    }, [bytes, ext]);
 
-    if (file.error) return <StatusPane tone="error">{file.error}</StatusPane>;
-    if (file.loading || !parsed) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
+    if (file.status === 'error') return <StatusPane tone="error">{file.message}</StatusPane>;
+    if (file.status === 'loading' || !parsed) return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     if (!parsed.value) return <StatusPane tone="error">{t('preview.chartScore.captionError', { detail: parsed.error ?? '' })}</StatusPane>;
     const value = parsed.value;
     const source = value.kind === 'pgs' ? null : value.text;

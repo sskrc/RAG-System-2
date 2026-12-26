@@ -68,7 +68,8 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
     };
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
 
         const setup = async () => {
             if (!rootRef.current) return;
@@ -93,7 +94,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
             options.viewOnFirstLoadItem = true;
 
             const handleLoad = () => {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 if (slice !== undefined) {
                     try {
                         showSlice(app, slice);
@@ -109,13 +110,13 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
             };
 
             const handleError = (event: unknown) => {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setError(getDwvErrorMessage(event));
                 setLoading(false);
             };
 
             const handleAbort = () => {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setError('DICOM loading was aborted');
                 setLoading(false);
             };
@@ -158,9 +159,9 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
                 };
 
                 const fileUrl = contentUrl;
-                const response = await apiFetch(fileUrl);
+                const response = await apiFetch(fileUrl, { signal });
                 const blob = await response.blob();
-                if (cancelled) return;
+                if (signal.aborted) return;
 
                 const dicomFile = new File([blob], filename || `${fileUuid}.dcm`, {
                     type: blob.type || 'application/dicom',
@@ -170,7 +171,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
                     throw new Error('DWV could not start loading this DICOM file');
                 }
             } catch (err) {
-                if (!cancelled) {
+                if (!signal.aborted) {
                     const message = err instanceof Error ? err.message : 'Failed to initialize DWV';
                     setError(message);
                     setLoading(false);
@@ -181,7 +182,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
         setup();
 
         return () => {
-            cancelled = true;
+            controller.abort();
             cleanupRef.current?.();
             cleanupRef.current = null;
             appRef.current = null;

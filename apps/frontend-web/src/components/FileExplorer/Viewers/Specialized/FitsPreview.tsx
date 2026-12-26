@@ -98,29 +98,30 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
     const panel = usePanelOpen(narrow);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
             try {
                 let data: ArrayBuffer;
                 if (bytes) {
                     data = bytes.slice().buffer;
                 } else {
-                    const res = await apiFetch(contentUrl);
+                    const res = await apiFetch(contentUrl, { signal });
                     const len = Number(res.headers.get('content-length') ?? 0);
                     if (len > MAX_FILE_BYTES) throw new Error(`TOO_LARGE:${len}`);
                     data = await res.arrayBuffer();
                 }
-                if (cancelled) return;
+                if (signal.aborted) return;
                 if (data.byteLength > MAX_FILE_BYTES) throw new Error(`TOO_LARGE:${data.byteLength}`);
                 const file = parseFits(data);
                 setLoaded({ key: loadKey, buf: data, file });
             } catch (e) {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 const msg = e instanceof FitsError ? e.code : e instanceof Error ? e.message : String(e);
                 setLoaded({ key: loadKey, error: msg });
             }
         })();
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [loadKey, bytes, contentUrl]);
 
     const hduIndex = fits ? (sel && sel.key === loadKey ? sel.hdu : defaultHdu(fits)) : 0;

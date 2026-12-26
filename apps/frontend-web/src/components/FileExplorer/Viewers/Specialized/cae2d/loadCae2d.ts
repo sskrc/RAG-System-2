@@ -26,17 +26,17 @@ const extOf = (name: string) => (name.toLowerCase().match(/\.([^.]+)$/)?.[1] ?? 
 
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8').decode(bytes);
 
-export async function loadCae2d(url: string, filename: string): Promise<Cae2dResult> {
+export async function loadCae2d(url: string, filename: string, signal: AbortSignal): Promise<Cae2dResult> {
     const ext = extOf(filename);
     const base = filename.toLowerCase();
     if (ext === 'rst' || ext === 'op2') {
-        const head = await fetchHead(url, HEAD_BYTES);
+        const head = await fetchHead(url, HEAD_BYTES, { signal });
         const inspection = ext === 'rst'
             ? inspectAnsysRst(head.bytes, head.totalBytes)
             : inspectNastranOp2(head.bytes, head.truncated);
         return { kind: 'inspection', inspection };
     }
-    const all = await fetchHead(url, MAX_FILE_BYTES);
+    const all = await fetchHead(url, MAX_FILE_BYTES, { signal });
     if (all.truncated) throw new Error('TOO_LARGE');
     const bytes = all.bytes;
     switch (ext) {

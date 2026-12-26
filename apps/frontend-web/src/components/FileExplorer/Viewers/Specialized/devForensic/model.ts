@@ -2,6 +2,8 @@
 // tables and notes. Labels are i18n keys under `preview.devForensic`, never
 // display text, so the parsers stay free of the UI.
 
+import { FileFormatError } from '../../Common/fileFormatError';
+
 export type Cell = string | number | null;
 
 export interface Column {
@@ -39,12 +41,7 @@ export interface Doc {
 }
 
 /** A file the parser cannot read. `code` is an i18n key under `preview.devForensic.err`. */
-export class ForensicError extends Error {
-    constructor(readonly code: string) {
-        super(code);
-        this.name = 'ForensicError';
-    }
-}
+export class ForensicError extends FileFormatError {}
 
 /** Rows kept per table; the rest are counted. */
 export const MAX_ROWS = 5000;

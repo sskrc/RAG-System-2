@@ -4,7 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
 import { useContentUrl } from '../Common/ShareContext';
 import { parseCoverage, rate, type CovFile, type Coverage } from './devArtifact/coverage';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import styles from './CoveragePreview.module.css';
 
 // Coverage reports (.lcov .info .gcov .jacoco): a table of files with their
@@ -31,7 +31,7 @@ const Meter: React.FC<{ value: number }> = ({ value }) => (
 const CoveragePreview: React.FC<CoveragePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const contentUrl = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(contentUrl, MAX_BYTES, useCallback((bytes: Uint8Array) => parseCoverage(bytes), []));
+    const state = useParsedHead(contentUrl, MAX_BYTES, useCallback((bytes: Uint8Array) => parseCoverage(bytes), []));
     const [selected, setSelected] = useState<number | null>(null);
     const [filter, setFilter] = useState('');
 

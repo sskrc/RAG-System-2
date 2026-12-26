@@ -5,7 +5,7 @@ import StatusPane from '../../../common/StatusPane';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { useContentUrl } from '../Common/ShareContext';
 import { formatSize } from '../../../../utils/fileUtils';
-import { useArtifact } from './devArtifact/useArtifact';
+import { useParsedHead } from '../Common/useFileLoad';
 import { parseWire, toText, type WireNode } from './protoWire/parse';
 import styles from './ProtoWirePreview.module.css';
 
@@ -72,7 +72,7 @@ const parse = (bytes: Uint8Array) => parseWire(bytes);
 const ProtoWirePreview: React.FC<ProtoWirePreviewProps> = ({ fileUuid, filename, fileSizeBytes, shareToken }) => {
     const { t } = useTranslation();
     const url = useContentUrl(fileUuid, { shareToken });
-    const state = useArtifact(url, MAX_BYTES, parse);
+    const state = useParsedHead(url, MAX_BYTES, parse);
     const [mode, setMode] = useState<Mode>('tree');
     const doc = state.status === 'ready' ? state.value : null;
     const text = useMemo(() => {

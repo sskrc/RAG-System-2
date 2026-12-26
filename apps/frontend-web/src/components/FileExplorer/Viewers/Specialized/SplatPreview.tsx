@@ -37,18 +37,19 @@ const SplatPreview: React.FC<SplatPreviewProps> = ({ fileUuid, filename, shareTo
     const mountRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        let cancelled = false;
-        fetchHead(contentUrl, MAX_BYTES).then(
+        const controller = new AbortController();
+        const { signal } = controller;
+        fetchHead(contentUrl, MAX_BYTES, { signal }).then(
             (head) => {
-                if (cancelled) return;
+                if (signal.aborted) return;
                 setResult({ key, cloud: parse(filename, head.bytes), truncated: head.truncated });
             },
-            (error: unknown) => { if (!cancelled) setResult({ key, error: error instanceof Error ? error.message : String(error) }); },
+            (error: unknown) => { if (!signal.aborted) setResult({ key, error: error instanceof Error ? error.message : String(error) }); },
         ).catch((error: unknown) => {
             // a file the parser refuses
-            if (!cancelled) setResult({ key, error: error instanceof Error ? error.message : String(error) });
+            if (!signal.aborted) setResult({ key, error: error instanceof Error ? error.message : String(error) });
         });
-        return () => { cancelled = true; };
+        return () => controller.abort();
     }, [key, contentUrl, filename]);
 
     const cloud = result?.key === key ? result.cloud : undefined;
