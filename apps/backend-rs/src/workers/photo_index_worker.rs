@@ -110,6 +110,12 @@ struct PhotoIndexTaskContext {
     modified_at: Option<i64>,
 }
 
+/// How long a request the router has no place for (`429`: the token's other
+/// requests are running) is asked again before it counts as failed. The
+/// pictures are not at fault, and the place is free in a moment
+/// (performance-2026-12-26.md).
+const PHOTO_BUSY_LIMIT: Duration = Duration::from_secs(60);
+
 /// The face or clip service a photo batch runs on: AI-Router's, under the
 /// window of the batch (`X-AI-Window`).
 #[derive(Clone)]
@@ -139,14 +145,23 @@ impl PhotoIndexAiClient {
                 end += 1;
             }
             let chunk = &inputs[start..end];
-            let uploads: Vec<ai_router_client::services::Upload> =
-                chunk.iter().enumerate().map(|(index, input)| ai_router_client::services::Upload::bytes(&format!("image-{index}"), input.bytes.clone())).collect();
             let times: Vec<Option<i64>> = chunk.iter().map(|input| input.frame_ms).collect();
-            let part: Vec<PhotoAnalyzeResponse> = match stage {
-                Stage::Face => self.router.faces(uploads, &times, &self.options).await,
-                _ => self.router.clip_images(uploads, &times, true, &self.options).await,
-            }
-            .map_err(|error| format!("photo analysis failed: {error}"))?;
+            let given_up = tokio::time::Instant::now() + PHOTO_BUSY_LIMIT;
+            let part: Vec<PhotoAnalyzeResponse> = loop {
+                let uploads: Vec<ai_router_client::services::Upload> =
+                    chunk.iter().enumerate().map(|(index, input)| ai_router_client::services::Upload::bytes(&format!("image-{index}"), input.bytes.clone())).collect();
+                let answer = match stage {
+                    Stage::Face => self.router.faces(uploads, &times, &self.options).await,
+                    _ => self.router.clip_images(uploads, &times, true, &self.options).await,
+                };
+                match answer {
+                    Ok(part) => break part,
+                    Err(ai_router_client::Error::Status { status: 429, retry_after_seconds, .. }) if tokio::time::Instant::now() < given_up => {
+                        sleep(Duration::from_secs(retry_after_seconds.unwrap_or(1).clamp(1, 10))).await;
+                    }
+                    Err(error) => return Err(format!("photo analysis failed: {error}")),
+                }
+            };
             if part.len() != chunk.len() {
                 return Err(format!("photo analysis failed: {} result(s) for {} image(s)", part.len(), chunk.len()));
             }
@@ -2029,6 +2044,8 @@ mod photo_service_loss_tests {
         /// The method of every request that reached the service, answered
         /// or refused, to see what was sent while it was down.
         attempts: Arc<Mutex<Vec<String>>>,
+        /// How many of the next analyses are answered that there is no place.
+        busy: Arc<Mutex<usize>>,
     }
 
     impl FakeService {
@@ -2038,10 +2055,11 @@ mod photo_service_loss_tests {
             let down_until = Arc::new(Mutex::new(Instant::now()));
             let sent = Arc::new(Mutex::new(Vec::new()));
             let attempts = Arc::new(Mutex::new(Vec::new()));
-            let (state, log, attempted) = (down_until.clone(), sent.clone(), attempts.clone());
+            let busy = Arc::new(Mutex::new(0usize));
+            let (state, log, attempted, no_place) = (down_until.clone(), sent.clone(), attempts.clone(), busy.clone());
             tokio::spawn(async move {
                 while let Ok((mut stream, _)) = listener.accept().await {
-                    let (state, log, attempted) = (state.clone(), log.clone(), attempted.clone());
+                    let (state, log, attempted, no_place) = (state.clone(), log.clone(), attempted.clone(), no_place.clone());
                     tokio::spawn(async move {
                         let mut buffer = Vec::new();
                         let mut chunk = [0u8; 8192];
@@ -2094,6 +2112,22 @@ mod photo_service_loss_tests {
                             let _ = stream.write_all(reply(&capabilities).as_bytes()).await;
                             return;
                         }
+                        let refused = {
+                            let mut left = no_place.lock().unwrap();
+                            let refused = *left > 0;
+                            *left = left.saturating_sub(1);
+                            refused
+                        };
+                        if refused {
+                            let text = "{\"error\":{\"code\":\"too_many_running\",\"message\":\"\"}}";
+                            let reply = format!(
+                                "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                text.len(),
+                                text
+                            );
+                            let _ = stream.write_all(reply.as_bytes()).await;
+                            return;
+                        }
                         if body.windows(BROKEN.len()).any(|w| w == BROKEN) {
                             let text = "bad image";
                             let reply = format!(
@@ -2118,7 +2152,7 @@ mod photo_service_loss_tests {
                     });
                 }
             });
-            Self { url: format!("http://127.0.0.1:{port}"), down_until, sent, attempts }
+            Self { url: format!("http://127.0.0.1:{port}"), down_until, sent, attempts, busy }
         }
 
         fn is_up(&self) -> bool {
@@ -2189,6 +2223,21 @@ mod photo_service_loss_tests {
         .await;
         settle_photo_results(queue, Stage::Face, &batch, prepared, round).await;
         batch.len()
+    }
+
+    /// A router with no place for the request is asked again after the time it
+    /// names: the batch goes through whole, and no picture is failed for it.
+    #[tokio::test]
+    async fn a_batch_with_no_place_waits_and_is_sent_again() {
+        let service = FakeService::start(Duration::from_secs(3600)).await;
+        *service.busy.lock().unwrap() = 2;
+        let client = router_client(&service);
+        let picture = PhotoAnalyzeInput { frame_ms: None, bytes: b"fine-image".to_vec() };
+        let started = Instant::now();
+        let results = client.analyze_images(Stage::Face, &[&picture, &picture]).await.unwrap();
+        assert_eq!(results.len(), 2);
+        assert!(started.elapsed() >= Duration::from_secs(2), "it waited what it was told to");
+        assert_eq!(*service.sent.lock().unwrap(), ["batch"]);
     }
 
     #[tokio::test]
