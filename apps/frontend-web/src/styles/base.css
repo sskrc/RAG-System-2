@@ -843,11 +843,11 @@ input[type='range']:focus-visible::-moz-range-thumb {
 .ui-nav-item {
   position: relative;
   width: 100%;
-  min-height: var(--control-4);
+  min-height: var(--control-6);
   display: flex;
   align-items: center;
   gap: var(--space-5);
-  padding: var(--space-3) var(--space-5);
+  padding: var(--space-4) var(--space-5);
   border: none;
   border-radius: var(--radius-2);
   background: transparent;

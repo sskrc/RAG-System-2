@@ -73,7 +73,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, access, isOpen, setIsOpen 
                 aria-current={isActive ? 'page' : undefined}
                 className={`ui-nav-item${isActive ? ' is-active' : ''}`}
             >
-                <Icon size={18} />
+                <Icon size={20} />
                 <span>{t(tab.labelKey)}</span>
             </button>
         );
