@@ -1,6 +1,6 @@
 # ローカルの AI は手元の Wiki に答えられるか・検索にリランカは要るか (2026-12-27)
 
-状態: 調査は済み。リランカを入れるかは利用者の判断待ち (方針は [rag-reranker-2026-12-27.md](../../plan/open/rag-reranker-2026-12-27.md))。
+状態: 調査は済み。リランカは入れないと利用者が決めた (2026-12-28。方針は [rag-reranker-2026-12-27.md](../../plan/done/rag-reranker-2026-12-27.md))。
 前にリランカを見送ったとき ([rag-score-threshold-remaining-2026-10-13.md](../done/rag-score-threshold-remaining-2026-10-13.md)) に「無い」としていた、判定済みの質問集での測定にあたる。
 
 実際に使われている日本語の Wiki (Markdown 793 件) を開発環境に入れ、チャットに質問して答えを確かめた。
