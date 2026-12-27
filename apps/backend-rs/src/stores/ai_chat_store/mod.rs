@@ -274,35 +274,32 @@ pub enum PendingTake {
     Forbidden,
 }
 
-/// Rewrite one message's row in the search index. The old row is found by
-/// reading the whole index (`message_id` is an unindexed column of it), so a
-/// message that has none goes to [`index_new_message_text`] instead.
+/// Rewrite one message's row in the search index; a message that has none goes
+/// to [`index_new_message_text`].
 fn index_message_text(
     tx: &rusqlite::Transaction<'_>,
-    session_id: &str,
     message_id: &str,
     text: &str,
 ) -> rusqlite::Result<()> {
     tx.execute(
-        "DELETE FROM ai_chat_messages_fts WHERE message_id = ?1",
+        "DELETE FROM ai_chat_message_texts WHERE message_id = ?1",
         params![message_id],
     )?;
-    index_new_message_text(tx, session_id, message_id, text)
+    index_new_message_text(tx, message_id, text)
 }
 
 /// Add the search index's row of a message that has none.
 fn index_new_message_text(
     tx: &rusqlite::Transaction<'_>,
-    session_id: &str,
     message_id: &str,
     text: &str,
 ) -> rusqlite::Result<()> {
     let grams = text_tokens::fts_document(text);
     if !grams.trim().is_empty() {
+        tx.execute("INSERT INTO ai_chat_message_texts (message_id) VALUES (?1)", params![message_id])?;
         tx.execute(
-            "INSERT INTO ai_chat_messages_fts (session_id, message_id, grams, kanji) \
-             VALUES (?1, ?2, ?3, ?4)",
-            params![session_id, message_id, grams, text_tokens::fts_kanji(text)],
+            "INSERT INTO ai_chat_messages_fts (rowid, grams, kanji) VALUES (?1, ?2, ?3)",
+            params![tx.last_insert_rowid(), grams, text_tokens::fts_kanji(text)],
         )?;
     }
     Ok(())

@@ -38,8 +38,9 @@ const CLAIM_QUERY: &str = "SELECT id, payload, attempts, parent_id IS NOT NULL F
 /// The parents a child still has to report to. A parent is stranded when it
 /// waits and is not one of these: the set is made once and every parent is
 /// looked up in it. Asking for each parent whether it has a child read the
-/// pending rows once per parent (`parent_id` has no index), seconds with
-/// thousands of parents waiting (project-review-fixes-2026-12-26.md).
+/// pending rows once per parent, seconds with thousands of parents waiting
+/// (project-review-fixes-2026-12-26.md). `idx_task_queue_parent` holds all it
+/// reads.
 macro_rules! parents_with_children {
     () => {
         "SELECT child.parent_id FROM task_queue child
@@ -1497,6 +1498,7 @@ mod tests {
                 .unwrap()
                 .join(" | ");
             assert!(plan.contains("LIST SUBQUERY") && !plan.contains("CORRELATED"), "{plan}");
+            assert!(plan.contains("COVERING INDEX idx_task_queue_parent"), "{plan}");
         }
     }
 

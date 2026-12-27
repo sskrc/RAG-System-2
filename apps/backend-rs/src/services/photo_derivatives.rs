@@ -202,7 +202,33 @@ const SINGLE_FRAME_LIMIT: std::time::Duration = std::time::Duration::from_secs(1
 /// than holding the slot (security-review-fixes-2026-10-06.md SR-71).
 const VIDEO_PREVIEW_LIMIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-pub fn probe_video_frame_rate(source: &std::path::Path) -> Option<f64> {
+/// What a preview needs to know of a video before it is made.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct VideoShape {
+    pub fps: Option<f64>,
+    /// The size as stored, before any rotation.
+    pub width: i64,
+    pub height: i64,
+    /// The picture is stored turned, and the player (or ffmpeg) turns it.
+    pub turned: bool,
+}
+
+/// `shape`'s fields out of ffprobe's `key=value` lines.
+fn parse_video_shape(listing: &str) -> VideoShape {
+    let mut shape = VideoShape::default();
+    for (key, value) in listing.lines().filter_map(|line| line.trim().split_once('=')) {
+        match key {
+            "width" => shape.width = value.parse().unwrap_or(0),
+            "height" => shape.height = value.parse().unwrap_or(0),
+            "avg_frame_rate" | "r_frame_rate" if shape.fps.is_none() => shape.fps = parse_ffprobe_frame_rate(value),
+            "rotation" => shape.turned |= value.parse::<f64>().map_or(true, |degrees| degrees.rem_euclid(360.0) != 0.0),
+            _ => {}
+        }
+    }
+    shape
+}
+
+fn probe_video_shape(source: &std::path::Path) -> VideoShape {
     let mut command = crate::common::ffmpeg::ffprobe(source);
     command.args([
         "-hide_banner",
@@ -211,17 +237,14 @@ pub fn probe_video_frame_rate(source: &std::path::Path) -> Option<f64> {
         "-select_streams",
         "v:0",
         "-show_entries",
-        "stream=avg_frame_rate,r_frame_rate",
+        "stream=width,height,avg_frame_rate,r_frame_rate:stream_side_data=rotation",
         "-of",
-        "default=noprint_wrappers=1:nokey=1",
+        "default=noprint_wrappers=1",
     ]);
-    let output = command.run_blocking(VIDEO_PROBE_LIMIT).ok()?;
-    if !output.status.success() {
-        return None;
+    match command.run_blocking(VIDEO_PROBE_LIMIT) {
+        Ok(output) if output.status.success() => parse_video_shape(&String::from_utf8_lossy(&output.stdout)),
+        _ => VideoShape::default(),
     }
-
-    let stdout = String::from_utf8(output.stdout).ok()?;
-    stdout.lines().find_map(parse_ffprobe_frame_rate)
 }
 
 pub fn video_preview_fps_filter(source_fps: Option<f64>) -> Option<String> {
@@ -250,6 +273,44 @@ pub fn video_preview_scale_filter(width: Option<i64>, height: Option<i64>) -> St
     }
 }
 
+/// Whether the GPU reads and shrinks `shape` for its preview: larger than
+/// 1080p, where reading it is most of the work (a 4K preview took 60% of the
+/// time; a 1080p one gained nothing). One stored turned is left to the
+/// software, which turns it: ffmpeg does not turn a picture that stays on the
+/// GPU, and the preview came out on its side (video-preview-gpu-2026-12-27.md).
+fn gpu_reads(shape: VideoShape) -> bool {
+    !shape.turned && shape.width > 0 && shape.height > 0 && shape.width * shape.height > 1920 * 1080
+}
+
+/// The shrinking of [`video_preview_scale_filter`] for a picture larger than
+/// 1080p, on the GPU, and the small picture back in memory.
+const GPU_SCALE_FILTER: &str =
+    "scale_cuda=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2:format=nv12,hwdownload,format=nv12";
+
+/// One try at a video's preview.
+#[derive(Clone, Copy)]
+struct PreviewAttempt {
+    encoder: VideoPreviewEncoder,
+    /// The GPU reads and shrinks the video.
+    gpu_reads: bool,
+}
+
+/// The tries, the fastest first: each needs what the machine may not have (or
+/// a codec or a free memory the GPU does not), and the last needs nothing.
+fn preview_attempts(encodes_av1: bool, gpu_reads: bool) -> Vec<PreviewAttempt> {
+    let mut attempts = Vec::new();
+    for encoder in [VideoPreviewEncoder::Av1Nvenc, VideoPreviewEncoder::LibvpxVp9] {
+        if encoder.uses_gpu() && !encodes_av1 {
+            continue;
+        }
+        if gpu_reads {
+            attempts.push(PreviewAttempt { encoder, gpu_reads: true });
+        }
+        attempts.push(PreviewAttempt { encoder, gpu_reads: false });
+    }
+    attempts
+}
+
 #[derive(Clone, Copy)]
 pub enum VideoPreviewEncoder {
     Av1Nvenc,
@@ -264,13 +325,12 @@ impl VideoPreviewEncoder {
     }
 }
 
-/// The ffmpeg that makes a video preview with `encoder`: with the GPU's
-/// nodes only for the one that needs them, since a converter's `/dev` is
+/// The ffmpeg of `attempt`: with the GPU's nodes only for one that needs them, since a converter's `/dev` is
 /// otherwise a private one and av1_nvenc would fail in it and leave every
 /// preview to the software encoder (security-review-2026-10-12.md SE-40).
-fn video_preview_ffmpeg(encoder: VideoPreviewEncoder) -> crate::common::converter::Converter {
+fn video_preview_ffmpeg(attempt: PreviewAttempt) -> crate::common::converter::Converter {
     let mut command = crate::common::ffmpeg::ffmpeg();
-    if encoder.uses_gpu() {
+    if attempt.encoder.uses_gpu() || attempt.gpu_reads {
         command.with_gpu();
     }
     command
@@ -823,23 +883,21 @@ pub async fn generate_photo_preview_file(
         let temp = crate::common::converter::create_output(&temp_path).map_err(|e| e.to_string())?;
 
         let result = if media_type == "video" {
-            let source_fps = probe_video_frame_rate(&read_path);
+            let shape = probe_video_shape(&read_path);
             let scale_filter = video_preview_scale_filter(source_width, source_height);
-            let video_filter_chain = match video_preview_fps_filter(source_fps) {
-                Some(fps_filter) => format!("{fps_filter},{scale_filter}"),
-                None => scale_filter,
+            let filter_chain = |scale: &str| match video_preview_fps_filter(shape.fps) {
+                Some(fps_filter) => format!("{fps_filter},{scale}"),
+                None => scale.to_string(),
             };
             let quality = settings.video_crf;
             // Most machines have no GPU that encodes AV1: tried first for
             // every video, it opened the video only to fail.
-            let attempts: &[VideoPreviewEncoder] = if crate::common::hwaccel::encodes_av1() {
-                &[VideoPreviewEncoder::Av1Nvenc, VideoPreviewEncoder::LibvpxVp9]
-            } else {
-                &[VideoPreviewEncoder::LibvpxVp9]
-            };
+            let on_gpu = gpu_reads(shape)
+                && matches!(crate::common::hwaccel::ffmpeg_hwaccel(), Some(crate::common::hwaccel::FfmpegHwAccel::Cuda));
+            let attempts = preview_attempts(crate::common::hwaccel::encodes_av1(), on_gpu);
             let deadline = std::time::Instant::now() + VIDEO_PREVIEW_LIMIT;
             let mut last_error = None;
-            for &encoder in attempts {
+            for attempt in attempts {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
                     break;
@@ -848,11 +906,15 @@ pub async fn generate_photo_preview_file(
                     last_error = Some(e.to_string());
                     break;
                 }
-                let mut command = video_preview_ffmpeg(encoder);
+                let mut command = video_preview_ffmpeg(attempt);
+                command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+                if attempt.gpu_reads {
+                    command.args(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
+                }
+                let filters = filter_chain(if attempt.gpu_reads { GPU_SCALE_FILTER } else { &scale_filter });
                 command
-                    .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
                     .ffmpeg_input(&read_path)
-                    .args(build_video_preview_args(encoder, &video_filter_chain, quality))
+                    .args(build_video_preview_args(attempt.encoder, &filters, quality))
                     .ffmpeg_output(&temp, &["-f", "webm"]);
                 match run_ffmpeg(command, left) {
                     Ok(()) => {
@@ -1203,12 +1265,28 @@ mod face_thumbnail_tests {
 mod video_preview_gpu_tests {
     use super::*;
 
-    /// SE-40: the NVENC attempt gets the GPU's nodes and the libvpx one does
-    /// not.
+    /// SE-40: an attempt that encodes or reads on the GPU gets its nodes, and
+    /// the last one, all software, does not.
     #[test]
-    fn only_the_nvenc_attempt_has_the_gpu() {
-        assert!(video_preview_ffmpeg(VideoPreviewEncoder::Av1Nvenc).uses_gpu());
-        assert!(!video_preview_ffmpeg(VideoPreviewEncoder::LibvpxVp9).uses_gpu());
+    fn only_an_attempt_that_uses_the_gpu_has_it() {
+        let has_gpu = |attempts: Vec<PreviewAttempt>| attempts.into_iter().map(|attempt| video_preview_ffmpeg(attempt).uses_gpu()).collect::<Vec<_>>();
+        assert_eq!(has_gpu(preview_attempts(false, false)), [false]);
+        assert_eq!(has_gpu(preview_attempts(false, true)), [true, false]);
+        assert_eq!(has_gpu(preview_attempts(true, false)), [true, false]);
+        assert_eq!(has_gpu(preview_attempts(true, true)), [true, true, true, false]);
+    }
+
+    /// The GPU reads what is larger than 1080p and not stored turned.
+    #[test]
+    fn the_gpu_reads_large_videos_that_stand_upright() {
+        let probed = |listing: &str| parse_video_shape(listing);
+        let four_k = probed("width=3840\nheight=2160\nr_frame_rate=60/1\navg_frame_rate=60/1\n");
+        assert_eq!(four_k, VideoShape { fps: Some(60.0), width: 3840, height: 2160, turned: false });
+        assert!(gpu_reads(four_k));
+        assert!(gpu_reads(probed("width=3840\nheight=2160\nrotation=0\n")));
+        assert!(!gpu_reads(probed("width=3840\nheight=2160\nrotation=-90\n")), "a phone held upright");
+        assert!(!gpu_reads(probed("width=1920\nheight=1080\n")));
+        assert!(!gpu_reads(VideoShape::default()), "a video that could not be read");
     }
 }
 

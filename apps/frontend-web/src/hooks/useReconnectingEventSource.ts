@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent } from 'react';
-import { releaseWhileHidden } from '../lib/releaseWhileHidden';
+import { releaseWhileHidden, releaseWhilePutAway } from '../lib/releaseWhileHidden';
 
 interface ReconnectingEventSourceOptions {
     /**
@@ -28,7 +28,8 @@ interface ReconnectingEventSourceOptions {
      * (`releaseWhileHidden`): a stream of news the page reads again after a
      * drop anyway. `onDisconnect` runs for the close, `onOpen` for the
      * reopening, as for a drop. Off for a stream whose end matters while
-     * hidden (a job's progress that starts its download).
+     * hidden (a job's progress that starts its download); that one closes only
+     * while the browser keeps the page put away (`releaseWhilePutAway`).
      */
     releaseWhenHidden?: boolean;
 }
@@ -87,27 +88,27 @@ export function useReconnectingEventSource(options: ReconnectingEventSourceOptio
             };
         };
 
-        const stopReleasing = releaseWhenHidden
-            ? releaseWhileHidden(() => {
-                released = true;
-                if (timer !== null) window.clearTimeout(timer);
-                timer = null;
-                if (!source) return;
-                source.close();
-                source = null;
-                handleDisconnect();
-            }, () => {
-                released = false;
-                failures = 0;
-                connect();
-            })
-            : null;
+        const release = () => {
+            released = true;
+            if (timer !== null) window.clearTimeout(timer);
+            timer = null;
+            if (!source) return;
+            source.close();
+            source = null;
+            handleDisconnect();
+        };
+        const resume = () => {
+            released = false;
+            failures = 0;
+            connect();
+        };
+        const stopReleasing = (releaseWhenHidden ? releaseWhileHidden : releaseWhilePutAway)(release, resume);
 
         connect();
 
         return () => {
             stopped = true;
-            stopReleasing?.();
+            stopReleasing();
             if (timer !== null) window.clearTimeout(timer);
             source?.close();
         };

@@ -99,7 +99,7 @@ impl AiChatStore {
             params![session_id, now],
         )?;
         if !hidden && role != MessageRole::System {
-            index_new_message_text(&tx, session_id, &id, content)?;
+            index_new_message_text(&tx, &id, content)?;
         }
         tx.commit()?;
         Ok((id, seq))
@@ -159,19 +159,17 @@ impl AiChatStore {
              WHERE id = (SELECT session_id FROM ai_chat_messages WHERE id = ?1)",
             params![message_id, now],
         )?;
-        let visible: Option<String> = tx
-            .query_row(
-                "SELECT session_id FROM ai_chat_messages \
-                 WHERE id = ?1 AND hidden = 0 AND role IN ('user', 'assistant')",
-                params![message_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(session_id) = visible {
+        let visible: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM ai_chat_messages \
+             WHERE id = ?1 AND hidden = 0 AND role IN ('user', 'assistant'))",
+            params![message_id],
+            |row| row.get(0),
+        )?;
+        if visible {
             if was_empty {
-                index_new_message_text(&tx, &session_id, message_id, &completion.content)?;
+                index_new_message_text(&tx, message_id, &completion.content)?;
             } else {
-                index_message_text(&tx, &session_id, message_id, &completion.content)?;
+                index_message_text(&tx, message_id, &completion.content)?;
             }
         }
         tx.commit()?;

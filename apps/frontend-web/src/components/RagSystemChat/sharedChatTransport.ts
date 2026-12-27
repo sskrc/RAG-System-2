@@ -2,6 +2,7 @@ import { apiClient, apiFetch, apiUrl, routes } from '../../lib/api';
 import type { MessageDetails } from '../../chat/types/chatApi.generated';
 import type { ChatSessionDetail } from '../../chat/chatSessionsApi';
 import type { ChatChangeListener, ChatTransport } from '../../chat/chatTransport';
+import { releaseWhileHidden } from '../../lib/releaseWhileHidden';
 import { reconnectDelayMs } from '../../hooks/useReconnectingEventSource';
 import { readUserChange } from './userChanges';
 import { unsupportedTransport } from '../../chat/unsupportedTransport';
@@ -39,9 +40,10 @@ const watchSharedChat = (token: string) => (listener: ChatChangeListener): (() =
     let failures = 0;
     let dropped = false;
     let stopped = false;
+    let released = false;
     const connect = () => {
         timer = null;
-        if (stopped) return;
+        if (stopped || released) return;
         const opened = new EventSource(apiUrl(routes.shareChatEvents, { token }), { withCredentials: true });
         source = opened;
         opened.onopen = () => {
@@ -64,9 +66,23 @@ const watchSharedChat = (token: string) => (listener: ChatChangeListener): (() =
             timer = window.setTimeout(connect, reconnectDelayMs(failures, RETRY_MS, MAX_RETRY_MS));
         };
     };
+    // A page out of sight or put away for the back button holds no connection, as the owner's (`userNews.ts`).
+    const stopReleasing = releaseWhileHidden(() => {
+        released = true;
+        dropped = true;
+        if (timer !== null) window.clearTimeout(timer);
+        timer = null;
+        source?.close();
+        source = null;
+    }, () => {
+        released = false;
+        failures = 0;
+        connect();
+    });
     connect();
     return () => {
         stopped = true;
+        stopReleasing();
         if (timer !== null) window.clearTimeout(timer);
         source?.close();
         source = null;

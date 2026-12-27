@@ -71,6 +71,29 @@ describe('releaseWhileHidden', () => {
         expect(release).toHaveBeenCalledTimes(1);
     });
 
+    it('lets go at once when the browser puts the page away, and comes back once when it is brought back', () => {
+        const release = vi.fn();
+        const resume = vi.fn();
+        const stop = releaseWhileHidden(release, resume);
+
+        window.dispatchEvent(new Event('pagehide'));
+        expect(release).toHaveBeenCalledTimes(1);
+        show('hidden');
+        vi.advanceTimersByTime(HIDDEN_RELEASE_MS * 2);
+        show('visible');
+        expect(release).toHaveBeenCalledTimes(1);
+        expect(resume).not.toHaveBeenCalled();
+        window.dispatchEvent(new Event('pageshow'));
+        expect(resume).toHaveBeenCalledTimes(1);
+
+        // The first load's own `pageshow` is no return.
+        window.dispatchEvent(new Event('pageshow'));
+        expect(resume).toHaveBeenCalledTimes(1);
+        stop();
+        window.dispatchEvent(new Event('pagehide'));
+        expect(release).toHaveBeenCalledTimes(1);
+    });
+
     it('counts a page that starts hidden', () => {
         visibility = 'hidden';
         const release = vi.fn();
@@ -133,6 +156,18 @@ describe('useReconnectingEventSource releaseWhenHidden', () => {
             vi.advanceTimersByTime(HIDDEN_RELEASE_MS * 3);
         });
         expect(open()).toHaveLength(1);
+    });
+
+    it.each([true, false])('closes the stream of a page put away and opens it when it is back (releaseWhenHidden %s)', (release) => {
+        act(() => root.render(<Stream release={release} />));
+        act(() => open()[0].onopen?.());
+        act(() => window.dispatchEvent(new Event('pagehide')));
+        expect(open()).toHaveLength(0);
+        act(() => vi.advanceTimersByTime(60_000));
+        expect(FakeEventSource.all).toHaveLength(1);
+        act(() => window.dispatchEvent(new Event('pageshow')));
+        expect(open()).toHaveLength(1);
+        expect(events).toEqual(['open', 'drop']);
     });
 
     it('closes a stream still retrying when the page went hidden, and retries no more until shown', () => {

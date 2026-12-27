@@ -356,7 +356,7 @@ fn the_backfill_indexes_messages_the_search_does_not_know() {
     // As if written before the index existed.
     store
         .writer()
-        .execute("DELETE FROM ai_chat_messages_fts", [])
+        .execute("DELETE FROM ai_chat_message_texts", [])
         .unwrap();
     assert!(store.search_messages(1000, "鎌倉", 10).unwrap().is_empty());
     assert_eq!(store.backfill_search_index().unwrap(), 1);

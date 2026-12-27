@@ -3,9 +3,9 @@
 use super::*;
 
 /// The messages the search should know and does not.
-const UNINDEXED_MESSAGES: &str = "SELECT m.session_id, m.id, m.content FROM ai_chat_messages m \
+const UNINDEXED_MESSAGES: &str = "SELECT m.id, m.content FROM ai_chat_messages m \
      WHERE m.hidden = 0 AND m.role IN ('user', 'assistant') AND m.content != '' \
-       AND m.id NOT IN (SELECT message_id FROM ai_chat_messages_fts WHERE message_id IS NOT NULL)";
+       AND m.id NOT IN (SELECT message_id FROM ai_chat_message_texts)";
 
 impl AiChatStore {
     // ---------------------------------------------------------------
@@ -28,8 +28,10 @@ impl AiChatStore {
         };
         let conn = self.reader();
         let mut stmt = conn.prepare(
-            "SELECT f.session_id, f.message_id FROM ai_chat_messages_fts f \
-             JOIN ai_chat_sessions s ON s.id = f.session_id \
+            "SELECT m.session_id, m.id FROM ai_chat_messages_fts f \
+             JOIN ai_chat_message_texts t ON t.id = f.rowid \
+             JOIN ai_chat_messages m ON m.id = t.message_id \
+             JOIN ai_chat_sessions s ON s.id = m.session_id \
              WHERE ai_chat_messages_fts MATCH ?1 AND s.owner_uid = ?2 \
              ORDER BY bm25(ai_chat_messages_fts) LIMIT ?3",
         )?;
@@ -85,9 +87,8 @@ impl AiChatStore {
 
     /// Index the messages the search does not know yet. Run at start: it is
     /// how conversations written before the index existed become findable,
-    /// and a no-op afterwards. The indexed ids are read once: the index has no
-    /// lookup by message, and asking it for each message read all of it each
-    /// time (project-review-fixes-2026-12-26.md).
+    /// and a no-op afterwards. The indexed ids are read once
+    /// (project-review-fixes-2026-12-26.md).
     pub fn backfill_search_index(&self) -> StoreResult<usize> {
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
@@ -95,13 +96,13 @@ impl AiChatStore {
             let mut stmt = tx.prepare(UNINDEXED_MESSAGES)?;
             let rows = stmt
                 .query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
             rows
         };
-        for (session_id, message_id, content) in &missing {
-            index_new_message_text(&tx, session_id, message_id, content)?;
+        for (message_id, content) in &missing {
+            index_new_message_text(&tx, message_id, content)?;
         }
         tx.commit()?;
         Ok(missing.len())
@@ -137,8 +138,8 @@ mod tests {
         }
     }
 
-    /// The backfill, run at every start, reads the index once and not once
-    /// for each message (project-review-fixes-2026-12-26.md).
+    /// The backfill, run at every start, looks each message up by its id and
+    /// does not read the index for each (project-review-fixes-2026-12-26.md).
     #[test]
     fn the_backfill_reads_the_index_once() {
         let store = AiChatStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
@@ -151,6 +152,27 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap()
             .join(" | ");
-        assert!(plan.contains("LIST SUBQUERY") && !plan.contains("CORRELATED"), "{plan}");
+        assert!(plan.contains("sqlite_autoindex_ai_chat_message_texts_1 FOR IN-OPERATOR") && !plan.contains("CORRELATED"), "{plan}");
+    }
+    /// A message leaves the search index by its row's number, not by reading
+    /// the whole index (chat-search-index-by-rowid-2026-12-27.md).
+    #[test]
+    fn a_message_leaves_the_index_by_its_number() {
+        let store = AiChatStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let conn = store.reader();
+        for (sql, by) in [
+            ("DELETE FROM ai_chat_message_texts WHERE message_id = 'm'", "(message_id=?)"),
+            ("DELETE FROM ai_chat_messages_fts WHERE rowid = 1", "INDEX 0:="),
+        ] {
+            let plan = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(3))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+                .join(" | ");
+            assert!(plan.contains(by), "{sql}: {plan}");
+        }
     }
 }

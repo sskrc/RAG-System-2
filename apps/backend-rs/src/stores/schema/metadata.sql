@@ -776,6 +776,11 @@ CREATE TABLE task_queue (
 -- (a range condition) before created_at, every claim sorted in a temp B-tree
 -- (efficiency-fixes-2026-09-19.md 段 4).
 CREATE INDEX idx_task_queue_claim_order ON task_queue(status, queue, created_at, id, available_at);
+-- The parents that still have a child to wait for, read from the index alone
+-- (`parents_with_children!`). Most rows have no parent and are not in it. The
+-- status comes first: with parent_id first the planner passes the index over
+-- for the one above, and reads every pending row.
+CREATE INDEX idx_task_queue_parent ON task_queue(status, parent_id) WHERE parent_id IS NOT NULL;
 
 CREATE TABLE task_results (
     parent_id TEXT NOT NULL,
@@ -1209,18 +1214,21 @@ CREATE TABLE ai_chat_user_preferences (
 -- (common::text_tokens), as for photo_search_fts, because unicode61 cannot
 -- segment Japanese and trigram misses two-character words. `kanji` holds
 -- every kanji of the same text, one token each, so a one-kanji query word
--- (犬) is found inside a longer word too (PA-328, as photo_search_fts). The
--- ids are columns rather than the rowid: ai_chat_messages has no INTEGER
--- PRIMARY KEY, so VACUUM may renumber its rowids.
-CREATE VIRTUAL TABLE ai_chat_messages_fts USING fts5(
-    session_id UNINDEXED,
-    message_id UNINDEXED,
-    grams,
-    kanji,
-    tokenize = 'unicode61'
+-- (犬) is found inside a longer word too (PA-328, as photo_search_fts).
+--
+-- `ai_chat_message_texts.id` is the rowid of the FTS table (as
+-- `rag_unit_texts.id` is): deleting by it is an index lookup, where an id
+-- kept as a column of the FTS table was found by reading all of it, for
+-- every message deleted (chat-search-index-by-rowid-2026-12-27.md).
+-- ai_chat_messages' own rowids do not serve: it has no INTEGER PRIMARY KEY,
+-- so VACUUM may renumber them. A message gone takes its words with it.
+CREATE TABLE ai_chat_message_texts (
+    id         INTEGER PRIMARY KEY,
+    message_id TEXT    NOT NULL UNIQUE REFERENCES ai_chat_messages(id) ON DELETE CASCADE
 );
-CREATE TRIGGER ai_chat_messages_fts_forget AFTER DELETE ON ai_chat_messages BEGIN
-    DELETE FROM ai_chat_messages_fts WHERE message_id = old.id;
+CREATE VIRTUAL TABLE ai_chat_messages_fts USING fts5(grams, kanji, tokenize = 'unicode61');
+CREATE TRIGGER ai_chat_message_texts_words_gone AFTER DELETE ON ai_chat_message_texts BEGIN
+    DELETE FROM ai_chat_messages_fts WHERE rowid = OLD.id;
 END;
 
 -- Indexes on the FK child columns.
