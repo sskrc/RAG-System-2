@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:rag_photo_sync/models/server_identity.dart';
@@ -11,7 +12,9 @@ import 'package:rag_photo_sync/services/api_client.dart';
 import 'package:rag_photo_sync/services/app_settings.dart';
 import 'package:rag_photo_sync/services/cleanup_service.dart';
 import 'package:rag_photo_sync/services/sync_engine.dart';
+import 'package:rag_photo_sync/services/sync_service.dart';
 import 'package:rag_photo_sync/services/sync_store.dart';
+import 'package:rag_photo_sync/state/app_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_http.dart';
@@ -191,8 +194,10 @@ void main() {
   Future<CleanupResult> cleanup({
     AlbumScope scope = AlbumScope.all,
     List<String> albums = const [],
+    bool isIOS = false,
   }) =>
       CleanupService.run(
+        isIOS: isIOS,
         api: api,
         server: identity,
         mode: CleanupMode.age,
@@ -381,6 +386,66 @@ void main() {
     expect(await SyncEngine.lastSyncAt(), isNull);
     await sync();
     expect(await SyncEngine.lastSyncAt(), isNotNull);
+  });
+
+  test('the last sync says how many photos it could not send', () async {
+    photo('a', [1, 2, 3, 4]);
+    server.onUpload = (_) => FakeHttp.json({'message': 'full'}, status: 507);
+    expect((await sync()).failed, 1);
+    expect(await SyncEngine.lastSyncAt(), isNotNull);
+    expect(await SyncEngine.lastSyncFailed(), 1);
+    // A manual upload is not a sync.
+    final asset =
+        AssetEntity(id: 'a', typeInt: 1, width: 1, height: 1);
+    server.onUpload = null;
+    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
+    await engine().uploadAssets(config(), [asset]);
+    expect(await SyncEngine.lastSyncFailed(), 1);
+    // The next clean sync takes it back.
+    expect((await sync()).failed, 0);
+    expect(await SyncEngine.lastSyncFailed(), 0);
+  });
+
+  test('the screen is told how many the last sync left behind', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(
+        {'lastSyncAt': '2026-12-28T09:05:00', 'lastSyncFailed': 3});
+    final service = SyncService(AppState());
+    await service.refreshSyncMeta(reload: true);
+    expect((service.lastSyncAt, service.lastSyncFailed),
+        (DateTime(2026, 12, 28, 9, 5), 3));
+    service.dispose();
+  });
+
+  test('two cleanups at once are one, and the next one runs again', () async {
+    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
+    photo('a', [1, 2, 3, 4]);
+    await sync();
+    final both = [cleanup(), cleanup()];
+    expect(CleanupService.running.value, isTrue);
+    final results = await Future.wait(both);
+    expect([for (final r in results) r.deletedCount], [1, 1]);
+    expect(phone.deleteRequests, hasLength(1));
+    expect(CleanupService.running.value, isFalse);
+    // (The fake keeps the photo, so there is one to delete again.)
+    await cleanup();
+    expect(phone.deleteRequests, hasLength(2));
+  });
+
+  test('a cleanup that fails does not hold up the next', () async {
+    phone.listingFails = true;
+    await expectLater(cleanup(), throwsA(isA<PlatformException>()));
+    expect(CleanupService.running.value, isFalse);
+    phone.listingFails = false;
+    expect((await cleanup()).deletedCount, 0);
+  });
+
+  test('the result says where the photos went', () async {
+    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
+    photo('a', [1, 2, 3, 4]);
+    await sync();
+    expect((await cleanup()).message, '1 件を端末から削除しました');
+    expect((await cleanup(isIOS: true)).message, contains('最近削除した項目'));
   });
 
   test('an unexpected end keeps the records made before it', () async {

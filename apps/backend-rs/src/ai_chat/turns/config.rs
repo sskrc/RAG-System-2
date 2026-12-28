@@ -18,14 +18,14 @@ use std::time::Duration;
 pub struct FilesConfig {
     /// The store's directory.
     pub dir: PathBuf,
-    /// What the whole store may hold, in MiB: past it a holder's own oldest files go.
+    /// What the whole store may hold, in MiB: past it a user's own oldest files go.
     pub total_mb: u64,
     /// The largest file, in MiB.
     pub max_file_mb: u64,
     /// How many files the chat keeps in all.
-    pub files_per_token: u64,
-    /// How many files one user may be sending at once.
-    pub uploads_per_token: usize,
+    pub max_files: u64,
+    /// How many files may be coming in at once, of all users together.
+    pub uploads_at_once: usize,
     /// The room, in all, for the files coming in and not yet kept; none: four
     /// files of the largest size.
     pub spool_mb: Option<u64>,
@@ -62,7 +62,7 @@ impl FilesConfig {
 
     /// The defaults, for a store in `dir`.
     pub fn in_dir(dir: PathBuf) -> Self {
-        Self { dir, total_mb: 10 * 1024, max_file_mb: 5 * 1024, files_per_token: 10_000, uploads_per_token: 4, spool_mb: None, upload_idle_seconds: 60, sweep_seconds: 60 }
+        Self { dir, total_mb: 10 * 1024, max_file_mb: 5 * 1024, max_files: 10_000, uploads_at_once: 4, spool_mb: None, upload_idle_seconds: 60, sweep_seconds: 60 }
     }
 }
 

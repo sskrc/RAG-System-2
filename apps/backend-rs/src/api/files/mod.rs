@@ -38,8 +38,11 @@ mod save;
 mod size;
 
 pub use archive::{detect_rom_type, get_archive_file_content, list_archive_contents, mail_archive};
-pub use crud::{batch_copy_files, batch_move_files, create_directory, delete_file, rename_file, update_acl};
+pub use crud::{batch_copy_files, batch_move_files, create_directory, delete_file, rename_file, update_acl, SkippedItem};
 pub(crate) use crud::{create_directory_as, delete_named_inode, rename_named_inode};
+// Named by the types written out for the app (`api::response_types`).
+#[cfg(test)]
+pub(crate) use {archive::ArchiveContents, crud::SkipReason};
 #[cfg(test)]
 use crud::{MAX_BATCH_COPY_INOS, MAX_BATCH_MOVE_INOS};
 pub use download::{get_file_content, get_file_content_with_filename, get_file_relative_content, get_file_thumbnail};
@@ -158,7 +161,7 @@ pub struct BatchCopyRequest {
 pub struct BatchCopyResponse {
     pub copied_count: usize,
     pub copied: Vec<Inode>,
-    pub skipped: Vec<u64>,
+    pub skipped: Vec<SkippedItem>,
 }
 
 #[cfg(test)]

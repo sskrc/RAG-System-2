@@ -1,5 +1,7 @@
 import type { UploadJob } from '../contexts/FileUploadContext';
-import { uploadJobOutcome, type JobOutcome } from '../contexts/jobOutcome';
+import { uploadJobOutcome, userJobOutcome, type JobOutcome } from '../contexts/jobOutcome';
+import { awaitsDownload, type TrackedJob } from '../contexts/UserJobsContext';
+import { jobDownloadUrl } from '../services/UserJobService';
 
 /** One row of the job widget: an upload or a delete, or a job the server runs. */
 export interface JobRow {
@@ -10,6 +12,8 @@ export interface JobRow {
     outcome: JobOutcome;
     detail?: string;
     error?: string;
+    /** The files of a finished job that nothing downloaded: the row offers them, and stays until the user clears it. */
+    downloads?: Array<{ name: string; url: string }>;
     cancel: () => void;
 }
 
@@ -20,7 +24,7 @@ const ROW_ORDER: Record<JobRow['outcome'], number> = { failed: 0, active: 1, can
 /** The rows to draw: all of them in their order, or, past the limit, the first of the most telling. */
 export const shownRows = (rows: JobRow[]): JobRow[] => {
     if (rows.length <= MAX_ROWS) return rows;
-    const rank = (row: JobRow) => (row.outcome === 'active' && row.progress > 0 ? 0.5 : ROW_ORDER[row.outcome]);
+    const rank = (row: JobRow) => ((row.outcome === 'active' && row.progress > 0) || row.downloads ? 0.5 : ROW_ORDER[row.outcome]);
     return [...rows].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_ROWS);
 };
 
@@ -53,3 +57,22 @@ export const userJobStageText = (
     if (stage === 'loading') return t('jobs.waitLoading');
     return stage;
 };
+
+/** The widget's rows of the jobs of `UserJobsProvider` (conversions, upscales). */
+export const userJobRows = (
+    jobs: readonly TrackedJob[],
+    cancel: (id: string) => void,
+    t: (key: string, options?: Record<string, unknown>) => string,
+): JobRow[] =>
+    jobs.map((j) => ({
+        id: j.id,
+        type: j.kind,
+        // A dub has a file for each minute: it is named by its film.
+        name: j.kind === 'dubbing' ? j.source_name || '' : j.outputs.map((output) => output.name).join(', ') || j.source_name || '',
+        progress: j.progress,
+        outcome: userJobOutcome(j.state),
+        detail: userJobStageText(j.stage, t),
+        error: j.error ?? undefined,
+        downloads: awaitsDownload(j) ? j.outputs.map((output, index) => ({ name: output.name, url: jobDownloadUrl(j.id, index) })) : undefined,
+        cancel: () => cancel(j.id),
+    }));

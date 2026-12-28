@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// Whether something its owner set up hangs on a conversation and would go
+/// with it, untold: a schedule that writes into it, a link others open. The
+/// automatic deletions leave such a conversation alone
+/// (feature-gaps-2026-12-28.md).
+const IN_USE_ELSEWHERE: &str = "(EXISTS (SELECT 1 FROM ai_chat_schedules s WHERE s.session_id = ai_chat_sessions.id) \
+     OR EXISTS (SELECT 1 FROM shares h WHERE h.chat_session_id = ai_chat_sessions.id))";
+
 impl AiChatStore {
     // ---------------------------------------------------------------
     // Sessions
@@ -214,7 +221,9 @@ impl AiChatStore {
         Ok(deleted > 0)
     }
 
-    /// Sessions with no visible message and no activity since `before`, deleted.
+    /// Sessions with no visible message and no activity since `before`, deleted
+    /// ([`IN_USE_ELSEWHERE`] ones stay: a schedule made for a new conversation
+    /// was deleted with it before its first run).
     /// Their ids, for the caller to unlink what the rows never held (attachment
     /// bytes, the engine's files).
     ///
@@ -231,7 +240,10 @@ impl AiChatStore {
                 "SELECT id FROM ai_chat_sessions \
                  WHERE owner_uid = ?1 AND updated_at < ?2 AND pinned = 0 \
                    AND NOT EXISTS (SELECT 1 FROM ai_chat_messages m \
-                                   WHERE m.session_id = ai_chat_sessions.id)",
+                                   WHERE m.session_id = ai_chat_sessions.id) \
+                   AND NOT IN_USE_ELSEWHERE"
+                    .replace("IN_USE_ELSEWHERE", IN_USE_ELSEWHERE)
+                    .as_str(),
             )?
             .query_map(params![owner_uid as i64, before], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
@@ -245,16 +257,19 @@ impl AiChatStore {
         Ok(ids)
     }
 
-    /// Trim a user's oldest unpinned sessions down to `keep`. The ids deleted.
+    /// Trim a user's oldest unpinned sessions down to `keep`, leaving those
+    /// that are [`IN_USE_ELSEWHERE`] out of it. The ids deleted.
     pub fn prune_sessions(&self, owner_uid: u32, keep: i64) -> StoreResult<Vec<String>> {
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
         let ids: Vec<String> = tx
             .prepare(
                 "SELECT id FROM ai_chat_sessions \
-                 WHERE owner_uid = ?1 AND pinned = 0 \
+                 WHERE owner_uid = ?1 AND pinned = 0 AND NOT IN_USE_ELSEWHERE \
                  ORDER BY updated_at DESC, id DESC \
-                 LIMIT -1 OFFSET ?2",
+                 LIMIT -1 OFFSET ?2"
+                    .replace("IN_USE_ELSEWHERE", IN_USE_ELSEWHERE)
+                    .as_str(),
             )?
             .query_map(params![owner_uid as i64, keep.max(1)], |row| row.get(0))?
             .collect::<Result<_, _>>()?;

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
+import type { LeftOut } from '../../../hooks/useFileOperations';
 
 /**
  * The explorer's dialogs, one at a time, and the only place that says which
@@ -17,6 +18,8 @@ export type ExplorerDialog =
     | { kind: 'utaformatix' }
     | { kind: 'delete'; items: Inode[] }
     | { kind: 'move'; items: Inode[] }
+    /** What a move or copy left out, and why. */
+    | { kind: 'leftOut'; left: LeftOut }
     /** A new file or folder's name is taken: `overwrite` creates it anyway. */
     | { kind: 'nameConflict'; name: string; overwrite: () => void };
 

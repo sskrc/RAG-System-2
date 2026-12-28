@@ -2,28 +2,13 @@ use crate::api::error::AppError;
 use super::ApiState;
 use crate::common::env::env_opt_in;
 
-/// Has an `expires_at` (UNIX seconds, `None` = never) passed?
-///
-/// One implementation for every expiring public artefact — share links and
-/// published pages alike. These checks gate unauthenticated access, so the
-/// failure mode of a hand-copied one is fail-*open*; keep new expiring things
-/// on this function rather than re-deriving `now > exp`.
 /// What an event stream sends when it fell behind its bus and lost some items: the screen reads what
 /// it shows again (`{"type":"resync"}`; chat-live-sync-2026-12-15.md, live-sync-photos-2026-12-15.md).
 pub(crate) fn resync_event() -> axum::response::sse::Event {
     axum::response::sse::Event::default().data(r#"{"type":"resync"}"#)
 }
 
-pub fn is_expired(expires_at: Option<u64>) -> bool {
-    let Some(exp) = expires_at else {
-        return false;
-    };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    now > exp
-}
+pub use crate::common::util::is_expired;
 
 pub use crate::api::principal::{AuthUid, Principal};
 

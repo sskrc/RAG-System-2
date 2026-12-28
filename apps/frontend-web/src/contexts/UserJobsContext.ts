@@ -13,6 +13,15 @@ export interface TrackedJob extends UserJob {
     adopted?: boolean;
 }
 
+/**
+ * A finished job whose files are only to be downloaded, and that this page
+ * took in from the server's list: the page that started it may be gone (a
+ * reload), and nobody has given the user the files
+ * (feature-gaps-2026-12-28.md). A dub's files are the player's.
+ */
+export const awaitsDownload = (job: TrackedJob): boolean =>
+    job.state === 'completed' && Boolean(job.adopted) && !job.save_to_storage && job.kind !== 'dubbing' && job.outputs.length > 0;
+
 /** What a job started elsewhere (the chat) is known by before the server says more. */
 export type JobSeed = Partial<UserJob> & { id: string; kind: JobKind };
 
@@ -27,7 +36,7 @@ export interface UserJobActions {
     cancelAll: () => Promise<void>;
     /** Drop every finished job: completed, failed and cancelled. */
     clearCompleted: () => void;
-    /** Drop only the completed jobs, so a failure stays on screen. */
+    /** Drop only the completed jobs, so a failure stays on screen, and so does a job whose files are still to be downloaded (`awaitsDownload`). */
     clearSucceeded: () => void;
     /** Called when a job's output went into a folder. */
     onJobSaved: (callback: () => void) => () => void;

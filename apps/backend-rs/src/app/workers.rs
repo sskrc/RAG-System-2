@@ -10,7 +10,6 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
     let app = built.app.clone();
     let api = built.api.clone();
     let port = built.port;
-    let photo_search_index = built.queues.photo_search_index.clone();
     let similarity_tx = built.queues.similarity_tx.clone();
     let similarity = built.queues.similarity.clone();
     macro_rules! with {
@@ -71,10 +70,9 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
             let (app, similarity) = (app.clone(), similarity.clone());
             move || workers::photo_similarity_worker::start_photo_similarity_worker(app.clone(), similarity.clone())
         }),
-        WorkerSpec::new("photo-search-index", Kind::Restartable, {
-            let (app, queue) = (app.clone(), photo_search_index.clone());
-            move || workers::photo_search_index_worker::start_photo_search_index_worker(app.clone(), queue.clone())
-        }),
+        WorkerSpec::new("photo-search-index", Kind::Restartable, with!(app, |app| {
+            workers::photo_search_index_worker::start_photo_search_index_worker(app)
+        })),
         // The catch-up passes: the event bus is lossy. One walk of the tree
         // for the followers that find lost work by looking at the files.
         WorkerSpec::new("tree-recovery", Kind::Restartable, with!(app, |app| {

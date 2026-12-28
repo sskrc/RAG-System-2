@@ -6,7 +6,7 @@ use crate::services::task_queue::protocol::{
 };
 use crate::services::task_queue::protocol::QueueClient;
 use crate::stores::task_kind::TaskKind;
-use crate::stores::task_queue_store::{QueueCounts, QueueStatus};
+use crate::stores::task_queue_store::{FailedTasksToRetry, QueueCounts, QueueStatus};
 use axum::{
     extract::{Query, State},
     http::StatusCode,
@@ -190,6 +190,30 @@ pub async fn get_failed_tasks(
     }
 }
 
+/// `POST /tasks/failed/retry`, `{"queue": …}` or `{"id": …}`: the parked tasks of
+/// a queue, or one, are queued again; the answer says how many
+/// (feature-gaps-2026-12-28.md 56). A parked `rag_index` otherwise waited for
+/// the file's next edit, though what stopped it was a service that is back.
+/// What is recorded of the file (`failed` for this content) does not stop the
+/// run: the worker skips only a file recorded as `ok`.
+pub async fn retry_failed_tasks(
+    super::util::AuthUid(uid): super::util::AuthUid,
+    State(state): State<Arc<super::ApiState>>,
+    Json(which): Json<FailedTasksToRetry>,
+) -> impl IntoResponse {
+    if !state.is_admin_uid(uid) {
+        return AppError::forbidden("Admin only").into_response();
+    }
+    match state.task_queue.retry_failed(which).await {
+        Ok(retried) => {
+            // The next look at the queue is of after this.
+            *state.queue_status.lock().await = None;
+            Json(serde_json::json!({ "retried": retried })).into_response()
+        }
+        Err(error) => AppError::internal(error.to_string()).into_response(),
+    }
+}
+
 pub async fn task_events(
     super::util::AuthUid(uid): super::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
@@ -356,6 +380,57 @@ mod tests {
         let (_, _, status) = state.task_queue.peek("rag_index:next").unwrap().unwrap();
         assert_eq!(status, "pending");
         assert!(state.system.get_rag_index_state("next").unwrap().is_none());
+    }
+
+    /// feature-gaps 56: only an admin runs parked tasks again; the snapshot
+    /// shows it at once, and the file recorded as failed is indexed.
+    #[tokio::test]
+    async fn an_admin_runs_a_parked_task_again() {
+        let state = crate::api::test_support::test_state();
+        let (admin, user) = (20_104, 20_105);
+        state.admins.grants().grant(admin, u64::MAX);
+        let mut inode = crate::api::test_support::make_inode(
+            10,
+            crate::common::metadata::ROOT_INODE,
+            "a",
+            crate::common::inode::FileKind::File,
+            1000,
+        );
+        inode.file_uuid = "blob-a".to_string();
+        state.metadata.save_inode(Arc::new(inode)).unwrap();
+        let id = TaskKind::RagIndex.file_task_id("blob-a");
+        let task = crate::stores::task_kind::Task {
+            id: id.clone(),
+            kind: TaskKind::RagIndex,
+            payload: serde_json::json!({"uuid": "blob-a", "filename": "f", "path": "/f"}),
+        };
+        state.task_queue.enqueue(&task).await.unwrap();
+        let queues = vec![TaskKind::RagIndex.queue().to_string()];
+        claim_one(&state, &queues).await.unwrap();
+        let failure = crate::stores::task_kind::StageFailure::abandoned("the service is down");
+        QueueClient::fail(state.task_queue.as_ref(), &id, &failure, false).await.unwrap();
+        let recorded = |status: &str| state.system.get_rag_index_state("blob-a").unwrap().is_some_and(|row| row.status == status);
+        assert!(recorded("failed"));
+        let failed = |status: QueueStatus| status.queues.iter().map(|queue| queue.failed).sum::<i64>();
+        assert_eq!(failed(queue_status_snapshot(&state).await.unwrap()), 1);
+
+        let retry = |uid, which: serde_json::Value| {
+            retry_failed_tasks(crate::api::util::AuthUid(uid), State(state.clone()), Json(serde_json::from_value(which).unwrap()))
+        };
+        assert_eq!(retry(user, serde_json::json!({"id": id})).await.into_response().status(), StatusCode::FORBIDDEN);
+        assert_eq!(claim_one(&state, &queues).await, None);
+        let answer = retry(admin, serde_json::json!({"id": id})).await.into_response();
+        let body = axum::body::to_bytes(answer.into_body(), 1024).await.unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(), serde_json::json!({"retried": 1}));
+        assert_eq!(failed(queue_status_snapshot(&state).await.unwrap()), 0);
+
+        assert_eq!(claim_one(&state, &queues).await.as_deref(), Some(id.as_str()));
+        QueueClient::complete(state.task_queue.as_ref(), &id, Ack { status: AckStatus::Ok, indexed_version: Some(0), frames: None, unserved: Vec::new() }).await.unwrap();
+        assert!(recorded("ok"));
+        // Neither, or both, is no request.
+        for wrong in [serde_json::json!({}), serde_json::json!({"id": "a", "queue": "b"})] {
+            assert!(serde_json::from_value::<FailedTasksToRetry>(wrong).is_err());
+        }
     }
 
     /// AR-45・AR-47: a claim hands out a batch, waits while there is none,

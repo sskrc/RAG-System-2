@@ -237,6 +237,10 @@ const ChatFilesView: React.FC<ChatFilesViewProps> = ({ onMenuClick, onClose, onO
                     </div>
                 )}
             </div>
+            {rows !== null && rows.length > 0 && (
+                // Nothing here deletes, but deleting a conversation does (feature-gaps-2026-12-28.md).
+                <p className={styles.hint}>{t('chatFiles.withConversation')}</p>
+            )}
             {notice && (
                 <div role="status" className={styles.notice}>
                     <span>{notice}</span>

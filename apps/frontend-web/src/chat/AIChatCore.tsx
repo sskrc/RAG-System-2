@@ -26,7 +26,7 @@ import { useChatJobs } from './useChatJobs';
 import { useChatFilePreview } from './useChatFilePreview';
 import { useChatAgentSettings } from './useChatAgentSettings';
 import { useChatComposer } from './useChatComposer';
-import { useChatThread } from './useChatThread';
+import { useChatThread, type SendRefusal } from './useChatThread';
 import { usePromptSuggestion } from './usePromptSuggestion';
 import { useLiveShare } from './useLiveShare';
 import { useVoiceConversation } from './useVoiceConversation';
@@ -141,6 +141,18 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const filePreview = useChatFilePreview();
     const agent = useChatAgentSettings(sessions.activeId, sessions.setModel);
     const composer = useChatComposer();
+    /** Why a message came back to the box (or may not have arrived). */
+    const sayRefused = (reason: SendRefusal) => composerNotice.show(t({
+        inProgress: 'chat.errors.turnInProgress',
+        busy: 'chat.errors.chatBusy',
+        notSent: 'chat.errors.notSent',
+        maybeSent: 'chat.errors.maybeSent',
+    }[reason]));
+    /** A message without files that was not taken: its words above whatever was typed since, and why. */
+    const takeBackWords = (text: string) => (reason: SendRefusal) => {
+        composer.giveBack(text, []);
+        sayRefused(reason);
+    };
     const thread = useChatThread({
         sessions,
         agent,
@@ -148,7 +160,10 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         jobRows,
         selectedFileId,
         notify: composerNotice.show,
-        giveBackText: (text) => composer.giveBack(text, []),
+        giveBackText: (text, reason) => {
+            if (reason) takeBackWords(text)(reason);
+            else composer.giveBack(text, []);
+        },
     });
     const approvals = useOperationApprovals(thread, jobs);
     const thumbnailIds = useMemo(() => presentedThumbnailIds(thread.messages), [thread.messages]);
@@ -264,7 +279,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         loading: thread.loading,
         sendText: (text) => {
             const frame = liveShare.takeFrame();
-            void thread.send({ text, attachments: frame ? [frame] : [], onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
+            void thread.send({ text, attachments: frame ? [frame] : [], onRefused: takeBackWords(text) });
         },
         stopTurn: thread.stop,
         onFailure: (reason) => composerNotice.show(t(`chat.voice.failures.${reason}`)),
@@ -412,7 +427,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
      * what followed it can be picked again, and its files go with the new version.
      */
     const editMessage = useEventCallback((messageIndex: number, message: Message, text: string) => {
-        void thread.sendVersion(messageIndex, message, text, () => composerNotice.show(t('chat.errors.turnInProgress')));
+        void thread.sendVersion(messageIndex, message, text, takeBackWords(text));
     });
 
     /**
@@ -471,9 +486,9 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                 composer.clearText();
                 composer.clearAttachments();
             },
-            onRefused: () => {
+            onRefused: (reason) => {
                 composer.giveBack(text, attachments);
-                composerNotice.show(t('chat.errors.turnInProgress'));
+                sayRefused(reason);
             },
         });
     };
@@ -508,7 +523,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const listCollapsed = workspaceShown && !listBesideWorkspace;
     /** What the page's work area says as the user (a comment on the canvas). */
     const sendFromWorkspace = useEventCallback((text: string) => {
-        void thread.send({ text, attachments: [], onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
+        void thread.send({ text, attachments: [], onRefused: takeBackWords(text) });
     });
     const workspace = Workspace && workspaceShown ? (
         <div className={styles.workspace}>

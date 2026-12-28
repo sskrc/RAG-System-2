@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch, apiUrl, routes } from '../../../../lib/api';
+import { AlertCircle, RotateCcw } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
 import styles from './DocumentPreview.module.css';
+
+/** Collabora's page, through the backend (`api::collabora`). */
+const OFFICE_PAGE = '/browser/dist/cool.html';
 
 interface DocumentPreviewProps {
     fileUuid: string;
@@ -28,9 +32,10 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
     const [iframeUrl, setIframeUrl] = useState<string>('');
     // The token was refused or could not be had: said, not left loading.
     const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
 
     // Fetches a WOPI token and (re)loads the Collabora iframe: only when the
-    // document or its permissions change.
+    // document or its permissions change, or when it is tried again.
     useEffect(() => {
         const controller = new AbortController();
         const { signal } = controller;
@@ -94,7 +99,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
             // actually reach; this keeps the office feature working no matter
             // which host/scheme the app is published under.
             const wsOrigin = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`;
-            let url = `${collaboraUrl}/browser/dist/cool.html?WOPISrc=${encodeURIComponent(wopiSrc)}&access_token=${encodeURIComponent(accessToken)}&lang=${encodeURIComponent(lang)}&app_ws_origin=${encodeURIComponent(wsOrigin)}`;
+            let url = `${collaboraUrl}${OFFICE_PAGE}?WOPISrc=${encodeURIComponent(wopiSrc)}&access_token=${encodeURIComponent(accessToken)}&lang=${encodeURIComponent(lang)}&app_ws_origin=${encodeURIComponent(wsOrigin)}`;
             if (readOnly || shareToken || detached) {
                 url += '&permission=readonly';
             }
@@ -105,8 +110,18 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
             }
         };
 
-        buildIframeUrl().catch((err) => {
+        // Whether the office server answers at all: with it down the page's
+        // address answers 502 and JSON, which the frame showed as it was
+        // (feature-gaps-2026-12-28.md 23). Asked beside the token, and the
+        // frame does not wait for it, so an ordinary opening takes no longer.
+        const officeAnswers = async () => {
+            await apiFetch(`${window.location.origin}${OFFICE_PAGE}`, { signal });
+        };
+
+        Promise.all([buildIframeUrl(), officeAnswers()]).catch((err) => {
+            // The other of the two may still be on its way: it must not bring the frame back.
             if (signal.aborted) return;
+            controller.abort();
             console.error('Failed to initialize office preview:', err);
             setIframeUrl('');
             setFailed(true);
@@ -115,13 +130,31 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
         return () => {
             controller.abort();
         };
-    }, [fileUuid, shareToken, readOnly, wopiFrom, i18n.language]);
+    }, [fileUuid, shareToken, readOnly, wopiFrom, i18n.language, attempt]);
 
     // Fetching the WOPI token and building the editor URL is a wait, so this is
     // the app's shared "this pane is loading" panel rather than a padded line of
     // text. It is app chrome and follows the theme: nothing of the document is
     // on screen yet for it to agree with.
-    if (failed) return <StatusPane tone="error">{t('preview.specialized.officeFailed')}</StatusPane>;
+    if (failed) {
+        return (
+            <div role="alert" className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
+                <AlertCircle size={32} />
+                <span>{t('preview.specialized.officeFailed')}</span>
+                <button
+                    type="button"
+                    className="ui-secondary-action"
+                    onClick={() => {
+                        setFailed(false);
+                        setAttempt((current) => current + 1);
+                    }}
+                >
+                    <RotateCcw size={16} />
+                    {t('errors.boundary.retry')}
+                </button>
+            </div>
+        );
+    }
     if (!iframeUrl) return <StatusPane tone="loading">{t('preview.specialized.officeInitializing')}</StatusPane>;
 
     return (

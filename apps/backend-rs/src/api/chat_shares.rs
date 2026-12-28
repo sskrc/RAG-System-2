@@ -239,7 +239,7 @@ async fn public_chat_events(State(state): State<Arc<ApiState>>, Path(token): Pat
         axum::response::sse::Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default()),
     )
         .into_response();
-    crate::api::shares::end_stream_with_share(response, state, token, headers, slot)
+    crate::api::shares::end_stream_with_share(response, state, token, headers, slot, crate::api::shares::StreamOf::Share)
 }
 
 /// The owner's routes: under the conversation, like its other routes.
@@ -451,6 +451,24 @@ mod tests {
         for refused in ["uuid-3", "uuid-4", "uuid-5", "uuid-none"] {
             assert_eq!(read(refused).unwrap_err().status(), StatusCode::NOT_FOUND, "{refused}");
         }
+    }
+
+    /// The visitor's stream goes on past the looks at its share: a conversation
+    /// has no photo mode to be held to, and was cut at each one.
+    #[tokio::test]
+    async fn the_visitors_stream_is_not_cut_while_the_link_stands() {
+        let state = test_state();
+        let session = seed(&state);
+        let token = share_of(&state, &session, ALICE, None).await.unwrap();
+        let response = public_chat_events(State(state.clone()), Path(token), HeaderMap::new()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut data = response.into_body().into_data_stream();
+        // The looks are 200 ms apart in the tests.
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            while futures::StreamExt::next(&mut data).await.is_some() {}
+        })
+        .await;
+        assert!(ended.is_err(), "the stream was cut");
     }
 
     #[tokio::test]

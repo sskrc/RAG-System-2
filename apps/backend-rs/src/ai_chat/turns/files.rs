@@ -1,36 +1,37 @@
-//! The chat's files (chat-product-split-2026-11-07.md section 4, "the chat's
-//! files"): what a caller uploads for its turns (`POST /v1/files`), what a
-//! turn's tools make, and what an app's tool hands a conversation, kept for a
-//! while and named `chat:<id>`. Copied from AI-Router's store
-//! (`router/src/files.rs`) and made the chat's.
+//! The chat's files: what the user gives a turn, and what a turn's tools make,
+//! kept for a while and named `chat:<id>`. The rows are in `metadata.db`
+//! (`ai_chat_engine_files`, and a row of `ai_chat_engine_blobs` for each copy on
+//! the disk; db-redesign-2026-12-28.md D9), the bytes in a directory of the
+//! engine's.
 //!
-//! The chat keeps no conversation, so the store is small and temporary: a
-//! token has a room (`files_bytes`) and a time (`files_ttl_seconds`), what has
-//! run out is swept, and past the whole store's limit a holder's own oldest
-//! files go. A caller that wants a file kept keeps it itself.
+//! The store is small and temporary: a user has a room (`files_bytes`) and a file
+//! a time (`files_ttl_seconds`), what has run out is swept, and past the whole
+//! store's limit the user's own oldest files go. The conversation takes in what it
+//! keeps (`chat_turn_files`).
 //!
-//! - **Whose.** A file is its holder's ([`Holder`]): the token, or the token and
-//!   the end user the caller named. Nobody else reads, lists or removes it, and a
-//!   file of another holder is "not found" by the same query, in the same time,
-//!   as an id that never was, so an id says nothing.
-//! - **How much.** The holder's room (an end user's is `files_bytes_per_user`)
-//!   and the token's room (every holder of the token together, so naming new end
-//!   users makes no more room) are taken in the same transaction that records the
-//!   file: two writes at once never pass either together. The bytes are written to
-//!   the store's temporary directory first and taken in by a rename inside that
-//!   transaction; when there is no room, the temporary file is removed and nothing
-//!   was taken. What the copies hold, each and in all, is kept with them
-//!   (`blobs`, `files_held`) and changed in the same transaction, so a write does
-//!   not count every file of the store.
-//! - **Coming in.** An upload takes its place among the token's before anything
-//!   of it is read (`begin`): the token's uploads at once, the bytes they hold in
-//!   the temporary directory (no more than the token's room) and the bytes of all
-//!   of them together are each bounded.
-//! - **The same content.** Kept once for one holder (`blob_of`): an upload again,
-//!   or a tool's file that is an upload's bytes, takes no more room. Never shared
-//!   between holders: a holder cannot learn by the room, the store's limit or the
-//!   time an upload takes that someone else has the same bytes.
-//! - **Names.** The bytes are named by a hash, never by what a caller called the
+//! - **Whose.** A file is its user's ([`Holder`]), in the conversation it was kept
+//!   for ([`Conversation`]). Nobody else reads, lists or removes it, and a file of
+//!   another user is "not found" by the same query, in the same time, as an id that
+//!   never was, so an id says nothing.
+//! - **How much.** The user's room, the whole store's and the number of files are
+//!   counted from the rows in the same transaction that records the file: two
+//!   writes at once never pass any of them together. Nothing keeps a count beside
+//!   the rows, so a conversation deleted with its files (the foreign key's cascade)
+//!   leaves no count wrong. The bytes are written to the store's temporary directory
+//!   first and taken in by a rename inside that transaction; when there is no room,
+//!   the temporary file is removed and nothing was taken.
+//! - **Coming in.** An upload takes its place among the ones coming in before
+//!   anything of it is read (`begin`): how many at once, the bytes one user's hold in
+//!   the temporary directory (no more than the user's room) and the bytes of all of
+//!   them together are each bounded.
+//! - **One copy.** The same content of one user is one copy, however many files hold
+//!   it: an upload sent again, or a tool's file that is an upload's bytes, takes no
+//!   more room. Never shared between users: a user cannot learn by the room, the
+//!   store's limit or the time an upload takes that someone else has the same bytes.
+//! - **Letting go.** A copy's row outlives the files that held it, however they went
+//!   (removed here, or with their conversation), until the copy is off the disk
+//!   (`let_go`): the row is what says there is a copy to remove.
+//! - **Names.** The bytes are named by a hash, never by what the user called the
 //!   file; the name is kept to show ([`clean_name`]). What a file is, is looked
 //!   at in its bytes (`sniff`).
 //! - **Ids.** `file_` and 128 random bits ([`new_id`]); a tool's file keeps the id
@@ -42,9 +43,9 @@ pub mod sniff;
 use crate::ai_chat::turns::config::FilesConfig;
 use crate::ai_chat::turns::db::Db;
 use crate::ai_chat::turns::error::Result;
-use crate::ai_chat::turns::caller::{holder_of, Caller};
+use crate::ai_chat::turns::caller::Caller;
 use crate::ai_chat::turns::wire::FileObject;
-use crate::ai_chat::turns::util::now_ms;
+use crate::common::util::unix_now_secs_i64 as now_secs;
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 pub use sniff::Kind;
@@ -58,52 +59,57 @@ pub const NAME_MAX_CHARS: usize = 200;
 pub const LIST_MAX: usize = 200;
 /// The longest id a file may be given (a tool's UUID, `file_` and 32 hex).
 const ID_MAX_CHARS: usize = 64;
-/// What a call that names no conversation is given in place of one
-/// (`Engine::line`): a name that is no session's.
-pub const UNSCOPED_PREFIX: &str = "unscoped-";
+/// The conversation a file is kept for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Conversation {
+    /// A chat session (its id): its files go with it.
+    Session(String),
+    /// A call that named no session, by a random name of its own. It is no bucket
+    /// every such call shares: a file kept in one is found in that one alone.
+    Call(String),
+}
 
-/// Who holds a file, and the room and the time the token's policy gives it.
+impl Conversation {
+    /// The session `id`; a call of its own when none is named.
+    pub fn named(id: &str) -> Self {
+        match id.trim() {
+            "" => Self::Call(crate::ai_chat::turns::util::random_hex(16)),
+            _ => Self::Session(id.to_string()),
+        }
+    }
+
+    /// The columns `session_id` and `call_id`: one of them is set.
+    fn columns(&self) -> (Option<&str>, Option<&str>) {
+        match self {
+            Self::Session(id) => (Some(id), None),
+            Self::Call(id) => (None, Some(id)),
+        }
+    }
+}
+
+/// Who holds a file, and the room and the time the policy gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holder {
-    /// The token's id: its room counts every holder of the token together.
-    pub token: String,
-    /// The holder's key (`tokens::holder_of`): the token, or the token and its end user.
-    pub key: String,
-    /// What the holder may keep, in bytes (0: nothing).
+    /// The user.
+    pub uid: u32,
+    /// What the user may keep, in bytes (0: nothing).
     pub room: u64,
-    /// What the token may keep, all its holders together.
-    pub token_room: u64,
-    /// How long a file is kept, in milliseconds.
-    pub ttl_ms: i64,
-    /// The conversation the files kept for this holder now belong to ('' when
-    /// none is known yet: a recording being sent). Written with each file; what
-    /// reads it back is C5 of ai-chat-move-back-2026-11-20.md.
-    pub conversation: String,
+    /// How long a file is kept, in seconds.
+    pub ttl_seconds: i64,
+    /// The conversation the files kept for this holder now belong to.
+    pub conversation: Conversation,
 }
 
 impl Holder {
-    /// The holder `token`'s request names (`named`): the token's own, or its end
-    /// user's. The one place a holder is made of a token. A short token's end user
-    /// is its own (`Caller::end_user_for`: a request that names another is
-    /// refused), and its narrowing makes the user's room no more than it said
-    /// (`narrow.files_bytes`, which the narrowed policy carries as
-    /// `files_bytes_per_user`); the token's room, which every holder of the token
-    /// shares, stays the token's.
-    pub fn of(token: &Caller, named: Option<&str>, conversation: &str) -> std::result::Result<Self, crate::ai_chat::turns::caller::NotItsUser> {
-        let end_user = token.end_user_for(named)?;
-        let policy = &token.policy;
-        // An end user's room is the policy's for one user (`files_bytes_per_user`); the token's own is the token's.
-        let room = match end_user {
-            Some(_) => policy.user_files_bytes(),
-            None => policy.files_bytes,
-        };
+    /// `caller` in `conversation`: the one place a holder is made of a caller. A
+    /// request that names (`named`) another user is refused.
+    pub fn of(caller: &Caller, named: Option<&str>, conversation: Conversation) -> std::result::Result<Self, crate::ai_chat::turns::caller::NotItsUser> {
+        caller.end_user_for(named)?;
         Ok(Self {
-            token: token.id.clone(),
-            key: holder_of(&token.id, end_user),
-            room,
-            token_room: policy.files_bytes,
-            ttl_ms: i64::try_from(policy.files_ttl_seconds).unwrap_or(i64::MAX).saturating_mul(1000),
-            conversation: conversation.to_string(),
+            uid: caller.uid,
+            room: caller.policy.user_files_bytes(),
+            ttl_seconds: i64::try_from(caller.policy.files_ttl_seconds).unwrap_or(i64::MAX),
+            conversation,
         })
     }
 }
@@ -128,10 +134,8 @@ impl Origin {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileRecord {
     pub id: String,
-    pub owner: String,
-    pub token: String,
-    /// The conversation it was kept for ('' for none).
-    pub conversation: String,
+    /// Its place in the order the files were kept in.
+    pub seq: i64,
     blob: String,
     pub sha256: String,
     pub bytes: u64,
@@ -139,6 +143,7 @@ pub struct FileRecord {
     pub mime: String,
     pub kind: Kind,
     pub origin: Origin,
+    /// Seconds.
     pub created_at: i64,
     pub expires_at: i64,
 }
@@ -150,9 +155,7 @@ impl FileRecord {
     pub(crate) fn for_test(id: &str, name: &str, mime: &str, bytes: u64) -> Self {
         Self {
             id: id.to_string(),
-            owner: String::new(),
-            token: String::new(),
-            conversation: String::new(),
+            seq: 0,
             blob: String::new(),
             sha256: String::new(),
             bytes,
@@ -166,14 +169,13 @@ impl FileRecord {
     }
 
     /// What a caller is told of it: OpenAI's file object with the chat's fields.
-    /// Times are seconds.
     pub fn object(&self) -> FileObject {
         FileObject {
             id: self.id.clone(),
             object: "file".to_string(),
             bytes: self.bytes,
-            created_at: self.created_at / 1000,
-            expires_at: self.expires_at / 1000,
+            created_at: self.created_at,
+            expires_at: self.expires_at,
             filename: self.name.clone(),
             purpose: match self.origin {
                 Origin::Upload => "input",
@@ -199,15 +201,16 @@ pub enum FileError {
     NotAllowed,
     /// No file of the holder's has the id (or it ran out).
     NotFound,
-    /// The holder's room, the token's, its count of files or the whole store has
-    /// no room for it.
+    /// The user's room, the count of files or the whole store has no room for it.
     Full,
     /// One file is larger than one file may be.
     TooLarge,
-    /// The uploads coming in are at their limit (the token's, or the temporary room in all).
+    /// The uploads coming in are at their limit (how many, the user's bytes, or the temporary room in all).
     Busy,
     /// The id is not one this caller may write: another holder's, or not an id.
     Taken,
+    /// The conversation the file was for is not there: deleted while the turn ran.
+    ConversationGone,
     /// The store could not be written or read.
     Failed(String),
 }
@@ -222,6 +225,7 @@ impl FileError {
             FileError::TooLarge => "file_too_large",
             FileError::Busy => "uploads_busy",
             FileError::Taken => "file_id_taken",
+            FileError::ConversationGone => "conversation_gone",
             FileError::Failed(_) => "internal",
         }
     }
@@ -239,7 +243,7 @@ impl From<std::io::Error> for FileError {
     }
 }
 
-/// The chat's files: the rows in `chat.db` (`files`) and the bytes in a
+/// The chat's files: the rows in `metadata.db` and the bytes in a
 /// directory of the server's user's alone (0700, the files 0600).
 #[derive(Clone)]
 pub struct Files {
@@ -249,60 +253,59 @@ pub struct Files {
     intake: Arc<Intake>,
 }
 
-/// The uploads coming in and not yet kept, by token and in all: a caller cannot
-/// make the temporary directory grow by sending many at once, nor one token take
-/// the room of every other's (`[files] uploads_per_token`, `spool_mb`, and the
-/// token's own room). One is counted from the moment its request is taken until
-/// it is kept or dropped (`Hold`).
+/// The uploads coming in and not yet kept: a user cannot make the temporary
+/// directory grow by sending many at once, nor take the whole of it
+/// (`FilesConfig::uploads_at_once`, `spool_mb`, and the user's own room). One is
+/// counted from the moment its request is taken until it is kept or dropped
+/// (`Hold`).
 #[derive(Default)]
 struct Intake {
-    /// By token: its uploads coming in, and the bytes they hold.
-    per_token: parking_lot::Mutex<std::collections::HashMap<String, (usize, u64)>>,
-    bytes: std::sync::atomic::AtomicU64,
+    coming: parking_lot::Mutex<Coming>,
 }
 
-/// One upload's place in [`Intake`]: its token's count and the bytes it has
-/// written, given back when it goes.
+#[derive(Default)]
+struct Coming {
+    uploads: usize,
+    /// The bytes they have written, in all and by user.
+    bytes: u64,
+    by_user: std::collections::HashMap<u32, u64>,
+}
+
+/// One upload's place in [`Intake`]: the bytes it has written, given back when
+/// it goes.
 pub struct Hold {
     intake: Arc<Intake>,
-    token: String,
-    /// What the token's uploads coming in may hold together: its room.
-    token_room: u64,
+    uid: u32,
+    /// What the user's uploads coming in may hold together: the user's room.
+    user_room: u64,
     bytes: std::sync::atomic::AtomicU64,
 }
 
 impl Hold {
-    /// `more` bytes written, if the token's uploads and the room in all have them.
+    /// `more` bytes written, if the user's uploads and the room in all have them.
     fn grow(&self, more: u64, room: u64) -> std::result::Result<(), FileError> {
-        use std::sync::atomic::Ordering::SeqCst;
-        {
-            let mut tokens = self.intake.per_token.lock();
-            let entry = tokens.entry(self.token.clone()).or_insert((0, 0));
-            if entry.1.saturating_add(more) > self.token_room {
-                return Err(FileError::Busy);
-            }
-            entry.1 += more;
-        }
-        self.bytes.fetch_add(more, SeqCst);
-        let after = self.intake.bytes.fetch_add(more, SeqCst).saturating_add(more);
-        if after > room {
+        let mut coming = self.intake.coming.lock();
+        let (all, users) = (coming.bytes.saturating_add(more), coming.by_user.get(&self.uid).copied().unwrap_or(0).saturating_add(more));
+        if users > self.user_room || all > room {
             return Err(FileError::Busy);
         }
+        coming.bytes = all;
+        coming.by_user.insert(self.uid, users);
+        self.bytes.fetch_add(more, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 }
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        use std::sync::atomic::Ordering::SeqCst;
-        let bytes = self.bytes.load(SeqCst);
-        self.intake.bytes.fetch_sub(bytes, SeqCst);
-        let mut tokens = self.intake.per_token.lock();
-        if let Some(entry) = tokens.get_mut(&self.token) {
-            entry.0 -= 1;
-            entry.1 = entry.1.saturating_sub(bytes);
-            if entry.0 == 0 {
-                tokens.remove(&self.token);
+        let bytes = self.bytes.load(std::sync::atomic::Ordering::SeqCst);
+        let mut coming = self.intake.coming.lock();
+        coming.uploads -= 1;
+        coming.bytes = coming.bytes.saturating_sub(bytes);
+        if let Some(users) = coming.by_user.get_mut(&self.uid) {
+            *users = users.saturating_sub(bytes);
+            if *users == 0 {
+                coming.by_user.remove(&self.uid);
             }
         }
     }
@@ -326,7 +329,7 @@ pub struct Spool {
 
 impl Spool {
     /// Take `chunk`; an error when it takes the file past one file's limit
-    /// ([`FileError::TooLarge`]), past the holder's room ([`FileError::Full`]) or
+    /// ([`FileError::TooLarge`]), past the user's room ([`FileError::Full`]) or
     /// past the room of the uploads coming in ([`FileError::Busy`]).
     pub async fn write(&mut self, chunk: &[u8]) -> std::result::Result<(), FileError> {
         self.bytes = self.bytes.saturating_add(chunk.len() as u64);
@@ -422,37 +425,37 @@ fn usable_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= ID_MAX_CHARS && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
-/// The name the bytes of `owner`'s content `sha256` are kept under: of the holder
-/// and the content together, so the same content of two holders is two copies,
+/// The name the bytes of the user `uid`'s content `sha256` are kept under: of the
+/// user and the content together, so the same content of two users is two copies,
 /// and a name says neither whose nor what.
-fn blob_of(owner: &str, sha256: &str) -> String {
+fn blob_of(uid: u32, sha256: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"ai-chat file\0");
-    hasher.update(owner.as_bytes());
+    hasher.update(uid.to_string().as_bytes());
     hasher.update(b"\0");
     hasher.update(sha256.as_bytes());
     hex::encode(hasher.finalize())
 }
 
-const COLUMNS: &str = "id, owner, token, conversation_id, blob, sha256, bytes, name, mime, kind, origin, created_at, expires_at";
+/// The files (`f`) with what their copies hold (`b`), as [`record_of`] reads them.
+const RECORDS: &str = "SELECT f.id, f.seq, f.blob, b.sha256, b.bytes, f.name, f.mime, f.kind, f.origin, f.created_at, f.expires_at \
+     FROM ai_chat_engine_files f JOIN ai_chat_engine_blobs b ON b.blob = f.blob";
 
 fn record_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileRecord> {
-    let kind: String = row.get(9)?;
-    let origin: String = row.get(10)?;
+    let kind: String = row.get(7)?;
+    let origin: String = row.get(8)?;
     Ok(FileRecord {
         id: row.get(0)?,
-        owner: row.get(1)?,
-        token: row.get(2)?,
-        conversation: row.get(3)?,
-        blob: row.get(4)?,
-        sha256: row.get(5)?,
-        bytes: row.get::<_, i64>(6)?.max(0) as u64,
-        name: row.get(7)?,
-        mime: row.get(8)?,
+        seq: row.get(1)?,
+        blob: row.get(2)?,
+        sha256: row.get(3)?,
+        bytes: row.get::<_, i64>(4)?.max(0) as u64,
+        name: row.get(5)?,
+        mime: row.get(6)?,
         kind: Kind::parse(&kind).unwrap_or(Kind::Document),
         origin: if origin == "output" { Origin::Output } else { Origin::Upload },
-        created_at: row.get(11)?,
-        expires_at: row.get(12)?,
+        created_at: row.get(9)?,
+        expires_at: row.get(10)?,
     })
 }
 
@@ -470,9 +473,8 @@ struct Incoming {
 impl Files {
     /// The store in `config`'s directory, as the server starts: its directories
     /// made the server's user's alone, the temporary files of a run that was
-    /// killed removed, the copies no row holds removed and the rows whose copy
-    /// is gone removed (a crash between the two), and what the copies hold
-    /// counted again. A directory that has something in it and is not a store
+    /// killed removed, the copies no file holds removed and the files whose copy
+    /// is gone removed (a crash between the two). A directory that has something in it and is not a store
     /// (no `MARKER`: a directory of the operator's that `[files] dir` named by
     /// mistake) is not touched, and the start is refused.
     pub fn open(db: Db, config: FilesConfig) -> Result<Self> {
@@ -522,42 +524,40 @@ impl Files {
         self.root.join("blobs").join(&blob[..2.min(blob.len())]).join(blob)
     }
 
-    /// The copies no row holds and the rows whose copy is gone, removed: how many of each.
+    /// The files whose copy is gone and the copies no file holds, removed: how many
+    /// of each. Under the writer throughout: an engine that this one replaces may
+    /// still be keeping files here, and a copy it put in place is not to be read as
+    /// one without a row.
     fn reconcile(&self) -> Result<(usize, usize)> {
-        let held: std::collections::HashSet<String> =
-            self.db.with(|conn| Ok(conn.prepare("SELECT DISTINCT blob FROM ai_chat_engine_files")?.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?))?;
-        let mut on_disk = std::collections::HashSet::new();
-        let mut copies = 0;
-        if let Ok(shards) = std::fs::read_dir(self.root.join("blobs")) {
-            for shard in shards.flatten() {
-                crate::ai_chat::turns::db::hold_private(&shard.path(), 0o700)?;
-                for entry in std::fs::read_dir(shard.path())?.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if held.contains(&name) {
-                        crate::ai_chat::turns::db::hold_private(&entry.path(), 0o600)?;
-                        on_disk.insert(name);
-                    } else {
-                        let _ = std::fs::remove_file(entry.path());
-                        copies += 1;
+        self.db.with(|conn| {
+            let mut copies = self.let_go(conn)?;
+            let known: std::collections::HashSet<String> = conn.prepare("SELECT blob FROM ai_chat_engine_blobs")?.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let mut on_disk = std::collections::HashSet::new();
+            if let Ok(shards) = std::fs::read_dir(self.root.join("blobs")) {
+                for shard in shards.flatten() {
+                    crate::ai_chat::turns::db::hold_private(&shard.path(), 0o700)?;
+                    for entry in std::fs::read_dir(shard.path())?.flatten() {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        if known.contains(&name) {
+                            crate::ai_chat::turns::db::hold_private(&entry.path(), 0o600)?;
+                            on_disk.insert(name);
+                        } else {
+                            // Renamed into place by a write that was never committed.
+                            let _ = std::fs::remove_file(entry.path());
+                            copies += 1;
+                        }
                     }
                 }
             }
-        }
-        let gone: Vec<&String> = held.iter().filter(|blob| !on_disk.contains(*blob)).collect();
-        let rows = self.db.with(|conn| {
             let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let mut removed = 0;
-            for blob in &gone {
-                removed += tx.execute("DELETE FROM ai_chat_engine_files WHERE blob = ?1", [blob])?;
+            let mut rows = 0;
+            for blob in known.iter().filter(|blob| !on_disk.contains(*blob)) {
+                rows += tx.execute("DELETE FROM ai_chat_engine_files WHERE blob = ?1", [blob])?;
+                tx.execute("DELETE FROM ai_chat_engine_blobs WHERE blob = ?1", [blob])?;
             }
-            // What the copies hold, counted again from the files: the one time it is.
-            tx.execute("DELETE FROM ai_chat_engine_blobs", [])?;
-            tx.execute("INSERT INTO ai_chat_engine_blobs (blob, owner, token, bytes, refs) SELECT blob, MIN(owner), MIN(token), MAX(bytes), COUNT(*) FROM ai_chat_engine_files GROUP BY blob", [])?;
-            tx.execute("INSERT OR REPLACE INTO ai_chat_engine_files_held (one, bytes) VALUES (1, (SELECT COALESCE(SUM(bytes), 0) FROM ai_chat_engine_blobs))", [])?;
             tx.commit()?;
-            Ok(removed)
-        })?;
-        Ok((rows, copies))
+            Ok((rows, copies))
+        })
     }
 
     /// A new temporary path in the store's own directory, for a file to be written
@@ -578,23 +578,19 @@ impl Files {
     // ------------------------------------------------------------ uploads
 
     /// An upload's place among the ones coming in, taken before anything of the
-    /// request is read: refused at once when the policy gives the holder no room
-    /// for files, and when the token has `uploads_per_token` coming in already.
-    /// Counted until it is kept or dropped.
+    /// request is read: refused at once when the policy gives the user no room for
+    /// files, and when `uploads_at_once` are coming in already. Counted until it is
+    /// kept or dropped.
     pub fn begin(&self, holder: &Holder) -> std::result::Result<Arc<Hold>, FileError> {
-        if holder.room == 0 || holder.token_room == 0 {
+        if holder.room == 0 {
             return Err(FileError::NotAllowed);
         }
-        let mut tokens = self.intake.per_token.lock();
-        let entry = tokens.entry(holder.token.clone()).or_insert((0, 0));
-        if entry.0 >= self.config.uploads_per_token {
-            if entry.0 == 0 {
-                tokens.remove(&holder.token);
-            }
+        let mut coming = self.intake.coming.lock();
+        if coming.uploads >= self.config.uploads_at_once {
             return Err(FileError::Busy);
         }
-        entry.0 += 1;
-        Ok(Arc::new(Hold { intake: self.intake.clone(), token: holder.token.clone(), token_room: holder.token_room, bytes: Default::default() }))
+        coming.uploads += 1;
+        Ok(Arc::new(Hold { intake: self.intake.clone(), uid: holder.uid, user_room: holder.room, bytes: Default::default() }))
     }
 
     /// Start receiving the upload that holds `hold`, the holder's: it ends when it
@@ -610,7 +606,7 @@ impl Files {
             bytes: 0,
             head: Vec::new(),
             max_file: self.config.max_file_bytes(),
-            room: holder.room.min(holder.token_room),
+            room: holder.room,
             hold: Some(hold),
             spool_room: self.config.spool_bytes(),
         })
@@ -632,7 +628,7 @@ impl Files {
     /// another holder's id is [`FileError::Taken`]. The room is taken in the same
     /// transaction that records it.
     pub async fn put(&self, holder: &Holder, id: Option<&str>, bytes: &[u8], name: &str, mime: &str, kind: Kind) -> std::result::Result<FileRecord, FileError> {
-        if holder.room == 0 || holder.token_room == 0 {
+        if holder.room == 0 {
             return Err(FileError::NotAllowed);
         }
         if id.is_some_and(|id| !usable_id(id)) {
@@ -641,7 +637,7 @@ impl Files {
         if bytes.len() as u64 > self.config.max_file_bytes() {
             return Err(FileError::TooLarge);
         }
-        if bytes.len() as u64 > holder.room.min(holder.token_room) {
+        if bytes.len() as u64 > holder.room {
             return Err(FileError::Full);
         }
         let (path, file) = self.new_temp()?;
@@ -679,7 +675,7 @@ impl Files {
         })
         .await
         .map_err(|error| FileError::Failed(error.to_string()))??;
-        if holder.room == 0 || holder.token_room == 0 {
+        if holder.room == 0 {
             return Err(FileError::NotAllowed);
         }
         if id.is_some_and(|id| !usable_id(id)) {
@@ -693,29 +689,20 @@ impl Files {
     }
 
     /// How many bytes one more file of the holder's may hold now: what is left
-    /// of the holder's room and the token's, and no more than one file's limit
-    /// or the whole store (chat-http-request-files-2026-11-30.md). A file taken
-    /// in is counted again then (`commit_in`).
+    /// of the user's room, and no more than one file's limit or the whole store
+    /// (chat-http-request-files-2026-11-30.md). A file taken in is counted again
+    /// then (`commit_in`).
     pub fn room_left(&self, holder: &Holder) -> u64 {
-        let used = self
-            .db
-            .read(|conn| {
-                let used_by = |column: &str, key: &str| -> rusqlite::Result<u64> {
-                    let used: i64 = conn.query_row(&format!("SELECT COALESCE(SUM(bytes), 0) FROM ai_chat_engine_blobs WHERE {column} = ?1"), [key], |row| row.get(0))?;
-                    Ok(used.max(0) as u64)
-                };
-                Ok((used_by("owner", &holder.key)?, used_by("token", &holder.token)?))
-            })
-            .unwrap_or((u64::MAX, u64::MAX));
-        holder.room.saturating_sub(used.0).min(holder.token_room.saturating_sub(used.1)).min(self.config.max_file_bytes()).min(self.config.total_bytes())
+        let used = self.db.read(|conn| Ok(Used::now(conn, holder.uid)?)).map_or(u64::MAX, |used| used.user);
+        holder.room.saturating_sub(used).min(self.config.max_file_bytes()).min(self.config.total_bytes())
     }
 
     /// What a tool says of its file `id` after its bytes (a name, a type, a
     /// kind), for the holder's file. Whether there was one.
-    pub fn describe(&self, owner: &str, id: &str, name: &str, mime: &str, kind: Kind) -> bool {
+    pub fn describe(&self, uid: u32, id: &str, name: &str, mime: &str, kind: Kind) -> bool {
         let (name, mime) = (clean_name(name), sniff::clean_mime(mime));
         self.db
-            .with(|conn| Ok(conn.execute("UPDATE ai_chat_engine_files SET name = ?3, mime = ?4, kind = ?5 WHERE id = ?1 AND owner = ?2", params![id, owner, name, mime, kind.as_str()])? > 0))
+            .with(|conn| Ok(conn.execute("UPDATE ai_chat_engine_files SET name = ?3, mime = ?4, kind = ?5 WHERE id = ?1 AND owner_uid = ?2", params![id, uid, name, mime, kind.as_str()])? > 0))
             .unwrap_or(false)
     }
 
@@ -726,76 +713,79 @@ impl Files {
         self.db.run(move |db| db.with(|conn| store.commit_in(conn, spooled, incoming))).await?
     }
 
-    /// The room taken and the file recorded, in one transaction: the holder's and
-    /// the token's rooms and count, and the whole store's limit, are read and
-    /// written with nothing in between. The copies the rows that went no longer
-    /// hold are removed once it is committed, never before (a transaction that is
-    /// given up keeps its rows and their copies).
+    /// The room taken and the file recorded, in one transaction: the user's room,
+    /// the whole store's limit and the count of files are read and written with
+    /// nothing in between. The copies no file holds any longer are removed once it
+    /// is committed, never before (a transaction that is given up keeps its rows and
+    /// their copies).
     fn commit_in(&self, conn: &mut Connection, mut spooled: Spooled, incoming: Incoming) -> Result<std::result::Result<FileRecord, FileError>> {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let now = now_ms();
+        let now = now_secs();
         let holder = &incoming.holder;
+        let (session, call) = holder.conversation.columns();
+        // Deleted while the turn ran (or never the user's): nothing is kept for it.
+        if let Some(session) = session {
+            let there: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM ai_chat_sessions WHERE id = ?1 AND owner_uid = ?2)", params![session, holder.uid], |row| row.get(0))?;
+            if !there {
+                return Ok(Err(FileError::ConversationGone));
+            }
+        }
         // What has run out frees its room first.
-        let mut dropped = self.expired_in(&tx, now)?;
+        remove_expired(&tx, now)?;
         if let Some(id) = &incoming.id {
-            let held: Option<String> = tx.query_row("SELECT owner FROM ai_chat_engine_files WHERE id = ?1", [id], |row| row.get(0)).optional()?;
+            let held: Option<u32> = tx.query_row("SELECT owner_uid FROM ai_chat_engine_files WHERE id = ?1", [id], |row| row.get(0)).optional()?;
             match held {
-                // The holder's file written again: its old bytes count no more.
-                Some(owner) if owner == holder.key => dropped.extend(remove_row(&tx, id)?),
+                // The user's file written again: its old bytes count no more.
+                Some(uid) if uid == holder.uid => {
+                    tx.execute("DELETE FROM ai_chat_engine_files WHERE id = ?1", [id])?;
+                }
                 Some(_) => return Ok(Err(FileError::Taken)),
                 None => {}
             }
         }
-        let blob = blob_of(&holder.key, &spooled.sha256);
-        // The holder's own copy of the same content takes no more room.
-        let shared: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM ai_chat_engine_blobs WHERE blob = ?1)", [&blob], |row| row.get(0))?;
+        let blob = blob_of(holder.uid, &spooled.sha256);
+        // The user's own copy of the same content takes no more room.
+        let shared = is_held(&tx, &blob)?;
         let adds = if shared { 0 } else { spooled.bytes };
-        let used_by = |column: &str, key: &str| -> rusqlite::Result<u64> {
-            let used: i64 = tx.query_row(&format!("SELECT COALESCE(SUM(bytes), 0) FROM ai_chat_engine_blobs WHERE {column} = ?1"), [key], |row| row.get(0))?;
-            Ok(used.max(0) as u64)
-        };
-        if used_by("owner", &holder.key)?.saturating_add(adds) > holder.room || used_by("token", &holder.token)?.saturating_add(adds) > holder.token_room {
+        let used = Used::now(&tx, holder.uid)?;
+        if used.user.saturating_add(adds) > holder.room {
             return Ok(Err(FileError::Full));
         }
-        let count: i64 = tx.query_row("SELECT COUNT(*) FROM ai_chat_engine_files WHERE token = ?1", [&holder.token], |row| row.get(0))?;
-        if count.max(0) as u64 >= self.config.files_per_token {
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM ai_chat_engine_files", [], |row| row.get(0))?;
+        if count.max(0) as u64 >= self.config.max_files {
             return Ok(Err(FileError::Full));
         }
         let total = self.config.total_bytes();
-        if adds > total {
-            return Ok(Err(FileError::Full));
-        }
-        while held_bytes(&tx)?.saturating_add(adds) > total {
-            // The holder's own oldest file goes, and no one else's: a holder that fills
-            // its share of the store makes room in its own files, and cannot put another
-            // holder's out before they run out (as AI-Router's store, RS-7). Not one that
-            // holds the copy this one shares: that would free nothing.
-            let oldest: Option<String> =
-                tx.query_row("SELECT id FROM ai_chat_engine_files WHERE owner = ?1 AND blob != ?2 ORDER BY created_at, id LIMIT 1", params![holder.key, blob], |row| row.get(0)).optional()?;
-            let Some(oldest) = oldest else {
+        let mut all = used.all;
+        while all.saturating_add(adds) > total {
+            // The user's own oldest file goes, and no one else's: a user that fills the
+            // store makes room in their own files, and cannot put another's out before
+            // they run out. Not one that holds the copy this one shares: that would free
+            // nothing.
+            let oldest: Option<(i64, String, i64)> = tx
+                .query_row(
+                    "SELECT f.seq, f.blob, b.bytes FROM ai_chat_engine_files f JOIN ai_chat_engine_blobs b ON b.blob = f.blob \
+                     WHERE f.owner_uid = ?1 AND f.blob <> ?2 ORDER BY f.seq LIMIT 1",
+                    params![holder.uid, blob],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?;
+            let Some((oldest, its_blob, bytes)) = oldest else {
                 return Ok(Err(FileError::Full));
             };
-            dropped.extend(remove_row(&tx, &oldest)?);
-        }
-        if !shared {
-            let path = self.blob_path(&blob);
-            if let Some(shard) = path.parent() {
-                crate::ai_chat::turns::db::make_private_dir(shard)?;
+            tx.execute("DELETE FROM ai_chat_engine_files WHERE seq = ?1", [oldest])?;
+            if !is_held(&tx, &its_blob)? {
+                all = all.saturating_sub(bytes.max(0) as u64);
             }
-            std::fs::rename(spooled.path(), &path)?;
-            spooled.path = None;
         }
-        if shared {
-            tx.execute("UPDATE ai_chat_engine_blobs SET refs = refs + 1 WHERE blob = ?1", [&blob])?;
-        } else {
-            tx.execute("INSERT INTO ai_chat_engine_blobs (blob, owner, token, bytes, refs) VALUES (?1, ?2, ?3, ?4, 1)", params![blob, holder.key, holder.token, spooled.bytes as i64])?;
-            tx.execute("UPDATE ai_chat_engine_files_held SET bytes = bytes + ?1 WHERE one = 1", [spooled.bytes as i64])?;
-        }
-        let record = FileRecord {
+        // A copy let go of and still on the disk is taken back by its row.
+        tx.execute(
+            "INSERT INTO ai_chat_engine_blobs (blob, owner_uid, sha256, bytes) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(blob) DO NOTHING",
+            params![blob, holder.uid, spooled.sha256, spooled.bytes as i64],
+        )?;
+        let mut record = FileRecord {
             id: incoming.id.unwrap_or_else(new_id),
-            owner: holder.key.clone(),
-            token: holder.token.clone(),
-            conversation: holder.conversation.clone(),
+            seq: 0,
             blob,
             sha256: spooled.sha256.clone(),
             bytes: spooled.bytes,
@@ -804,51 +794,58 @@ impl Files {
             kind: incoming.kind,
             origin: incoming.origin,
             created_at: now,
-            expires_at: now.saturating_add(holder.ttl_ms),
+            expires_at: now.saturating_add(holder.ttl_seconds),
         };
         tx.execute(
-            &format!("INSERT INTO ai_chat_engine_files ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"),
-            params![
-                record.id,
-                record.owner,
-                record.token,
-                record.conversation,
-                record.blob,
-                record.sha256,
-                record.bytes as i64,
-                record.name,
-                record.mime,
-                record.kind.as_str(),
-                record.origin.as_str(),
-                record.created_at,
-                record.expires_at
-            ],
+            "INSERT INTO ai_chat_engine_files (id, owner_uid, session_id, call_id, blob, name, mime, kind, origin, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![record.id, holder.uid, session, call, record.blob, record.name, record.mime, record.kind.as_str(), record.origin.as_str(), record.created_at, record.expires_at],
         )?;
-        tx.commit()?;
-        self.let_go(conn, dropped)?;
+        record.seq = tx.last_insert_rowid();
+        // The rows are written: the copy goes in place last, so that nothing but the
+        // commit can fail after it.
+        let path = self.blob_path(&record.blob);
+        if !shared {
+            if let Some(shard) = path.parent() {
+                crate::ai_chat::turns::db::make_private_dir(shard)?;
+            }
+            std::fs::rename(spooled.path(), &path)?;
+            spooled.path = None;
+        }
+        if let Err(error) = tx.commit() {
+            if !shared {
+                let _ = std::fs::remove_file(&path);
+            }
+            return Err(error.into());
+        }
+        // The file is kept: a copy that could not be let go of is the sweep's.
+        if let Err(error) = self.let_go(conn) {
+            tracing::warn!(%error, "copies no file of the chat's holds could not be removed");
+        }
         Ok(Ok(record))
     }
 
-    /// The copies of `blobs` that no row holds now, removed (after the rows that
-    /// held them were committed away).
-    fn let_go(&self, conn: &Connection, blobs: Vec<String>) -> Result<()> {
-        for blob in blobs {
-            let held: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM ai_chat_engine_blobs WHERE blob = ?1)", [&blob], |row| row.get(0))?;
-            if !held {
-                let _ = std::fs::remove_file(self.blob_path(&blob));
+    /// The copies no file holds, removed from the disk and then their rows: how
+    /// many. Called under the writer and after the files' rows were committed away,
+    /// so none is taken back meanwhile. One the disk would not remove keeps its row
+    /// and is tried again.
+    fn let_go(&self, conn: &mut Connection) -> Result<usize> {
+        let unheld: Vec<String> = conn
+            .prepare("SELECT blob FROM ai_chat_engine_blobs b WHERE NOT EXISTS (SELECT 1 FROM ai_chat_engine_files f WHERE f.blob = b.blob)")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if unheld.is_empty() {
+            return Ok(0);
+        }
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut gone = 0;
+        for blob in &unheld {
+            match std::fs::remove_file(self.blob_path(blob)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => tracing::warn!(%error, "a copy no file of the chat's holds could not be removed"),
+                _ => gone += tx.execute("DELETE FROM ai_chat_engine_blobs WHERE blob = ?1", [blob])?,
             }
         }
-        Ok(())
-    }
-
-    /// The rows that ran out by `now` taken out: the copies no row holds any more.
-    fn expired_in(&self, conn: &Connection, now: i64) -> Result<Vec<String>> {
-        let ids: Vec<String> = conn.prepare("SELECT id FROM ai_chat_engine_files WHERE expires_at <= ?1")?.query_map([now], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-        let mut blobs = Vec::new();
-        for id in ids {
-            blobs.extend(remove_row(conn, &id)?);
-        }
-        Ok(blobs)
+        tx.commit()?;
+        Ok(gone)
     }
 
     /// Remove what has run out, rows and copies. How many files went.
@@ -858,13 +855,9 @@ impl Files {
             .db
             .run(move |db| {
                 db.with(|conn| {
-                    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    let now = now_ms();
-                    let count: i64 = tx.query_row("SELECT COUNT(*) FROM ai_chat_engine_files WHERE expires_at <= ?1", [now], |row| row.get(0))?;
-                    let blobs = store.expired_in(&tx, now)?;
-                    tx.commit()?;
-                    store.let_go(conn, blobs)?;
-                    Ok(count.max(0) as usize)
+                    let removed = remove_expired(conn, now_secs())?;
+                    store.let_go(conn)?;
+                    Ok(removed)
                 })
             })
             .await;
@@ -874,91 +867,26 @@ impl Files {
         })
     }
 
-    /// Every file the holder `owner` keeps in the conversation `conversation`
-    /// removed, in one transaction: a copy the holder's other conversations also
-    /// hold stays (the count says), the rest go. How many files went. An empty or
-    /// `unscoped-` name is no conversation of a session and is refused (0).
-    pub async fn delete_conversation(&self, owner: &str, conversation: &str) -> usize {
-        if conversation.is_empty() || conversation.starts_with(UNSCOPED_PREFIX) {
-            return 0;
-        }
-        let (store, owner, conversation) = (self.clone(), owner.to_string(), conversation.to_string());
-        let removed = self
-            .db
-            .run(move |db| {
-                db.with(|conn| {
-                    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    let ids: Vec<String> = tx.prepare("SELECT id FROM ai_chat_engine_files WHERE owner = ?1 AND conversation_id = ?2")?.query_map(params![owner, conversation], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-                    let mut blobs = Vec::new();
-                    for id in &ids {
-                        blobs.extend(remove_row(&tx, id)?);
-                    }
-                    tx.commit()?;
-                    store.let_go(conn, blobs)?;
-                    Ok(ids.len())
-                })
-            })
-            .await;
-        removed.unwrap_or_else(|error| {
-            tracing::warn!(%error, "a conversation's files could not be removed");
-            0
-        })
-    }
-
-    /// The files of conversations that are no more (no row in `ai_chat_sessions`),
-    /// made at least `grace_ms` ago, removed: what a turn still running wrote after
-    /// its conversation was deleted. Never a file of a call that named no
-    /// conversation (`unscoped-...`: its name is no session's). How many went.
-    pub async fn sweep_orphans(&self, grace_ms: i64) -> usize {
+    /// The copies left on the disk by files that went without the store (with their
+    /// conversation, whose rows the foreign key takes), removed. A copy another of
+    /// the user's files holds stays. How many went.
+    pub async fn sweep_orphans(&self) -> usize {
         let store = self.clone();
-        let swept = self
-            .db
-            .run(move |db| {
-                db.with(|conn| {
-                    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    let before = now_ms().saturating_sub(grace_ms);
-                    let ids: Vec<String> = tx
-                        .prepare(
-                            "SELECT id FROM ai_chat_engine_files \
-                             WHERE conversation_id <> '' AND substr(conversation_id, 1, ?2) <> ?1 AND created_at <= ?3 \
-                               AND NOT EXISTS (SELECT 1 FROM ai_chat_sessions s WHERE s.id = ai_chat_engine_files.conversation_id)",
-                        )?
-                        .query_map(params![UNSCOPED_PREFIX, UNSCOPED_PREFIX.len() as i64, before], |row| row.get(0))?
-                        .collect::<rusqlite::Result<_>>()?;
-                    let mut blobs = Vec::new();
-                    for id in &ids {
-                        blobs.extend(remove_row(&tx, id)?);
-                    }
-                    tx.commit()?;
-                    store.let_go(conn, blobs)?;
-                    Ok(ids.len())
-                })
-            })
-            .await;
+        let swept = self.db.run(move |db| db.with(|conn| store.let_go(conn))).await;
         swept.unwrap_or_else(|error| {
-            tracing::warn!(%error, "the files of conversations that are gone could not be swept");
+            tracing::warn!(%error, "the copies no file of the chat's holds could not be swept");
             0
         })
     }
 
     // ------------------------------------------------------------ reading
 
-    /// The owner's file `id` in any conversation: only a test reads so (the engine
-    /// finds a file by its owner and its conversation both: `get_in`).
+    /// The user's file `id` in any conversation: only a test reads so (the engine
+    /// finds a file by its user and its conversation both: `get_in`).
     #[cfg(test)]
-    pub async fn get(&self, owner: &str, id: &str) -> Option<FileRecord> {
-        let store = self.clone();
-        let (owner, id) = (owner.to_string(), id.to_string());
-        self.db.run(move |_| Ok(store.get_now(&owner, &id))).await.ok().flatten()
-    }
-
-    /// [`Self::get`] for a caller that cannot wait (the loop's file ports are
-    /// not async): a short read of one row. Another holder's file and an id that
-    /// never was are the same query and the same answer.
-    #[cfg(test)]
-    pub fn get_now(&self, owner: &str, id: &str) -> Option<FileRecord> {
+    pub fn get_now(&self, uid: u32, id: &str) -> Option<FileRecord> {
         self.db
-            .with(|conn| Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM ai_chat_engine_files WHERE id = ?1 AND owner = ?2 AND expires_at > ?3"), params![id, owner, now_ms()], record_of).optional()?))
+            .with(|conn| Ok(conn.query_row(&format!("{RECORDS} WHERE f.id = ?1 AND f.owner_uid = ?2 AND f.expires_at > ?3"), params![id, uid, now_secs()], record_of).optional()?))
             .ok()
             .flatten()
     }
@@ -969,12 +897,13 @@ impl Files {
     /// the same query and the same answer (`None`): nothing says which of them it
     /// was.
     pub fn get_in(&self, holder: &Holder, id: &str) -> Option<FileRecord> {
+        let (session, call) = holder.conversation.columns();
         self.db
             .read(|conn| {
                 Ok(conn
                     .query_row(
-                        &format!("SELECT {COLUMNS} FROM ai_chat_engine_files WHERE id = ?1 AND owner = ?2 AND conversation_id = ?3 AND expires_at > ?4"),
-                        params![id, holder.key, holder.conversation, now_ms()],
+                        &format!("{RECORDS} WHERE f.id = ?1 AND f.owner_uid = ?2 AND f.session_id IS ?3 AND f.call_id IS ?4 AND f.expires_at > ?5"),
+                        params![id, holder.uid, session, call, now_secs()],
                         record_of,
                     )
                     .optional()?)
@@ -1000,12 +929,13 @@ impl Files {
     /// turn tells the model of the files before it, and what a tool says when it
     /// is given an id that is not found. Never another conversation's.
     pub fn newest_in(&self, holder: &Holder, limit: usize) -> Vec<FileRecord> {
+        let (session, call) = holder.conversation.columns();
         self.db
             .read(|conn| {
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT {COLUMNS} FROM ai_chat_engine_files WHERE owner = ?1 AND conversation_id = ?2 AND expires_at > ?3 ORDER BY created_at DESC, id LIMIT ?4"
+                    "{RECORDS} WHERE f.owner_uid = ?1 AND f.session_id IS ?2 AND f.call_id IS ?3 AND f.expires_at > ?4 ORDER BY f.seq DESC LIMIT ?5"
                 ))?;
-                let rows = stmt.query_map(params![holder.key, holder.conversation, now_ms(), limit.min(LIST_MAX) as i64], record_of)?.collect::<rusqlite::Result<Vec<_>>>()?;
+                let rows = stmt.query_map(params![holder.uid, session, call, now_secs(), limit.min(LIST_MAX) as i64], record_of)?.collect::<rusqlite::Result<Vec<_>>>()?;
                 Ok(rows)
             })
             .unwrap_or_default()
@@ -1023,95 +953,22 @@ impl Files {
         self.blob_path(&record.blob)
     }
 
-    /// The holder's file `id` and its bytes, when they are no more than `max`:
-    /// what a tool reads a file by (C3).
+    /// The user's file `id` in any conversation, and its bytes (the tests').
     #[cfg(test)]
-    pub async fn read(&self, owner: &str, id: &str, max: u64) -> std::result::Result<(FileRecord, Vec<u8>), FileError> {
-        let record = self.get(owner, id).await.ok_or(FileError::NotFound)?;
-        if record.bytes > max {
-            return Err(FileError::TooLarge);
-        }
-        match tokio::fs::read(self.path_of(&record)).await {
-            Ok(bytes) => Ok((record, bytes)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(FileError::NotFound),
-            Err(error) => Err(error.into()),
-        }
+    pub fn read_now(&self, uid: u32, id: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.path_of(&self.get_now(uid, id)?)).ok()
     }
 
-    /// The holder's files, the newest first, no more than `limit`, and whether
-    /// there are more.
-    #[cfg(test)]
-    pub async fn list(&self, owner: &str, limit: usize) -> (Vec<FileRecord>, bool) {
-        let owner = owner.to_string();
-        let limit = limit.min(LIST_MAX);
-        let listed = self
-            .db
-            .run(move |db| {
-                db.with(|conn| {
-                    let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM ai_chat_engine_files WHERE owner = ?1 AND expires_at > ?2 ORDER BY created_at DESC, id LIMIT ?3"))?;
-                    let rows = stmt.query_map(params![owner, now_ms(), limit as i64 + 1], record_of)?.collect::<rusqlite::Result<Vec<_>>>()?;
-                    Ok(rows)
-                })
-            })
-            .await;
-        let mut rows = listed.unwrap_or_default();
-        let more = rows.len() > limit;
-        rows.truncate(limit);
-        (rows, more)
-    }
-
-    /// The holder's newest files, no more than `limit`, a short read of rows (not
-    /// async, as [`Self::get_now`]): what a tool says when it is given an id that is
-    /// not found.
-    #[cfg(test)]
-    pub fn newest_now(&self, owner: &str, limit: usize) -> Vec<FileRecord> {
-        self.db
-            .with(|conn| {
-                let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM ai_chat_engine_files WHERE owner = ?1 AND expires_at > ?2 ORDER BY created_at DESC, id LIMIT ?3"))?;
-                let rows = stmt.query_map(params![owner, now_ms(), limit.min(LIST_MAX) as i64], record_of)?.collect::<rusqlite::Result<Vec<_>>>()?;
-                Ok(rows)
-            })
-            .unwrap_or_default()
-    }
-
-    /// Remove the holder's file `id`. Whether there was one.
-    #[cfg(test)]
-    pub async fn delete(&self, owner: &str, id: &str) -> bool {
-        let (store, owner, id) = (self.clone(), owner.to_string(), id.to_string());
-        let removed = self
-            .db
-            .run(move |db| {
-                db.with(|conn| {
-                    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    let held: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM ai_chat_engine_files WHERE id = ?1 AND owner = ?2 AND expires_at > ?3)", params![id, owner, now_ms()], |row| row.get(0))?;
-                    let blobs = if held { remove_row(&tx, &id)? } else { Vec::new() };
-                    tx.commit()?;
-                    store.let_go(conn, blobs)?;
-                    Ok(held)
-                })
-            })
-            .await;
-        removed.unwrap_or(false)
-    }
-
-    /// What the copies hold in all, as the store keeps it (the tests').
+    /// What the copies the files hold take in all (the tests').
     #[cfg(test)]
     pub fn held(&self) -> u64 {
-        self.db.with(|conn| Ok(held_bytes(conn)?)).unwrap_or(0)
+        self.db.read(|conn| Ok(Used::now(conn, 0)?.all)).unwrap()
     }
 
-    /// What the store keeps of its copies, beside what the rows say it would be
-    /// (the tests', to hold `files_held` and `blobs` to).
+    /// The copies the store has a row for, held or not (the tests').
     #[cfg(test)]
-    pub fn recounted(&self) -> Recount {
-        self.db
-            .with(|conn| {
-                let counted: i64 = conn.query_row("SELECT COALESCE(SUM(bytes), 0) FROM (SELECT blob, MAX(bytes) AS bytes FROM ai_chat_engine_files GROUP BY blob)", [], |row| row.get(0))?;
-                let rows: Vec<(String, i64)> = conn.prepare("SELECT blob, COUNT(*) FROM ai_chat_engine_files GROUP BY blob ORDER BY blob")?.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-                let refs: Vec<(String, i64)> = conn.prepare("SELECT blob, refs FROM ai_chat_engine_blobs ORDER BY blob")?.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-                Ok(Recount { counted: counted.max(0) as u64, held: held_bytes(conn)?, rows, refs })
-            })
-            .unwrap()
+    pub fn known_copies(&self) -> usize {
+        self.db.read(|conn| Ok(conn.query_row("SELECT COUNT(*) FROM ai_chat_engine_blobs", [], |row| row.get::<_, i64>(0))?)).unwrap() as usize
     }
 
     /// The copies on disk (the tests').
@@ -1125,52 +982,286 @@ impl Files {
     pub fn age(&self, id: &str) {
         self.db.with(|conn| Ok(conn.execute("UPDATE ai_chat_engine_files SET expires_at = 1 WHERE id = ?1", [id])?)).unwrap();
     }
+}
 
-    /// The store's directory (the tests').
-    #[cfg(test)]
-    pub fn root(&self) -> &Path {
-        &self.root
+/// The files that ran out by `now`, their rows removed: how many. Their copies
+/// are let go of after ([`Files::let_go`]).
+fn remove_expired(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
+    conn.execute("DELETE FROM ai_chat_engine_files WHERE expires_at <= ?1", [now])
+}
+
+/// Whether a file holds the copy `blob`.
+fn is_held(conn: &Connection, blob: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS(SELECT 1 FROM ai_chat_engine_files WHERE blob = ?1)", [blob], |row| row.get(0))
+}
+
+/// The bytes of the copies the files hold, each once however many hold it: of
+/// everyone, and of one user. A copy no file holds is on its way off the disk and
+/// counts no more.
+struct Used {
+    all: u64,
+    user: u64,
+}
+
+impl Used {
+    fn now(conn: &Connection, uid: u32) -> rusqlite::Result<Self> {
+        conn.query_row(
+            "SELECT COALESCE(SUM(b.bytes), 0), COALESCE(SUM(b.bytes) FILTER (WHERE b.owner_uid = ?1), 0) \
+             FROM ai_chat_engine_blobs b WHERE EXISTS (SELECT 1 FROM ai_chat_engine_files f WHERE f.blob = b.blob)",
+            [uid],
+            |row| Ok(Self { all: row.get::<_, i64>(0)?.max(0) as u64, user: row.get::<_, i64>(1)?.max(0) as u64 }),
+        )
     }
-}
-
-/// The row `id` removed, and its copy's count with it: the copy, when no row
-/// holds it any more, to let go of once committed (and what it held is no longer
-/// the store's).
-fn remove_row(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
-    let blob: Option<String> = conn.query_row("SELECT blob FROM ai_chat_engine_files WHERE id = ?1", [id], |row| row.get(0)).optional()?;
-    conn.execute("DELETE FROM ai_chat_engine_files WHERE id = ?1", [id])?;
-    let Some(blob) = blob else {
-        return Ok(Vec::new());
-    };
-    conn.execute("UPDATE ai_chat_engine_blobs SET refs = refs - 1 WHERE blob = ?1", [&blob])?;
-    let left: Option<(i64, i64)> = conn.query_row("SELECT refs, bytes FROM ai_chat_engine_blobs WHERE blob = ?1", [&blob], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
-    match left {
-        Some((refs, bytes)) if refs <= 0 => {
-            conn.execute("DELETE FROM ai_chat_engine_blobs WHERE blob = ?1", [&blob])?;
-            conn.execute("UPDATE ai_chat_engine_files_held SET bytes = bytes - ?1 WHERE one = 1", [bytes])?;
-            Ok(vec![blob])
-        }
-        _ => Ok(Vec::new()),
-    }
-}
-
-/// The bytes on the store's disk: each copy once, however many rows hold it, as
-/// kept with the copies (`files_held`).
-fn held_bytes(conn: &Connection) -> rusqlite::Result<u64> {
-    let held: Option<i64> = conn.query_row("SELECT bytes FROM ai_chat_engine_files_held WHERE one = 1", [], |row| row.get(0)).optional()?;
-    Ok(held.unwrap_or(0).max(0) as u64)
-}
-
-/// What the store keeps of its copies (`held`, `refs`: each copy's count of
-/// rows), beside what its rows say it would be (`counted`, `rows`): the tests'.
-#[cfg(test)]
-pub struct Recount {
-    pub counted: u64,
-    pub held: u64,
-    pub rows: Vec<(String, i64)>,
-    pub refs: Vec<(String, i64)>,
 }
 
 /// The file that says a directory is the chat's file store (`Files::open`).
 pub const MARKER: &str = ".ai-chat-files";
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai_chat::turns::db::test_dir;
+
+    const ALICE: u32 = 2000;
+    const BOB: u32 = 2001;
+
+    fn holder(uid: u32, conversation: &str) -> Holder {
+        Holder { uid, room: 1 << 20, ttl_seconds: 60, conversation: Conversation::named(conversation) }
+    }
+
+    /// A database with Alice's conversations `a` and `b` and Bob's `c`, and a store over it.
+    fn store(change: impl FnOnce(&mut FilesConfig)) -> (Files, Db, FilesConfig, PathBuf) {
+        let (dir, db) = (test_dir(), Db::open_in_memory());
+        for (id, uid) in [("a", ALICE), ("b", ALICE), ("c", BOB)] {
+            db.with(|conn| Ok(conn.execute("INSERT INTO ai_chat_sessions (id, owner_uid, created_at, updated_at) VALUES (?1, ?2, 1, 1)", params![id, uid])?)).unwrap();
+        }
+        let mut config = FilesConfig::in_dir(dir.join("files"));
+        change(&mut config);
+        (Files::open(db.clone(), config.clone()).unwrap(), db, config, dir)
+    }
+
+    async fn put(store: &Files, holder: &Holder, bytes: &[u8]) -> std::result::Result<FileRecord, FileError> {
+        store.put(holder, None, bytes, "x.txt", "text/plain", Kind::Text).await
+    }
+
+    /// The conversation's row gone, and its files' by the cascade; nothing else is told.
+    fn drop_session(db: &Db, id: &str) {
+        db.with(|conn| Ok(conn.execute("DELETE FROM ai_chat_sessions WHERE id = ?1", [id])?)).unwrap();
+    }
+
+    /// Files that go with their conversation by the cascade count no more at once, and
+    /// their copies are off the disk after the sweep; a copy her other conversation
+    /// holds too stays until that goes as well.
+    #[tokio::test]
+    async fn copies_go_after_a_cascade_by_the_sweep() {
+        let (store, db, _, dir) = store(|_| {});
+        let (a, b) = (holder(ALICE, "a"), holder(ALICE, "b"));
+        put(&store, &a, b"both").await.unwrap();
+        let shared = put(&store, &b, b"both").await.unwrap();
+        put(&store, &a, b"only a").await.unwrap();
+        assert_eq!((store.held(), store.copies()), (10, 2), "the same content of one user once");
+
+        drop_session(&db, "a");
+        assert_eq!((store.held(), store.copies()), (4, 2), "not counted, and still on the disk");
+        assert_eq!(store.room_left(&b), (1 << 20) - 4);
+        assert_eq!(store.sweep_orphans().await, 1);
+        assert_eq!((store.held(), store.copies(), store.known_copies()), (4, 1, 1));
+        assert_eq!(store.read_now(ALICE, &shared.id).unwrap(), b"both");
+
+        // The sweep of what ran out takes them too.
+        drop_session(&db, "b");
+        assert_eq!(store.sweep().await, 0, "no file ran out");
+        assert_eq!((store.held(), store.copies(), store.known_copies()), (0, 0, 0));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The same by the next start, and by the next file kept.
+    #[tokio::test]
+    async fn copies_go_after_a_cascade_by_the_start_and_by_the_next_write() {
+        let (store, db, config, dir) = store(|_| {});
+        put(&store, &holder(ALICE, "a"), b"one").await.unwrap();
+        drop_session(&db, "a");
+        let store = { drop(store); Files::open(db.clone(), config).unwrap() };
+        assert_eq!((store.copies(), store.known_copies()), (0, 0));
+
+        put(&store, &holder(ALICE, "b"), b"two").await.unwrap();
+        drop_session(&db, "b");
+        assert_eq!(store.copies(), 1);
+        let bobs = put(&store, &holder(BOB, "c"), b"three").await.unwrap();
+        assert_eq!((store.copies(), store.known_copies()), (1, 1));
+        assert_eq!(store.read_now(BOB, &bobs.id).unwrap(), b"three");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The same content kept again before the copy a cascade left was removed: the
+    /// copy is the new file's, and the sweep leaves it.
+    #[tokio::test]
+    async fn a_copy_left_is_taken_back_by_the_same_content() {
+        let (store, db, _, dir) = store(|_| {});
+        put(&store, &holder(ALICE, "a"), b"same").await.unwrap();
+        drop_session(&db, "a");
+        let again = put(&store, &holder(ALICE, "b"), b"same").await.unwrap();
+        assert_eq!(store.sweep_orphans().await, 0);
+        assert_eq!((store.held(), store.copies(), store.read_now(ALICE, &again.id).unwrap()), (4, 1, b"same".to_vec()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A copy the disk would not remove keeps its row, and goes when it can.
+    #[tokio::test]
+    async fn a_copy_that_could_not_be_removed_is_tried_again() {
+        let (store, db, _, dir) = store(|_| {});
+        let record = put(&store, &holder(ALICE, "a"), b"stuck").await.unwrap();
+        drop_session(&db, "a");
+        // A directory in its place is what `remove_file` refuses, whoever runs the test.
+        let path = store.path_of(&record);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert_eq!((store.sweep_orphans().await, store.known_copies()), (0, 1));
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, b"stuck").unwrap();
+        assert_eq!((store.sweep_orphans().await, store.known_copies(), store.copies()), (1, 0, 0));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The start puts the rows and the copies in step: a copy without a row (a write
+    /// never committed) goes, and so does a file whose copy is gone.
+    #[tokio::test]
+    async fn the_start_puts_rows_and_copies_in_step() {
+        let (store, db, config, dir) = store(|_| {});
+        let a = holder(ALICE, "a");
+        let lost = put(&store, &a, b"lost").await.unwrap();
+        let kept = put(&store, &a, b"kept").await.unwrap();
+        std::fs::remove_file(store.path_of(&lost)).unwrap();
+        let stray = store.blob_path(&"ab".repeat(32));
+        crate::ai_chat::turns::db::make_private_dir(stray.parent().unwrap()).unwrap();
+        std::fs::write(&stray, b"stray").unwrap();
+        let store = Files::open(db, config).unwrap();
+        assert!(store.get_now(ALICE, &lost.id).is_none() && !stray.exists());
+        assert_eq!(store.read_now(ALICE, &kept.id).unwrap(), b"kept");
+        assert_eq!((store.copies(), store.known_copies(), store.held()), (1, 1, 4));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The same content of two users is two copies, each counted in its user's room;
+    /// neither finds, writes over or describes the other's file, and the database
+    /// itself holds a file to its own user's copy.
+    #[tokio::test]
+    async fn users_share_no_copy_and_no_file() {
+        let (store, db, _, dir) = store(|_| {});
+        let (alice, bob) = (holder(ALICE, "a"), holder(BOB, "c"));
+        let hers = put(&store, &alice, b"same").await.unwrap();
+        let his = put(&store, &bob, b"same").await.unwrap();
+        assert_ne!(store.path_of(&hers), store.path_of(&his));
+        assert_eq!((store.copies(), store.room_left(&alice), store.room_left(&bob)), (2, (1 << 20) - 4, (1 << 20) - 4));
+        assert!(store.get_in(&holder(BOB, "a"), &hers.id).is_none() && store.get_in(&bob, &hers.id).is_none());
+        assert!(matches!(store.put(&bob, Some(&hers.id), b"over", "x", "text/plain", Kind::Text).await, Err(FileError::Taken)));
+        assert!(!store.describe(BOB, &hers.id, "renamed", "text/plain", Kind::Text));
+        let crossed = db.with(|conn| Ok(conn.execute("UPDATE ai_chat_engine_files SET blob = ?1 WHERE id = ?2", params![hers.blob, his.id])?));
+        assert!(crossed.is_err(), "a file of his does not hold her copy");
+        drop_session(&db, "c");
+        store.sweep_orphans().await;
+        assert_eq!(store.read_now(ALICE, &hers.id).unwrap(), b"same");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Nothing is kept for a conversation that is gone, or that is another user's,
+    /// and nothing of the try is left on the disk.
+    #[tokio::test]
+    async fn nothing_is_kept_for_a_conversation_that_is_not_the_users() {
+        let (store, db, _, dir) = store(|_| {});
+        drop_session(&db, "a");
+        for conversation in ["a", "c", "never-was"] {
+            assert!(matches!(put(&store, &holder(ALICE, conversation), b"late").await, Err(FileError::ConversationGone)), "{conversation}");
+        }
+        assert_eq!((store.copies(), store.known_copies(), std::fs::read_dir(store.tmp_dir()).unwrap().count()), (0, 0, 0));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Calls that named no conversation do not find each other's files, though they are
+    /// one user's.
+    #[tokio::test]
+    async fn calls_without_a_conversation_are_apart() {
+        let (store, _, _, dir) = store(|_| {});
+        let (one, two) = (holder(ALICE, ""), holder(ALICE, " "));
+        let record = put(&store, &one, b"loose").await.unwrap();
+        assert!(store.get_in(&one, &record.id).is_some() && store.newest_in(&one, 10).len() == 1);
+        assert!(store.get_in(&two, &record.id).is_none() && store.newest_in(&two, 10).is_empty());
+        assert!(store.get_in(&holder(ALICE, "a"), &record.id).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Files kept in one second are in the order they were kept, whatever their ids:
+    /// the newest first when listed, and the oldest first to go when the store is full.
+    /// Another user's never go for them.
+    #[tokio::test]
+    async fn files_of_one_second_keep_their_order() {
+        let (store, _, _, dir) = store(|config| config.total_mb = 1);
+        let (alice, bob) = (Holder { room: 4 << 20, ..holder(ALICE, "a") }, holder(BOB, "c"));
+        let part = |at: u8| vec![at; 300 << 10];
+        store.put(&bob, Some("bobs"), &part(9), "x", "text/plain", Kind::Text).await.unwrap();
+        for (at, id) in ["z", "y"].into_iter().enumerate() {
+            store.put(&alice, Some(id), &part(at as u8), "x", "text/plain", Kind::Text).await.unwrap();
+        }
+        let names = || store.newest_in(&alice, 10).into_iter().map(|record| record.id).collect::<Vec<_>>();
+        assert_eq!(names(), ["y", "z"]);
+        store.put(&alice, Some("x"), &part(3), "x", "text/plain", Kind::Text).await.unwrap();
+        assert_eq!(names(), ["x", "y"], "1 MiB holds three of 300 KiB: her oldest went");
+        assert!(store.get_now(BOB, "bobs").is_some());
+        assert_eq!(store.copies(), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The user's room is each user's own, and the count of files is of all of them.
+    #[tokio::test]
+    async fn the_limits_are_the_users_and_the_stores() {
+        let (store, _, _, dir) = store(|config| config.max_files = 3);
+        let (alice, bob) = (Holder { room: 10, ..holder(ALICE, "a") }, Holder { room: 10, ..holder(BOB, "c") });
+        put(&store, &alice, b"12345678").await.unwrap();
+        assert!(matches!(put(&store, &alice, b"abc").await, Err(FileError::Full)), "past her room");
+        put(&store, &alice, b"12345678").await.unwrap();
+        put(&store, &bob, b"12345678").await.unwrap();
+        assert!(matches!(put(&store, &bob, b"a").await, Err(FileError::Full)), "past the count of all files");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The uploads coming in are bounded in number (of all users), by a user's room,
+    /// and by the temporary room in all; what one held is given back when it goes.
+    #[tokio::test]
+    async fn uploads_coming_in_are_bounded() {
+        let (store, _, _, dir) = store(|config| (config.uploads_at_once, config.spool_mb) = (2, Some(1)));
+        let (alice, bob) = (Holder { room: 10, ..holder(ALICE, "a") }, holder(BOB, "c"));
+        let (one, two) = (store.begin(&alice).unwrap(), store.begin(&alice).unwrap());
+        assert!(matches!(store.begin(&bob), Err(FileError::Busy)), "two at once in all");
+        one.grow(8, 1 << 20).unwrap();
+        assert!(matches!(two.grow(8, 1 << 20), Err(FileError::Busy)), "her uploads together are within her room");
+        drop(one);
+        two.grow(8, 1 << 20).unwrap();
+        let his = store.begin(&bob).unwrap();
+        assert!(matches!(his.grow(1 << 20, 1 << 20), Err(FileError::Busy)), "the room in all");
+        his.grow(100, 1 << 20).unwrap();
+        drop((two, his));
+        let coming = store.intake.coming.lock();
+        assert_eq!((coming.uploads, coming.bytes, coming.by_user.len()), (0, 0, 0));
+        drop(coming);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A file is there for the seconds it was given and not one more, and is told in
+    /// seconds.
+    #[tokio::test]
+    async fn a_file_runs_out_at_its_time() {
+        let (store, db, _, dir) = store(|_| {});
+        let a = holder(ALICE, "a");
+        let record = put(&store, &a, b"brief").await.unwrap();
+        let told = record.object();
+        assert!((now_secs() - told.created_at).abs() <= 5);
+        assert_eq!(told.expires_at - told.created_at, 60);
+        let expire_in = |seconds: i64| db.with(|conn| Ok(conn.execute("UPDATE ai_chat_engine_files SET expires_at = ?1", [now_secs() + seconds])?)).unwrap();
+        expire_in(30);
+        assert!(store.sweep().await == 0 && store.get_in(&a, &record.id).is_some());
+        expire_in(0);
+        assert!(store.get_in(&a, &record.id).is_none(), "not read though not swept yet");
+        assert_eq!((store.sweep().await, store.copies(), store.held()), (1, 0, 0));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

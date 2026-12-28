@@ -8,7 +8,7 @@ A9〜A11 は直した ([live-sync-tail-2026-12-15.md](../../prs/live-sync-tail-2
 `open/` に置く (同じ日にもう一度分けると名前が同じになるので、分けずに書き足す)。
 
 **2026-12-21 に `done/` へ移した。** B 表のうち直したものを残し、直していないものは
-[live-sync-audit-remaining-2026-12-21.md](../open/live-sync-audit-remaining-2026-12-21.md) に分けた。
+[live-sync-audit-remaining-2026-12-21.md](live-sync-audit-remaining-2026-12-21.md) に分けた。
 
 ## 伝わらないもの (確かめた) — 直した
 
@@ -56,6 +56,6 @@ A9〜A11 は直した ([live-sync-tail-2026-12-15.md](../../prs/live-sync-tail-2
 | B13 | 共有アルバムの訪問者 (写真の追加・外し・名前) | 伝わらない | アルバムの変更は持ち主の利用者ごとの流れにしか言わない (`tell_albums`)。訪問者の流れはアルバムに前からある写真の知らせしか渡さない (`api/shares/photo.rs`)。権限の変更 (`AccessChanged`) のときだけ読み直す。**12-21 直した** (code-leftovers-2026-12-20.md L13) |
 
 B1・B2・B6・B7・B8・B10・B13 は 2026-12-20〜21 に直した (code-leftovers-2026-12-20.md の L1〜L13、prs も同じ名前)。
-直していないもの (B3 の一部・B4・B9・B11・B12) は [live-sync-audit-remaining-2026-12-21.md](../open/live-sync-audit-remaining-2026-12-21.md)
+直していないもの (B3 の一部・B4・B9・B11・B12) は [live-sync-audit-remaining-2026-12-21.md](live-sync-audit-remaining-2026-12-21.md)
 に分けた。
 

@@ -128,6 +128,31 @@ export const fetchUserMessageSeq = async (transport: ChatTransport, sessionId: s
     return message?.role === 'user' ? message.seq : undefined;
 };
 
+/** The most characters of a message the server stores (`MAX_CONTENT_CHARS`): a longer one is kept cut. */
+const STORED_TEXT_CHARS = 64_000;
+
+/**
+ * Whether the conversation holds the message a screen sent without hearing
+ * back (feature-gaps-2026-12-28.md): a message of the user's with its text,
+ * after the last of the ones the screen knew (`known`, by id). An edit is
+ * told by its versions instead: the message it replaced has often the same
+ * words, and is known.
+ */
+export const holdsSentMessage = (
+    detail: Pick<ChatSessionDetail, 'messages'>,
+    sent: { text: string; known: ReadonlySet<string>; editOf?: string },
+): boolean => {
+    const { text, known, editOf } = sent;
+    if (editOf) return detail.messages.some((message) => message.role === 'user' && message.id !== editOf && message.versions?.includes(editOf));
+    const lastKnown = detail.messages.reduce((last, message, index) => (known.has(message.id) ? index : last), -1);
+    const words = text.trim();
+    return detail.messages.slice(lastKnown + 1).some((message) => {
+        if (message.role !== 'user') return false;
+        const stored = message.content.trim();
+        return stored === words || (message.content.length >= STORED_TEXT_CHARS && text.startsWith(message.content));
+    });
+};
+
 /**
  * One stored message as the thread renders it.
  *

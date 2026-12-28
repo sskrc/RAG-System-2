@@ -48,6 +48,7 @@ import {
 } from './utils/ocrRegions';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { copyBlobToClipboard, copyTextToClipboard } from '../../utils/clipboard';
+import StatusPane from '../common/StatusPane';
 import styles from './ZoomablePreviewImage.module.css';
 
 type OcrMetadataStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
@@ -120,6 +121,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     // The src whose bytes have been decoded (`undefined`: none yet). "Loaded" is
     // derived from it, so a new `displaySrc` is unloaded without anyone resetting it.
     const [loadedSrc, setLoadedSrc] = useState<string | null | undefined>(undefined);
+    // The src the <img> could not show (feature-gaps-2026-12-28.md 76).
+    const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
     // The state of the preview -> original swap; `null` until the preload ends.
     const [original, setOriginal] = useState<{ src: string; status: 'ready' | 'failed' } | null>(null);
     const [isMouseDragging, setIsMouseDragging] = useState(false);
@@ -148,6 +151,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         setNaturalSize(null);
         setView(INITIAL_VIEW);
         setLoadedSrc(undefined);
+        setBrokenSrc(null);
         setOriginal(null);
         setOcrSelectionActive(false);
         setSelectedRegionId(null);
@@ -167,6 +171,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const displaySrc = originalReady ? (originalSrc ?? null) : baseSrc;
     const imageLoaded = loadedSrc !== undefined && loadedSrc === displaySrc;
     const needsOriginalPreload = loadOriginalRequested && Boolean(originalSrc) && baseSrc !== originalSrc && original === null;
+    // Nothing is left to try: neither the preview nor the original could be shown.
+    const unreadable = brokenSrc !== null && brokenSrc === displaySrc && !needsOriginalPreload;
 
     // `naturalSize` is the decoded pixel size of the loaded bytes; the effective size
     // reflects the client-side session rotation on top of that.
@@ -1205,7 +1211,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                 cursor,
             }}
         >
-            {(!imageLoaded || needsOriginalPreload) && (
+            {unreadable && <StatusPane tone="error" onMedia overlay>{t('preview.imageLoadFailed')}</StatusPane>}
+            {!unreadable && (!imageLoaded || needsOriginalPreload) && (
                 <div
                     className={styles.loadingOverlay}
                 >
@@ -1235,6 +1242,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                             setLoadedSrc(displaySrc);
                         }}
                         onError={() => {
+                            setBrokenSrc(displaySrc);
                             if (displaySrc === previewSrc && onLoadOriginal) {
                                 onLoadOriginal();
                                 return;
@@ -1245,7 +1253,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                             }
                             setLoadedSrc(displaySrc);
                         }}
-                        className={`${styles.previewImage} ${imageLoaded ? styles.previewImageLoaded : styles.previewImageLoading}`}
+                        className={`${styles.previewImage} ${imageLoaded && !unreadable ? styles.previewImageLoaded : styles.previewImageLoading}`}
                         style={{
                             width: `${naturalSize?.width ?? 0}px`,
                             height: `${naturalSize?.height ?? 0}px`,

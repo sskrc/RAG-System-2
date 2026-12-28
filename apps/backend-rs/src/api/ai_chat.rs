@@ -415,7 +415,7 @@ pub async fn delete_session(
     };
     match deleted {
         Ok(true) => {
-            remove_conversation_files(&state, uid, &session_id).await;
+            remove_conversation_files(&state, &session_id).await;
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => not_found(),
@@ -862,12 +862,13 @@ pub async fn upload_media_status(
 }
 
 /// Everything a deleted conversation kept outside the database: its attachment
-/// directory in every pool and its files in the chat engine's store. Files saved
+/// directory in every pool and the copies its files left in the chat engine's
+/// store (their rows went with the conversation's). Files saved
 /// into the user's folders are the user's own and are not touched.
-pub(crate) async fn remove_conversation_files(state: &ApiState, uid: u32, session_id: &str) {
+pub(crate) async fn remove_conversation_files(state: &ApiState, session_id: &str) {
     remove_attachment_dirs(state, session_id).await;
     if let Some(engine) = state.chat_context().engine {
-        engine.delete_conversation_files(uid, session_id).await;
+        engine.remove_orphan_files().await;
     }
 }
 
@@ -926,7 +927,7 @@ fn prune_sessions(state: &Arc<ApiState>, uid: u32) {
         match emptied {
             Ok(ids) => {
                 for id in ids {
-                    remove_conversation_files(&state, uid, &id).await;
+                    remove_conversation_files(&state, &id).await;
                 }
             }
             Err(error) => tracing::warn!(%error, "AI chat: sweeping empty sessions failed"),
@@ -936,7 +937,7 @@ fn prune_sessions(state: &Arc<ApiState>, uid: u32) {
             Ok(ids) => {
                 tracing::info!(uid, pruned = ids.len(), "AI chat: pruned the oldest conversations");
                 for id in ids {
-                    remove_conversation_files(&state, uid, &id).await;
+                    remove_conversation_files(&state, &id).await;
                 }
             }
             Err(error) => tracing::warn!(%error, "AI chat: pruning conversations failed"),
@@ -1179,7 +1180,7 @@ mod isolation_tests {
         let (state, pool, a, b, _row, _held) = alice().await;
         let engine = state.chat_context().engine.clone().unwrap();
         let caller = engine.caller(ALICE);
-        let holder = crate::ai_chat::turns::files::Holder::of(&caller, Some(&caller.end_user.clone()), &a).unwrap();
+        let holder = crate::ai_chat::turns::files::Holder::of(&caller, Some(&caller.end_user.clone()), crate::ai_chat::turns::files::Conversation::named(&a)).unwrap();
         let thumb = uuid::Uuid::new_v4().to_string();
         let name = format!("{}1.webp", ai_harness::SEARCH_THUMBNAIL_PREFIX);
         let webp = b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\x10\x07\x10\x11\x11\x88\x88\xfe\x07\0";
@@ -1244,8 +1245,7 @@ mod isolation_tests {
     /// are on the disk.
     fn engine_has(state: &Arc<ApiState>, uid: u32, id: &str) -> bool {
         let engine = state.chat_context().engine.clone().unwrap();
-        let owner = crate::ai_chat::turns::caller::owner_of(&engine.caller(uid));
-        match engine.files.get_now(&owner, id) {
+        match engine.files.get_now(uid, id) {
             Some(record) => {
                 assert!(engine.files.path_of(&record).exists(), "a row's bytes are on the disk: {id}");
                 true
@@ -1278,10 +1278,7 @@ mod isolation_tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, PNG).unwrap();
         }
-        let shared_path = {
-            let owner = crate::ai_chat::turns::caller::owner_of(&engine.caller(ALICE));
-            engine.files.path_of(&engine.files.get_now(&owner, &shared).unwrap())
-        };
+        let shared_path = engine.files.path_of(&engine.files.get_now(ALICE, &shared).unwrap());
 
         let response = delete_session(AuthUid(ALICE), Path(a.clone()), State(state.clone())).await.into_response();
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
@@ -1315,7 +1312,7 @@ mod isolation_tests {
         let empty = store.delete_empty_sessions(ALICE, crate::common::util::unix_now_secs_i64() + 60).unwrap();
         assert_eq!(empty, vec![b.clone()]);
         for id in &empty {
-            remove_conversation_files(&state, ALICE, id).await;
+            remove_conversation_files(&state, id).await;
         }
         assert!(!engine_has(&state, ALICE, &in_b), "the empty conversation's file");
         assert!(engine_has(&state, ALICE, &held) && attachment_exists(&state, &a, &row), "the used one's");
@@ -1327,23 +1324,28 @@ mod isolation_tests {
         let pruned = store.prune_sessions(ALICE, 1).unwrap();
         assert_eq!(pruned.len(), 1);
         for id in &pruned {
-            remove_conversation_files(&state, ALICE, id).await;
+            remove_conversation_files(&state, id).await;
         }
         let (gone, kept, kept_file) = if pruned[0] == a { (&held, &in_c, &c) } else { (&in_c, &held, &a) };
         assert!(!engine_has(&state, ALICE, gone) && engine_has(&state, ALICE, kept), "only the pruned one's file went ({kept_file} kept)");
         let _ = std::fs::remove_dir_all(pool);
     }
 
-    /// What a turn wrote after its conversation was deleted is swept: files of the
-    /// engine's and attachment directories of a session that is not there; never
-    /// those of a conversation that is, nor a call's with no conversation
-    /// (`unscoped-...`).
+    /// What a conversation that is gone left is swept: the copies of the engine's
+    /// files, whose rows went with it, and the attachment directories; never those of
+    /// a conversation that is, nor a call's with no conversation. A turn of a deleted
+    /// conversation that still writes keeps nothing in the engine's store.
     #[tokio::test]
     async fn the_sweep_removes_what_a_gone_conversation_left_and_nothing_else() {
-        let (state, pool, a, _b, row, held) = alice().await;
+        let (state, pool, a, b, row, held) = alice().await;
         let engine = state.chat_context().engine.clone().unwrap();
-        // A turn of a conversation that was deleted meanwhile still wrote.
-        let late = engine.line(ALICE, "deleted-session").upload_file("late.txt", b"late").await.unwrap().id;
+        // B's row goes with nothing done after it (a crash before the bytes were removed).
+        let left = engine.line(ALICE, &b).upload_file("left.txt", b"left").await.unwrap().id;
+        let left_path = engine.files.path_of(&engine.files.get_now(ALICE, &left).unwrap());
+        assert!(state.ai_chat_store.delete_session(&b, ALICE).unwrap());
+        // A turn of it that is still running writes.
+        let late = engine.line(ALICE, &b).upload_file("late.txt", b"late").await.unwrap_err();
+        assert_eq!(late.code(), Some("conversation_gone"));
         let loose = engine.line(ALICE, "").upload_file("loose.txt", b"no conversation").await.unwrap().id;
         let ghost = state.storage.ai_chat_attachment_dirs("deleted-session");
         for dir in &ghost {
@@ -1351,11 +1353,13 @@ mod isolation_tests {
             std::fs::write(dir.join("x"), b"x").unwrap();
         }
 
-        assert_eq!(engine.files.sweep_orphans(60_000).await, 0, "a file this new is left (the grace)");
-        assert_eq!(engine.files.sweep_orphans(0).await, 1);
+        assert!(!engine_has(&state, ALICE, &left), "the row went with its conversation");
+        // The engine's own sweep may have been first (it runs beside the test).
+        engine.files.sweep_orphans().await;
         sweep_orphan_attachment_dirs(&state).await;
 
-        assert!(!engine_has(&state, ALICE, &late), "the orphan's file");
+        assert!(!left_path.exists(), "the orphan's copy");
+        assert_eq!(engine.files.copies(), 2, "A's file and the loose one: nothing of the late one");
         assert!(ghost.iter().all(|dir| !dir.exists()), "the orphan's directory");
         assert!(engine_has(&state, ALICE, &loose), "a call that named no conversation is not a session's");
         assert!(engine_has(&state, ALICE, &held) && attachment_exists(&state, &a, &row), "a conversation that exists");

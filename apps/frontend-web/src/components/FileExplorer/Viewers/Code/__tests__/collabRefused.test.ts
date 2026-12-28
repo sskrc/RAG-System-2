@@ -72,4 +72,32 @@ describe('a refused collaborative session', () => {
         await vi.advanceTimersByTimeAsync(20_000);
         expect(FakeSocket.made.length).toBeGreaterThan(1);
     });
+
+    // feature-gaps-2026-12-28.md 22: closing asked nothing about unsaved text
+    // while offline, as the others' carets were still counted.
+    it('counts nobody else while it is not connected', async () => {
+        const { acquireCollabSession } = await loadSession();
+        const Y = await import('yjs');
+        const { Awareness, encodeAwarenessUpdate } = await import('y-protocols/awareness');
+        const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+        const other = new Awareness(new Y.Doc());
+        other.setLocalStateField('user', { name: 'other' });
+        const session = acquireCollabSession('shared');
+        const counts: number[] = [];
+        session.on('peers', (count) => counts.push(count));
+        FakeSocket.made[0].onmessage?.({
+            data: JSON.stringify({
+                type: 'snapshot',
+                session_id: 's',
+                update: base64(Y.encodeStateAsUpdate(new Y.Doc())),
+                awareness: [base64(encodeAwarenessUpdate(other, [other.clientID]))],
+            }),
+        });
+        expect(session.getPeerCount()).toBe(2);
+        expect(counts.at(-1)).toBe(2);
+        FakeSocket.made[0].onclose?.({ code: 1006, reason: '' });
+        expect(session.getPeerCount()).toBe(1);
+        expect(counts.at(-1)).toBe(1);
+        other.destroy();
+    });
 });

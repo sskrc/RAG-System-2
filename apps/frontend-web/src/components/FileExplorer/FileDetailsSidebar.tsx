@@ -17,6 +17,7 @@ import { canRemoveBackground, canSeparate, canUpscale, conversionMediaType, useJ
 import { useUserJobActions } from '../../contexts/UserJobsContext';
 import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { formatExpiry } from '../../utils/expiry';
 import PublishModal from './Modals/PublishModal';
 import PublishDeleteConfirmModal from './Modals/PublishDeleteConfirmModal';
 import { useConfig } from '../../contexts/ConfigContext';
@@ -509,11 +510,11 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                             )}
                                                                             {p.expires_at && (
                                                                                 <span
-                                                                                    title={new Date(p.expires_at * 1000).toLocaleString()}
+                                                                                    title={t('shared.expires')}
                                                                                     className={styles.expiryBadge}
                                                                                 >
                                                                                     <Calendar size={10} />
-                                                                                    <span>{new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                                                                                    <span>{formatExpiry(p.expires_at, t)}</span>
                                                                                 </span>
                                                                             )}
                                                                         </span>

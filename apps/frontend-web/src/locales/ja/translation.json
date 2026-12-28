@@ -270,9 +270,12 @@
         "passwordProtection": "パスワード保護",
         "optionalPassword": "オプション (空で無効化)",
         "allowWrite": "書き込みを許可",
+        "allowWriteHint": "リンクを知っている人は誰でも、ファイルの追加に加えて、いまある中身の名前の変更と削除もできます。",
         "allowPhotoMode": "写真モードを許可",
+        "allowPhotoModeHint": "中の写真と動画を日付順に並べ、検索・人物・撮影場所からも探せる「写真」の画面を付けます。",
         "expiresIn": "有効期限",
         "noExpiry": "無期限",
+        "expired": "期限切れ ({{date}})",
         "createShareLink": "共有リンクを作成",
         "deleteShare": "共有リンクを削除",
         "deleteShareConfirm": "共有リンク「{{token}}」を削除しますか？",
@@ -443,6 +446,8 @@
             "keep": "保持",
             "delete": "削除",
             "deleteCount": "{{count}}枚を削除",
+            "caution": "似ている写真のまとまりです。同じ写真とは限りません。削除した写真は、このアプリからは元に戻せません。",
+            "noCaptureDate": "撮影日時の記録なし",
             "confirm": "選択外を削除"
         },
         "personView": {
@@ -457,6 +462,10 @@
             "mergeWindowSubtitle": "{{name}} をまとめる相手を選んでください",
             "mergeWindowSubtitleFace": "この顔が誰か選んでください",
             "mergeSearch": "人物を検索",
+            "mergeConfirm": "{{from}} の写真を {{into}} にまとめます。{{from}} の名前は {{into}} の別名になります。まとめたあと、元の 2 人に戻す操作はありません。",
+            "mergeConfirmFace": "この顔の写真を {{into}} にまとめます。",
+            "mergeRun": "まとめる",
+            "mergeBack": "戻る",
             "mergeEmpty": "一致する人物がいません",
             "name": "名前",
             "photosTitle": "写真",
@@ -590,7 +599,7 @@
         "inheritOwner": "配下にフォルダの所有者を強制する",
         "inheritOwnerHelp": "有効にすると、このフォルダの中に新しく作られたファイルとフォルダの所有者が、作成した人ではなくこのフォルダの所有者になります。",
         "recursive": "既存の配下にも適用する",
-        "recursiveHelp": "有効にすると、この ACL を配下にある既存のフォルダとファイルすべてに反映します (変更する権限の無いものはそのまま残ります)。所有者は、下の切り替えを入れたときだけ配下に反映します。",
+        "recursiveHelp": "有効にすると、配下にある既存のフォルダとファイルすべての ACL を、この内容に置き換えます (それぞれに付けてあった権限は残りません)。変更する権限の無いものはそのまま残ります。所有者は、下の切り替えを入れたときだけ配下に反映します。",
         "recursiveOwner": "所有者も配下のすべてに変える",
         "recursiveOwnerHelp": "入れると、配下のすべてのファイルとフォルダの所有者を上の値にします。元の所有者は残りません。",
         "ownerUid": "所有者 UID",
@@ -598,7 +607,9 @@
         "everyone": "全員 (*)",
         "uid": "UID: {{uid}}",
         "removeUser": "ユーザーを削除",
-        "noEntries": "ACLエントリがありません。継承されない限り、所有者とルートのみがアクセス可能です。",
+        "noEntries": "ACL エントリがありません。権限があるのは所有者と管理者だけです。",
+        "existingKeepRights": "権限を外しても、中にすでにあるファイルとフォルダは、それぞれに付いている権限のままです。中身からも外すときは「既存の配下にも適用する」を入れてください。",
+        "skippedBelow_other": "保存しましたが、配下の {{count}} 件は変更する権限が無いため、前の設定のまま残りました。",
         "placeholder": "UIDまたはユーザー名 (例: 1001, user1, または *)",
         "helpText": "権限を選んで「変更を保存」を押すと加わります。数値の UID かシステムのユーザー名。Enter で次のユーザーを入力できます。",
         "newUser": "新しいユーザー",
@@ -711,6 +722,8 @@
             "title": "ストレージプール構成",
             "mirrorGroup": "ミラーグループ: {{name}}",
             "loading": "ストレージ構成を読み込み中...",
+            "offline": "オフライン",
+            "offlineNote": "ディスクが見つからないか、別のディスクになっています。このプールは読み書きに使っていません。元のディスクをつなぎ直すと、自動で使い始めます。",
             "fastest": "最速",
             "seqRead": "シーケンシャル読込",
             "seqWrite": "シーケンシャル書込",
@@ -757,6 +770,12 @@
             "failedAll": "失敗 {{count}} 件をすべて見る",
             "failedFewer": "閉じる",
             "failedNewest": "新しい {{count}} 件だけを表示しています。",
+            "retry": "再実行",
+            "retryOne": "{{name}} を再実行",
+            "retryAll": "すべて再実行",
+            "retried": "{{count}} 件を待ち行列に戻しました。",
+            "retriedNone": "失敗したままのタスクはありませんでした。",
+            "retryFailed": "再実行できませんでした。もう一度お試しください。",
             "failedUnread": "失敗の一覧を読めませんでした。"
         },
         "overview": {
@@ -843,7 +862,9 @@
             "title": "SMB / ネットワーク共有",
             "description": "ログインパスワードを一度確認すると、同じユーザー名・パスワードでSMB共有にアクセスできるようになります。",
             "description_ready": "Webフロントと同じユーザー名・パスワードでSMB共有にアクセスできます。SMBは同期した時点のパスワードを使い続けるため、Authentikでパスワードを変更したら再同期してください。",
-            "address_label": "共有パス",
+            "address_windows": "Windows",
+            "address_unix": "macOS・Linux",
+            "password_lapse": "SMB のパスワードは、同期してから 30 日たつと消えます。Web のログインや SMB の利用では延びません。ここで同期し直すと、消える前でも消えたあとでも、そこから 30 日使えます。",
             "enable_button": "SMBアクセスを有効化",
             "resync_button": "パスワードを再同期",
             "modal_title": "SMBアクセスを有効化",
@@ -1262,6 +1283,7 @@
             "not_a_uid": "uid か * にしてください",
             "host_pattern": "{{entry}} は使えません。ホスト名 (example.com) か、2 つ以上のラベルの前に *. を付けた形 (*.example.com) で書いてください。*.com や * はすべてのサイトになります",
             "plaintext_off_machine": "は、ほかの機械の平文の http:// のアドレスです。トークンが暗号化されずに流れます。https:// にするか、下で許可してください",
+            "issuer_unanswered": "この URL で認証サーバーを確かめられませんでした。URL が違うと、確定したあとに誰もログインできません。認証サーバーをあとで起動する場合は、このまま確定できます",
             "set_at_setup": "セットアップでだけ変えられます"
         }
     },
@@ -1279,6 +1301,7 @@
         "errorContactAdmin": "問題が解決しない場合は、システム管理者へお問い合わせください。",
         "retry": "再試行",
         "confirm": "設定を確定して初期化",
+        "confirmIssuerUnchecked": "このまま確定",
         "initializing": "RAG-Systemを初期化中...",
         "sections": {
             "language": "表示と言語",
@@ -1320,6 +1343,7 @@
         },
         "backend": {
             "newName": "新しいバックエンド",
+            "numbered": "バックエンド {{number}} の",
             "remove": "このバックエンドを削除",
             "mountPath": "マウントパス",
             "mountedAt": "/{{name}} にマウント",
@@ -1381,6 +1405,8 @@
         "failedCount": "{{count}} 件のタスクが失敗しました",
         "jobGone": "サーバーにこのジョブがありません (再起動などで失われました)",
         "saving": "保存を確認中",
+        "download": "{{name}} をダウンロード",
+        "downloadsReady": "ダウンロードできる結果 {{count}} 件",
         "copyReason": "理由をコピー",
         "moreRows": "ほか {{count}} 件 (失敗と実行中を先に表示しています)",
         "waitQueued": "順番待ち",
@@ -1412,6 +1438,7 @@
         "readyToShare": "URLをそのまま共有できます",
         "slugRequired": "slug を入力してください",
         "slugInvalid": "slug に使えるのは英数字と . _ - だけです",
+        "folderHint": "index.html があればその頁を、無いフォルダでは中のファイルの一覧を表示します。",
         "createFailed": "公開に失敗しました",
         "deleteFailed": "削除に失敗しました",
         "target": "公開対象:",
@@ -1436,6 +1463,8 @@
             "title": "共有へのアクセスエラー",
             "subtitle": "共有が見つからないか、アクセス権限がありません。",
             "failedFetch": "共有情報の取得に失敗しました",
+            "expiredTitle": "共有リンクの有効期限が切れています",
+            "expiredSubtitle": "このリンクではもう開けません。共有した人に、新しいリンクを頼んでください。",
             "failedContents": "コンテンツの取得に失敗しました"
         },
         "actions": {
@@ -1566,6 +1595,17 @@
             "marker": "次 / 前のエラーと警告に移動",
             "commandPalette": "コマンドパレットを表示",
             "tabFocusMode": "Tabキーのフォーカス移動を切り替え"
+        }
+    },
+    "leftOut": {
+        "move": "{{total}} 件のうち {{left}} 件を移動できませんでした",
+        "copy": "{{total}} 件のうち {{left}} 件をコピーできませんでした",
+        "unnamed": "見つからない項目",
+        "reason": {
+            "nameTaken": "同じ名前のものが移動先にあります",
+            "denied": "この操作をする権限がありません",
+            "intoItself": "フォルダを、そのフォルダ自身の中には入れられません",
+            "other": "処理できませんでした"
         }
     },
     "errors": {
@@ -1731,6 +1771,13 @@
             "saveFailed": "版を残せませんでした: {{error}}",
             "notWords": "文字だけの要素を直せます。ほかはコメントで頼んでください。"
         },
+        "leave": {
+            "title": "保存していない変更があります",
+            "message": "直した文字やつまみの値は、まだ版として残していません。このまま移ると消えます。残すときは、戻って「版として残す」を押してください。",
+            "confirm": "変更を捨てる",
+            "cancel": "編集に戻る"
+        },
+        "saveToFolderBusy": "返答の生成が終わると、変更を版として残してからフォルダに保存できます",
         "tweaks": {
             "title": "つまみ",
             "reset": "元の値に戻す"
@@ -1760,6 +1807,7 @@
         "empty": "会話にファイルはまだありません",
         "noMatches": "当てはまるファイルはありません",
         "more": "新しい方から {{count}} 件まで出しています",
+        "withConversation": "ここのファイルは会話の一部で、会話を削除すると一緒に消えます。残したいものはフォルダに保存してください。",
         "untitled": "名前のない会話",
         "origin": {
             "label": "出どころ",

@@ -103,6 +103,17 @@ describe('the conversation files page', () => {
         expect(shownNames()).toEqual(['chart.png', 'notes.txt', 'old.txt']);
     });
 
+    it('says the files go with their conversation, once there are any (feature-gaps-2026-12-28.md)', async () => {
+        await mount();
+        expect(host.textContent).toContain('chatFiles.withConversation');
+    });
+
+    it('says nothing of it while there are none', async () => {
+        fetched.rows = [];
+        await mount();
+        expect(host.textContent).not.toContain('chatFiles.withConversation');
+    });
+
     it('shows what was uploaded or what was made apart, and one conversation\'s, as the address says', async () => {
         window.history.replaceState(null, '', '/chat?view=files&from=uploaded');
         await mount();

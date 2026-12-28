@@ -18,5 +18,6 @@
     "schedulesDescription": "Sends a request to the AI at set times. Each schedule has a conversation of its own where the results collect (a conversation with new results is marked). Runs go ahead without asking; only writing, deleting and moving files outside the folders you allow wait as a card in the conversation. Times are counted in this browser's time zone.",
     "schedulesAccessExplain": "A schedule runs without asking you, even when you are not at the screen. Reading and searching files, web search, HTTP requests that fetch or send (POST and the like: data can go out to other sites), external tools (MCP, sending mail included), downloads and generated pictures or music (kept in the conversation) and sub-tasks are not confirmed, nor is a web search after something was read. Only writing, deleting and moving files (making folders and saving the conversation's files included) outside the folders allowed below become a card that waits for you in the conversation. Questions, the browser and the tools that make or remove schedules are not used.",
     "schedulesAccessChoicePlaces": "Allow writing, deleting and moving without asking, only inside the folders chosen",
-    "schedulesAccessListPlaces": "Permissions: writing, deleting and moving allowed only inside: {{places}}"
+    "schedulesAccessListPlaces": "Permissions: writing, deleting and moving allowed only inside: {{places}}",
+    "sessionDeleteFiles": "Its attached files, the pictures, sound and designs it made, its schedules and its share links go too. What you saved to a folder stays."
 }

@@ -122,6 +122,17 @@ class CleanupService {
   /// How many records are checked against the server at once.
   static const int _verifyBatch = 8;
 
+  static final ValueNotifier<bool> _running = ValueNotifier(false);
+
+  /// Whether a cleanup is under way, started by hand or after a sync.
+  static ValueListenable<bool> get running => _running;
+
+  static Future<CleanupResult>? _inProgress;
+
+  /// One at a time: called while another is under way (今すぐ整理 tapped twice,
+  /// or during the one after a sync), it gives that one's result. Two at once
+  /// chose the same photos and asked to delete them twice, and by free space
+  /// each counted the whole shortfall as its own (feature-gaps-2026-12-28.md).
   static Future<CleanupResult> run({
     required ApiClient? api,
     required ServerIdentity? server,
@@ -131,6 +142,37 @@ class CleanupService {
     required bool includeVideos,
     required AlbumScope albumScope,
     required List<String> albumIds,
+    @visibleForTesting bool? isIOS,
+  }) {
+    final other = _inProgress;
+    if (other != null) return other;
+    _running.value = true;
+    return _inProgress = _run(
+      api: api,
+      server: server,
+      mode: mode,
+      keepDays: keepDays,
+      minFreeGb: minFreeGb,
+      includeVideos: includeVideos,
+      albumScope: albumScope,
+      albumIds: albumIds,
+      isIOS: isIOS ?? Platform.isIOS,
+    ).whenComplete(() {
+      _inProgress = null;
+      _running.value = false;
+    });
+  }
+
+  static Future<CleanupResult> _run({
+    required ApiClient? api,
+    required ServerIdentity? server,
+    required CleanupMode mode,
+    required int keepDays,
+    required int minFreeGb,
+    required bool includeVideos,
+    required AlbumScope albumScope,
+    required List<String> albumIds,
+    required bool isIOS,
   }) async {
     if (mode == CleanupMode.none) {
       return const CleanupResult(0, '自動削除は無効です');
@@ -181,7 +223,7 @@ class CleanupService {
     final toDelete = <AssetEntity>[];
     // How many the server holds in another state than when they were synced.
     var changed = 0;
-    final ledger = Platform.isIOS ? await RecentlyDeletedLedger.load() : null;
+    final ledger = isIOS ? await RecentlyDeletedLedger.load() : null;
     try {
       if (mode == CleanupMode.age) {
         final cutoff = DateTime.now().subtract(Duration(days: keepDays));
@@ -254,8 +296,15 @@ class CleanupService {
       await ledger.save();
     }
     return CleanupResult(deletedIds.length,
-        '${deletedIds.length} 件を端末から削除しました${changedNote(changed)}${partialNote(partial)}');
+        '${deletedNote(deletedIds.length, isIOS: isIOS)}${changedNote(changed)}${partialNote(partial)}');
   }
+
+  /// On iOS the photos are only moved for now, and the free space does not
+  /// grow with them (see [RecentlyDeletedLedger]).
+  @visibleForTesting
+  static String deletedNote(int count, {required bool isIOS}) => isIOS
+      ? '$count 件を「最近削除した項目」に移しました。最大 40 日そこに残り、空き容量はすぐには増えません'
+      : '$count 件を端末から削除しました';
 
   /// ctime moves on the owner's own operations too (rotating, moving or
   /// renaming a photo, changing its sharing), so the note says which changes

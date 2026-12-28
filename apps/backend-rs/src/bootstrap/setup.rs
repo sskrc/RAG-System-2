@@ -1,13 +1,13 @@
 use crate::api::error::{AppError, ErrorCode};
-use crate::common::settings::{Settings, SettingsLayer};
+use crate::common::settings::{Invalid, SettingError, Settings, SettingsLayer};
 use axum::{
-    extract::{Multipart, Path as AxumPath, State},
+    extract::{Multipart, Path as AxumPath, Query, State},
     http::StatusCode,
     response::{IntoResponse, Json},
     routing::{get, post},
     Router,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,7 +27,12 @@ struct SetupState {
     setup_token_file: PathBuf,
     /// Third parties (Google's code exchange): `Clients::external`.
     external: reqwest::Client,
+    /// The identity provider's discovery: `Clients::identity`.
+    identity: reqwest::Client,
 }
+
+/// How long the wizard waits for the identity provider to answer.
+const ISSUER_CHECK_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The header carrying the one-time setup token. Whoever sent the first
 /// POST used to decide the whole configuration — auth off, any host path as
@@ -103,8 +108,8 @@ pub async fn start_setup_server(config_dir: PathBuf, configured: SettingsLayer) 
         "the setup wizard asks for the token in this file (root only)"
     );
     // No tokens yet: the setup is what writes them.
-    let external = match crate::common::http::Clients::new(None) {
-        Ok(clients) => clients.external,
+    let clients = match crate::common::http::Clients::new(None) {
+        Ok(clients) => clients,
         Err(error) => {
             tracing::error!(%error, "could not build the HTTP clients");
             return None;
@@ -119,7 +124,8 @@ pub async fn start_setup_server(config_dir: PathBuf, configured: SettingsLayer) 
         branding_assets,
         setup_token,
         setup_token_file: setup_token_file.clone(),
-        external,
+        external: clients.external,
+        identity: clients.identity,
     });
     let app = setup_router(state);
 
@@ -182,18 +188,55 @@ fn setup_required() -> AppError {
     AppError::coded(StatusCode::NOT_FOUND, ErrorCode::SetupRequired, "")
 }
 
+/// Whether the sign-in will find the identity provider at `issuer`: the same
+/// discovery it does, so an issuer that differs by a slash is found here too.
+/// The address is the setup token holder's to choose, as the rest of the form
+/// is (a host path as a backend, SR-7), and the answer says only yes or no.
+async fn issuer_answers(issuer: &str, client: &reqwest::Client) -> bool {
+    let Ok(url) = openidconnect::IssuerUrl::new(issuer.to_string()) else {
+        return false;
+    };
+    let discovery = crate::api::auth::OidcDiscovery::default();
+    match tokio::time::timeout(ISSUER_CHECK_LIMIT, discovery.discover(url, client)).await {
+        Ok(Ok(_)) => true,
+        Ok(Err(error)) => {
+            tracing::warn!(issuer, error, "the identity provider was not found at the setup's issuer URL");
+            false
+        }
+        Err(_) => {
+            tracing::warn!(issuer, "the identity provider did not answer the setup in time");
+            false
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct SetupQuery {
+    /// Take the issuer as it is: the identity provider is started later.
+    #[serde(default)]
+    issuer_unchecked: bool,
+}
+
 /// The form, laid over the configured settings (a secret left blank keeps
 /// the configured one): refused, with each wrong value named, when the
-/// result is not settings the server takes.
+/// result is not settings the server takes. With sign-in on, an issuer that does
+/// not answer is refused too, unless told to take it (`issuer_unchecked`): the
+/// wizard closes for good once it is through, and nobody could sign in to correct
+/// it (feature-gaps-2026-12-28.md 59).
 async fn handle_setup(
     State(state): State<Arc<SetupState>>,
+    Query(query): Query<SetupQuery>,
     axum::extract::Json(form): axum::extract::Json<SettingsLayer>,
 ) -> impl IntoResponse {
     let configured = state.configured.resolve();
     let settings = state.configured.clone().overlay(form.or_configured(&configured));
-    let errors = settings.resolve().validate();
+    let resolved = settings.resolve();
+    let errors = resolved.validate();
     if !errors.is_empty() {
         return AppError::invalid_settings(&errors).into_response();
+    }
+    if resolved.auth_enabled && !query.issuer_unchecked && !issuer_answers(&resolved.oidc_issuer_url, &state.identity).await {
+        return AppError::invalid_settings(&[SettingError::new("oidc_issuer_url", Invalid::IssuerUnanswered)]).into_response();
     }
     let mut tx_lock = state.payload_tx.lock().await;
     if let Some(tx) = tx_lock.take() {
@@ -261,6 +304,7 @@ mod tests {
         let (payload_tx, payload_rx) = tokio::sync::oneshot::channel();
         let setup_token_file = dir.join("setup-token");
         let setup_token = write_setup_token(&setup_token_file).unwrap();
+        let clients = crate::common::http::Clients::new(None).unwrap();
         let state = Arc::new(SetupState {
             configured,
             payload_tx: Arc::new(tokio::sync::Mutex::new(Some(payload_tx))),
@@ -268,7 +312,8 @@ mod tests {
             branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(dir.join("branding"))),
             setup_token,
             setup_token_file,
-            external: crate::common::http::Clients::new(None).unwrap().external,
+            external: clients.external,
+            identity: clients.identity,
         });
         (state, payload_rx)
     }
@@ -337,6 +382,68 @@ mod tests {
         // A second start replaces the token (and the file) instead of reusing it.
         let (again, _rx) = state_in(&dir);
         assert_ne!(again.setup_token, token);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An identity provider that says it is `issuer` (its own address when `None`).
+    async fn identity_provider(issuer: Option<&str>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let said = issuer.unwrap_or(&address).to_string();
+        let document = serde_json::json!({
+            "issuer": said,
+            "authorization_endpoint": format!("{address}/authorize"),
+            "token_endpoint": format!("{address}/token"),
+            "jwks_uri": format!("{address}/jwks"),
+            "response_types_supported": ["code"],
+            "subject_types_supported": ["public"],
+            "id_token_signing_alg_values_supported": ["RS256"],
+        });
+        let app = Router::new()
+            .route("/.well-known/openid-configuration", get(move || async move { Json(document) }))
+            .route("/jwks", get(|| async { Json(serde_json::json!({"keys": []})) }));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        address
+    }
+
+    /// feature-gaps 59: with sign-in on, an issuer the sign-in would not find
+    /// keeps the wizard open; the operator may take it as it is.
+    #[tokio::test]
+    async fn an_issuer_that_does_not_answer_is_the_forms_error() {
+        let dir = std::env::temp_dir().join(format!("rag-setup-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let form = |issuer: &str| {
+            serde_json::json!({
+                "auth_enabled": true, "oidc_issuer_url": issuer, "oidc_client_id": "id", "oidc_client_secret": "secret",
+                "backends": [{"name": "", "backend_type": "object", "storage_pools": [{"path": "/srv/pool", "group": "g"}]}]
+            })
+            .to_string()
+        };
+        // A port nothing listens on: bound, then given back.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let (state, mut payload_rx) = state_in(&dir);
+        let token = state.setup_token.clone();
+        for issuer in [format!("http://{closed}"), identity_provider(Some("https://elsewhere.example.com")).await, "not a url".to_string()] {
+            let request = axum::http::Request::post("/api/setup")
+                .header("content-type", "application/json")
+                .header(SETUP_TOKEN_HEADER, &token)
+                .body(axum::body::Body::from(form(&issuer)))
+                .unwrap();
+            let answer = setup_router(state.clone()).oneshot(request).await.unwrap();
+            assert_eq!(answer.status(), StatusCode::BAD_REQUEST, "{issuer}");
+            let body = axum::body::to_bytes(answer.into_body(), 64 * 1024).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["fields"], serde_json::json!([{"field": "oidc_issuer_url", "code": "issuer_unanswered"}]), "{issuer}");
+        }
+        assert!(payload_rx.try_recv().is_err(), "the wizard stays");
+        let taken = post(&state, "/api/setup?issuer_unchecked=true", Some(&token), form(&format!("http://{closed}"))).await;
+        assert_eq!(taken, StatusCode::OK);
+        assert!(payload_rx.try_recv().is_ok());
+
+        let (state, mut payload_rx) = state_in(&dir);
+        let token = state.setup_token.clone();
+        assert_eq!(post(&state, "/api/setup", Some(&token), form(&identity_provider(None).await)).await, StatusCode::OK);
+        assert!(payload_rx.try_recv().is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

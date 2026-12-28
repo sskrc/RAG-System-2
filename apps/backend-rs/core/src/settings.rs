@@ -51,6 +51,9 @@ pub enum Invalid {
     /// An `http://` address of another machine, which the token and the users' data
     /// would cross in the clear, without `ai_router_allow_plaintext`.
     PlaintextOffMachine,
+    /// No identity provider with this issuer answers there. Only the setup asks
+    /// (`bootstrap::setup`): the check of the value alone cannot.
+    IssuerUnanswered,
 }
 
 /// One value that is wrong: the setting, and inside it the place of the

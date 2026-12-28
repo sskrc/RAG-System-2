@@ -14,7 +14,7 @@ use super::users::UserGuard;
 use super::wire::{OperationStatus, TurnEvent, TurnStatus};
 use super::engine::Engine;
 use crate::ai_chat::turns::refusal::Refusal;
-use crate::ai_chat::turns::files::{FileRecord, Holder, Kind};
+use crate::ai_chat::turns::files::{Conversation, FileRecord, Holder, Kind};
 use crate::ai_chat::turns::caller::Caller;
 use ai_contract::lease::LeaseClass;
 use ai_harness::*;
@@ -101,7 +101,7 @@ struct Held {
 ///
 /// What can be refused is refused here, with the code of why, before any
 /// stream is opened; what goes wrong after is in the stream.
-pub async fn start(state: Engine, token: Caller, conversation: &str, body: TurnBody, decision: Option<Decision>, of_turn: Option<&str>) -> Result<Arc<LiveTurn>, Refusal> {
+pub async fn start(state: Engine, token: Caller, conversation: Conversation, body: TurnBody, decision: Option<Decision>, of_turn: Option<&str>) -> Result<Arc<LiveTurn>, Refusal> {
     let turns = state.turns.clone();
     let policy = token.policy.clone();
     // Who the turn is for: the end user the request names, or a short token's own
@@ -124,9 +124,9 @@ pub async fn start(state: Engine, token: Caller, conversation: &str, body: TurnB
     if policy.connections.is_empty() {
         return Err(Refusal::new("connection_not_allowed"));
     }
-    // The files a caller gives a turn are its holder's in the chat's store (the
-    // token's, or the end user's it names): another's is not found, refused before
-    // anything is asked of anyone.
+    // The files a caller gives a turn are the user's in the chat's store, kept for
+    // this conversation: another's is not found, refused before anything is asked of
+    // anyone.
     let holder = Holder::of(&token, end_user.as_deref(), conversation)?;
     let mut given: Vec<FileRecord> = Vec::with_capacity(body.input.files.len());
     for file_id in &body.input.files {
@@ -156,11 +156,11 @@ pub async fn start(state: Engine, token: Caller, conversation: &str, body: TurnB
     let mcp_tools = super::settings::mcp_tool_names(&turns.chat.mcp, body.builtin.as_deref()).await;
     let tool_policy = tool_policy(&policy.access(), body.builtin.as_deref(), &configured_servers(&turns), &own.specs, &mcp_tools).map_err(|_| invalid("invalid_builtin"))?;
 
-    let pending = Arc::new(DbPending { db: state.db.clone(), users: turns.users.clone(), ttl: turns.config.card_ttl() });
+    let pending = Arc::new(DbPending { db: state.db.clone(), user: user.uid(), owner_uid: token.uid, ttl: turns.config.card_ttl() });
     // The card the decision answers, whose row the turn is to run on.
     let mut answered = None;
     if let Some(decision) = &decision {
-        match pending.peek(&owner, &decision.operation_id) {
+        match pending.peek(&decision.operation_id) {
             Some((from, card)) if of_turn.is_none_or(|turn| from.as_deref() == Some(turn)) => answered = Some(card),
             None if decision.outcome == "skipped" => {}
             _ => return Err(Refusal::new("operation_not_found")),

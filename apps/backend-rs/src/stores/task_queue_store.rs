@@ -192,6 +192,16 @@ pub struct FailedTask {
     pub last_error: Option<String>,
 }
 
+/// Which parked tasks to run again (`TaskQueueStore::retry_failed`), and the
+/// body that asks for it: `{"queue": …}` or `{"id": …}`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailedTasksToRetry {
+    /// Every one of the queue.
+    Queue(String),
+    Id(String),
+}
+
 /// A task its worker acknowledged, as the outcomes read it: the row is
 /// gone (or queued once more, `requeued`) when they do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -418,6 +428,19 @@ impl TaskQueueStore {
               WHERE status IN ('pending', 'running', 'waiting') AND queue = ?1",
         )?;
         let ids = statement.query_map(params![kind.queue()], |row| row.get(0))?;
+        ids.collect()
+    }
+
+    /// The ids of `kind`'s tasks that are queued or in flight, the newest first,
+    /// at most `limit`.
+    pub fn newest_active_ids(&self, kind: TaskKind, limit: usize) -> Result<Vec<String>, rusqlite::Error> {
+        let conn = self.reader();
+        let mut statement = conn.prepare_cached(
+            "SELECT id FROM task_queue
+              WHERE status IN ('pending', 'running', 'waiting') AND queue = ?1
+              ORDER BY created_at DESC LIMIT ?2",
+        )?;
+        let ids = statement.query_map(params![kind.queue(), limit as i64], |row| row.get(0))?;
         ids.collect()
     }
 
@@ -1168,6 +1191,39 @@ impl TaskQueueStore {
         Self::failed_tasks_on(&self.reader(), Some(queue), limit)
     }
 
+    /// Puts parked tasks back to pending with all their attempts, as they were
+    /// queued, and says how many (feature-gaps-2026-12-28.md 56). A task that is
+    /// not parked is left alone: one read as failed a moment ago may be queued or
+    /// running again, and must not be started over. They wait from now, behind
+    /// what is queued: at their old place a queue of files that fail again
+    /// would hold up every new one.
+    pub fn retry_failed(&self, which: &FailedTasksToRetry) -> Result<usize, rusqlite::Error> {
+        let (queue, id) = match which {
+            FailedTasksToRetry::Queue(queue) => (Some(queue), None),
+            FailedTasksToRetry::Id(id) => (None, Some(id)),
+        };
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        // Each starts from phase 1, as a revived one does (PA-97).
+        tx.execute(
+            "DELETE FROM task_results WHERE parent_id IN (
+                 SELECT id FROM task_queue
+                  WHERE status = 'failed' AND parent_id IS NULL AND (queue = ?1 OR id = ?2))",
+            params![queue, id],
+        )?;
+        // A child is not run without its parent, which has gone on without it.
+        let retried = tx.execute(
+            "UPDATE task_queue
+                SET status = 'pending', attempts = 0, claimed_by = NULL, lease_expires_at = NULL,
+                    available_at = 0, last_error = NULL, rerun = 0, pending_children = 0,
+                    created_at = ?3, updated_at = ?3
+              WHERE status = 'failed' AND parent_id IS NULL AND (queue = ?1 OR id = ?2)",
+            params![queue, id, crate::common::util::unix_now_secs_i64()],
+        )?;
+        tx.commit()?;
+        Ok(retried)
+    }
+
     fn failed_tasks_on(
         conn: &rusqlite::Connection,
         queue: Option<&str>,
@@ -1294,6 +1350,36 @@ mod tests {
         assert_eq!(listed.len(), 14);
         assert!(listed.iter().all(|task| task.queue == "tasks:rag_index" && task.last_error.as_deref() == Some("why")));
         assert_eq!(store.failed_tasks("tasks:rag_index", 5).unwrap().len(), 5);
+    }
+
+    /// feature-gaps 56: a queue's parked tasks, or one, run again from the
+    /// start with what they were queued with. Nothing else is touched.
+    #[test]
+    fn parked_tasks_are_queued_again_and_only_they() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        for id in ["a", "b", "running"] {
+            store.enqueue(&make_task(id, TaskKind::RagIndex)).unwrap();
+        }
+        store.enqueue(&make_task("photo", TaskKind::PhotoIndex)).unwrap();
+        store
+            .writer()
+            .execute("UPDATE task_queue SET status = 'failed', attempts = 5, last_error = 'why', created_at = 1 WHERE id != 'running'", [])
+            .unwrap();
+        assert_eq!(store.claim(&["tasks:rag_index".to_string()], "w", 60).unwrap().into_task().unwrap().id, "running");
+
+        // One read as failed that runs meanwhile keeps running, once.
+        assert_eq!(store.retry_failed(&FailedTasksToRetry::Id("running".into())).unwrap(), 0);
+        assert_eq!(store.status_and_attempts_for_tests("running"), Some(("running".into(), 1)));
+        assert_eq!(store.complete("running").unwrap().map(|done| done.requeued), Some(false));
+
+        assert_eq!(store.retry_failed(&FailedTasksToRetry::Id("a".into())).unwrap(), 1);
+        assert_eq!(store.status_and_attempts_for_tests("a"), Some(("pending".into(), 0)));
+        assert_eq!(store.status_and_attempts_for_tests("b"), Some(("failed".into(), 5)));
+        assert_eq!(store.retry_failed(&FailedTasksToRetry::Queue("tasks:rag_index".into())).unwrap(), 1);
+        assert_eq!(store.status_and_attempts_for_tests("photo"), Some(("failed".into(), 5)));
+
+        let again = store.claim_many("tasks:rag_index", "w", 60, 10).unwrap().tasks;
+        assert_eq!(again.iter().map(|task| (task.id.as_str(), &task.payload)).collect::<Vec<_>>(), [("a", &json!({"uuid": "a"})), ("b", &json!({"uuid": "b"}))]);
     }
 
     /// AR-47: a claim reports every top-level task it parks — out of

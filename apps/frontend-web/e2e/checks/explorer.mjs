@@ -76,7 +76,7 @@ const harness = (extra = () => undefined) => {
     if (r !== undefined) return r;
     if (/\/photos\/assets\/by-file\//.test(url.pathname)) return json({ error: 'not_found' }, 404);
     if (/\/metadata\/ocr$/.test(url.pathname)) return { status: 204, body: '' };
-    if (url.pathname === '/api/fs/files/batch-move' || url.pathname === '/api/fs/files/batch-copy') return json({ ok: true, results: [] });
+    if (url.pathname === '/api/fs/files/batch-move' || url.pathname === '/api/fs/files/batch-copy') return json({ ok: true, results: [], skipped: [] });
     return undefined;
   };
   return { routes, calls };

@@ -97,9 +97,13 @@ const settingsOf = (config: UnifiedConfig): Settings => {
   return settings as Settings;
 };
 
-export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
+/**
+ * The wizard's settings. The server looks for the identity provider at the issuer URL first and refuses
+ * the form when it does not answer; `issuerUnchecked` takes the URL as it is (feature-gaps-2026-12-28.md 59).
+ */
+export const submitSetup = async (config: UnifiedConfig, issuerUnchecked = false): Promise<void> => {
   await apiPost(
-    apiUrl(routes.setup),
+    issuerUnchecked ? apiUrl(routes.setup, { query: { issuer_unchecked: true } }) : apiUrl(routes.setup),
     {
       ...settingsOf(config),
       // The form keeps what is typed, spaces included (PA-291); trim here, once.
@@ -169,6 +173,46 @@ export const settingErrorsOf = (error: unknown): SettingError[] => {
   return Array.isArray(fields) ? (fields as SettingError[]) : [];
 };
 
-/** The refused settings in words: the setting's key and what is wrong with its value. */
+/** The label the form gives a setting, by its key. The chat's rows are named by their key (`settings.chat.rows`). */
+const SETTING_LABELS: Record<string, string> = {
+  mount_point: 'setup.fields.mountPoint',
+  instance_name: 'setup.fields.instanceName',
+  oidc_issuer_url: 'setup.fields.oidcIssuer',
+  oidc_client_id: 'setup.fields.oidcClientId',
+  oidc_client_secret: 'setup.fields.oidcClientSecret',
+  ai_router_url: 'settings.aiBackends.router.url',
+  ai_ocr_device: 'settings.ai.ocrDevice',
+  ai_index_max_image_pixels: 'settings.ai.maxImagePixels',
+  ai_index_video_frame_interval_seconds: 'settings.ai.videoFrameIntervalSeconds',
+  ai_index_batch_size: 'settings.ai.indexBatchSize',
+  photo_preview_webp_quality: 'settings.ai.photoPreviewWebpQuality',
+  photo_preview_video_crf: 'settings.ai.photoPreviewVideoQuality',
+  backends: 'setup.sections.backends',
+};
+
+/** The labels inside one backend's card. */
+const BACKEND_LABELS: Record<string, string> = {
+  path: 'setup.fields.backendPath',
+  storage_pools: 'setup.sections.storage',
+  google_client_id: 'setup.backend.clientId',
+  google_client_secret: 'setup.backend.clientSecret',
+  google_refresh_token: 'setup.backend.refreshToken',
+  google_cache_dir: 'setup.backend.cacheDirectory',
+  google_cache_max_gb: 'setup.backend.cacheMaxGb',
+  acl: 'setup.backend.acl',
+};
+
+/** What the form calls the refused setting (`oidc_issuer_url`, `backends.1.path`); its key when the form has no field for it. */
+const settingLabel = (field: string, t: TFunction): string => {
+  if (SETTING_LABELS[field]) return t(SETTING_LABELS[field]);
+  if (/^ai_chat_[a-z_]+$/.test(field)) return t(`settings.chat.rows.${field}`, { defaultValue: field });
+  const [group, name, inside, row] = field.split('.');
+  if (group === 'external_services' && name) return t(`settings.externalServices.${name}`, { defaultValue: field });
+  if (group !== 'backends' || !BACKEND_LABELS[inside]) return field;
+  const label = t(BACKEND_LABELS[inside]);
+  return `${t('setup.backend.numbered', { number: Number(name) + 1 })} ${label}${row === undefined ? '' : ` ${Number(row) + 1}`}`;
+};
+
+/** The refused settings in words: the field's label and what is wrong with its value. */
 export const describeSettingErrors = (errors: SettingError[], t: TFunction): string =>
-  errors.map((error) => `${error.field}: ${t(`settings.invalid.${error.code}`, error)}`).join(' / ');
+  errors.map((error) => `${settingLabel(error.field, t)}: ${t(`settings.invalid.${error.code}`, error)}`).join(' / ');

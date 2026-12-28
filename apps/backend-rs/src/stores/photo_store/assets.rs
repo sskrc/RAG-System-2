@@ -7,9 +7,8 @@ use super::*;
 impl PhotoStore {
     /// Delete the photo of the file `ino` (a photo is its file: the row is
     /// keyed by the ino), for a file that is still there but no longer a
-    /// photo. Its faces go by cascade, and the trigger
-    /// `photo_asset_faces_recount` recounts their clusters in the same
-    /// statement (PA-121); its search text goes by another. The caller
+    /// photo. Its faces go by cascade (what a cluster holds is counted when
+    /// read), and its search text by a trigger. The caller
     /// removes the face crops (`Storage::remove_photo_face_thumbnails`). A
     /// deleted file's asset goes with its inode instead. Whether there was one.
     pub fn delete_asset(&self, ino: i64) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
@@ -301,7 +300,7 @@ impl PhotoStore {
         let current = tx
             .query_row(
                 r#"
-                SELECT file_uuid, ino, size, modified_at
+                SELECT file_uuid, ino, source_version
                 FROM photo_asset_view
                 WHERE ino = ?1
                 "#,
@@ -310,15 +309,14 @@ impl PhotoStore {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, i64>(1)? as u64,
-                        row.get::<_, i64>(2)? as u64,
-                        row.get::<_, Option<i64>>(3)?,
+                        row.get::<_, i64>(2)?,
                     ))
                 },
             )
             .optional()?
             .ok_or(PhotoStoreError::AssetGone)?;
 
-        let (current_uuid, current_ino, current_size, current_modified_at) = current;
+        let (current_uuid, current_ino, current_version) = current;
         if result
             .file_uuid
             .as_ref()
@@ -329,14 +327,8 @@ impl PhotoStore {
         if result.ino.is_some_and(|ino| ino != current_ino) {
             return Err("stale photo index result: inode changed".into());
         }
-        if result.size.is_some_and(|size| size != current_size) {
-            return Err("stale photo index result: file size changed".into());
-        }
-        if result.modified_at.is_some()
-            && current_modified_at.is_some()
-            && result.modified_at != current_modified_at
-        {
-            return Err("stale photo index result: modified time changed".into());
+        if result.source_version.is_some_and(|version| version != current_version) {
+            return Err("stale photo index result: the file was written since".into());
         }
 
         // Only the stages that ran touch what they produce (PA-24).
@@ -424,11 +416,20 @@ impl PhotoStore {
         &self,
         query: PhotoAssetQuery,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let (sql, params) = Self::asset_page_sql(query);
         let conn = self.reader();
+        let mut stmt = conn.prepare(&sql)?;
+        let assets = stmt
+            .query_map(params_from_iter(params.iter().map(|p| &**p)), map_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(assets)
+    }
+
+    /// The statement of [`Self::list_assets`] and what it is bound to.
+    pub(super) fn asset_page_sql(query: PhotoAssetQuery) -> (String, Vec<Box<dyn ToSql>>) {
         // The page's ids first, their rows after: the view looks up a path, a
-        // name and a place for each row it gives, and the sort used to have
-        // that done for every photo before the page
-        // (code-quality-review-2026-12-24.md Q11).
+        // name and a place for each row it gives, and only the page's rows
+        // need them (code-quality-review-2026-12-24.md Q11).
         let mut sql = String::from("WHERE id IN (SELECT id FROM photo_asset_view WHERE 1 = 1");
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
 
@@ -479,23 +480,15 @@ impl PhotoStore {
             append_text_match_group_over(&mut sql, &mut params, std::slice::from_ref(&q), false, &columns);
         }
 
-        // Sort by the effective capture time: captured_at when present and
-        // parseable, otherwise modified_at. Sorting the raw string instead
-        // would rank every captured asset above every non-captured one and
-        // break the timeline's date ordering.
-        const ORDER: &str = " ORDER BY COALESCE(captured_at, modified_at, 0) DESC, id DESC";
+        // When each was taken (`photo_assets.taken_at`), through its index: a
+        // page reads its own rows, not every photo.
+        const ORDER: &str = " ORDER BY taken_at DESC, id DESC";
         sql.push_str(ORDER);
         sql.push_str(" LIMIT ? OFFSET ?)");
         sql.push_str(ORDER);
         params.push(Box::new(query.limit.clamp(1, 500)));
         params.push(Box::new(query.offset.max(0)));
-
-        let params_ref = params.iter().map(|p| &**p);
-        let mut stmt = conn.prepare(&asset_select_sql(&sql))?;
-        let assets = stmt
-            .query_map(params_from_iter(params_ref), map_asset)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(assets)
+        (asset_select_sql(&sql), params)
     }
 
     /// The catalog rows visible to the user, filtered in SQL.
@@ -558,13 +551,6 @@ impl PhotoStore {
     /// case-folding) is the caller's job, and two raw pairs can normalize to
     /// the same option — so the caller merges, over the handful of distinct
     /// cameras rather than over every asset.
-    ///
-    /// `idx_media_metadata_camera` does *not* serve this: the group is on the
-    /// view, which reaches `media_metadata` through a LEFT JOIN from
-    /// `photo_assets`, so SQLite scans the assets and sorts into a temp B-tree
-    /// (confirmed with EXPLAIN QUERY PLAN). Driving from `media_metadata`
-    /// instead would change which rows are considered — `photo_assets` is the
-    /// catalog. The win here is that the rows never leave SQLite.
     pub fn group_catalog_cameras(
         &self,
         index_uid: Option<u32>,

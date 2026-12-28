@@ -320,3 +320,65 @@ async fn a_visitors_stream_does_not_use_the_creators_gallery_slots() {
     state.system.create_share(share(other, ShareTarget::Tree(2), None)).unwrap();
     assert_eq!(open(&state, other, None).await.status(), StatusCode::OK);
 }
+
+async fn next_word(data: &mut axum::body::BodyDataStream) -> Option<String> {
+    let chunk = tokio::time::timeout(std::time::Duration::from_secs(3), futures::StreamExt::next(data)).await.ok()??;
+    Some(String::from_utf8_lossy(&chunk.unwrap()).into_owned())
+}
+
+async fn open_live(state: &Arc<ApiState>, token: &str) -> axum::response::Response {
+    crate::api::build_router(state.clone())
+        .oneshot(axum::http::Request::get(format!("/api/v1/public/shares/{token}/events")).body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+}
+
+/// live-sync B4: the visitor of a shared folder is told to read it again when
+/// something in it changes, with no name and nothing of the folders beside it;
+/// photo mode has no part in it.
+#[tokio::test]
+async fn a_folders_visitor_reads_it_again_when_something_in_it_changes() {
+    let state = test_state();
+    let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab21";
+    seed_folder_share(&state, token, None);
+    let mut plain = share(token, ShareTarget::Tree(2), None);
+    plain.allow_photo_mode = false;
+    state.system.delete_share(token).unwrap();
+    state.system.create_share(plain).unwrap();
+    for (ino, parent, name, owner) in [(30u64, 2u64, "a.txt", 20_001u32), (31, 2, "hidden.txt", 20_002), (32, ROOT_INODE, "beside.txt", 20_001)] {
+        let mut inode = make_inode(ino, parent, name, FileKind::File, owner);
+        inode.mode = 0o600;
+        state.metadata.save_inode(Arc::new(inode)).unwrap();
+        state.metadata.link_child(parent, name, ino).unwrap();
+    }
+    let response = open_live(&state, token).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut data = response.into_body().into_data_stream();
+    let created = |ino, parent_ino, name: &str| FsEvent::FileCreated { ino, parent_ino, name: name.into() };
+    state.event_tx.send(created(32, ROOT_INODE, "beside.txt")).unwrap();
+    state.event_tx.send(created(31, 2, "hidden.txt")).unwrap();
+    assert_eq!(next_word(&mut data).await, None, "outside the share, or what its creator does not see");
+    state.event_tx.send(created(30, 2, "a.txt")).unwrap();
+    state.event_tx.send(created(30, 2, "a.txt")).unwrap();
+    let said = next_word(&mut data).await.expect("told");
+    assert!(said.contains(r#"{"type":"resync"}"#) && !said.contains("a.txt"), "{said}");
+    assert_eq!(next_word(&mut data).await, None, "one word for the burst");
+}
+
+/// A share that is no gallery is not cut at the first look
+/// (`SHARE_STREAM_RECHECK`), and ends with its share.
+#[tokio::test]
+async fn a_stream_of_a_share_without_photo_mode_stays_open_until_the_share_goes() {
+    let state = test_state();
+    let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab22";
+    seed_folder_share(&state, token, None);
+    let mut plain = share(token, ShareTarget::Tree(2), None);
+    plain.allow_photo_mode = false;
+    state.system.delete_share(token).unwrap();
+    state.system.create_share(plain).unwrap();
+    assert!(!ends_within(open_live(&state, token).await, 1).await);
+    let response = open_live(&state, token).await;
+    state.system.delete_share(token).unwrap();
+    state.sharing.announce_changed();
+    assert!(ends_within(response, 5).await);
+}

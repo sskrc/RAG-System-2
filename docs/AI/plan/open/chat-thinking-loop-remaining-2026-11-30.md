@@ -8,4 +8,4 @@
 | --- | --- | --- |
 | 1 | dev で、実際の行が回ったときに切られて答えが出るのを見る。889a468f の問いを 2 回流したが、どちらも回らなかった。回る問いが見つかったら確かめる | |
 | 2 | ステップをまたぐループ: 成功した同じ呼び出しが続いたら気づく (202ecd6e の形)。利用者の指示 (11-30「直して」) で入れた。修正内容は `prs/chat-loop-across-steps-2026-11-30.md` | ✅ |
-| 3 | AI-Router の行: `presence_penalty` (Qwen はループするとき 1.5 を勧める) と考えの上限 (`thinking_budget_tokens`)。AI-Router のリポジトリで、行の値として決める | |
+| 3 | AI-Router の行: `presence_penalty` (Qwen はループするとき 1.5 を勧める) と考えの上限 (`thinking_budget_tokens`)。AI-Router のリポジトリで、行の値として決める | 考えの上限は、AI-Router にもうある (2026-12-28 に確かめた: 行の `thinking_wire` を `ReasoningBudget` にすると、考えの深さを `thinking_budget_tokens` で送る)。`presence_penalty` は送っていない。11-30 のあと、回った例が見つかっていないので、起きたら足す |

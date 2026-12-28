@@ -439,16 +439,34 @@ impl Storage {
         }
     }
 
-    /// Each pool's size, space and measured speed, for `/system/stats`.
+    /// Each pool's size, space and measured speed, and its place in the order
+    /// they are read, for `/system/stats`. Of an offline pool only that it is:
+    /// its directory is the empty mount point on the disk below, and what that
+    /// disk holds was shown as the pool's (feature-gaps-2026-12-28.md 58).
     pub fn get_pool_stats(&self) -> Vec<PoolStats> {
+        let online = self.pools.online();
         self.pools
             .all()
             .iter()
             .map(|p| {
+                let Some(read_rank) = online.iter().position(|pool| pool.path == p.path) else {
+                    return PoolStats {
+                        path: p.path.clone(),
+                        group: p.group.clone(),
+                        offline: true,
+                        read_rank: None,
+                        total_bytes: 0,
+                        available_bytes: 0,
+                        used_bytes: 0,
+                        performance: None,
+                    };
+                };
                 let stats = self.get_cached_stats(&p.path);
                 PoolStats {
                     path: p.path.clone(),
                     group: p.group.clone(),
+                    offline: false,
+                    read_rank: Some(read_rank as u32),
                     total_bytes: stats.total,
                     available_bytes: stats.avail,
                     used_bytes: stats.total.saturating_sub(stats.avail),
@@ -633,10 +651,16 @@ mod pool_tests {
         assert!(only_a(storage.ai_chat_attachment_dirs("s")));
         assert!(only_a(storage.area_dirs(PoolArea::ChatUploads)));
         assert_eq!(storage.online_pool_paths(), vec![root.join("a")]);
+        // What the dashboard is told: nothing of the disk under b's mount point.
+        let told = |storage: &Storage| storage.get_pool_stats().iter().map(|pool| (pool.offline, pool.read_rank, pool.total_bytes > 0)).collect::<Vec<_>>();
+        assert_eq!(told(&storage), [(false, Some(0), true), (true, None, false)]);
 
         std::fs::write(root.join("b").join(pools::POOL_ID_FILE), id_b).unwrap();
         storage.pools().recheck();
         assert_eq!(storage.online_pool_paths(), vec![root.join("a"), root.join("b")]);
+        // The order they are read in, not the settings'.
+        storage.pools().set_read_order(&[root.join("b").to_string_lossy().into_owned()]);
+        assert_eq!(told(&storage), [(false, Some(1), true), (false, Some(0), true)]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -711,7 +735,14 @@ mod fuse_wait_tests {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PoolStats {
     pub path: String,
+    /// The pools of a group hold the same files (mirrors).
     pub group: String,
+    /// Its disk is not there, or another one is in its place: it is neither
+    /// read nor written, and the sizes are 0.
+    pub offline: bool,
+    /// Its place in the order the pools in use are read, 0 first; `None` when
+    /// it is offline.
+    pub read_rank: Option<u32>,
     pub total_bytes: u64,
     pub available_bytes: u64,
     pub used_bytes: u64,

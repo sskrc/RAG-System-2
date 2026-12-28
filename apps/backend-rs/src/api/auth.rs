@@ -47,7 +47,7 @@ pub struct OidcDiscovery {
 }
 
 impl OidcDiscovery {
-    async fn discover(
+    pub(crate) async fn discover(
         &self,
         issuer_url: IssuerUrl,
         http_client: &Client,

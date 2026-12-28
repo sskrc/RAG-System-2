@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2, Play } from 'lucide-react';
 import { apiClient, errorMessage } from '../../../../lib/api';
 import { useFileUrls } from '../Common/ShareContext';
-import { ArchiveViewer, type ArchiveEntry } from '../ArchiveViewer';
+import { ArchiveViewer } from '../ArchiveViewer';
+import type { ArchiveContents } from '../../../../types/api.generated';
 import styles from './ArchiveListingPreview.module.css';
 
 const V86Preview = React.lazy(() => import('./V86Preview'));
@@ -27,7 +28,7 @@ const BOOTABLE = /\.(iso|img)$/i;
 const ArchiveListingPreview: React.FC<ArchiveListingPreviewProps> = ({ fileUuid, filename, shareToken, fileSizeBytes }) => {
     const { t } = useTranslation();
     const { archiveListUrl } = useFileUrls({ shareToken });
-    const [loaded, setLoaded] = useState<{ key: string; entries?: ArchiveEntry[]; error?: string } | null>(null);
+    const [loaded, setLoaded] = useState<{ key: string; contents?: ArchiveContents; error?: string } | null>(null);
     const [emulate, setEmulate] = useState<string | null>(null);
     const key = `${fileUuid}\n${shareToken ?? ''}`;
 
@@ -36,8 +37,8 @@ const ArchiveListingPreview: React.FC<ArchiveListingPreviewProps> = ({ fileUuid,
         const { signal } = controller;
         void (async () => {
             try {
-                const res = await apiClient.get<ArchiveEntry[]>(archiveListUrl(fileUuid), { signal });
-                if (!signal.aborted) setLoaded({ key, entries: res.data });
+                const res = await apiClient.get<ArchiveContents>(archiveListUrl(fileUuid), { signal });
+                if (!signal.aborted) setLoaded({ key, contents: res.data });
             } catch (e) {
                 if (!signal.aborted) setLoaded({ key, error: errorMessage(e, t('preview.archiveListing.error')) });
             }
@@ -63,7 +64,7 @@ const ArchiveListingPreview: React.FC<ArchiveListingPreviewProps> = ({ fileUuid,
             </div>
         );
     }
-    if (!current.entries) {
+    if (!current.contents) {
         return (
             <div className="status-pane status-pane--stacked status-pane--padded status-pane--error">
                 <AlertCircle size={32} />
@@ -86,7 +87,7 @@ const ArchiveListingPreview: React.FC<ArchiveListingPreviewProps> = ({ fileUuid,
                 </div>
             )}
             <div className={styles.listing}>
-                <ArchiveViewer entries={current.entries} source={{ filename, fileUuid, shareToken }} />
+                <ArchiveViewer {...current.contents} source={{ filename, fileUuid, shareToken }} />
             </div>
         </div>
     );

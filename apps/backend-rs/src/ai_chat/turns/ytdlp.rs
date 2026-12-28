@@ -49,6 +49,15 @@ const WORKSPACE_MARGIN: u64 = 16 << 20;
 const VIDEO_FORMATS: &str = "bv*[protocol^=http]+ba[protocol^=http]/b[protocol^=http]/bv*[protocol=m3u8_native]+ba[protocol=m3u8_native]/b[protocol=m3u8_native]";
 const AUDIO_FORMATS: &str = "ba[protocol^=http]/b[protocol^=http]/ba[protocol=m3u8_native]/b[protocol=m3u8_native]";
 
+/// The JavaScript runtime yt-dlp solves YouTube's player with: the container's
+/// node (the setup's base packages), which yt-dlp starts under node's own
+/// permission model, inside the same confinement as itself. Without one it asks
+/// YouTube as a single client, so whenever YouTube turned that client away
+/// ("Sign in to confirm you're not a bot") the call failed; with one it has a
+/// second (ytdlp-js-runtime-2026-12-28.md). Where there is no node yt-dlp goes
+/// on without.
+const JS_RUNTIME: [&str; 2] = ["--js-runtimes", "node"];
+
 /// The sites' search prefixes a search may use.
 pub const SEARCH_PREFIXES: [&str; 7] = ["ytsearch", "ytsearchdate", "nicosearch", "nicosearchdate", "gvsearch", "scsearch", "bilisearch"];
 
@@ -90,6 +99,7 @@ async fn run(program: Option<&Path>, args: &[String], workspace: Option<&Arc<Wor
         child.args(&leading);
         // Before the caller's arguments, which end with `--` and the target.
         child.args(["--proxy".to_string(), proxy.url()]);
+        child.args(JS_RUNTIME);
         child.args(args);
         let (child, kept) = child.into_command().map_err(|_| Failure::fatal("yt-dlp を起動できませんでした"))?;
         let place = kept.path().to_path_buf();

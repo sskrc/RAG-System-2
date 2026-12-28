@@ -15,7 +15,7 @@ use ai_harness::tool_policy::{ToolAccess, ToolGrant, ToolProvider};
 pub const MAX_END_USER_CHARS: usize = 256;
 
 /// The id of the one "app" every turn of this backend runs under: what the
-/// per-app counts (the media runs, the turns at once, the files' room) are by.
+/// per-app counts (the media runs, the turns at once) are by.
 pub const APP_ID: &str = "chat";
 
 /// A name of a user as a turn is told it: not empty, not long, no control
@@ -25,7 +25,8 @@ pub fn end_user_name(text: &str) -> Option<String> {
     (!name.is_empty() && name.chars().count() <= MAX_END_USER_CHARS && !name.chars().any(char::is_control)).then(|| name.to_string())
 }
 
-/// The key of whose a turn, its cards and its files are: the app and the user.
+/// The key of whose a turn is, among the ones running: the app and the user. (The
+/// rows of its cards and files name the user by `uid`.)
 pub fn holder_of(token_id: &str, end_user: Option<&str>) -> String {
     match end_user {
         Some(end_user) => format!("{token_id}/{end_user}"),
@@ -74,6 +75,8 @@ impl std::fmt::Debug for RouterToken {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Caller {
     pub id: String,
+    /// The user: whose rows its cards and files are.
+    pub uid: u32,
     /// The user (`uid`), as AI-Router is told them (`metadata.user_id`).
     pub end_user: String,
     pub policy: Policy,
@@ -86,7 +89,7 @@ pub struct Caller {
 impl Caller {
     /// The user `uid`, under the policy and the AI-Router token of the settings.
     pub fn of_user(uid: u32, settings: &Settings) -> Self {
-        Self { id: APP_ID.to_string(), end_user: uid.to_string(), policy: Policy::app(settings), router_token: RouterToken::parse(&settings.ai_router_token).ok(), router_url: Some(settings.ai_router_url.trim().trim_end_matches('/').to_string()).filter(|url| !url.is_empty()) }
+        Self { id: APP_ID.to_string(), uid, end_user: uid.to_string(), policy: Policy::app(settings), router_token: RouterToken::parse(&settings.ai_router_token).ok(), router_url: Some(settings.ai_router_url.trim().trim_end_matches('/').to_string()).filter(|url| !url.is_empty()) }
     }
 
     /// The user a request is for: the caller's own. One that names another is

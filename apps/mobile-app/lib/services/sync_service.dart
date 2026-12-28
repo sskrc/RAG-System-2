@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../state/app_state.dart';
 import 'cleanup_service.dart';
@@ -32,16 +33,23 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _autoTimer;
   bool _foreground = true;
 
-  /// 直近の同期完了日時、および同期済みの中で一番新しい撮影日時。
+  /// 直近の同期完了日時とそのとき送れなかった件数、および同期済みの中で一番新しい撮影日時。
   DateTime? lastSyncAt;
+  int lastSyncFailed = 0;
   DateTime? newestSyncedPhotoDate;
 
   /// sync_state.json / SharedPreferences から表示用の値を読み直す。
   /// バックグラウンド同期 (別 isolate) の結果もここで反映される。
-  Future<void> refreshSyncMeta() async {
+  ///
+  /// [reload] on coming back to the app: SharedPreferences keeps its values in
+  /// the isolate, and does not see what the background sync wrote meanwhile.
+  Future<void> refreshSyncMeta({bool reload = false}) async {
+    if (reload) await (await SharedPreferences.getInstance()).reload();
     final at = await SyncEngine.lastSyncAt();
+    final failedThen = await SyncEngine.lastSyncFailed();
     final store = await SyncStore.open();
     lastSyncAt = at;
+    lastSyncFailed = failedThen;
     newestSyncedPhotoDate = store.newestSyncedDate(app.serverIdentity?.key);
     notifyListeners();
   }
@@ -50,7 +58,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     _rescheduleAutoSync();
-    if (_foreground) refreshSyncMeta();
+    if (_foreground) refreshSyncMeta(reload: true);
   }
 
   void _rescheduleAutoSync() {
@@ -181,18 +189,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
             : SyncPhase.done;
     notifyListeners();
     await refreshSyncMeta();
-    await SyncNotificationService.showResult(
-      title: !outcome.ok
-          ? '同期に失敗しました'
-          : outcome.cancelled
-              ? '同期をキャンセルしました'
-              : '同期が完了しました',
-      body: !outcome.ok
-          ? (outcome.fatalError ?? '')
-          : 'アップロード: ${outcome.uploaded}件  '
-              'スキップ: ${outcome.skipped}件  '
-              '失敗: ${outcome.failed}件',
-    );
+    await SyncNotificationService.showResult(outcome);
 
     // 同期が正常に終わったら、設定に応じて端末側の古い写真を整理する
     if (phase == SyncPhase.done && app.cleanupMode != CleanupMode.none) {

@@ -32,7 +32,7 @@ async fn list(state: &Arc<ApiState>, token: &str) -> StatusCode {
     match crate::api::photos::faces::list_similarity_groups(
         visitor,
         State(state.clone()),
-        Query(crate::api::photos::SimilarityQuery { status: None, limit: Some(200), offset: None }),
+        Query(crate::api::photos::SimilarityQuery { limit: Some(200), offset: None }),
     )
     .await
     {

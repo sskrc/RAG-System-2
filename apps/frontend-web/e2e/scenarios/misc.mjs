@@ -124,6 +124,10 @@ const shareRoutes = ({ info }) => async (url, request) => {
     if (uuid === SUB_UUID) return json([]);
     return json({ error: 'not_found' }, 404);
   }
+  if (sub === '/events') return 'hold';
+  // A file's bytes and pictures are named in the path: files/<uuid>[/<what>].
+  const file = sub.match(/^\/files\/([^/]+)(?:\/(thumbnail|preview))?$/);
+  if (file && (!file[2] || PICTURES.has(file[1]))) return bytesOf(file[1]) || json({ error: 'not_found' }, 404);
   if (sub === '/content') {
     const b = bytesOf(uuid);
     return b || json({ error: 'not_found' }, 404);
@@ -158,6 +162,10 @@ const shareScenarios = {
   // Error card: the link is gone (404 with the backend's text under the subtitle).
   'misc-share-error': { path: sharePath, routes: shareRoutes({ info: { status: 404, error: 'この共有リンクは期限切れです' } }),
     ready: `${bodyHas('共有へのアクセスエラー')} && ${bodyHas('この共有リンクは期限切れです')}` },
+
+  // A link that ran out (410).
+  'misc-share-expired': { path: sharePath, routes: shareRoutes({ info: { status: 410, error: 'expired' } }), ready: bodyHas('共有リンクの有効期限が切れています') },
+  'misc-share-expired-mobile': { path: sharePath, mobile: true, routes: shareRoutes({ info: { status: 410, error: 'expired' } }), ready: bodyHas('共有リンクの有効期限が切れています') },
 
   // Password gate after a wrong password (Enter in the field, so the field keeps focus).
   'misc-share-password': { path: sharePath, routes: shareRoutes({ info: lockedInfo }), ready: `!!document.querySelector('input[type=password]')`,
@@ -225,6 +233,9 @@ const tree = { 1: rootFiles, 100: [] };
 const rowsReady = `!!(${byText('report-old.txt')})`;
 
 /** Explorer routes for the job widget: the upload is refused, the delete never answers. */
+/** Whether the news of `misc-jobs-download`'s job has gone out. */
+const lateJob = { told: false };
+
 const jobRoutes = () => async (url, request) => {
   const p = url.pathname;
   if (p === '/api/fs/fs/upload' && request.method === 'POST') return json({ error: 'ディスクの空き容量が足りません' }, 507);
@@ -270,6 +281,32 @@ const appScenarios = {
       await click(cdp, `document.querySelector('.job-monitor-header')`);
       await must(cdp, `document.querySelectorAll('.job-monitor-item').length === 2 && !!document.querySelector('.job-monitor-footer')`, 'widget expanded');
       await sleep(800); // the panel's height animation
+      await parkPointer(cdp);
+    } },
+
+  // A job started on a page that is gone: its files wait in the widget (feature-gaps-2026-12-28.md 49).
+  'misc-jobs-download': { path: '/', inodesByParent: tree, ready: rowsReady,
+    // Running when the page opens, done when the news of it comes.
+    routes: async (url) => {
+      const job = { id: 'job-late', kind: 'conversion', error: null, progress: 60, stage: null, created_at: 1791900000, source_name: '定例会議の録画-2026-10-13-午後の部.mov', outputs: [], save_to_storage: false };
+      if (url.pathname === '/api/fs/user/info') lateJob.told = false; // a page opens
+      if (url.pathname === '/api/fs/jobs') {
+        return json([!lateJob.told ? { ...job, state: 'running' }
+          : { ...job, state: 'completed', progress: 100, outputs: [{ name: '定例会議の録画-2026-10-13-午後の部.mp4', uuid: null, ready: true }] }]);
+      }
+      if (url.pathname === '/api/fs/user/events') {
+        await sleep(1000);
+        lateJob.told = true;
+        return { status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'jobs' })}\n\n` };
+      }
+      return undefined;
+    },
+    act: async (cdp) => {
+      await must(cdp, `!!document.querySelector('.job-monitor-header')`, 'the widget');
+      await sleep(1500);
+      await click(cdp, `document.querySelector('.job-monitor-header')`);
+      await must(cdp, `!!document.querySelector('.job-monitor-item a[download]')`, 'the file offered');
+      await sleep(800);
       await parkPointer(cdp);
     } },
 

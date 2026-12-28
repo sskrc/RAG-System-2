@@ -259,6 +259,24 @@
   border: 1px solid var(--warning-border);
 }
 
+.offlineBadge {
+  flex-shrink: 0;
+  white-space: nowrap;
+  background: var(--danger-soft);
+  color: var(--danger);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-1);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+  border: 1px solid var(--danger-border);
+}
+
+.offlineNote {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
 .poolUsage {
   text-align: right;
   flex-shrink: 0;

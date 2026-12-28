@@ -1,18 +1,17 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Clock, Layers, Play } from 'lucide-react';
+import { Layers, Play } from 'lucide-react';
 import ViewModeTabs from '../Viewers/Common/ViewModeTabs';
-import type { ArchiveEntry } from '../Viewers/ArchiveViewer';
 import type { RichMetadata } from '../richMetadata';
 import styles from './GerberArchiveView.module.css';
 
 const GerberViewer = React.lazy(() => import('../Viewers/Specialized/GerberViewer'));
-const ArchiveViewer = React.lazy(() => import('../Viewers/ArchiveViewer').then((module) => ({ default: module.ArchiveViewer })));
 
 interface GerberArchiveViewProps {
   mode: 'default' | 'gerber';
   onModeChange: (mode: 'default' | 'gerber') => void;
-  entries: ArchiveEntry[];
+  /** The plain listing, or why there is none. */
+  listing: React.ReactNode;
   fileUuid: string;
   filename: string;
   richMetadata: RichMetadata | null;
@@ -25,7 +24,7 @@ interface GerberArchiveViewProps {
 const GerberArchiveView: React.FC<GerberArchiveViewProps> = ({
   mode,
   onModeChange,
-  entries,
+  listing,
   fileUuid,
   filename,
   richMetadata,
@@ -54,11 +53,7 @@ const GerberArchiveView: React.FC<GerberArchiveViewProps> = ({
             shareToken={shareToken}
             initialSide={side}
           />
-        ) : (
-          <React.Suspense fallback={<div className="status-pane status-pane--filled"><Clock size={28} className="animate-spin" /></div>}>
-            <ArchiveViewer entries={entries} />
-          </React.Suspense>
-        )}
+        ) : listing}
       </div>
     </div>
   );

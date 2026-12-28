@@ -6,6 +6,7 @@ import 'screens/login_screen.dart';
 import 'services/background_sync.dart';
 import 'services/sync_service.dart';
 import 'state/app_state.dart';
+import 'widgets/leave_pushed_screens.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,6 +17,8 @@ Future<void> main() async {
 class RagPhotoSyncApp extends StatelessWidget {
   const RagPhotoSyncApp({super.key});
 
+  static final _navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
@@ -25,12 +28,16 @@ class RagPhotoSyncApp extends StatelessWidget {
           create: (context) => SyncService(context.read<AppState>()),
         ),
       ],
-      child: MaterialApp(
-        title: 'RAG Photo Sync',
-        // Web フロント (index.css) のダーク配色に合わせたダーク専用テーマ
-        theme: _buildTheme(),
-        themeMode: ThemeMode.dark,
-        home: const _RootGate(),
+      child: LeavePushedScreens(
+        navigatorKey: _navigatorKey,
+        child: MaterialApp(
+          navigatorKey: _navigatorKey,
+          title: 'RAG Photo Sync',
+          // Web フロント (index.css) のダーク配色に合わせたダーク専用テーマ
+          theme: _buildTheme(),
+          themeMode: ThemeMode.dark,
+          home: const _RootGate(),
+        ),
       ),
     );
   }
@@ -98,6 +105,7 @@ class _RootGate extends StatelessWidget {
           body: Center(child: CircularProgressIndicator()),
         );
       case AuthStatus.needsSetup:
+      case AuthStatus.unreachable:
         return const LoginScreen();
       case AuthStatus.ready:
         return const HomeScreen();

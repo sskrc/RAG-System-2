@@ -39,8 +39,25 @@ pub(super) fn fs_event_for_viewer(
     };
     match event {
         FsEvent::FileCreated { ino, .. }
-        | FsEvent::DirectoryCreated { ino, .. }
-        | FsEvent::Renamed { ino, .. } => visible(*ino).then(|| event.clone()),
+        | FsEvent::DirectoryCreated { ino, .. } => visible(*ino).then(|| event.clone()),
+        FsEvent::Renamed { ino, old_parent_ino, new_parent_ino, .. } => {
+            if visible(*ino) {
+                return Some(event.clone());
+            }
+            // Moved to where the viewer does not see it: gone from the folder it
+            // was in, told as a deletion is (the row used to stay in the list;
+            // live-sync-audit-remaining-2026-12-21.md B3).
+            if old_parent_ino == new_parent_ino || !visible(*old_parent_ino) {
+                return None;
+            }
+            let is_dir = app.metadata.get_inode(*ino).ok().flatten().is_some_and(|inode| inode.kind == crate::common::inode::FileKind::Directory);
+            let (ino, parent_ino, name) = (*ino, *old_parent_ino, String::new());
+            Some(if is_dir {
+                FsEvent::DirectoryDeleted { ino, parent_ino, name }
+            } else {
+                FsEvent::FileDeleted { ino, parent_ino, name, file_uuid: None, readers: Vec::new(), path: String::new() }
+            })
+        }
         FsEvent::FileDeleted { ino, parent_ino, .. } => visible(*parent_ino).then(|| {
             FsEvent::FileDeleted {
                 ino: *ino,
@@ -747,6 +764,30 @@ mod visibility_leak_tests {
         };
         let seen = serde_json::to_string(&seen_by_alice(&deleted).unwrap()).unwrap();
         assert!(!seen.contains("bob-salary") && !seen.contains("u-9"), "{seen}");
+    }
+
+    /// live-sync B3: what moved out of sight leaves the list it was in, with
+    /// nothing told of what it is called now or where it went.
+    #[test]
+    fn what_moves_out_of_sight_is_gone_from_the_folder_it_was_in() {
+        let state = test_state();
+        seed(&state);
+        let moved = |ino, old_parent_ino, new_parent_ino| FsEvent::Renamed {
+            ino,
+            old_parent_ino,
+            new_parent_ino,
+            old_name: "plans".into(),
+            new_name: "bob-new-name".into(),
+        };
+        let seen_by_alice = |event: &FsEvent| fs_event_for_viewer(&state, 10000, event, &mut Default::default());
+        let seen = seen_by_alice(&moved(3, 2, 777)).expect("the folder it was in is alice's to see");
+        assert!(matches!(seen, FsEvent::DirectoryDeleted { ino: 3, parent_ino: 2, .. }), "{seen:?}");
+        assert!(!format!("{seen:?}").contains("bob-new-name") && !format!("{seen:?}").contains("777"), "{seen:?}");
+        // Renamed where it is, or moved between folders alice does not see.
+        assert!(seen_by_alice(&moved(3, 2, 2)).is_none());
+        assert!(seen_by_alice(&moved(3, 777, 2)).is_none());
+        // What she sees is told as it is.
+        assert!(matches!(seen_by_alice(&moved(4, 777, 2)), Some(FsEvent::Renamed { .. })));
     }
 
     /// SR-73: the summary stream asks for each event whether the reader can

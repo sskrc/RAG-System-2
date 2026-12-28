@@ -309,7 +309,14 @@ export class CollabSession {
         return this.text.toString() !== this.savedContentValue;
     }
 
+    /**
+     * The editors holding this document, this one included. Without a
+     * connection it is alone: the others keep their carets here for a while,
+     * but none of them has what is typed now, and closing took it for held
+     * and did not ask (feature-gaps-2026-12-28.md 22).
+     */
     getPeerCount(): number {
+        if (this.statusValue !== 'connected') return 1;
         const states = this.awareness.getStates() as Map<number, unknown>;
         const metaMap = (this.awareness as awarenessProtocol.Awareness & AwarenessMetaCarrier).meta;
         const now = Date.now();
@@ -453,6 +460,7 @@ export class CollabSession {
         if (this.statusValue === status) return;
         this.statusValue = status;
         this.emit('status', status);
+        this.emit('peers', this.getPeerCount());
     }
 
     private sendMessage(payload: unknown): boolean {
@@ -530,7 +538,6 @@ export class CollabSession {
         this.reconnectAttempts = 0;
         this.setStatus('connected');
         this.sendAwarenessNow();
-        this.emit('peers', this.getPeerCount());
     }
 
     // ---- Outgoing batching --------------------------------------------------

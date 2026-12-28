@@ -207,7 +207,6 @@ pub struct PhotoSimilarityGroupResponse {
     pub time_window_seconds: Option<i64>,
     pub representative_asset_id: Option<i64>,
     pub score: Option<f64>,
-    pub status: String,
     pub created_at: i64,
     pub updated_at: i64,
     pub items: Vec<PhotoSimilarityItemResponse>,
@@ -325,7 +324,6 @@ pub struct FaceMoveRequest {
 }
 #[derive(Debug, Deserialize)]
 pub struct SimilarityQuery {
-    pub status: Option<String>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -532,7 +530,6 @@ fn similarity_group_response(access: &PhotoAccess, group: PhotoSimilarityGroup) 
         time_window_seconds: group.time_window_seconds,
         representative_asset_id,
         score,
-        status: group.status,
         created_at: group.created_at,
         updated_at: group.updated_at,
         items,
@@ -1584,7 +1581,7 @@ mod tests {
         let off = list().await;
         assert_eq!((off["enabled"].as_bool(), off["groups"].as_array().map(Vec::len)), (Some(false), Some(0)), "{off}");
         assert_eq!(summary().await["similarity_enabled"], false);
-        assert_eq!(state.photo_store.list_similarity_groups(None, 10, 0).unwrap().len(), 1, "kept");
+        assert_eq!(state.photo_store.list_similarity_groups(10, 0).unwrap().len(), 1, "kept");
     }
 
     /// PA-60: a person group of 2000's people alone is neither listed to

@@ -4,6 +4,7 @@ import { apiClient, errorMessage, errorStatus, apiUrl, routes } from '../lib/api
 import { motion } from 'framer-motion';
 import { Download, Folder, Lock, AlertCircle, Share2, Loader2, Trash2, Pencil } from 'lucide-react';
 import { formatSize } from '../utils/fileUtils';
+import { formatExpiry } from '../utils/expiry';
 import { isFolderFormatName } from '../components/FileExplorer/Viewers/folderFormats';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { FileList } from '../components/FileExplorer/Components/FileList';
@@ -31,6 +32,7 @@ import { useExplorerView } from '../components/FileExplorer/utils/useExplorerVie
 import { useExplorerDialog } from '../components/FileExplorer/utils/useExplorerDialog';
 import { usePageStrip } from '../hooks/usePageStrip';
 import { useShowHidden } from '../hooks/useShowHidden';
+import { useReconnectingEventSource } from '../hooks/useReconnectingEventSource';
 import type { Inode } from '../types';
 import { BREAKPOINT } from '../theme/breakpoints';
 import { useOptionalConfig } from '../contexts/ConfigContext';
@@ -174,6 +176,9 @@ const SharedView: React.FC = () => {
     const [info, setInfo] = useState<SharedItemInfo | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    // The link ran out (410), which is not a wrong link or a missing right: the
+    // visitor can only ask for a new one (feature-gaps-2026-12-28.md 21).
+    const [expired, setExpired] = useState(false);
     const [password, setPassword] = useState('');
     // A folder's read answered 401: the unlock cookie ran out. Set by that
     // answer only, and cleared by the info that is read after a password
@@ -269,6 +274,11 @@ const SharedView: React.FC = () => {
         newFolder.cancel();
     });
 
+    const failWith = (e: unknown, fallback: string) => {
+        setExpired(errorStatus(e) === 410);
+        setError(errorMessage(e, fallback));
+    };
+
     const applyInfo = (data: SharedItemInfo) => {
         setInfo(data);
         setContentsDenied(false);
@@ -281,7 +291,7 @@ const SharedView: React.FC = () => {
             applyInfo(res.data as SharedItemInfo);
             setLoading(false);
         } catch (e) {
-            setError(errorMessage(e, getUiText(t).error.failedFetch));
+            failWith(e, getUiText(t).error.failedFetch);
             setLoading(false);
         }
     };
@@ -290,10 +300,11 @@ const SharedView: React.FC = () => {
      * The share's info read again, the page left as it is: the photos' stream said to read
      * everything again, and an album's link shows the album's name (code-leftovers-2026-12-20.md L13).
      * A read that fails keeps what is shown: the stream ends when the share stops letting the visitor in.
+     * An answer that says the same keeps the object: a shared file's preview would load again for a new one.
      */
     const readInfoAgain = useEventCallback(() => {
         apiClient.get(apiUrl(routes.shareInfo, { token })).then(
-            (res) => setInfo(res.data as SharedItemInfo),
+            (res) => setInfo((shown) => (JSON.stringify(shown) === JSON.stringify(res.data) ? shown : res.data as SharedItemInfo)),
             () => undefined,
         );
     });
@@ -325,7 +336,7 @@ const SharedView: React.FC = () => {
             if (errorStatus(e) === 401) {
                 setContentsDenied(true);
             } else {
-                setError(errorMessage(e, getUiText(t).error.failedContents));
+                failWith(e, getUiText(t).error.failedContents);
             }
             setContentsLoading(false);
         }
@@ -341,6 +352,52 @@ const SharedView: React.FC = () => {
         }
     }, [token, info?.is_dir, currentDirectoryUuid, needsPassword]);
 
+    /**
+     * The open folder read again behind the visitor's back: the rows change
+     * in place, with no loading state, and a read that fails keeps them.
+     * What is gone does not stay selected.
+     */
+    const readFolderAgain = useEventCallback(() => {
+        const folderUuid = currentDirectoryUuid;
+        const read = ++latestReadRef.current;
+        apiClient.get(apiUrl(routes.shareChildren, { token }), { params: { uuid: folderUuid || undefined } }).then(
+            (res) => {
+                if (read !== latestReadRef.current || !Array.isArray(res.data)) return;
+                const items = res.data as SharedItemInfo[];
+                setListing({ uuid: folderUuid, items });
+                setContentsLoading(false);
+                const there = new Set(items.map((item) => rowIdOf(pathOf(item.name))));
+                setSelectedFiles((selected) => (selected.every((file) => there.has(file.id)) ? selected : selected.filter((file) => there.has(file.id))));
+            },
+            () => {
+                if (read === latestReadRef.current) setContentsLoading(false);
+            },
+        );
+    });
+
+    // What changes in the share after the page opened: files added or taken
+    // out, a shared file saved again (share-live-2026-12-28.md). A
+    // conversation has a stream of its own (`SharedChat`).
+    const liveDroppedRef = useRef(false);
+    const readShareAgain = useEventCallback(() => {
+        readInfoAgain();
+        if (info?.is_dir) readFolderAgain();
+    });
+    useReconnectingEventSource({
+        url: () => apiUrl(routes.shareEvents, { token }),
+        enabled: Boolean(info && !info.is_chat && !needsPassword && !error),
+        releaseWhenHidden: true,
+        onMessage: readShareAgain,
+        onOpen: () => {
+            if (!liveDroppedRef.current) return;
+            liveDroppedRef.current = false;
+            readShareAgain();
+        },
+        onDisconnect: () => {
+            liveDroppedRef.current = true;
+        },
+    });
+
     const handleVerify = async (e: React.FormEvent) => {
         e.preventDefault();
         setVerifying(true);
@@ -355,6 +412,8 @@ const SharedView: React.FC = () => {
             const text = getUiText(t).password;
             if (errorStatus(e) === 401) {
                 setVerifyError(text.invalid);
+            } else if (errorStatus(e) === 410) {
+                failWith(e, text.verifyFailed);
             } else {
                 setVerifyError(text.verifyFailed);
             }
@@ -610,9 +669,9 @@ const SharedView: React.FC = () => {
                     <div className={styles.errorIconBadge}>
                         <AlertCircle size={40} className={styles.errorIcon} />
                     </div>
-                    <h1 className={styles.errorTitle}>{text.error.title}</h1>
-                    <p className={styles.errorSubtitle}>{text.error.subtitle}</p>
-                    <p className={styles.errorDetail}>{error}</p>
+                    <h1 className={styles.errorTitle}>{expired ? t('shared.error.expiredTitle') : text.error.title}</h1>
+                    <p className={styles.errorSubtitle}>{expired ? t('shared.error.expiredSubtitle') : text.error.subtitle}</p>
+                    {!expired && <p className={styles.errorDetail}>{error}</p>}
                 </div>
             </div>
         );
@@ -693,6 +752,7 @@ const SharedView: React.FC = () => {
                     shareToken={token}
                     isPersistent={true}
                     hideCloseButton={true}
+                    note={info?.expires_at ? `${t('shared.expires')}: ${formatExpiry(info.expires_at, t)}` : undefined}
                 />
             </div>
         );
@@ -775,11 +835,8 @@ const SharedView: React.FC = () => {
                                             </span>
                                         )}
                                         {info?.expires_at && (
-                                            <span
-                                                title={new Date(info.expires_at * 1000).toLocaleString()}
-                                                className={styles.expiryBadge}
-                                            >
-                                                {t('shared.expires')}: {new Date(info.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                                            <span className={styles.expiryBadge}>
+                                                {t('shared.expires')}: {formatExpiry(info.expires_at, t)}
                                             </span>
                                         )}
                                     </div>

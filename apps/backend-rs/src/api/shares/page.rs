@@ -82,8 +82,11 @@ pub(super) fn share_og_image_url(origin: &str, info: &PublicShareInfo) -> String
         }
     }
 
-    absolute_url(origin, "/api/v1/public/branding/icon-512x512.png")
+    absolute_url(origin, SHARE_ICON)
 }
+
+/// The picture of a link with none of its own.
+const SHARE_ICON: &str = "/api/v1/public/branding/icon-512x512.png";
 
 pub(super) fn replace_first_title_tag(html: &str, title: &str) -> String {
     let escaped_title = escape_html(title);
@@ -332,10 +335,13 @@ pub async fn serve_public_share_page(
         return AppError::from(StatusCode::NOT_FOUND).into_response();
     }
 
-    let info = match load_public_share(&state, token, None)
+    // A link that ended or was taken back gets the app's page too, which says
+    // so in words; it names nothing of what was shared. The status stays.
+    let (info, status) = match load_public_share(&state, token, None)
         .and_then(|(share, root)| public_share_info_for_request(&state, token, &share, &root, Some(&headers)))
     {
-        Ok(info) => info,
+        Ok(info) => (Some(info), StatusCode::OK),
+        Err(error) if matches!(error.status(), StatusCode::GONE | StatusCode::NOT_FOUND) => (None, error.status()),
         Err(error) => return error.into_response(),
     };
 
@@ -343,10 +349,17 @@ pub async fn serve_public_share_page(
     let instance_name = app_config.instance_name.trim().to_string();
     let language = crate::common::language::Language::of_request(&headers, app_config.default_language);
     let origin = request_origin(&headers);
-    let title = share_title(&info, &instance_name, language);
-    let description = share_description(&info, language);
+    let share_word = crate::api::page_text::page_text(language).share;
+    let (title, description) = match &info {
+        Some(info) => (share_title(info, &instance_name, language), share_description(info, language)),
+        None if instance_name.is_empty() => (share_word.to_string(), share_word.to_string()),
+        None => (instance_name.clone(), share_word.to_string()),
+    };
     let canonical_url = format!("{}/share/{}", origin.trim_end_matches('/'), token);
-    let image_url = share_og_image_url(&origin, &info);
+    let image_url = match &info {
+        Some(info) => share_og_image_url(&origin, info),
+        None => absolute_url(&origin, SHARE_ICON),
+    };
 
     let base_html = match load_frontend_index_html() {
         Ok(html) => html,
@@ -368,7 +381,7 @@ pub async fn serve_public_share_page(
     );
 
     axum::response::Response::builder()
-        .status(StatusCode::OK)
+        .status(status)
         .header(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
         .header(
             axum::http::header::CONTENT_SECURITY_POLICY,

@@ -47,11 +47,13 @@ pub struct MediaMetadata {
     pub media_type: String,
     pub mime: Option<String>,
     pub extension: String,
+    /// The file's, from its inode at read time; not persisted here.
     pub size: u64,
     pub width: Option<i64>,
     pub height: Option<i64>,
     pub duration_ms: Option<i64>,
     pub captured_at: Option<String>,
+    /// The file's, from its inode at read time; not persisted here.
     pub modified_at: Option<i64>,
     pub gps_lat: Option<f64>,
     pub gps_lon: Option<f64>,
@@ -162,8 +164,8 @@ impl MediaMetadataStore {
         conn.execute(
             r#"
             INSERT INTO media_metadata (
-                blob_id, media_type, mime, extension, size,
-                width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon,
+                blob_id, media_type, mime, extension,
+                width, height, duration_ms, captured_at, gps_lat, gps_lon,
                 gps_alt, place_label, full_address, postal_code,
                 camera_make, camera_model, lens_model, iso, f_number,
                 exposure_time, focal_length, orientation, raw_metadata, extracted_at, updated_at,
@@ -171,18 +173,16 @@ impl MediaMetadataStore {
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
                 ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25,
-                ?26, ?27, ?28
+                ?26
             )
             ON CONFLICT(blob_id) DO UPDATE SET
                 media_type = excluded.media_type,
                 mime = excluded.mime,
                 extension = excluded.extension,
-                size = excluded.size,
                 width = excluded.width,
                 height = excluded.height,
                 duration_ms = excluded.duration_ms,
                 captured_at = excluded.captured_at,
-                modified_at = excluded.modified_at,
                 gps_lat = excluded.gps_lat,
                 gps_lon = excluded.gps_lon,
                 gps_alt = excluded.gps_alt,
@@ -207,12 +207,10 @@ impl MediaMetadataStore {
                 metadata.media_type,
                 metadata.mime,
                 metadata.extension,
-                metadata.size as i64,
                 metadata.width,
                 metadata.height,
                 metadata.duration_ms,
                 metadata.captured_at.as_deref().and_then(capture_epoch),
-                metadata.modified_at,
                 metadata.gps_lat,
                 metadata.gps_lon,
                 metadata.gps_alt,
@@ -623,14 +621,14 @@ fn media_metadata_select(filter: &str) -> String {
     format!(
         r#"
         SELECT m.blob_id,
-               COALESCE((SELECT i.ino FROM inodes i WHERE i.uuid = m.blob_id), 0) AS ino,
-               m.media_type, m.mime, m.extension, m.size,
-               m.width, m.height, m.duration_ms, m.captured_at, m.modified_at, m.gps_lat, m.gps_lon,
+               i.ino, m.media_type, m.mime, m.extension, i.size,
+               m.width, m.height, m.duration_ms, m.captured_at, i.mtime_ns / 1000000000, m.gps_lat, m.gps_lon,
                m.gps_alt, p.place_label, p.full_address, p.postal_code,
                m.camera_make, m.camera_model, m.lens_model, m.iso, m.f_number,
                m.exposure_time, m.focal_length, m.orientation, m.raw_metadata, m.extracted_at, m.updated_at,
                m.source_version
         FROM media_metadata m
+        JOIN inodes i ON i.uuid = m.blob_id
         JOIN media_places p ON p.blob_id = m.blob_id
         {filter}
         "#
@@ -695,8 +693,7 @@ pub(crate) fn escaped_like_pattern(value: &str) -> String {
 pub(crate) const LIKE_ESCAPE: &str = " ESCAPE '\\'";
 
 /// Whether `existing` was extracted from `inode` as it is now — the same
-/// content version, the same mtime (the row keeps it as the file's date)
-/// and kind of name — so [`ensure_media_metadata`] can skip the probe.
+/// content version and kind of name — so [`ensure_media_metadata`] can skip the probe.
 pub fn metadata_is_fresh(existing: &MediaMetadata, inode: &Inode) -> bool {
     let (Some(extension), Some(media_type)) =
         (extension_lower(&inode.name), media_kind_for_name(&inode.name))
@@ -705,17 +702,9 @@ pub fn metadata_is_fresh(existing: &MediaMetadata, inode: &Inode) -> bool {
     };
     existing.ino == inode.id
         && existing.source_version == inode.content_version as i64
-        && existing.modified_at == system_time_to_unix(inode.mtime)
         && existing.extension == extension
         && existing.media_type == media_type
         && existing.mime == derive_media_mime(&inode.name)
-}
-
-pub(crate) fn system_time_to_unix(value: SystemTime) -> Option<i64> {
-    value
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|duration| duration.as_secs() as i64)
 }
 
 pub(crate) fn derive_media_mime(filename: &str) -> Option<String> {

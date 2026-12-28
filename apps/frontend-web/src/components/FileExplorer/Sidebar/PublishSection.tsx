@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
 import { apiClient, errorMessage, isValidPageSlug, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../../lib/api';
 import { copyTextToClipboard } from '../../../utils/clipboard';
+import { formatExpiry } from '../../../utils/expiry';
 import { Copy, Trash2, Check, ExternalLink, Lock as LockIcon, Calendar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -52,13 +53,6 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
     const [expiryDays, setExpiryDays] = useState<number | null>(null);
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [slugToDelete, setSlugToDelete] = useState<string | null>(null);
-
-    const formatExpiry = (unixSeconds: number | null) => {
-        if (!unixSeconds) return String(t('sidebar.noExpiry') || 'No expiry');
-        const date = new Date(unixSeconds * 1000);
-        return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    };
-
 
     useEffect(() => {
         setSlug(slugFromName(file?.name));
@@ -217,6 +211,9 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 placeholder="slug"
                                 className={`glass-input ${styles.slugInput}`}
                             />
+                            {file.kind === 'Directory' && (
+                                <p className="ui-field-hint">{t('publish.folderHint')}</p>
+                            )}
 
                             <div className={styles.optionHeader}>
                                 <LockIcon size={14} className={styles.optionIcon} />
@@ -305,6 +302,9 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
                                 </button>
                             </div>
+                            {file.kind === 'Directory' && (
+                                <p className="ui-field-hint">{t('publish.folderHint')}</p>
+                            )}
                             {!isModal && (
                                 <div className={styles.formActions}>
                                     <button onClick={() => setShowCreateForm(false)} className={`ui-secondary-action ${styles.cancelButton}`}>
@@ -342,11 +342,11 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                                 )}
                                                 {p.expires_at && (
                                                     <span
-                                                        title={formatExpiry(p.expires_at)}
+                                                        title={t('shared.expires')}
                                                         className={styles.expiryBadge}
                                                     >
                                                         <Calendar size={10} />
-                                                        <span>{new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                                                        <span>{formatExpiry(p.expires_at, t)}</span>
                                                     </span>
                                                 )}
                                             </span>

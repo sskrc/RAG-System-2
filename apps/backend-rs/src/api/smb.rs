@@ -65,7 +65,7 @@ pub(crate) fn credential_fingerprint(username: &str, password: &str) -> [u8; 32]
     hasher.finalize().into()
 }
 
-/// What `Passdb::sync_if_changed` says of a name sssd would split, in words
+/// What `Passdb::sync` says of a name sssd would split, in words
 /// of its own so a test tells it from `validate_credentials`' refusal.
 const NOT_A_PLAIN_NAME: &str = "not a plain account name";
 
@@ -190,7 +190,7 @@ pub async fn enable(
                 }
                 Err(_) => return Err(SmbEnableFailure::InvalidCredentials),
             }
-            passdb.sync_if_changed(uid, &username, &req.password).map_err(SmbEnableFailure::Sync)
+            passdb.sync(uid, &username, &req.password).map_err(SmbEnableFailure::Sync)
         })
         .await
         .unwrap_or_else(|e| Err(SmbEnableFailure::Sync(format!("sync task panicked: {e}"))))
@@ -445,19 +445,24 @@ impl Passdb {
         system.set_system_param(PASSDB_UIDS_PARAM.to_string(), json).map_err(|error| error.to_string())
     }
 
-    /// Push the (already Authentik-verified) credentials to Samba unless the
-    /// exact same pair was already synced by this process. Returns true when
-    /// smbpasswd actually ran. `uid` is the account they were verified for.
+    /// [`Self::sync`], unless this process already pushed the exact same pair.
+    pub(crate) fn sync_if_changed(&self, uid: u32, username: &str, password: &str) -> Result<(), String> {
+        if self.pushed.lock().get(username) == Some(&credential_fingerprint(username, password)) {
+            return Ok(());
+        }
+        self.sync(uid, username, password)
+    }
+
+    /// Push the (already Authentik-verified) credentials to Samba. `uid` is the
+    /// account they were verified for. Asked for by hand it runs with the same
+    /// password too: the entry's age counts from it, and "sync again" used to
+    /// leave an entry about to lapse as it was (feature-gaps-2026-12-28.md 24).
     /// Blocking: call from a blocking context.
-    pub(crate) fn sync_if_changed(&self, uid: u32, username: &str, password: &str) -> Result<bool, String> {
+    pub(crate) fn sync(&self, uid: u32, username: &str, password: &str) -> Result<(), String> {
         validate_credentials(username, password)?;
         // The name smbpasswd resolves through NSS again: nothing sssd would split.
         if !crate::common::directory_accounts::login_name_is_plain(username) {
             return Err(NOT_A_PLAIN_NAME.to_string());
-        }
-        let fingerprint = credential_fingerprint(username, password);
-        if self.pushed.lock().get(username) == Some(&fingerprint) {
-            return Ok(false);
         }
         run_smbpasswd(self, username, password)?;
         // After the password, never before: a record of this uid beside the
@@ -465,12 +470,12 @@ impl Passdb {
         // recorded, it is written again at the next login.
         match self.record_uid(username, Some(uid)) {
             Ok(()) => {
-                self.pushed.lock().insert(username.to_string(), fingerprint);
+                self.pushed.lock().insert(username.to_string(), credential_fingerprint(username, password));
             }
             Err(error) => log_smb("WARN", format!("could not record whose the SMB password of '{username}' is: {error}")),
         }
         log_smb("INFO", format!("synced SMB credentials for user '{username}'"));
-        Ok(true)
+        Ok(())
     }
 
     /// Best-effort sync hook for the WebDAV Basic-auth path. Never fails the

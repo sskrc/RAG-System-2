@@ -181,11 +181,11 @@ CREATE INDEX idx_audit_uid ON audit_logs(authority_uid, id);
 
 -- A share exposes one of: an inode subtree, a photo album, or an AI chat
 -- conversation (read only, with the files the conversation showed:
--- chat-share-link-2026-11-22.md). A conversation's shares go with it.
+-- chat-share-link-2026-11-22.md). The shares go with what they expose.
 CREATE TABLE shares (
     token TEXT PRIMARY KEY,
     inode_id INTEGER REFERENCES inodes(ino) ON DELETE CASCADE,
-    photo_album_id INTEGER,
+    photo_album_id INTEGER REFERENCES photo_albums(id) ON DELETE CASCADE,
     chat_session_id TEXT REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,
     password_hash TEXT,
     expires_at INTEGER,
@@ -212,7 +212,6 @@ CREATE TABLE share_upload_usage (
 CREATE TABLE published_pages (
     slug TEXT PRIMARY KEY,
     inode_id INTEGER NOT NULL,
-    is_dir INTEGER NOT NULL,
     owner_uid INTEGER NOT NULL DEFAULT 0,
     password_hash TEXT NULL,
     expires_at INTEGER NULL,
@@ -249,12 +248,10 @@ CREATE TABLE media_metadata (
     media_type TEXT NOT NULL,
     mime TEXT,
     extension TEXT NOT NULL,
-    size INTEGER NOT NULL,
     width INTEGER,
     height INTEGER,
     duration_ms INTEGER,
     captured_at INTEGER,                -- UTC seconds (EXIF times have no zone; treated as UTC)
-    modified_at INTEGER,
     gps_lat REAL,
     gps_lon REAL,
     gps_alt REAL,
@@ -273,11 +270,15 @@ CREATE TABLE media_metadata (
     extracted_at INTEGER,
     updated_at INTEGER NOT NULL,
     -- The inode's content_version the row was read from.
-    source_version INTEGER NOT NULL DEFAULT -1
+    source_version INTEGER NOT NULL DEFAULT -1,
+    -- The spot the reverse geocoder is asked about, and its answer is kept
+    -- under (`photo_geocode_cache.cache_key`).
+    geocode_key TEXT GENERATED ALWAYS AS (
+        CASE WHEN gps_lat IS NOT NULL AND gps_lon IS NOT NULL
+             THEN printf('%.6f:%.6f', gps_lat, gps_lon) END) VIRTUAL
 );
-CREATE INDEX idx_media_metadata_capture ON media_metadata(captured_at DESC, modified_at DESC);
-CREATE INDEX idx_media_metadata_camera ON media_metadata(camera_make, camera_model, lens_model);
-CREATE INDEX idx_media_metadata_type ON media_metadata(media_type);
+-- The photos of one spot, for the triggers on the geocoder's answers.
+CREATE INDEX idx_media_metadata_geocode ON media_metadata(geocode_key) WHERE geocode_key IS NOT NULL;
 
 -- Whisper output, keyed by content. `source_version` is the inode's
 -- content_version when the text was stored: overwriting a file keeps its
@@ -337,8 +338,7 @@ CREATE TABLE photo_assets (
     image_embedding_model TEXT,
     image_embedding       BLOB,
     -- The model whose vector is currently published to the photo vector
-    -- collection. NULL means "not published yet", which is what the startup
-    -- reconcile looks for after a dropped collection or a lost queue slot.
+    -- collection. NULL means "not published yet".
     clip_published_model  TEXT,
     perceptual_hash       TEXT,
     face_count            INTEGER NOT NULL DEFAULT 0,
@@ -354,19 +354,57 @@ CREATE TABLE photo_assets (
                           CHECK (derivative_status IN ('pending', 'ready', 'error')),
     derivative_error      TEXT,
     derivative_updated_at INTEGER,
+    -- When it was taken, in UTC seconds: what the file says (media_metadata.
+    -- captured_at), else the file's modification time. What every list of
+    -- photos is ordered by, so it is kept here, where an index can hold it;
+    -- only the triggers below write it (db-redesign-2026-12-28.md D4).
+    taken_at              INTEGER NOT NULL DEFAULT 0,
     created_at            INTEGER NOT NULL,
     updated_at            INTEGER NOT NULL
 );
 CREATE INDEX idx_photo_assets_index_status ON photo_assets(photo_index_status);
+CREATE INDEX idx_photo_assets_taken ON photo_assets(taken_at DESC, ino DESC);
 CREATE INDEX idx_photo_assets_phash ON photo_assets(perceptual_hash);
--- The startup reconcile asks "which assets have a vector that was never
--- published", so the partial index only carries the rows that can answer yes.
+-- "Which assets have a vector that is not published": asked when the picture
+-- model is first known or changes, and counted for the image search's
+-- progress. The partial index carries only the rows that can answer yes.
 CREATE INDEX idx_photo_assets_clip_unpublished ON photo_assets(ino)
     WHERE image_embedding IS NOT NULL AND clip_published_model IS NULL;
 
+CREATE TRIGGER photo_assets_taken_at AFTER INSERT ON photo_assets
+BEGIN
+    UPDATE photo_assets SET taken_at = COALESCE(m.captured_at, i.mtime_ns / 1000000000)
+    FROM inodes i LEFT JOIN media_metadata m ON m.blob_id = i.uuid
+    WHERE photo_assets.ino = NEW.ino AND i.ino = NEW.ino;
+END;
+CREATE TRIGGER media_metadata_taken_at_insert AFTER INSERT ON media_metadata
+BEGIN
+    UPDATE photo_assets SET taken_at = COALESCE(NEW.captured_at, i.mtime_ns / 1000000000)
+    FROM inodes i WHERE i.uuid = NEW.blob_id AND photo_assets.ino = i.ino;
+END;
+CREATE TRIGGER media_metadata_taken_at_update AFTER UPDATE OF captured_at ON media_metadata
+WHEN OLD.captured_at IS NOT NEW.captured_at
+BEGIN
+    UPDATE photo_assets SET taken_at = COALESCE(NEW.captured_at, i.mtime_ns / 1000000000)
+    FROM inodes i WHERE i.uuid = NEW.blob_id AND photo_assets.ino = i.ino;
+END;
+CREATE TRIGGER media_metadata_taken_at_delete AFTER DELETE ON media_metadata
+WHEN OLD.captured_at IS NOT NULL
+BEGIN
+    UPDATE photo_assets SET taken_at = i.mtime_ns / 1000000000
+    FROM inodes i WHERE i.uuid = OLD.blob_id AND photo_assets.ino = i.ino;
+END;
+CREATE TRIGGER inodes_taken_at AFTER UPDATE OF mtime_ns ON inodes
+WHEN OLD.mtime_ns / 1000000000 IS NOT NEW.mtime_ns / 1000000000
+BEGIN
+    UPDATE photo_assets SET taken_at = NEW.mtime_ns / 1000000000
+    WHERE ino = NEW.ino
+      AND NOT EXISTS (SELECT 1 FROM media_metadata m WHERE m.blob_id = NEW.uuid AND m.captured_at IS NOT NULL);
+END;
+
 -- What a photo whose file was deleted leaves for the photo event worker: the
 -- row went with the inode, in the deleting transaction, but the stream still
--- has to say the photo went, the vectors have to go, and who could see it
+-- has to say the photo went, and who could see it
 -- only `FileDeleted` knows (photo_event_worker). Written by the trigger below
 -- before the inode's row goes, while the photo's and the media's rows are
 -- still there; taken by the worker when it has said so.
@@ -451,26 +489,27 @@ CREATE TABLE photo_geocode_cache (
 -- Where a file was taken, by name: what the file says (media_metadata keeps
 -- only that), else what the reverse geocoder said for its coordinates. The
 -- one rule for every reader: the photo rows, the place list, the filter,
--- the search text and a file's media metadata. `geocode_key` is the spot the
--- geocoder is asked about and its answer is kept under.
+-- the search text and a file's media metadata.
 CREATE VIEW media_places AS
-SELECT k.blob_id,
-       k.geocode_key,
-       COALESCE(k.place_label, g.place_label)   AS place_label,
-       COALESCE(k.full_address, g.full_address) AS full_address,
-       COALESCE(k.postal_code, g.postal_code)   AS postal_code
-FROM (SELECT blob_id, place_label, full_address, postal_code,
-             CASE WHEN gps_lat IS NOT NULL AND gps_lon IS NOT NULL
-                  THEN printf('%.6f:%.6f', gps_lat, gps_lon) END AS geocode_key
-      FROM media_metadata) k
-LEFT JOIN photo_geocode_cache g ON g.cache_key = k.geocode_key;
+SELECT m.blob_id,
+       m.geocode_key,
+       COALESCE(m.place_label, g.place_label)   AS place_label,
+       COALESCE(m.full_address, g.full_address) AS full_address,
+       COALESCE(m.postal_code, g.postal_code)   AS postal_code
+FROM media_metadata m
+LEFT JOIN photo_geocode_cache g ON g.cache_key = m.geocode_key;
 
 -- The row shape photo_store reads (`ASSET_SELECT_COLUMNS`). `id` is the ino.
+-- Its path and its name are of the file's first name, the tree's rule for a
+-- file with several (`TreeStore::load_inodes`, `get_path`).
 CREATE VIEW photo_asset_view AS
 SELECT a.ino                                            AS id,
        i.uuid                                           AS file_uuid,
        a.ino                                            AS ino,
-       COALESCE((SELECT MIN(p.path) FROM inode_paths p WHERE p.ino = a.ino), '') AS virtual_path,
+       COALESCE((SELECT CASE p.path WHEN '/' THEN '/' ELSE p.path || '/' END || d.name
+                 FROM dir_entries d JOIN inode_paths p ON p.ino = d.parent_ino
+                 WHERE d.child_ino = a.ino
+                 ORDER BY d.parent_ino, d.name LIMIT 1), '')                     AS virtual_path,
        COALESCE((SELECT d.name FROM dir_entries d WHERE d.child_ino = a.ino
                  ORDER BY d.parent_ino, d.name LIMIT 1), '')                     AS filename,
        COALESCE(m.media_type, '')                       AS media_type,
@@ -478,7 +517,8 @@ SELECT a.ino                                            AS id,
        a.extension                                      AS extension,
        i.size                                           AS size,
        m.width, m.height, m.duration_ms, m.captured_at,
-       COALESCE(m.modified_at, i.mtime_ns / 1000000000) AS modified_at,
+       i.mtime_ns / 1000000000                          AS modified_at,
+       a.taken_at,
        m.gps_lat, m.gps_lon, m.gps_alt,
        (SELECT p.place_label FROM media_places p WHERE p.blob_id = i.uuid)  AS place_label,
        (SELECT p.full_address FROM media_places p WHERE p.blob_id = i.uuid) AS full_address,
@@ -500,7 +540,9 @@ LEFT JOIN media_metadata m ON m.blob_id = i.uuid;
 -- (photo_cluster_exemplars): the cluster stores no figure of its own to go
 -- stale (architecture-review-face-clusters-2026-10-18.md).
 CREATE TABLE photo_face_clusters (
-    id INTEGER PRIMARY KEY,
+    -- AUTOINCREMENT: one whose photos are gone is deleted, and a screen that
+    -- still shows it must not reach another.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     cluster_key TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'hidden')),
     created_at INTEGER NOT NULL,
@@ -679,8 +721,6 @@ CREATE TABLE photo_similarity_groups (
     time_window_seconds INTEGER,
     representative_asset_id INTEGER,
     score REAL,
-    status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'notified', 'accepted', 'dismissed')),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -698,7 +738,7 @@ CREATE TABLE photo_similarity_items (
 
 CREATE TABLE photo_user_index_settings (
     uid INTEGER PRIMARY KEY,
-    mode TEXT NOT NULL DEFAULT 'blacklist',
+    mode TEXT NOT NULL DEFAULT 'blacklist' CHECK (mode IN ('blacklist', 'whitelist')),
     updated_at INTEGER NOT NULL
 );
 
@@ -716,13 +756,14 @@ CREATE INDEX idx_photo_user_index_dir_rules_ino ON photo_user_index_dir_rules(in
 CREATE TABLE photo_user_index_extension_rules (
     uid INTEGER NOT NULL,
     extension TEXT NOT NULL,
-    enabled INTEGER NOT NULL,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
     updated_at INTEGER NOT NULL,
     PRIMARY KEY(uid, extension)
 );
 
 CREATE TABLE photo_albums (
-    id INTEGER PRIMARY KEY,
+    -- AUTOINCREMENT: an album's id is never handed out again.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_uid INTEGER NOT NULL,
     title TEXT NOT NULL,
     description TEXT,
@@ -904,7 +945,7 @@ CREATE TABLE ai_chat_sessions (
     CHECK (length(title) <= 200)
 );
 CREATE INDEX idx_ai_chat_sessions_owner
-    ON ai_chat_sessions(owner_uid, pinned DESC, updated_at DESC, id);
+    ON ai_chat_sessions(owner_uid, pinned DESC, updated_at DESC, id DESC);
 
 -- One turn's worth of one side of the conversation.
 --
@@ -979,8 +1020,6 @@ CREATE TABLE ai_chat_messages (
     fork_of         TEXT,
     UNIQUE (session_id, seq)
 );
--- Also the FK child index for session_id.
-CREATE INDEX idx_ai_chat_messages_session ON ai_chat_messages(session_id, seq);
 -- The rows set aside under a version, which come back with it.
 CREATE INDEX idx_ai_chat_messages_stashed ON ai_chat_messages(session_id, stashed_in);
 
@@ -1063,76 +1102,70 @@ CREATE INDEX idx_ai_chat_running_turns_message ON ai_chat_running_turns(message_
 --
 -- A card of the turn engine's own tools (its web search, the browser, the
 -- media tools) that waits for a click. It outlives the turn and a restart; the
--- engine runs what is stored here, never what a click carries. `owner` is
--- the user whose turn made it (`chat/<uid>`), and nobody else takes it. (The cards of the
--- app's own file tools are `ai_chat_pending_operations`.)
+-- engine runs what is stored here, never what a click carries. Nobody but the
+-- user whose turn made it takes it. (The cards of the app's own file tools are
+-- `ai_chat_pending_operations`.)
 CREATE TABLE ai_chat_engine_cards (
-    id         TEXT    PRIMARY KEY,
-    owner      TEXT    NOT NULL,
+    -- The order the cards were made in: several are made in one second.
+    seq        INTEGER PRIMARY KEY,
+    id         TEXT    NOT NULL UNIQUE,
+    owner_uid  INTEGER NOT NULL,
     -- The turn that made it.
     turn_id    TEXT,
     -- The card as JSON.
     body       TEXT    NOT NULL,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
-) WITHOUT ROWID;
-CREATE INDEX idx_ai_chat_engine_cards_owner ON ai_chat_engine_cards(owner, created_at);
+);
+CREATE INDEX idx_ai_chat_engine_cards_owner ON ai_chat_engine_cards(owner_uid);
 CREATE INDEX idx_ai_chat_engine_cards_expiry ON ai_chat_engine_cards(expires_at);
 
--- A file the turn engine keeps for a while: what the user gave a turn and what
--- its tools made, read by `chat:<id>`. `owner` is the holder (`chat/<uid>`: one
--- user), `token` the room every holder counts in (`chat`), and
--- `conversation_id` the conversation it belongs to ('' for a file that came
--- before any conversation row: a recording being sent). The bytes are in the
--- engine's directory under `blob`, a name made of the holder and the content
--- (`files::blob_of`): one copy for the same content of one holder, never shared
--- with another holder.
-CREATE TABLE ai_chat_engine_files (
-    id              TEXT    PRIMARY KEY,
-    owner           TEXT    NOT NULL,
-    token           TEXT    NOT NULL,
-    conversation_id TEXT    NOT NULL,
-    blob            TEXT    NOT NULL,
-    -- The SHA-256 of the content, in hex.
-    sha256          TEXT    NOT NULL,
-    bytes           INTEGER NOT NULL,
-    -- The name to show (the last part of what the user called it); never a path.
-    name            TEXT    NOT NULL,
-    mime            TEXT    NOT NULL,
-    -- `image`, `audio`, `video`, `text` or `document`.
-    kind            TEXT    NOT NULL,
-    -- `upload` (the user's) or `output` (what a tool made).
-    origin          TEXT    NOT NULL,
-    created_at      INTEGER NOT NULL,
-    expires_at      INTEGER NOT NULL
-) WITHOUT ROWID;
-CREATE INDEX idx_ai_chat_engine_files_owner ON ai_chat_engine_files(owner, created_at);
-CREATE INDEX idx_ai_chat_engine_files_conversation ON ai_chat_engine_files(owner, conversation_id);
-CREATE INDEX idx_ai_chat_engine_files_token ON ai_chat_engine_files(token);
-CREATE INDEX idx_ai_chat_engine_files_blob ON ai_chat_engine_files(blob);
-CREATE INDEX idx_ai_chat_engine_files_expiry ON ai_chat_engine_files(expires_at);
-
--- A copy in the engine's directory: whose, how large, and how many files hold
--- it. A file's row and its copy's count are written in one transaction; the
--- copy goes when the count does (after the transaction is committed).
+-- A copy in the turn engine's directory, under `blob`: a name made of the user
+-- and the content (`files::blob_of`), so one copy serves the same content of one
+-- user and is never shared with another. How much a user and the store hold is
+-- counted from the copies some file holds. A row outlives the files that held it
+-- until the copy is off the disk (`Files::let_go`): a conversation's files go by
+-- cascade, and this row is what says there is a copy left to remove
+-- (db-redesign-2026-12-28.md D9).
 CREATE TABLE ai_chat_engine_blobs (
-    blob  TEXT    PRIMARY KEY,
-    owner TEXT    NOT NULL,
-    token TEXT    NOT NULL,
-    bytes INTEGER NOT NULL,
-    refs  INTEGER NOT NULL
+    blob      TEXT    PRIMARY KEY,
+    owner_uid INTEGER NOT NULL,
+    -- The SHA-256 of the content, in hex.
+    sha256    TEXT    NOT NULL,
+    bytes     INTEGER NOT NULL,
+    -- What a file's row names, so that it holds no other user's copy.
+    UNIQUE (blob, owner_uid)
 ) WITHOUT ROWID;
-CREATE INDEX idx_ai_chat_engine_blobs_owner ON ai_chat_engine_blobs(owner);
-CREATE INDEX idx_ai_chat_engine_blobs_token ON ai_chat_engine_blobs(token);
 
--- What the copies hold in all, changed with them: what a write is held to
--- without counting every copy. One row; counted again from the files when the
--- engine's store opens.
-CREATE TABLE ai_chat_engine_files_held (
-    one   INTEGER PRIMARY KEY CHECK (one = 1),
-    bytes INTEGER NOT NULL
+-- A file the turn engine keeps for a while: what the user gave a turn and what
+-- its tools made, read by `chat:<id>` in its conversation alone. It belongs to a
+-- conversation (`session_id`) and goes with it, or to a call that named none
+-- (`call_id`, a random name of that call's: such calls do not see each other's).
+CREATE TABLE ai_chat_engine_files (
+    -- The order the files were kept in: a turn makes several in one second.
+    seq        INTEGER PRIMARY KEY,
+    id         TEXT    NOT NULL UNIQUE,
+    owner_uid  INTEGER NOT NULL,
+    session_id TEXT    REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,
+    call_id    TEXT,
+    blob       TEXT    NOT NULL,
+    -- The name to show (the last part of what the user called it); never a path.
+    name       TEXT    NOT NULL,
+    mime       TEXT    NOT NULL,
+    -- `image`, `audio`, `video`, `text` or `document`.
+    kind       TEXT    NOT NULL,
+    -- `upload` (the user's) or `output` (what a tool made).
+    origin     TEXT    NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    CHECK ((session_id IS NULL) <> (call_id IS NULL)),
+    FOREIGN KEY (blob, owner_uid) REFERENCES ai_chat_engine_blobs(blob, owner_uid)
 );
-INSERT INTO ai_chat_engine_files_held (one, bytes) VALUES (1, 0);
+CREATE INDEX idx_ai_chat_engine_files_owner ON ai_chat_engine_files(owner_uid);
+CREATE INDEX idx_ai_chat_engine_files_session ON ai_chat_engine_files(session_id);
+CREATE INDEX idx_ai_chat_engine_files_call ON ai_chat_engine_files(call_id);
+CREATE INDEX idx_ai_chat_engine_files_blob ON ai_chat_engine_files(blob, owner_uid);
+CREATE INDEX idx_ai_chat_engine_files_expiry ON ai_chat_engine_files(expires_at);
 
 -- The chat's schedules (chat-design-memory-schedule-2026-11-23.md S1): at
 -- the times set, the server sends `prompt` in the schedule's own conversation
@@ -1275,171 +1308,235 @@ CREATE UNIQUE INDEX idx_photo_people_creator_name
 -- (architecture-review-photo-search-dirty-2026-10-18.md). The writers used
 -- to queue a rebuild each, and one missed was not searchable until the next
 -- start's reconcile.
+--
+-- A mark is taken off in the transaction that writes the document, and only
+-- if its `stamp` is still the one the document was built after: a crash or a
+-- failure leaves it, and a write in between puts another stamp.
 CREATE TABLE photo_search_dirty (
     ino       INTEGER PRIMARY KEY REFERENCES photo_assets(ino) ON DELETE CASCADE,
-    marked_at INTEGER NOT NULL
+    marked_at INTEGER NOT NULL,
+    stamp     INTEGER NOT NULL
 );
+CREATE INDEX idx_photo_search_dirty_marked ON photo_search_dirty(marked_at);
 
 -- A new photo.
 CREATE TRIGGER photo_assets_search_dirty AFTER INSERT ON photo_assets
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT NEW.ino, unixepoch()
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT NEW.ino, unixepoch(), random()
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 
 -- Its name and path (a folder renamed or moved rewrites the paths below it).
 CREATE TRIGGER inode_paths_search_dirty_insert AFTER INSERT ON inode_paths
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = NEW.ino
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM photo_assets a WHERE a.ino = NEW.ino
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER inode_paths_search_dirty_update AFTER UPDATE ON inode_paths
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = NEW.ino
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM photo_assets a WHERE a.ino = NEW.ino
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER inode_paths_search_dirty_delete AFTER DELETE ON inode_paths
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = OLD.ino
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM photo_assets a WHERE a.ino = OLD.ino
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 
 -- Its content: what the models derived is read only for the bytes there now.
 CREATE TRIGGER inodes_search_dirty AFTER UPDATE OF content_version ON inodes
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = NEW.ino
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM photo_assets a WHERE a.ino = NEW.ino
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 
 -- Its place, camera and container text, and the derived captions, OCR and
 -- transcripts.
 CREATE TRIGGER media_metadata_search_dirty_insert AFTER INSERT ON media_metadata
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_metadata_search_dirty_delete AFTER DELETE ON media_metadata
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_metadata_search_dirty_update AFTER UPDATE OF place_label, full_address, postal_code, camera_make, camera_model, lens_model, raw_metadata, gps_lat, gps_lon ON media_metadata
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_image_captions_search_dirty_insert AFTER INSERT ON media_image_captions
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_image_captions_search_dirty_delete AFTER DELETE ON media_image_captions
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_image_captions_search_dirty_update AFTER UPDATE ON media_image_captions
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_transcriptions_search_dirty_insert AFTER INSERT ON media_transcriptions
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_transcriptions_search_dirty_delete AFTER DELETE ON media_transcriptions
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_transcriptions_search_dirty_update AFTER UPDATE ON media_transcriptions
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_frame_captions_search_dirty_insert AFTER INSERT ON media_frame_captions
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_frame_captions_search_dirty_delete AFTER DELETE ON media_frame_captions
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_frame_captions_search_dirty_update AFTER UPDATE ON media_frame_captions
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 
 -- A place name the reverse geocoder resolved, for every photo taken there.
 CREATE TRIGGER photo_geocode_cache_search_dirty_insert AFTER INSERT ON photo_geocode_cache
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM media_places p JOIN inodes i ON i.uuid = p.blob_id JOIN photo_assets a ON a.ino = i.ino WHERE p.geocode_key = NEW.cache_key
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM media_metadata m JOIN inodes i ON i.uuid = m.blob_id JOIN photo_assets a ON a.ino = i.ino WHERE m.geocode_key = NEW.cache_key
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER photo_geocode_cache_search_dirty_update AFTER UPDATE ON photo_geocode_cache
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM media_places p JOIN inodes i ON i.uuid = p.blob_id JOIN photo_assets a ON a.ino = i.ino WHERE p.geocode_key = NEW.cache_key
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM media_metadata m JOIN inodes i ON i.uuid = m.blob_id JOIN photo_assets a ON a.ino = i.ino WHERE m.geocode_key = NEW.cache_key
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 
 -- The people in it: a face moved, confirmed or marked, a cluster given to a
 -- person or taken away, a person named, renamed or given aliases.
 CREATE TRIGGER photo_asset_faces_search_dirty_insert AFTER INSERT ON photo_asset_faces
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT NEW.asset_id, unixepoch()
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT NEW.asset_id, unixepoch(), random()
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER photo_asset_faces_search_dirty_update AFTER UPDATE OF cluster_id, manual_cluster_id, manual_status ON photo_asset_faces
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT NEW.asset_id, unixepoch()
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT NEW.asset_id, unixepoch(), random()
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER photo_asset_faces_search_dirty_delete AFTER DELETE ON photo_asset_faces
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = OLD.asset_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM photo_assets a WHERE a.ino = OLD.asset_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER photo_person_clusters_search_dirty_insert AFTER INSERT ON photo_person_clusters
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT DISTINCT f.asset_id, unixepoch() FROM photo_asset_faces f WHERE f.effective_cluster_id = NEW.cluster_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT f.asset_id, unixepoch(), random() FROM photo_asset_faces f WHERE f.effective_cluster_id = NEW.cluster_id GROUP BY f.asset_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER photo_person_clusters_search_dirty_delete AFTER DELETE ON photo_person_clusters
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT DISTINCT f.asset_id, unixepoch() FROM photo_asset_faces f WHERE f.effective_cluster_id = OLD.cluster_id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT f.asset_id, unixepoch(), random() FROM photo_asset_faces f WHERE f.effective_cluster_id = OLD.cluster_id GROUP BY f.asset_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER photo_people_search_dirty AFTER UPDATE OF display_name, aliases ON photo_people
 BEGIN
-    INSERT INTO photo_search_dirty (ino, marked_at)
-    SELECT DISTINCT f.asset_id, unixepoch() FROM photo_person_clusters pc JOIN photo_asset_faces f ON f.effective_cluster_id = pc.cluster_id WHERE pc.person_id = NEW.id
-    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT f.asset_id, unixepoch(), random() FROM photo_person_clusters pc JOIN photo_asset_faces f ON f.effective_cluster_id = pc.cluster_id WHERE pc.person_id = NEW.id GROUP BY f.asset_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
+END;
+
+-- The files whose points in the photo vector collection are out of date: a
+-- vector to publish, readers that changed, a photo that went. Marked by the
+-- statement that makes them so, and taken off once the collection has
+-- answered (`stamp` as in photo_search_dirty), so a crash or a vector store
+-- that is away loses none (db-redesign-2026-12-28.md D2). Keyed by the uuid,
+-- which the points carry, with no foreign key: a deleted file's mark has to
+-- outlive it. `marked_at` is when it may next be tried.
+CREATE TABLE photo_vector_dirty (
+    file_uuid TEXT    PRIMARY KEY,
+    ino       INTEGER NOT NULL,
+    marked_at INTEGER NOT NULL,
+    stamp     INTEGER NOT NULL
+);
+CREATE INDEX idx_photo_vector_dirty_marked ON photo_vector_dirty(marked_at, file_uuid);
+
+-- A vector stored (the index writes it unpublished).
+CREATE TRIGGER photo_assets_vector_dirty AFTER UPDATE OF image_embedding ON photo_assets
+WHEN NEW.clip_published_model IS NULL AND (NEW.image_embedding IS NOT NULL OR OLD.image_embedding IS NOT NULL)
+BEGIN
+    INSERT INTO photo_vector_dirty (file_uuid, ino, marked_at, stamp)
+    SELECT i.uuid, i.ino, unixepoch(), random() FROM inodes i WHERE i.ino = NEW.ino
+    ON CONFLICT(file_uuid) DO UPDATE SET ino = excluded.ino, marked_at = excluded.marked_at, stamp = excluded.stamp;
+END;
+-- Who reads the file (`acl::readers`: its owner, and every principal its ACL
+-- grants Read), which the points carry for the search to filter on.
+CREATE TRIGGER inodes_vector_dirty AFTER UPDATE OF uid ON inodes WHEN OLD.uid IS NOT NEW.uid
+BEGIN
+    INSERT INTO photo_vector_dirty (file_uuid, ino, marked_at, stamp)
+    SELECT NEW.uuid, NEW.ino, unixepoch(), random() FROM photo_assets a WHERE a.ino = NEW.ino AND a.image_embedding IS NOT NULL
+    ON CONFLICT(file_uuid) DO UPDATE SET ino = excluded.ino, marked_at = excluded.marked_at, stamp = excluded.stamp;
+END;
+CREATE TRIGGER acls_vector_dirty_insert AFTER INSERT ON acls WHEN NEW.permission = 'read'
+BEGIN
+    INSERT INTO photo_vector_dirty (file_uuid, ino, marked_at, stamp)
+    SELECT i.uuid, i.ino, unixepoch(), random() FROM photo_assets a JOIN inodes i ON i.ino = a.ino WHERE a.ino = NEW.ino AND a.image_embedding IS NOT NULL
+    ON CONFLICT(file_uuid) DO UPDATE SET ino = excluded.ino, marked_at = excluded.marked_at, stamp = excluded.stamp;
+END;
+CREATE TRIGGER acls_vector_dirty_delete AFTER DELETE ON acls WHEN OLD.permission = 'read'
+BEGIN
+    INSERT INTO photo_vector_dirty (file_uuid, ino, marked_at, stamp)
+    SELECT i.uuid, i.ino, unixepoch(), random() FROM photo_assets a JOIN inodes i ON i.ino = a.ino WHERE a.ino = OLD.ino AND a.image_embedding IS NOT NULL
+    ON CONFLICT(file_uuid) DO UPDATE SET ino = excluded.ino, marked_at = excluded.marked_at, stamp = excluded.stamp;
+END;
+-- A photo that went: with its file, whose row is still there before it is
+-- deleted, or on its own, the file no longer being one.
+CREATE TRIGGER inodes_vector_dirty_delete BEFORE DELETE ON inodes
+BEGIN
+    INSERT INTO photo_vector_dirty (file_uuid, ino, marked_at, stamp)
+    SELECT OLD.uuid, OLD.ino, unixepoch(), random() FROM photo_assets a WHERE a.ino = OLD.ino AND a.image_embedding IS NOT NULL
+    ON CONFLICT(file_uuid) DO UPDATE SET ino = excluded.ino, marked_at = excluded.marked_at, stamp = excluded.stamp;
+END;
+CREATE TRIGGER photo_assets_vector_dirty_delete AFTER DELETE ON photo_assets WHEN OLD.image_embedding IS NOT NULL
+BEGIN
+    INSERT INTO photo_vector_dirty (file_uuid, ino, marked_at, stamp)
+    SELECT i.uuid, i.ino, unixepoch(), random() FROM inodes i WHERE i.ino = OLD.ino
+    ON CONFLICT(file_uuid) DO UPDATE SET ino = excluded.ino, marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;

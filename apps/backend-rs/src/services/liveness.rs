@@ -224,7 +224,6 @@ fn take_router(app: &AppContext, state: RouterState) {
     let clip_changed = clip_model.is_some_and(|model| app.settings.set_clip_model(model));
     if clip_changed {
         app.catch_ups.photos.request();
-        app.catch_ups.photo_search_index.request();
     }
     let offered = state.offered();
     if app.liveness.set_router(state) {

@@ -259,6 +259,28 @@ mod tests {
         }
     }
 
+    /// feature-gaps-2026-12-28.md: the automatic deletions took a conversation
+    /// with its schedule or its link, and nobody was told.
+    #[test]
+    fn a_conversation_with_a_schedule_or_a_link_is_not_swept() {
+        let store = store();
+        let scheduled = store.insert_schedule(daily(&store, 1000, None)).unwrap().unwrap().session_id;
+        let shared = store.create_session(1000, None, None).unwrap().id;
+        store
+            .writer()
+            .execute("INSERT INTO shares (token, chat_session_id, created_at, created_by) VALUES ('t', ?1, 1, 1000)", params![shared])
+            .unwrap();
+        let empty = store.create_session(1000, None, None).unwrap().id;
+        let later = crate::common::util::unix_now_secs_i64() + 60;
+        assert_eq!(store.delete_empty_sessions(1000, later).unwrap(), [empty]);
+        let [one, two] = [(); 2].map(|()| store.create_session(1000, None, None).unwrap().id);
+        let pruned = store.prune_sessions(1000, 1).unwrap();
+        assert!(pruned.len() == 1 && (pruned[0] == one || pruned[0] == two), "{pruned:?}");
+        for kept in [&scheduled, &shared] {
+            assert!(store.get_session(kept, 1000).unwrap().is_some());
+        }
+    }
+
     #[test]
     fn a_due_run_is_taken_once() {
         let store = store();

@@ -271,9 +271,12 @@
         "passwordProtection": "Password Protection",
         "optionalPassword": "Optional (leave empty for none)",
         "allowWrite": "Allow write access",
+        "allowWriteHint": "Anyone with the link can add files, and also rename and delete what is already there.",
         "allowPhotoMode": "Allow photo mode",
+        "allowPhotoModeHint": "Adds a Photos page that shows the photos and videos inside by date and finds them by search, people and place.",
         "expiresIn": "Expires In",
         "noExpiry": "Never expire",
+        "expired": "Expired ({{date}})",
         "createShareLink": "Create Share Link",
         "deleteShare": "Delete share link",
         "deleteShareConfirm": "Are you sure you want to delete the share link \"{{token}}\"?",
@@ -445,6 +448,8 @@
             "keep": "Keep",
             "delete": "Delete",
             "deleteCount": "Delete {{count}}",
+            "caution": "These photos look alike; they are not necessarily the same photo. Deleted photos cannot be restored from this app.",
+            "noCaptureDate": "No capture date",
             "confirm": "Delete unselected"
         },
         "personView": {
@@ -459,6 +464,10 @@
             "mergeWindowSubtitle": "Choose who to combine {{name}} with",
             "mergeWindowSubtitleFace": "Choose who this face belongs to",
             "mergeSearch": "Search people",
+            "mergeConfirm": "The photos of {{from}} are combined with {{into}}, and the name {{from}} becomes an alias of {{into}}. There is no way to split them back into two people.",
+            "mergeConfirmFace": "The photos of this face are added to {{into}}.",
+            "mergeRun": "Combine",
+            "mergeBack": "Back",
             "mergeEmpty": "No matching people",
             "name": "Name",
             "photosTitle": "Photos",
@@ -588,15 +597,18 @@
     },
     "acl": {
         "title": "Edit Access Control",
-        "inherit": "Inherit permissions from parent directory",
+        "inherit": "Copy these permissions to new items inside",
         "recursive": "Apply to existing descendants",
-        "recursiveHelp": "When enabled, this ACL is also applied to existing descendant directories and files (items you are not allowed to change are left as they are). The owner is applied below only when the switch below is on.",
+        "recursiveHelp": "When enabled, the ACL of every existing folder and file below is replaced with this one (permissions given on each of them are not kept). Items you are not allowed to change are left as they are. The owner is applied below only when the switch below is on.",
         "recursiveOwner": "Also change the owner of everything below",
         "recursiveOwnerHelp": "When on, every file and folder below gets the owner above. The previous owners are not kept.",
         "everyone": "Everyone (*)",
         "uid": "UID: {{uid}}",
         "removeUser": "Remove User",
-        "noEntries": "No ACL entries. Only Owner and Root have access unless inherited.",
+        "noEntries": "No ACL entries. Only the owner and administrators have access.",
+        "existingKeepRights": "Files and folders already inside keep the permissions set on each of them. To take these away there too, turn on \"Apply to existing descendants\".",
+        "skippedBelow_one": "Saved, but {{count}} item below was left as it was: you are not allowed to change it.",
+        "skippedBelow_other": "Saved, but {{count}} items below were left as they were: you are not allowed to change them.",
         "placeholder": "UID or Username (e.g. 1001, user1, or *)",
         "helpText": "Pick its permissions and press Save Changes to add it. A numeric UID or a system user name. Enter starts the next user.",
         "newUser": "New user",
@@ -713,6 +725,8 @@
             "title": "Storage Pool Configuration",
             "mirrorGroup": "Mirror Group: {{name}}",
             "loading": "Loading storage topology...",
+            "offline": "Offline",
+            "offlineNote": "The disk is missing, or a different one is in its place. This pool is neither read nor written. It is used again automatically once the original disk is back.",
             "fastest": "Fastest",
             "seqRead": "Seq Read",
             "seqWrite": "Seq Write",
@@ -759,6 +773,12 @@
             "failedAll": "Show all {{count}} failures",
             "failedFewer": "Close",
             "failedNewest": "Only the newest {{count}} are shown.",
+            "retry": "Run again",
+            "retryOne": "Run {{name}} again",
+            "retryAll": "Run all again",
+            "retried": "{{count}} back in the queue.",
+            "retriedNone": "Nothing was still failed.",
+            "retryFailed": "Could not run them again. Please try once more.",
             "failedUnread": "The failures could not be read."
         },
         "overview": {
@@ -845,7 +865,9 @@
             "title": "SMB / Network Share",
             "description": "Confirm your login password once to access the SMB share with the same username and password.",
             "description_ready": "Access the SMB share with the same username and password as the web frontend. Re-sync after changing your password in Authentik.",
-            "address_label": "Share path",
+            "address_windows": "Windows",
+            "address_unix": "macOS / Linux",
+            "password_lapse": "The SMB password is removed 30 days after it was synced. Signing in on the web or using SMB does not extend that. Sync it here again, before or after that, for another 30 days.",
             "enable_button": "Enable SMB access",
             "resync_button": "Re-sync password",
             "modal_title": "Enable SMB access",
@@ -1264,6 +1286,7 @@
             "not_a_uid": "must be a uid or *",
             "host_pattern": "{{entry}}  is not usable. Write a host name (example.com), or *. before two labels or more (*.example.com): *.com or * would be every site",
             "plaintext_off_machine": "is a plain http:// address of another machine: the token would cross the network unencrypted. Use https://, or allow it below",
+            "issuer_unanswered": "No identity provider could be confirmed at this URL. If the URL is wrong, nobody can sign in once the setup is confirmed. If you will start the identity provider later, you can confirm as it is",
             "set_at_setup": "is set by the setup only"
         }
     },
@@ -1281,6 +1304,7 @@
         "errorContactAdmin": "If the problem persists, please contact your system administrator.",
         "retry": "Retry",
         "confirm": "Confirm and Initialize System",
+        "confirmIssuerUnchecked": "Confirm as it is",
         "initializing": "Initializing RAG-System...",
         "sections": {
             "language": "Display & Language",
@@ -1322,6 +1346,7 @@
         },
         "backend": {
             "newName": "New Backend",
+            "numbered": "Backend {{number}}:",
             "remove": "Remove this backend",
             "mountPath": "Mount Path",
             "mountedAt": "Mounted at /{{name}}",
@@ -1383,6 +1408,8 @@
         "failedCount": "{{count}} task(s) failed",
         "jobGone": "The server no longer has this job (it may have restarted)",
         "saving": "Confirming the save",
+        "download": "Download {{name}}",
+        "downloadsReady": "{{count}} result(s) ready to download",
         "copyReason": "Copy the reason",
         "moreRows": "{{count}} more (failed and running ones are shown first)",
         "waitQueued": "Waiting for its turn",
@@ -1414,6 +1441,7 @@
         "readyToShare": "You can share this URL directly",
         "slugRequired": "Enter a slug",
         "slugInvalid": "A slug can only contain letters, digits, '.', '_' and '-'",
+        "folderHint": "Shows index.html where there is one, and a list of the files in a folder that has none.",
         "createFailed": "Failed to publish",
         "deleteFailed": "Failed to delete",
         "target": "Publishing target:",
@@ -1438,6 +1466,8 @@
             "title": "Error Accessing Share",
             "subtitle": "The share might have expired or been removed.",
             "failedFetch": "Failed to fetch share info",
+            "expiredTitle": "This share link has expired",
+            "expiredSubtitle": "It no longer opens anything. Ask the person who shared it for a new link.",
             "failedContents": "Failed to fetch contents"
         },
         "actions": {
@@ -1568,6 +1598,17 @@
             "marker": "Go to next / previous problem",
             "commandPalette": "Show command palette",
             "tabFocusMode": "Toggle tab moves focus"
+        }
+    },
+    "leftOut": {
+        "move": "{{left}} of {{total}} items could not be moved",
+        "copy": "{{left}} of {{total}} items could not be copied",
+        "unnamed": "An item that was not found",
+        "reason": {
+            "nameTaken": "The destination already has something with this name",
+            "denied": "You are not allowed to do this",
+            "intoItself": "A folder cannot go inside itself",
+            "other": "It could not be processed"
         }
     },
     "errors": {
@@ -1733,6 +1774,13 @@
             "saveFailed": "Could not keep the version: {{error}}",
             "notWords": "Only elements of plain text can be edited. Ask for anything else with a comment."
         },
+        "leave": {
+            "title": "There are unsaved changes",
+            "message": "The text you edited and the tweaks are not kept as a version yet, and leaving drops them. To keep them, go back and press “Keep as a version”.",
+            "confirm": "Discard the changes",
+            "cancel": "Back to editing"
+        },
+        "saveToFolderBusy": "Once the answer is finished, the changes can be kept as a version and saved to a folder",
         "tweaks": {
             "title": "Tweaks",
             "reset": "Back to the page's values"
@@ -1762,6 +1810,7 @@
         "empty": "No files in your conversations yet",
         "noMatches": "No files match",
         "more": "Showing the newest {{count}}",
+        "withConversation": "These files are part of their conversations and are deleted with them. Save the ones you want to keep to a folder.",
         "untitled": "Untitled conversation",
         "origin": {
             "label": "Source",

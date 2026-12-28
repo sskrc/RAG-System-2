@@ -54,6 +54,17 @@
   line-height: var(--leading-tight);
 }
 
+/* A file nothing downloaded yet: a small row of its own, its icon under the name's. */
+.download {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--control-1);
+  padding-left: 0;
+  color: var(--accent-primary);
+  text-decoration: none;
+}
+
 .failureReason {
   padding-left: var(--space-7);
   color: var(--danger);

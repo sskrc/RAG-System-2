@@ -520,6 +520,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             get(tasks::get_queue_status),
         )
         .route("/api/fs/tasks/failed", get(tasks::get_failed_tasks))
+        .route("/api/fs/tasks/failed/retry", post(tasks::retry_failed_tasks))
         .route("/api/fs/tasks/events", get(tasks::task_events))
         .route("/api/fs/logs", get(logs::get_logs))
         .route("/api/fs/logs/events", get(logs::stream_logs))

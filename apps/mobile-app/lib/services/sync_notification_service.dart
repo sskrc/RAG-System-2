@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'sync_engine.dart';
+
 /// 同期の進捗をシステム通知として表示する。
 ///
 /// バックグラウンド同期 (workmanager) には UI が無いため、進捗を確認できる
@@ -86,12 +88,30 @@ class SyncNotificationService {
     );
   }
 
+  /// What the notification says of [outcome], for the foreground sync and the
+  /// background one alike. Photos that were not sent are in the title: it is
+  /// all that shows of a folded notification (feature-gaps-2026-12-28.md).
+  @visibleForTesting
+  static ({String title, String body}) resultText(SyncOutcome outcome) {
+    if (!outcome.ok) {
+      return (title: '同期に失敗しました', body: outcome.fatalError ?? '');
+    }
+    return (
+      title: outcome.cancelled
+          ? '同期をキャンセルしました'
+          : outcome.failed > 0
+              ? '同期しましたが、${outcome.failed} 件は送れていません'
+              : '同期が完了しました',
+      body: 'アップロード: ${outcome.uploaded}件  '
+          'スキップ: ${outcome.skipped}件  '
+          '失敗: ${outcome.failed}件',
+    );
+  }
+
   /// 同期完了 (成功・キャンセル・エラー) を通知して進捗表示を終える。
-  static Future<void> showResult({
-    required String title,
-    required String body,
-  }) async {
+  static Future<void> showResult(SyncOutcome outcome) async {
     if (!_supported) return;
+    final (:title, :body) = resultText(outcome);
     await _ensureInitialized();
     const details = NotificationDetails(
       android: AndroidNotificationDetails(

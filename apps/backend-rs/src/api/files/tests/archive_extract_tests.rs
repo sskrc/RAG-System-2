@@ -126,3 +126,34 @@ fn a_client_that_reads_nothing_does_not_hold_the_reader_for_ever() {
     }
     assert!(broken);
 }
+
+/// The listing's answer says itself whether it was cut short
+/// (feature-gaps-2026-12-28.md 69).
+#[tokio::test]
+async fn a_listing_says_in_its_body_whether_it_was_cut_short() {
+    let (state, pool) = crate::api::test_support::test_state_with_pool();
+    let few = zip_with(&[("a.txt", b"a")]);
+    let many = std::env::temp_dir().join(format!("rag-extract-{}.zip", uuid::Uuid::new_v4()));
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&many).unwrap());
+    for index in 0..10_001 {
+        writer.start_file(format!("{index}"), SimpleFileOptions::default()).unwrap();
+    }
+    writer.finish().unwrap();
+    for (name, path, entries, truncated) in [("few.zip", few, 1, false), ("many.zip", many, 10_000, true)] {
+        let source = pool.join("upload");
+        std::fs::copy(&path, &source).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let inode = state
+            .files.sources().native()
+            .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default())
+            .unwrap();
+        let access = crate::api::file_access::FileAccess::for_owner(&state, 1000, &inode.file_uuid).unwrap();
+        let response = list_archive_contents(access, State(state.clone())).await.into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["entries"].as_array().unwrap().len(), entries, "{name}");
+        assert_eq!(body["truncated"], truncated, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&pool);
+}

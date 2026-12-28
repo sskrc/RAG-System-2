@@ -1,4 +1,4 @@
-//! Similarity groups: embedding cosine, perceptual hash, and pending-group upkeep.
+//! Similarity groups: embedding cosine, perceptual hash, and their upkeep.
 //!
 //! Split out of the former single stores/photo_store.rs (5,401 lines).
 
@@ -15,7 +15,7 @@ impl PhotoStore {
         let near = find_near_copies(&self.reader(), asset_id)?;
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
-        delete_pending_similarity_groups_for_asset(&tx, asset_id)?;
+        delete_similarity_groups_for_asset(&tx, asset_id)?;
         let similarity_group_id = match near {
             Some(near) => group_near_copies(&tx, near, unix_now())?,
             None => None,
@@ -26,23 +26,17 @@ impl PhotoStore {
 
     #[cfg(test)]
     /// The newest groups, read-only. The upkeep this used to run on every
-    /// pending listing - pruning, then up to 1,000 full-table candidate scans
+    /// listing - pruning, then up to 1,000 full-table candidate scans
     /// with the shared writer held - is photo_similarity_worker's now
     /// ([`Self::maintain_similarity_groups`], PA-25).
     pub fn list_similarity_groups(
         &self,
-        status: Option<String>,
         limit: i64,
         offset: i64,
     ) -> Result<Vec<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let status = clean_optional(status);
-        let mut sql = format!("{SIMILARITY_GROUP_SELECT} WHERE 1 = 1");
+        let mut sql = format!("{SIMILARITY_GROUP_SELECT} ");
         let mut params_vec: Vec<Box<dyn ToSql>> = Vec::new();
-        if let Some(status) = status {
-            sql.push_str(" AND status = ?");
-            params_vec.push(Box::new(status));
-        }
         sql.push_str(" ORDER BY updated_at DESC, score DESC, id DESC LIMIT ? OFFSET ?");
         params_vec.push(Box::new(limit.clamp(1, SIMILARITY_GROUPS_PAGE_MAX)));
         params_vec.push(Box::new(offset.max(0)));
@@ -69,21 +63,15 @@ impl PhotoStore {
     /// all the group's: the caller still keeps only the ones it may show.
     pub fn list_visible_similarity_groups(
         &self,
-        status: Option<String>,
         limit: i64,
         offset: i64,
         gate: &AssetGate,
     ) -> Result<Vec<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let status = clean_optional(status);
-        let mut sql = format!("{SIMILARITY_GROUP_SELECT} WHERE 1 = 1");
+        let mut sql = format!("{SIMILARITY_GROUP_SELECT} WHERE");
         let mut params_vec: Vec<Box<dyn ToSql>> = Vec::new();
-        if let Some(status) = status {
-            sql.push_str(" AND status = ?");
-            params_vec.push(Box::new(status));
-        }
         sql.push_str(
-            " AND (SELECT COUNT(*) FROM photo_similarity_items it
+            " (SELECT COUNT(*) FROM photo_similarity_items it
                    JOIN photo_asset_view a ON a.ino = it.asset_id
                    WHERE it.group_id = photo_similarity_groups.id AND it.asset_id IN ",
         );
@@ -105,9 +93,9 @@ impl PhotoStore {
         Ok(groups)
     }
 
-    /// Upkeep of the pending groups, run by photo_similarity_worker: drop
+    /// Upkeep of the groups, run by photo_similarity_worker: drop
     /// the ones no longer valid, then try to form groups for recently
-    /// indexed photos that have none, until `target` are pending. What to
+    /// indexed photos that have none, until there are `target`. What to
     /// drop and what to group is worked out on readers; the writer (FUSE
     /// writes the same database) is taken for what changes alone, once per
     /// new group. `tried` keeps the photos that formed no group, so a later
@@ -117,7 +105,7 @@ impl PhotoStore {
         target: usize,
         tried: &mut HashSet<i64>,
     ) -> Result<SimilarityUpkeep, Box<dyn std::error::Error + Send + Sync>> {
-        let findings = judge_pending_similarity_groups(&self.reader())?;
+        let findings = judge_similarity_groups(&self.reader())?;
         let pruned = if findings.is_empty() {
             0
         } else {
@@ -127,14 +115,14 @@ impl PhotoStore {
             tx.commit()?;
             pruned
         };
-        let (pending, candidates) = {
+        let (held, candidates) = {
             let conn = self.reader();
-            let pending = conn.query_row(
-                "SELECT COUNT(*) FROM photo_similarity_groups WHERE status = 'pending'",
+            let held = conn.query_row(
+                "SELECT COUNT(*) FROM photo_similarity_groups",
                 [],
                 |row| row.get::<_, i64>(0),
             )? as usize;
-            let candidates = if pending >= target {
+            let candidates = if held >= target {
                 Vec::new()
             } else {
                 let mut stmt = conn.prepare(
@@ -142,7 +130,6 @@ impl PhotoStore {
                     SELECT id
                     FROM photo_asset_view
                     WHERE perceptual_hash IS NOT NULL
-                      AND COALESCE(captured_at, modified_at) IS NOT NULL
                     ORDER BY COALESCE(last_indexed_at, updated_at, id) DESC
                     LIMIT ?1
                     "#,
@@ -153,11 +140,11 @@ impl PhotoStore {
                 )?;
                 rows.collect::<Result<Vec<_>, _>>()?
             };
-            (pending, candidates)
+            (held, candidates)
         };
         let mut created = 0usize;
         for asset_id in candidates {
-            if pending + created >= target {
+            if held + created >= target {
                 break;
             }
             if tried.contains(&asset_id) {
@@ -165,7 +152,7 @@ impl PhotoStore {
             }
             let near = {
                 let conn = self.reader();
-                if asset_has_pending_similarity_group(&conn, asset_id)? {
+                if asset_has_similarity_group(&conn, asset_id)? {
                     continue;
                 }
                 find_near_copies(&conn, asset_id)?
@@ -224,7 +211,7 @@ pub struct SimilarityUpkeep {
 }
 
 const SIMILARITY_GROUP_SELECT: &str = "SELECT id, group_key, reason, time_window_seconds,
-       representative_asset_id, score, status, created_at, updated_at
+       representative_asset_id, score, created_at, updated_at
 FROM photo_similarity_groups";
 
 /// A `SIMILARITY_GROUP_SELECT` row, without its items.
@@ -236,9 +223,8 @@ fn map_similarity_group_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoSi
         time_window_seconds: row.get(3)?,
         representative_asset_id: row.get(4)?,
         score: row.get(5)?,
-        status: row.get(6)?,
-        created_at: row.get(7)?,
-        updated_at: row.get(8)?,
+        created_at: row.get(6)?,
+        updated_at: row.get(7)?,
         items: Vec::new(),
     })
 }
@@ -286,7 +272,7 @@ struct SimilarityPruneItem {
     height: Option<i64>,
 }
 
-/// What the upkeep found of the pending groups: the ones to drop, and the
+/// What the upkeep found of the groups: the ones to drop, and the
 /// ones whose score is not the one on record.
 #[derive(Default)]
 struct GroupFindings {
@@ -300,9 +286,9 @@ impl GroupFindings {
     }
 }
 
-/// Judge every pending near-copy group, changing nothing. One group's vectors
+/// Judge every near-copy group, changing nothing. One group's vectors
 /// are held at a time.
-fn judge_pending_similarity_groups(conn: &Connection) -> rusqlite::Result<GroupFindings> {
+fn judge_similarity_groups(conn: &Connection) -> rusqlite::Result<GroupFindings> {
     let mut findings = GroupFindings::default();
     let mut member_sets: Vec<(i64, HashSet<i64>)> = Vec::new();
     let mut judge = |group_id: i64, on_record: Option<f64>, items: Vec<SimilarityPruneItem>| {
@@ -331,8 +317,7 @@ fn judge_pending_similarity_groups(conn: &Connection) -> rusqlite::Result<GroupF
         FROM photo_similarity_groups g
         JOIN photo_similarity_items i ON i.group_id = g.id
         JOIN photo_asset_view a ON a.ino = i.asset_id
-        WHERE g.status = 'pending'
-          AND g.reason = 'near_duplicate'
+        WHERE g.reason = 'near_duplicate'
         ORDER BY g.id ASC, COALESCE(i.rank, 0) ASC
         "#,
     )?;
@@ -433,34 +418,31 @@ fn best_group_score(items: &[SimilarityPruneItem]) -> Option<f32> {
     best_score
 }
 
-/// Write down what [`judge_pending_similarity_groups`] found, of the groups
-/// still pending: one a user settled meanwhile is theirs. Returns how many
+/// Write down what [`judge_similarity_groups`] found. Returns how many
 /// groups it deleted.
 fn apply_group_findings(conn: &Connection, findings: &GroupFindings) -> rusqlite::Result<usize> {
     for (group_id, score) in &findings.scores {
         conn.execute(
-            "UPDATE photo_similarity_groups SET score = ?1 WHERE id = ?2 AND status = 'pending'",
+            "UPDATE photo_similarity_groups SET score = ?1 WHERE id = ?2",
             params![score, group_id],
         )?;
     }
     let mut deleted = 0;
     for group_id in &findings.invalid {
         deleted += conn.execute(
-            "DELETE FROM photo_similarity_groups WHERE id = ?1 AND status = 'pending'",
+            "DELETE FROM photo_similarity_groups WHERE id = ?1",
             params![group_id],
         )?;
     }
     Ok(deleted)
 }
 
-pub(super) fn asset_has_pending_similarity_group(conn: &Connection, asset_id: i64) -> rusqlite::Result<bool> {
+pub(super) fn asset_has_similarity_group(conn: &Connection, asset_id: i64) -> rusqlite::Result<bool> {
     let count = conn.query_row(
         r#"
         SELECT COUNT(*)
         FROM photo_similarity_items i
-        JOIN photo_similarity_groups g ON g.id = i.group_id
         WHERE i.asset_id = ?1
-          AND g.status = 'pending'
         "#,
         params![asset_id],
         |row| row.get::<_, i64>(0),
@@ -518,7 +500,7 @@ fn find_near_copies(conn: &Connection, asset_id: i64) -> rusqlite::Result<Option
                 image_embedding,
                 width,
                 height,
-                COALESCE(captured_at, modified_at),
+                taken_at,
                 image_embedding_model
             FROM photo_asset_view
             WHERE ino = ?1
@@ -601,9 +583,9 @@ fn group_near_copies(
     member_ids.insert(asset_id);
 
     // 1↔2 の双方向登録で同一ペアが2グループ表示されるのを防ぐ:
-    // 既存 pending グループが新メンバー集合を包含していれば作成をスキップし、
+    // 既存のグループが新メンバー集合を包含していれば作成をスキップし、
     // 逆に既存側が部分集合なら新グループで置き換える
-    let existing_groups = existing_pending_groups(conn, &member_ids)?;
+    let existing_groups = existing_near_groups(conn, &member_ids)?;
     if let Some((existing_id, _)) = existing_groups
         .iter()
         .find(|(_, members)| member_ids.is_subset(members))
@@ -624,32 +606,16 @@ fn group_near_copies(
 }
 
 /// The photos of owner `?4` taken between `?2` and `?3`, nearest to `?5`
-/// first. When a photo was taken is the view's `COALESCE(captured_at,
-/// modified_at)`, which no index holds: each of its cases is a range of
-/// `idx_media_metadata_capture` (a photo has its `media_metadata` row, see
-/// `upsert_asset`). Asked of the view it read every photo, for each photo
-/// (project-review-fixes-2026-12-26.md). The owner is `photo_owner_uid`'s
-/// rule: the inode's uid.
+/// first, by the range of `idx_photo_assets_taken`: asked otherwise it read
+/// every photo, for each photo (project-review-fixes-2026-12-26.md). The
+/// owner is `photo_owner_uid`'s rule: the inode's uid.
 pub(super) const NEAR_IN_TIME: &str = "
-    WITH near(blob_id, taken) AS (
-        SELECT blob_id, captured_at FROM media_metadata
-        WHERE captured_at BETWEEN ?2 AND ?3
-        UNION ALL
-        SELECT blob_id, modified_at FROM media_metadata
-        WHERE captured_at IS NULL AND modified_at BETWEEN ?2 AND ?3
-        UNION ALL
-        SELECT m.blob_id, i.mtime_ns / 1000000000 FROM media_metadata m
-        JOIN inodes i ON i.uuid = m.blob_id
-        WHERE m.captured_at IS NULL AND m.modified_at IS NULL
-          AND i.mtime_ns / 1000000000 BETWEEN ?2 AND ?3
-    )
     SELECT a.ino, a.perceptual_hash, a.image_embedding, m.width, m.height, a.image_embedding_model
-    FROM near
-    CROSS JOIN inodes i ON i.uuid = near.blob_id
-    CROSS JOIN photo_assets a ON a.ino = i.ino
-    CROSS JOIN media_metadata m ON m.blob_id = near.blob_id
-    WHERE a.ino != ?1 AND a.perceptual_hash IS NOT NULL AND i.uid = ?4
-    ORDER BY ABS(near.taken - ?5), a.ino LIMIT 200";
+    FROM photo_assets a INDEXED BY idx_photo_assets_taken
+    CROSS JOIN inodes i ON i.ino = a.ino
+    LEFT JOIN media_metadata m ON m.blob_id = i.uuid
+    WHERE a.taken_at BETWEEN ?2 AND ?3 AND a.ino != ?1 AND a.perceptual_hash IS NOT NULL AND i.uid = ?4
+    ORDER BY ABS(a.taken_at - ?5), a.ino LIMIT 200";
 
 /// The base photo's near copies among its owner's photos of the same hour
 /// (at most 200, nearest in time first), each with its score.
@@ -715,9 +681,9 @@ fn add_near_candidates(
     Ok(())
 }
 
-/// The pending near-copy groups that hold any of `member_ids`, with their
+/// The near-copy groups that hold any of `member_ids`, with their
 /// members.
-fn existing_pending_groups(
+fn existing_near_groups(
     conn: &Connection,
     member_ids: &HashSet<i64>,
 ) -> rusqlite::Result<HashMap<i64, HashSet<i64>>> {
@@ -729,8 +695,7 @@ fn existing_pending_groups(
             SELECT g.id, i.asset_id
             FROM photo_similarity_groups g
             JOIN photo_similarity_items i ON i.group_id = g.id
-            WHERE g.status = 'pending'
-              AND g.reason = 'near_duplicate'
+            WHERE g.reason = 'near_duplicate'
               AND g.id IN (
                   SELECT DISTINCT group_id
                   FROM photo_similarity_items
@@ -780,8 +745,8 @@ fn write_similarity_group(
         r#"
         INSERT INTO photo_similarity_groups (
             group_key, reason, time_window_seconds, representative_asset_id,
-            score, status, created_at, updated_at
-        ) VALUES (?1, 'near_duplicate', ?2, ?3, ?4, 'pending', ?5, ?5)
+            score, created_at, updated_at
+        ) VALUES (?1, 'near_duplicate', ?2, ?3, ?4, ?5, ?5)
         "#,
         params![
             group_key,
@@ -811,15 +776,14 @@ fn write_similarity_group(
     Ok(group_id)
 }
 
-pub(super) fn delete_pending_similarity_groups_for_asset(
+pub(super) fn delete_similarity_groups_for_asset(
     conn: &Connection,
     asset_id: i64,
 ) -> rusqlite::Result<()> {
     conn.execute(
         r#"
         DELETE FROM photo_similarity_groups
-        WHERE status = 'pending'
-          AND representative_asset_id = ?1
+        WHERE representative_asset_id = ?1
         "#,
         params![asset_id],
     )?;

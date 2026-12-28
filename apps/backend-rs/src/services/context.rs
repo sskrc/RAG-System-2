@@ -6,7 +6,6 @@
 //! between calls (who is doing what now, what was answered lately) is here
 //! too, not in statics (AR-7).
 
-use crate::services::photo_search_jobs::PhotoSearchIndexJob;
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use std::sync::Arc;
@@ -53,10 +52,6 @@ pub struct AppContext {
     pub user_news: crate::common::user_news::UserNews,
     /// Live FUSE audit level, shared with `VirtualFS`; `PATCH /config` updates it.
     pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
-    /// Rebuilds of the photo vector points and the lexical index. Bounded and
-    /// lossy on purpose: every job is recomputable and the worker's startup
-    /// reconcile picks up whatever a full queue dropped.
-    pub photo_search_index_tx: tokio::sync::mpsc::Sender<PhotoSearchIndexJob>,
     /// The durable task queue (AI stages, RAG indexing), shared by the API,
     /// the in-process workers and the chat.
     pub task_queue: Arc<crate::services::task_queue::TaskQueue>,

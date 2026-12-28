@@ -58,6 +58,16 @@ export const withTweaks = (html: string, values: TweakValues): string => {
     return serialize(doc);
 };
 
+/**
+ * The page with everything changed on the canvas and not kept yet: what every
+ * way out of the design area writes (feature-gaps-2026-12-28.md). The page as
+ * it is while nothing changed: not even written out again.
+ */
+export const withChanges = (html: string, edits: readonly TextEdit[], tweaks: TweakValues): { html: string; missed: TextEdit[] } => {
+    const edited = edits.length > 0 ? withTextEdits(html, edits) : { html, missed: [] };
+    return Object.keys(tweaks).length > 0 ? { ...edited, html: withTweaks(edited.html, tweaks) } : edited;
+};
+
 /** One control the page declares for its variables (`<script type="application/json" id="design-tweaks">`). */
 export type TweakControl =
     | { name: string; label: string; kind: 'range'; min: number; max: number; step: number; unit: string }

@@ -339,7 +339,8 @@ fn hard_links_have_two_entries_and_two_paths() {
     assert_eq!(loaded.name, "f");
     // Listed under the name it has in each directory.
     assert_eq!(store.get_children_metadata(a).unwrap()[0].name, "g");
-    assert_eq!(store.get_path(f).unwrap().as_deref(), Some("/a/g"));
+    // The path is that of the name it shows, not the first by sort order.
+    assert_eq!(store.get_path(f).unwrap().as_deref(), Some("/f"));
 
     assert_eq!(store.unlink_child(ROOT_INODE, "f").unwrap(), Some(f));
     let loaded = store.get_inode(f).unwrap().unwrap();

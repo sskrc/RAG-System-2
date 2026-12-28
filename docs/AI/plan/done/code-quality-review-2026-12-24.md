@@ -1,6 +1,6 @@
 # コード品質の修正
 
-元の調査: [code-quality-review](../../research/done/code-quality-review-2026-12-24.md)。機能の候補は [feature-review](feature-review-2026-12-24.md) (残りは [feature-review-remaining](../open/feature-review-remaining-2026-12-24.md))。
+元の調査: [code-quality-review](../../research/done/code-quality-review-2026-12-24.md)。機能の候補は [feature-review](feature-review-2026-12-24.md) (残りは [feature-review-remaining](feature-review-remaining-2026-12-24.md))。
 
 | 進捗 | # | 内容 |
 |---|---|---|

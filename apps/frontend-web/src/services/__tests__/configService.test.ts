@@ -3,6 +3,7 @@ import { ApiError, apiClient } from '../../lib/api';
 import { changedSettings, checkSetupStatus, describeSettingErrors, getSetupDefaults, setSetupToken, settingErrorsOf, startGoogleDriveOAuth, submitSetup, takeServerSettings, uploadFavicon } from '../configService';
 import type { UnifiedConfig } from '../../types/config';
 import { EXAMPLE_SETTINGS } from '../../types/settings.generated';
+import ja from '../../locales/ja/translation.json';
 
 /** axios's adapter function type, without importing axios outside lib/api. */
 type AxiosAdapter = Extract<NonNullable<typeof apiClient.defaults.adapter>, (...args: never[]) => unknown>;
@@ -146,11 +147,32 @@ describe('the settings the server refused (AR-36)', () => {
         expect(settingErrorsOf(new Error('no'))).toEqual([]);
     });
 
-    it('are said with the key and the translated reason', () => {
+    it('are said with the label the form gives them and the translated reason', () => {
         const t = ((key: string, values?: { min?: number }) => `${key}${values?.min ?? ''}`) as unknown as Parameters<typeof describeSettingErrors>[1];
         expect(describeSettingErrors(settingErrorsOf(refusal), t)).toBe(
-            'ai_index_batch_size: settings.invalid.at_least1 / backends.0.acl: settings.invalid.not_a_uid',
+            'settings.ai.indexBatchSize: settings.invalid.at_least1 / setup.backend.numbered setup.backend.acl: settings.invalid.not_a_uid',
         );
+    });
+
+    it('have a label there is in the words, wherever they are (feature-gaps-2026-12-28.md 59)', () => {
+        const words = (key: string): string => {
+            const found = key.split('.').reduce<unknown>((at, part) => (at as Record<string, unknown> | undefined)?.[part], ja);
+            return typeof found === 'string' ? found : `missing ${key}`;
+        };
+        const t = ((key: string, values?: { number?: number }) => words(key).replace('{{number}}', String(values?.number))) as unknown as Parameters<typeof describeSettingErrors>[1];
+        const label = (field: string) => describeSettingErrors([{ field, code: 'required' }], t).replace(/: [^:]*$/, '');
+        expect(label('oidc_issuer_url')).toBe('OIDC プロバイダー (Issuer) URL');
+        expect(label('backends.1.storage_pools.0.path')).toBe(`バックエンド 2 の ${ja.setup.sections.storage} 1`);
+        expect(label('external_services.geocodingUrl')).toBe(ja.settings.externalServices.geocodingUrl);
+        expect(label('ai_chat_searxng_url')).toBe('SearXNG の URL');
+        for (const key of Object.keys(EXAMPLE_SETTINGS)) {
+            if (!key.startsWith('ai_chat_')) expect(label(key), key).not.toContain('missing');
+        }
+        for (const inside of ['path', 'acl', 'storage_pools', 'google_client_id', 'google_client_secret', 'google_refresh_token', 'google_cache_dir', 'google_cache_max_gb']) {
+            expect(label(`backends.0.${inside}`), inside).not.toMatch(/missing|backends/);
+        }
+        // Set in the environment only: the form has no field to name.
+        expect(label('api_port')).toBe('api_port');
     });
 });
 

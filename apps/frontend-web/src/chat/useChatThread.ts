@@ -42,6 +42,7 @@ import { isLostOnTheWay, isStartSentAgain, RECONNECTS, reconnectWaitMs, waitUnle
 import {
     fetchUserMessageSeq,
     hasRunningTurn,
+    holdsSentMessage,
     hydrateStoredMessages,
     isChatBusy,
     isTurnInProgress,
@@ -87,6 +88,15 @@ const THREAD_CHANGES: ReadonlySet<ChatChangeKind> = new Set<ChatChangeKind>(['me
 /** Where an approval was clicked: the view, and the model that conversation answers with. */
 export type OperationOrigin = ViewStamp & { modelId: string | null };
 
+/**
+ * Why a message goes back to whoever sent it: the conversation was still
+ * answering (`inProgress`), the chat had no room for one more answer
+ * (`busy`), it never reached the server (`notSent`), or nobody can say
+ * whether it did (`maybeSent`: its bubble stays too)
+ * (feature-gaps-2026-12-28.md).
+ */
+export type SendRefusal = 'inProgress' | 'busy' | 'notSent' | 'maybeSent';
+
 export interface ChatSendRequest {
     text?: string;
     attachments?: ChatAttachment[];
@@ -104,8 +114,8 @@ export interface ChatSendRequest {
     origin?: ViewStamp;
     /** The bubbles are up: the composer lets go of what it sent. */
     onStart?: () => void;
-    /** The conversation was still answering an earlier message: the caller takes the message back. */
-    onRefused?: () => void;
+    /** The message was not taken, or may not have been: the caller takes it back, and says why. */
+    onRefused?: (reason: SendRefusal) => void;
     /**
      * The message is a new version of the user's message `of` (its server id): the server sets
      * the line from it on aside and sends its files again; the bubble shows `attachments`, the
@@ -143,8 +153,8 @@ interface ChatThreadDeps {
     selectedFileId?: string;
     /** A line under the composer: why something did not happen. */
     notify: (text: string) => void;
-    /** Words that could not be sent, back in the box above what is typed. */
-    giveBackText: (text: string) => void;
+    /** Words that could not be sent, back in the box above what is typed; `reason` when the server did not take them. */
+    giveBackText: (text: string, reason?: SendRefusal) => void;
 }
 
 const records = (value: unknown): Record<string, unknown>[] => (
@@ -402,26 +412,29 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
      * The reading of `turn` broke before its end: join it again in the server
      * (`followTurn` replays its events from the start, so the bubble is drawn
      * again from `startContent`), up to `RECONNECTS` times. A turn that ended
-     * meanwhile is read from the stored rows. True once its end is drawn; false
-     * when every try failed or the turn was left. `startUnsure`: the start
-     * itself got no answer, so a server with no running turn may never have
-     * got the message, and that is not an end to draw.
+     * meanwhile is read from the stored rows. `'ended'` once its end is drawn;
+     * `'lost'` when every try failed or the turn was left. `startUnsure`: the
+     * start itself got no answer, so a server with no running turn may never
+     * have got the message, and that is not an end to draw: `'unsure'`, unless
+     * the turn was joined once, which says the message arrived.
      */
-    const rejoinTurn = async (turn: ChatTurn, startContent: string, startUnsure = false): Promise<boolean> => {
+    const rejoinTurn = async (turn: ChatTurn, startContent: string, startUnsure: boolean): Promise<'ended' | 'lost' | 'unsure'> => {
         const { sessionId } = turn;
+        let unsure = startUnsure;
         for (let attempt = 1; attempt <= RECONNECTS; attempt += 1) {
-            if (!turns.isLive(turn)) return false;
+            if (!turns.isLive(turn)) return 'lost';
             showReconnecting(attempt);
-            if (!(await waitUnlessAborted(reconnectWaitMs(attempt), turn.controller.signal))) return false;
+            if (!(await waitUnlessAborted(reconnectWaitMs(attempt), turn.controller.signal))) return 'lost';
             try {
                 const body = await transport.followTurn(sessionId, turn.controller.signal);
-                if (!turns.isLive(turn)) return false;
+                if (!turns.isLive(turn)) return 'lost';
                 if (body === 'idle') {
-                    if (startUnsure) return false;
+                    if (unsure) return 'unsure';
                     // It ended while the screen was away: the stored rows are the answer.
                     restoreConversation(await transport.fetchSession(sessionId));
-                    return true;
+                    return 'ended';
                 }
+                unsure = false;
                 turn.answer.current = { content: startContent, draft: null };
                 updateLastAssistantMessage((message) => ({
                     ...withoutWait(message),
@@ -435,13 +448,13 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 const finished = await readChatEvents(body, (event) => {
                     if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
                 });
-                if (finished) return true;
+                if (finished) return 'ended';
             } catch (err) {
-                if (isChatAbort(err) || !turns.isLive(turn)) return false;
+                if (isChatAbort(err) || !turns.isLive(turn)) return 'lost';
                 console.warn(`Joining the turn again failed (${attempt}/${RECONNECTS}):`, err);
             }
         }
-        return false;
+        return unsure ? 'unsure' : 'lost';
     };
 
     /**
@@ -727,6 +740,8 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             content: text,
             attachments: edit?.attachments ?? sentAttachments(attachments, attachmentUrlsOf(transport, sessionId).attachmentUrl),
         };
+        // The stored messages on screen before this one: what the server holds after them is new.
+        const known = new Set(messagesRef.current.flatMap((message) => (message.storedId ? [message.storedId] : [])));
         const initialAssistantMsg: Message = { role: 'assistant', rowKey: randomUUID(), content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
         // A hidden follow-up continues the last answer's bubble.
         const lastAnswer = suppressUserBubble
@@ -742,23 +757,53 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         cardWaitsRef.current = false;
         setLoading(true);
 
-        // The conversation is still answering an earlier message, and the
-        // server wrote nothing of this one: the bubbles go, and the message
-        // goes back to whoever sent it with the reason. It used to read
-        // "failed to connect" and the message was gone (PA-194).
-        const giveBack = (): 'refused' => {
+        // The server wrote nothing of this message (the conversation is still
+        // answering an earlier one, or the message never arrived): the bubbles
+        // go, and the message goes back to whoever sent it with the reason. It
+        // used to read "failed to connect" and the message was gone (PA-194).
+        const giveBack = (reason: SendRefusal): 'refused' => {
             if (suppressUserBubble) updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
-            else setMessages((prev) => prev.filter((message) => message !== userMsg && message !== initialAssistantMsg));
+            // By key: a bubble that said it was reconnecting is another object by now.
+            else setMessages((prev) => prev.filter((message) => message.rowKey !== userMsg.rowKey && message.rowKey !== initialAssistantMsg.rowKey));
             settleQuestion('pending');
-            onRefused?.();
+            onRefused?.(reason);
             return 'refused';
         };
+
+        // The start was never answered, or every try of it failed: whether the
+        // message arrived is read from the stored conversation. Saying only
+        // that the answer may go on left a message sent offline nowhere: gone
+        // from the box, and from the conversation once it was opened again
+        // (feature-gaps-2026-12-28.md). Not for a hidden follow-up, whose
+        // row the server does not send.
+        const settleUnsure = async (reason: SendRefusal): Promise<'refused' | undefined> => {
+            let detail: ChatSessionDetail;
+            try {
+                detail = await transport.fetchSession(sessionId);
+            } catch (err) {
+                if (!turns.isLive(turn)) return undefined;
+                console.warn('Whether the message arrived could not be read:', err);
+                updateLastAssistantMessage((message) => ({ ...message, content: t('chat.errors.failedToConnect'), isStreaming: false }));
+                onRefused?.('maybeSent');
+                return undefined;
+            }
+            if (!turns.isLive(turn)) return undefined;
+            if (!holdsSentMessage(detail, { text: requestText, known, editOf: edit?.of })) return giveBack(reason);
+            // It arrived: the stored rows are what became of it, and a turn still running is joined.
+            turns.finish(turn);
+            setLoading(false);
+            restoreConversation(detail);
+            if (hasRunningTurn(detail)) void followRunningTurn(turn);
+            return undefined;
+        };
+        // Every try to start the turn was answered with a failure.
+        let startFailed = false;
 
         try {
             // A turn this screen stopped, or an edit's truncate, may still be
             // settling on the server; this message goes after it.
             if (!(await turns.settled(sessionId, SEND_SETTLE_WAIT_MS))) {
-                return turns.isLive(turn) ? giveBack() : undefined;
+                return turns.isLive(turn) ? giveBack('inProgress') : undefined;
             }
             if (!turns.isLive(turn)) return undefined;
             const request = turnRequest({
@@ -776,7 +821,10 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             } catch (err) {
                 // No answer at all: the server may have got it. Not sent twice;
                 // joined below if the server runs it.
-                if (!isLostOnTheWay(err) || !turns.isLive(turn)) throw err;
+                if (!isLostOnTheWay(err) || !turns.isLive(turn)) {
+                    startFailed = true;
+                    throw err;
+                }
                 console.warn('The start of the turn got no answer; looking for the turn in the server:', err);
             }
             let finished = false;
@@ -793,9 +841,11 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             }
             // The turn runs on in the server: the screen joins it again before it
             // says the connection failed (chat-upstream-errors-2026-12-09.md).
-            if (!finished && turns.isLive(turn) && !(await rejoinTurn(turn, streamingContent, body === undefined))) {
+            if (!finished && turns.isLive(turn)) {
+                const joined = await rejoinTurn(turn, streamingContent, body === undefined);
                 if (!turns.isLive(turn)) return undefined;
-                throw new Error('the turn could not be joined again');
+                if (joined === 'unsure' && !suppressUserBubble) return await settleUnsure('notSent');
+                if (joined !== 'ended') throw new Error('the turn could not be joined again');
             }
             if (turns.isLive(turn)) {
                 updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
@@ -805,9 +855,10 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             // Stopped, edited away or left for another conversation: whoever
             // ended the turn has drawn the bubble already.
             if (!turns.isLive(turn)) return undefined;
-            if (isTurnInProgress(err)) return giveBack();
-            // Refused before anything was written, as the busy chat could not take it:
-            // the bubble says so, in words, where the answer would be.
+            if (isTurnInProgress(err)) return giveBack('inProgress');
+            if (startFailed && !suppressUserBubble && !isChatAbort(err)) return await settleUnsure(isChatBusy(err) ? 'busy' : 'notSent');
+            // A hidden follow-up the busy chat could not take: the bubble says so, in
+            // words, where the answer would be.
             if (isChatBusy(err)) {
                 const busyText = t('chat.errors.chatBusy');
                 updateLastAssistantMessage((message) => ({ ...message, content: busyText, isStreaming: false }));
@@ -847,7 +898,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             giveBackText(text);
             return;
         }
-        void send({ text, onRefused: () => giveBackText(text) });
+        void send({ text, onRefused: (reason) => giveBackText(text, reason) });
     });
     // The turn ending, and a message's request coming back, are what let them go.
     useEffect(() => {
@@ -933,7 +984,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
      * winds down goes to the line set aside). Once answered, the conversation is read again
      * for the versions the bubble pages through.
      */
-    const sendVersion = useEventCallback(async (messageIndex: number, message: Message, text: string, onRefused?: () => void) => {
+    const sendVersion = useEventCallback(async (messageIndex: number, message: Message, text: string, onRefused?: ChatSendRequest['onRefused']) => {
         const editOf = message.storedId;
         if (message.role !== 'user' || !editOf) return;
         const view = turns.view();

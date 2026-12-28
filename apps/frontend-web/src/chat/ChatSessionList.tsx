@@ -19,6 +19,7 @@ import ChatMemoryDialog from './ChatMemoryDialog';
 import ChatScheduleDialog from './ChatScheduleDialog';
 import { useChatTransport } from './chatTransport';
 import { useChatHost } from './chatHost';
+import { useHostWords } from './hostWords';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
 import { controls } from './chatControls';
 import styles from './ChatSessionList.module.css';
@@ -83,6 +84,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     const [schedulesOpen, setSchedulesOpen] = useState(false);
     const hasSchedules = Boolean(transport.schedules);
     const { showFiles } = useChatHost();
+    const say = useHostWords();
     // What is in the box, and what was last settled on: a Japanese word is
     // still being composed while the box already holds its kana, and asking
     // the server about half a word is noise.
@@ -401,6 +403,9 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                         </strong>
                         <br />
                         {t('chat.sessions.deleteConfirm')}
+                        <br />
+                        {/* The files are nowhere else: said before they go (feature-gaps-2026-12-28.md). */}
+                        {say('sessionDeleteFiles', 'chat.sessions.deleteFiles')}
                     </>
                 }
             />

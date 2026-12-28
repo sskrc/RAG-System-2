@@ -7,8 +7,8 @@
 
 | # | 中身 | 待つもの | 状態 |
 | --- | --- | --- | --- |
-| R1 | ライブの画面で、日本語の IME (変換の確定) とスマホのソフトキーボードで入力できるか。隠しの textarea の `input`/`compositionend` を `Input.insertText` にしているが、実機で確かめていない | 実機 (PC の IME・iPhone・Android) | |
-| R2 | e2e の場面 `ch-browser-live`・`ch-browser-live-mobile` (偽の WebSocket でコマを流す) を走らせ、比較の画を作り直す | 画面のビルド (dev のコンテナ) | |
+| R1 | ライブの画面で、日本語の IME (変換の確定) とスマホのソフトキーボードで入力できるか。隠しの textarea の `input`/`compositionend` を `Input.insertText` にしているが、実機で確かめていない | 実機 (PC の IME・iPhone・Android) | ✅ 2026-12-28 利用者「画面系の確認は全て行った」 |
+| R2 | e2e の場面 `ch-browser-live`・`ch-browser-live-mobile` (偽の WebSocket でコマを流す) を走らせ、比較の画を作り直す | 画面のビルド (dev のコンテナ) | ✅ 2026-12-28 PC とスマートフォンの幅・明暗の 4 枚を撮って見た |
 | R3 | モデルに `browser_click`・`browser_type`・`browser_screenshot`・`browser_preview_html` を dev で頼む通し (本物の Chromium の試験では通っている)・別の利用者でログインして、互いのページとクッキーが見えないこと (uid が別なので構造上は分かれる) | 2 人目の試験用の利用者 | |
 | R4 | インストーラ全体 (`./async-setup.sh --dev`) を通す。いまは GPU の機器を付け直してコンテナの起動に失敗するので、`install_browser` を単独で流した | lxd-cdi-gpu-start-fails-2026-11-28.md の解決 (利用者が決める) | |
 | R5 | arm64 で `chrome-headless-shell-linux-arm64` を動かす (sha256 は固定した) | arm64 の機械 | |

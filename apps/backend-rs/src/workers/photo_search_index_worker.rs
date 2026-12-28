@@ -13,30 +13,19 @@
 //!   a photo once its marks have settled: once per import, not once per
 //!   write (architecture-review-photo-search-dirty-2026-10-18.md).
 //!
-//! Both are derived from rows that are already committed: the vectors run
-//! off a bounded queue, where a dropped job costs a reconcile pass at the next
-//! startup, never a lost write; the documents off the marks, which are rows.
+//! Both run off marks, which are rows: the tables mark the files whose points
+//! are out of date too (`photo_vector_dirty`), and a mark is taken off only
+//! once its work is done. A crash, or a Qdrant that is away, costs a later
+//! try and never a lost change (db-redesign-2026-12-28.md D2, D3).
 
 use crate::services::context::AppContext;
-use crate::services::photo_search_jobs::PhotoSearchIndexJob;
+use crate::stores::photo_store::{ClipPublishRow, SearchMark, VectorMark};
 use crate::common::qdrant;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::mpsc;
 
-/// How many assets one reconcile pass picks up. Large enough that a fresh
-/// install drains in a few passes, small enough that it cannot monopolise
-/// the queue ahead of live edits.
-const RECONCILE_BATCH: i64 = 2_000;
-
-/// Quiet time on the bus after [`follow_photo_events`] dropped events before
-/// the pass that redoes what they asked for ([`PhotoSearchIndexJob::CatchUp`],
-/// PA-329) is queued, so an import that keeps lagging the bus is caught up
-/// once, after it.
-const SEARCH_INDEX_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
-
-/// Quiet time on the queue before the full-text index is merged down: the
+/// Quiet time before the full-text index is merged down: the
 /// writes merge it a step at a time as they go, and this finishes the job
 /// once an import is over, so queries read few segments.
 const SEARCH_MERGE_IDLE: Duration = Duration::from_secs(30);
@@ -45,10 +34,7 @@ const SEARCH_MERGE_IDLE: Duration = Duration::from_secs(30);
 /// transaction (a few hundred pages: more than an import leaves behind).
 const SEARCH_MERGE_IDLE_STEPS: usize = 64;
 
-/// Assets the catch-up pass reads per page.
-const CATCH_UP_PAGE: i64 = 500;
-
-/// How often the marked documents are looked at.
+/// How often the marks are looked at.
 const DIRTY_POLL: Duration = Duration::from_secs(1);
 
 /// How long a photo's marks have to be left alone before its document is
@@ -58,6 +44,19 @@ const DIRTY_SETTLE_SECS: i64 = 2;
 
 /// Documents one take rebuilds before the next take.
 const DIRTY_BATCH: usize = 200;
+
+/// Marks on the vector collection one round answers, before the documents
+/// have their turn.
+const VECTOR_BATCH: usize = 50;
+
+/// How long a mark whose work failed waits for its next try.
+const RETRY_SECS: i64 = 60;
+
+/// Failures in a row after which the collection is taken to be away, and left
+/// alone for a while: [`BACK_OFF_FIRST`], doubled up to [`BACK_OFF_MAX`].
+const VECTOR_FAILURES_MAX: u32 = 3;
+const BACK_OFF_FIRST: Duration = Duration::from_secs(5);
+const BACK_OFF_MAX: Duration = Duration::from_secs(600);
 
 /// Payload index list for the photo collection. `is_empty` never appears in
 /// its ACL filter, because every point here is written by this worker and
@@ -135,57 +134,90 @@ impl PhotoVectorIndex for QdrantPhotoIndex {
     }
 }
 
-/// Per-process state the loop carries between jobs.
+/// What the loop carries between rounds.
 struct WorkerState<I: PhotoVectorIndex> {
     index: I,
+    /// The picture model AI-Router last said; empty until it has.
     model: String,
+    /// The collection was looked for, since the start or the last failure.
+    collection_seen: bool,
     /// Set once the collection is known to exist with the right dimension.
     collection_ready: bool,
+    failures: u32,
+    back_off: Duration,
+    /// The collection is left alone until then.
+    resume_at: Option<std::time::Instant>,
 }
 
-pub async fn start_photo_search_index_worker(
-    state: Arc<AppContext>,
-    queue_rx: crate::services::context::SharedReceiver<PhotoSearchIndexJob>,
-) {
-    let queue_tx = state.photo_search_index_tx.clone();
-    let mut queue_rx = queue_rx.lock().await;
-    let mut worker = WorkerState {
-        index: QdrantPhotoIndex { qdrant: state.qdrant.clone() },
-        model: String::new(),
-        collection_ready: false,
-    };
+impl<I: PhotoVectorIndex> WorkerState<I> {
+    fn new(index: I) -> Self {
+        Self {
+            index,
+            model: String::new(),
+            collection_seen: false,
+            collection_ready: false,
+            failures: 0,
+            back_off: BACK_OFF_FIRST,
+            resume_at: None,
+        }
+    }
+
+    fn succeeded(&mut self) {
+        self.failures = 0;
+        self.back_off = BACK_OFF_FIRST;
+    }
+
+    /// Leave the collection alone for a while, and look for it again then.
+    fn step_back(&mut self) {
+        self.failures = 0;
+        self.collection_seen = false;
+        self.collection_ready = false;
+        self.resume_at = Some(std::time::Instant::now() + self.back_off);
+        self.back_off = (self.back_off * 2).min(BACK_OFF_MAX);
+    }
+}
+
+/// Run a store call off the async workers.
+async fn stored<T: Send + 'static>(
+    state: &AppContext,
+    call: impl FnOnce(&crate::stores::photo_store::PhotoStore) -> Result<T, Box<dyn std::error::Error + Send + Sync>> + Send + 'static,
+) -> Result<T, String> {
+    let store = state.photo_store.clone();
+    tokio::task::spawn_blocking(move || call(&store))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+pub async fn start_photo_search_index_worker(state: Arc<AppContext>) {
+    let mut worker = WorkerState::new(QdrantPhotoIndex { qdrant: state.qdrant.clone() });
     tracing::info!(
         collection = %worker.index.name(),
         "photo search index worker started"
     );
-    forget_marks_of_a_lost_collection(&state, &worker.index).await;
     configure_search_index(&state).await;
-    reconcile(&state, &queue_tx).await;
-    follow_photo_events(state.clone(), queue_tx.clone());
-    tokio::spawn(queue_catch_up_passes(state.clone(), queue_tx.clone()));
     let mut merged = true;
     let mut last_work = std::time::Instant::now();
     let mut poll = tokio::time::interval(DIRTY_POLL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        tokio::select! {
-            job = queue_rx.recv() => {
-                let Some(job) = job else { break };
+        poll.tick().await;
+        // A full round has more behind it: no wait, but the documents of what
+        // is imported meanwhile still get their turn.
+        loop {
+            let answered = push_vectors(&state, &mut worker).await;
+            let rebuilt = rebuild_dirty(&state, DIRTY_SETTLE_SECS).await;
+            if answered > 0 || rebuilt > 0 {
                 merged = false;
                 last_work = std::time::Instant::now();
-                if let Err(error) = handle(&state, &queue_tx, &mut worker, job.clone()).await {
-                    tracing::warn!(?job, %error, "photo search index job failed");
-                }
             }
-            _ = poll.tick() => {
-                if rebuild_dirty(&state, DIRTY_SETTLE_SECS).await > 0 {
-                    merged = false;
-                    last_work = std::time::Instant::now();
-                } else if !merged && last_work.elapsed() >= SEARCH_MERGE_IDLE {
-                    merge_search_index_down(&state).await;
-                    merged = true;
-                }
+            if answered < VECTOR_BATCH {
+                break;
             }
+        }
+        if !merged && last_work.elapsed() >= SEARCH_MERGE_IDLE {
+            merge_search_index_down(&state).await;
+            merged = true;
         }
     }
 }
@@ -203,7 +235,7 @@ async fn configure_search_index(state: &AppContext) {
     }
 }
 
-/// Merge the full-text index down after the queue has gone quiet, a bounded
+/// Merge the full-text index down after an import has gone quiet, a bounded
 /// step at a time, until a step finds nothing to merge.
 async fn merge_search_index_down(state: &AppContext) {
     let store = state.photo_store.clone();
@@ -228,162 +260,136 @@ async fn merge_search_index_down(state: &AppContext) {
     }
 }
 
-/// With no collection, no asset is published, whatever the marks say.
+/// With no collection, no asset is published, whatever the rows say.
 ///
 /// A published asset is not sent again (PA-127), so after the collection was
-/// deleted (by hand, or with the Qdrant volume) the marks would keep every
-/// vector out of it. Asked once at startup, before the reconcile reads the
-/// marks; an unreachable Qdrant says nothing and changes nothing.
-async fn forget_marks_of_a_lost_collection<I: PhotoVectorIndex>(state: &AppContext, index: &I) {
-    if !matches!(index.vector_size().await, Ok(None)) {
-        return;
-    }
-    let store = state.photo_store.clone();
-    match tokio::task::spawn_blocking(move || store.clear_clip_published()).await {
-        Ok(Ok(0)) => {}
-        Ok(Ok(cleared)) => tracing::warn!(
-            collection = %index.name(),
-            cleared,
-            "photo vector collection is missing; its assets will be published again"
-        ),
-        Ok(Err(error)) => tracing::error!(%error, "could not reset the published marks"),
-        Err(error) => tracing::error!(%error, "could not reset the published marks"),
-    }
-}
-
-/// Queue the work the last run did not finish.
-///
-/// This is not a migration path — there is no old data to carry forward. It
-/// recovers two things: jobs dropped because the queue was full, and points
-/// lost because the collection was deleted out from under us.
-async fn reconcile(state: &AppContext, queue_tx: &mpsc::Sender<PhotoSearchIndexJob>) {
-    let store = state.photo_store.clone();
-    let (clip_inos, lexical) = tokio::task::spawn_blocking(move || {
-        (
-            store.unpublished_clip_inos(RECONCILE_BATCH).unwrap_or_default(),
-            // A document a crash or an older run left unbuilt.
-            store.mark_search_dirty_missing(false).unwrap_or_default(),
-        )
-    })
-    .await
-    .unwrap_or_default();
-    if clip_inos.is_empty() && lexical == 0 {
-        return;
-    }
-    tracing::info!(vectors = clip_inos.len(), lexical, "photo search index reconcile queued");
-    for ino in clip_inos {
-        let _ = queue_tx.try_send(PhotoSearchIndexJob::Clip { ino });
-    }
-}
-
-async fn handle<I: PhotoVectorIndex>(
-    state: &AppContext,
-    queue_tx: &mpsc::Sender<PhotoSearchIndexJob>,
-    worker: &mut WorkerState<I>,
-    job: PhotoSearchIndexJob,
-) -> Result<(), String> {
-    // The vectors the router's picture embedding makes are of the model it last
-    // said; until it has, nothing is published (the first answer asks for the
-    // photos again, `liveness`).
-    if let Some(model) = state.settings.clip_model() {
-        worker.model = model;
-    }
-    match job {
-        PhotoSearchIndexJob::Clip { ino } => publish_vector(state, worker, ino).await,
-        PhotoSearchIndexJob::Visibility { ino } => refresh_visibility(state, worker, ino).await,
-        PhotoSearchIndexJob::Delete { file_uuid } => worker.index.delete_asset(&file_uuid).await,
-        PhotoSearchIndexJob::CatchUp => catch_up(state, queue_tx, worker).await,
-    }
-}
-
-/// Queue a [`PhotoSearchIndexJob::CatchUp`] each time the bus has dropped
-/// events and gone quiet again. Through the queue, so the pass runs between
-/// jobs like any other, never beside one.
-async fn queue_catch_up_passes(state: Arc<AppContext>, queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
-    loop {
-        state.catch_ups.photo_search_index.requested(SEARCH_INDEX_CATCH_UP_SETTLE).await;
-        if queue_tx.send(PhotoSearchIndexJob::CatchUp).await.is_err() {
-            return;
+/// deleted (by hand, or with the Qdrant volume) the rows would keep every
+/// vector out of it. Asked before the first round, and again after Qdrant
+/// was away.
+async fn look_for_collection<I: PhotoVectorIndex>(state: &AppContext, worker: &mut WorkerState<I>) -> Result<(), String> {
+    if worker.index.vector_size().await?.is_none() {
+        let cleared = stored(state, |store| store.clear_clip_published()).await?;
+        if cleared > 0 {
+            tracing::warn!(
+                collection = %worker.index.name(),
+                cleared,
+                "photo vector collection is missing; its assets will be published again"
+            );
         }
     }
-}
-
-/// What the dropped events would have done, for every asset, since nothing
-/// says which assets they named: every lexical document is marked out of date
-/// (the marks come by trigger, not by event, but a marked document is cheap
-/// to rebuild once more), the visibility of every published asset rewritten
-/// (owner and ACL changes), and the vectors still unpublished queued as at
-/// startup. A gone asset's rows went with it; its points are dropped by the
-/// photo event worker's tombstone (`photo_assets_removed`), and until then
-/// they resolve to no asset, so they answer nothing.
-async fn catch_up<I: PhotoVectorIndex>(
-    state: &AppContext,
-    queue_tx: &mpsc::Sender<PhotoSearchIndexJob>,
-    worker: &WorkerState<I>,
-) -> Result<(), String> {
-    let store = state.photo_store.clone();
-    let marked = tokio::task::spawn_blocking(move || store.mark_search_dirty_missing(true))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-    let mut refreshed = 0;
-    let mut after_ino = 0;
-    loop {
-        let store = state.photo_store.clone();
-        let page = tokio::task::spawn_blocking(move || {
-            store.published_clip_inos_after(after_ino, CATCH_UP_PAGE)
-        })
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-        let Some(&last) = page.last() else {
-            break;
-        };
-        after_ino = last;
-        for ino in page {
-            let (owner_uid, acl_principals) = visibility_payload(state, ino);
-            worker
-                .index
-                .set_visibility(ino, owner_uid, &acl_principals)
-                .await?;
-            refreshed += 1;
-        }
-    }
-    reconcile(state, queue_tx).await;
-    tracing::info!(marked, refreshed, "photo search index caught up with the dropped events");
+    worker.collection_seen = true;
     Ok(())
+}
+
+/// The vectors the router's picture embedding makes are of the model it last
+/// said, and only those are published. When it first says one, or another,
+/// the vectors passed over until now are marked again.
+async fn follow_model<I: PhotoVectorIndex>(state: &AppContext, worker: &mut WorkerState<I>) -> Result<(), String> {
+    let Some(model) = state.settings.clip_model().filter(|model| *model != worker.model) else {
+        return Ok(());
+    };
+    stored(state, |store| store.mark_unpublished_vectors()).await?;
+    worker.model = model;
+    worker.collection_ready = false;
+    Ok(())
+}
+
+/// Answer the marks on the vector collection that are due, at most
+/// [`VECTOR_BATCH`]. How many were looked at.
+async fn push_vectors<I: PhotoVectorIndex>(state: &AppContext, worker: &mut WorkerState<I>) -> usize {
+    if worker.resume_at.is_some_and(|at| std::time::Instant::now() < at) {
+        return 0;
+    }
+    worker.resume_at = None;
+    if !worker.collection_seen {
+        if let Err(error) = look_for_collection(state, worker).await {
+            tracing::debug!(%error, "photo vector collection could not be asked for");
+            worker.step_back();
+            return 0;
+        }
+    }
+    let marks = match follow_model(state, worker).await {
+        Ok(()) => stored(state, |store| store.due_vector_marks(VECTOR_BATCH)).await,
+        Err(error) => Err(error),
+    };
+    let marks = match marks {
+        Ok(marks) => marks,
+        Err(error) => {
+            tracing::warn!(%error, "could not read the photos whose vectors are out of date");
+            return 0;
+        }
+    };
+    let looked_at = marks.len();
+    for mark in marks {
+        let answered = match answer_vector_mark(state, worker, &mark).await {
+            Ok(()) => {
+                let done = mark.clone();
+                stored(state, move |store| store.settle_vector_mark(&done)).await
+            }
+            Err(error) => Err(error),
+        };
+        match answered {
+            Ok(()) => worker.succeeded(),
+            Err(error) => {
+                tracing::warn!(ino = mark.ino, %error, "photo vector update failed; it will be tried again");
+                if let Err(error) = stored(state, move |store| store.defer_vector_mark(&mark, RETRY_SECS)).await {
+                    tracing::warn!(%error, "could not put off a photo vector update");
+                }
+                worker.failures += 1;
+                if worker.failures >= VECTOR_FAILURES_MAX {
+                    worker.step_back();
+                    return 0;
+                }
+            }
+        }
+    }
+    looked_at
+}
+
+/// Bring one file's points in line with its rows as they are now: none for a
+/// photo that is gone or lost its vector, its readers for one whose vector is
+/// there, else the vector itself.
+async fn answer_vector_mark<I: PhotoVectorIndex>(
+    state: &AppContext,
+    worker: &mut WorkerState<I>,
+    mark: &VectorMark,
+) -> Result<(), String> {
+    let ino = mark.ino;
+    let row = stored(state, move |store| store.clip_publish_rows(&[ino])).await?.into_iter().next();
+    let Some(row) = row.filter(|row| row.file_uuid == mark.file_uuid) else {
+        // No collection, no points.
+        if !worker.collection_ready && worker.index.vector_size().await?.is_none() {
+            return Ok(());
+        }
+        return worker.index.delete_asset(&mark.file_uuid).await;
+    };
+    // The published model is cleared whenever a new vector is stored, so one
+    // that is set means these points are already there (PA-127). Only the
+    // readers can have moved: a file shared later stayed out of the sharee's
+    // image search (PA-65).
+    if row.published_model.is_some() {
+        let (owner_uid, acl_principals) = visibility_payload(state, ino);
+        return worker.index.set_visibility(ino, owner_uid, &acl_principals).await;
+    }
+    publish_vector(state, worker, row).await
 }
 
 async fn publish_vector<I: PhotoVectorIndex>(
     state: &AppContext,
     worker: &mut WorkerState<I>,
-    ino: i64,
+    row: ClipPublishRow,
 ) -> Result<(), String> {
-    let store = state.photo_store.clone();
-    let rows = tokio::task::spawn_blocking(move || store.clip_publish_rows(&[ino]))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-    let Some(row) = rows.into_iter().next() else {
-        return Ok(());
-    };
+    let ino = row.ino;
     if row.model != worker.model {
         // A vector from another model has another dimension, and Qdrant would
-        // reject it. The photo index recomputes it; nothing to publish yet.
+        // reject it. The photo index recomputes it, and should its model come
+        // back, `follow_model` marks it again.
         tracing::debug!(
             ino,
             stored = %row.model,
             configured = %worker.model,
             "skipping a photo vector produced by a different model"
         );
-        return Ok(());
-    }
-    // `AssetChanged` comes for a rename, a rotation, a finished preview —
-    // and each one deleted and re-sent every point of the asset, a long
-    // video's hundreds of frames included. The mark is cleared whenever a new
-    // vector is stored, so a mark for this model means these points are
-    // already there (PA-127). Who may see them is `Visibility`'s job.
-    if row.published_model.as_deref() == Some(row.model.as_str()) {
         return Ok(());
     }
 
@@ -397,11 +403,7 @@ async fn publish_vector<I: PhotoVectorIndex>(
     // query can land on the moment it matches instead of on whatever the
     // poster frame happened to show — and the search's group-by folds them
     // back to one row per asset, carrying that moment with it.
-    let store = state.photo_store.clone();
-    let frames = tokio::task::spawn_blocking(move || store.clip_publish_frames(ino))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
+    let frames = stored(state, move |store| store.clip_publish_frames(ino)).await?;
 
     let base_payload = |frame_ms: Option<i64>| {
         json!({
@@ -433,54 +435,14 @@ async fn publish_vector<I: PhotoVectorIndex>(
             })
             .collect()
     };
-    // Unmarked first: between the delete and the upsert the asset has no
-    // points, and if the upsert fails there it has to stay on the
-    // reconcile's list rather than look published (PA-127).
-    let store = state.photo_store.clone();
-    tokio::task::spawn_blocking(move || store.mark_clip_unpublished(ino))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
     // Points from a previous, denser run of the same asset would otherwise
-    // linger: the ids are derived from the timestamps, which move.
+    // linger: the ids are derived from the timestamps, which move. The row
+    // says unpublished until all of this is done, so a failure in between is
+    // published again (PA-127).
     worker.index.delete_asset(&row.file_uuid).await?;
     worker.index.upsert(&points).await?;
-
-    let store = state.photo_store.clone();
-    let model = row.model.clone();
-    let embedding = row.embedding.clone();
-    tokio::task::spawn_blocking(move || store.mark_clip_published(ino, &model, &embedding))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-
+    stored(state, move |store| store.mark_clip_published(ino, &row.model, &row.embedding)).await?;
     Ok(())
-}
-
-/// Bring an asset's points in line with its owner and ACL now.
-///
-/// Only the payload the search pre-filters on: computed when the points
-/// were written, it kept a file shared later out of the sharee's image
-/// search, and a file made private in someone else's (PA-65). An asset with
-/// no points has nothing to rewrite; its publish computes the payload then.
-async fn refresh_visibility<I: PhotoVectorIndex>(
-    state: &AppContext,
-    worker: &WorkerState<I>,
-    ino: i64,
-) -> Result<(), String> {
-    let store = state.photo_store.clone();
-    let published = tokio::task::spawn_blocking(move || store.is_clip_published(ino))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-    if !published {
-        return Ok(());
-    }
-    let (owner_uid, acl_principals) = visibility_payload(state, ino);
-    worker
-        .index
-        .set_visibility(ino, owner_uid, &acl_principals)
-        .await
 }
 
 async fn ensure_collection<I: PhotoVectorIndex>(
@@ -516,47 +478,54 @@ async fn ensure_collection<I: PhotoVectorIndex>(
 }
 
 /// Rebuild the documents whose marks have been left alone for `settle_secs`
-/// (`photo_search_dirty`), a take at a time until none is left. A rebuild that
-/// fails is marked again. How many were rebuilt.
+/// (`photo_search_dirty`), a batch at a time until every one was looked at
+/// once. One that fails keeps its mark, put off for [`RETRY_SECS`], and the
+/// rest go on. How many were rebuilt.
 async fn rebuild_dirty(state: &AppContext, settle_secs: i64) -> usize {
     let store = state.photo_store.clone();
     tokio::task::spawn_blocking(move || {
-        let mut rebuilt = 0;
-        loop {
-            let inos = match store.take_settled_search_dirty(settle_secs, DIRTY_BATCH) {
-                Ok(inos) => inos,
-                Err(error) => {
-                    tracing::warn!(%error, "could not read the photos whose lexical documents are out of date");
-                    return rebuilt;
-                }
-            };
-            if inos.is_empty() {
-                return rebuilt;
+        rebuild_marked(&store, settle_secs, |mark| {
+            // The asset gone, its row and its mark went with it.
+            match store.search_text_for_asset(mark.ino)? {
+                Some(text) => store.settle_search_text(mark, &text),
+                None => Ok(()),
             }
-            for ino in inos {
-                match rebuild_text_now(&store, ino) {
-                    Ok(()) => rebuilt += 1,
-                    Err(error) => {
-                        tracing::warn!(ino, %error, "photo lexical document rebuild failed");
-                        let _ = store.mark_search_dirty(&[ino]);
-                        return rebuilt;
-                    }
-                }
-            }
-        }
+        })
     })
     .await
     .unwrap_or(0)
 }
 
-fn rebuild_text_now(
+fn rebuild_marked(
     store: &crate::stores::photo_store::PhotoStore,
-    ino: i64,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    match store.search_text_for_asset(ino)? {
-        Some(text) => store.update_search_text(ino, &text),
-        // The asset is gone, and its row went with it (a trigger).
-        None => Ok(()),
+    settle_secs: i64,
+    rebuild: impl Fn(&SearchMark) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+) -> usize {
+    let mut rebuilt = 0;
+    let mut last = None;
+    loop {
+        let marks = match store.settled_search_dirty(settle_secs, last, DIRTY_BATCH) {
+            Ok(marks) => marks,
+            Err(error) => {
+                tracing::warn!(%error, "could not read the photos whose lexical documents are out of date");
+                return rebuilt;
+            }
+        };
+        if marks.is_empty() {
+            return rebuilt;
+        }
+        for mark in &marks {
+            match rebuild(mark) {
+                Ok(()) => rebuilt += 1,
+                Err(error) => {
+                    tracing::warn!(ino = mark.ino, %error, "photo lexical document rebuild failed; it will be tried again");
+                    if let Err(error) = store.defer_search_mark(mark, RETRY_SECS) {
+                        tracing::warn!(%error, "could not put off a lexical document");
+                    }
+                }
+            }
+        }
+        last = marks.last().copied();
     }
 }
 
@@ -580,43 +549,6 @@ fn visibility_payload(state: &AppContext, ino: i64) -> (u64, Vec<String>) {
     (inode.owner_uid as u64, crate::common::acl::reader_list(&inode))
 }
 
-/// Turn the photo events the rest of the backend already emits into vector
-/// jobs. The lexical documents need none: the tables mark them.
-fn follow_photo_events(state: Arc<AppContext>, queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
-    use crate::common::event::{FsEvent, PhotoEvent};
-    // A lag asks for a catch-up pass; a full queue holds the relay, the bus
-    // buffers and, past its depth, lags into the same pass. The jobs used to
-    // be dropped on a full queue with no pass to find them.
-    crate::workers::fs_subscriber::relay(
-        &state.event_tx,
-        state.catch_ups.clone(),
-        |catch_ups| &catch_ups.photo_search_index,
-        queue_tx,
-        |event| -> Option<PhotoSearchIndexJob> {
-            match event {
-                FsEvent::PhotoUpdate { event } => match event {
-                    // A change the vector may follow: what it is says (AR-72).
-                    PhotoEvent::AssetChanged { asset_id, reason, .. } if reason.route().vector => {
-                        Some(PhotoSearchIndexJob::Clip { ino: asset_id })
-                    }
-                    PhotoEvent::AssetDeleted { file_uuid, .. } => {
-                        Some(PhotoSearchIndexJob::Delete { file_uuid })
-                    }
-                    _ => None,
-                },
-                // Every change of owner, mode or ACL comes as `AclUpdated` — chmod
-                // and chown included (`vfs::attr`); `AttributesChanged` is the
-                // rest (times, plain xattrs, a new thumbnail) and never moves
-                // who may read the file.
-                FsEvent::AclUpdated { ino, .. } => {
-                    Some(PhotoSearchIndexJob::Visibility { ino: ino as i64 })
-                }
-                _ => None,
-            }
-        },
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -635,11 +567,16 @@ mod tests {
         upserts: Mutex<usize>,
         /// Make the next upsert fail.
         fail_upsert: Mutex<bool>,
+        /// Every request fails.
+        away: Mutex<bool>,
     }
 
     #[async_trait::async_trait]
     impl PhotoVectorIndex for MemoryIndex {
         async fn vector_size(&self) -> Result<Option<usize>, String> {
+            if *self.away.lock() {
+                return Err("away".to_string());
+            }
             Ok(*self.size.lock())
         }
 
@@ -649,6 +586,9 @@ mod tests {
         }
 
         async fn delete_asset(&self, file_uuid: &str) -> Result<(), String> {
+            if *self.away.lock() {
+                return Err("away".to_string());
+            }
             self.points
                 .lock()
                 .retain(|_, point| point["payload"]["uuid"] != file_uuid);
@@ -656,7 +596,7 @@ mod tests {
         }
 
         async fn upsert(&self, points: &[Value]) -> Result<(), String> {
-            if std::mem::take(&mut *self.fail_upsert.lock()) {
+            if *self.away.lock() || std::mem::take(&mut *self.fail_upsert.lock()) {
                 return Err("upsert failed".to_string());
             }
             *self.upserts.lock() += 1;
@@ -673,6 +613,9 @@ mod tests {
             owner_uid: u64,
             acl_principals: &[String],
         ) -> Result<(), String> {
+            if *self.away.lock() {
+                return Err("away".to_string());
+            }
             for point in self.points.lock().values_mut() {
                 if point["payload"]["ino"] == ino {
                     point["payload"]["owner_uid"] = json!(owner_uid);
@@ -702,11 +645,37 @@ mod tests {
     }
 
     fn worker(index: MemoryIndex) -> WorkerState<MemoryIndex> {
-        WorkerState {
-            index,
-            model: photo_embedding::TEST_MODEL.to_string(),
-            collection_ready: false,
-        }
+        WorkerState::new(index)
+    }
+
+    /// Answer every mark that is due.
+    async fn push(state: &Arc<crate::api::ApiState>, worker: &mut WorkerState<MemoryIndex>) {
+        while push_vectors(&state.app, worker).await > 0 {}
+    }
+
+    /// The marks waiting, due or put off: `(ino, due)`.
+    fn waiting(state: &Arc<crate::api::ApiState>) -> Vec<(i64, bool)> {
+        let conn = state.photo_store.test_db().reader();
+        let mut stmt = conn.prepare("SELECT ino, marked_at <= unixepoch() FROM photo_vector_dirty ORDER BY ino").unwrap();
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    }
+
+    /// Let what was put off be tried now.
+    fn try_again_now(state: &Arc<crate::api::ApiState>, worker: &mut WorkerState<MemoryIndex>) {
+        state.photo_store.test_db().writer().execute("UPDATE photo_vector_dirty SET marked_at = 0", []).unwrap();
+        worker.resume_at = None;
+    }
+
+    fn share_with_2000(state: &Arc<crate::api::ApiState>, ino: u64) {
+        let mut acl = crate::common::inode::Acl::default();
+        acl.entries.insert("2000".to_string(), [crate::common::inode::Permission::Read].into_iter().collect());
+        let update = crate::common::metadata::InodeUpdate { acl: Some(acl), ..Default::default() };
+        assert!(state.metadata.update_inode(ino, &update).unwrap());
+    }
+
+    fn principals(worker: &WorkerState<MemoryIndex>) -> Value {
+        worker.index.points.lock().values().next().unwrap()["payload"]["acl_principals"].clone()
     }
 
     /// Store a vector (and, for a video, its frames) through the same path
@@ -719,8 +688,7 @@ mod tests {
                 PhotoIndexResult {
                     file_uuid: None,
                     ino: None,
-                    size: None,
-                    modified_at: None,
+                    source_version: None,
                     status: Some("ready".to_string()),
                     error: None,
                     image_embedding_model: Some(photo_embedding::TEST_MODEL.to_string()),
@@ -747,7 +715,7 @@ mod tests {
         index(&state, 60, vec![0.1, 0.2, 0.3], &[]);
         let mut worker = worker(MemoryIndex::default());
 
-        publish_vector(&state.app, &mut worker, 60).await.unwrap();
+        push(&state, &mut worker).await;
 
         assert_eq!(*worker.index.size.lock(), Some(3));
         assert_eq!(worker.index.frames_of("uuid-60"), vec![None]);
@@ -769,75 +737,77 @@ mod tests {
         seed_photo_asset(&state, 61, "clip.mp4", "video", None);
         index(&state, 61, vec![0.5, 0.5], &[0, 5_000, 9_000]);
         let mut worker = worker(MemoryIndex::default());
-        publish_vector(&state.app, &mut worker, 61).await.unwrap();
+        push(&state, &mut worker).await;
         assert_eq!(worker.index.frames_of("uuid-61"), vec![Some(0), Some(5_000), Some(9_000)]);
 
         index(&state, 61, vec![0.5, 0.5], &[0, 7_000]);
-        publish_vector(&state.app, &mut worker, 61).await.unwrap();
+        push(&state, &mut worker).await;
         assert_eq!(worker.index.frames_of("uuid-61"), vec![Some(0), Some(7_000)]);
     }
 
-    /// The file goes: its lexical row with it, its points with the job.
+    /// The file goes: its lexical row with it, its points by the mark it leaves.
     #[tokio::test]
     async fn a_deleted_photo_leaves_no_points_and_no_lexical_row() {
         let state = test_state();
         seed_photo_asset(&state, 62, "gone.jpg", "image", Some("松島"));
         index(&state, 62, vec![1.0, 0.0], &[]);
         let mut worker = worker(MemoryIndex::default());
-        publish_vector(&state.app, &mut worker, 62).await.unwrap();
+        push(&state, &mut worker).await;
         assert_eq!(state.photo_store.search_fts("松島", 10, None).unwrap(), vec![62]);
 
         state.metadata.remove_inode(62).unwrap();
         assert!(state.photo_store.search_fts("松島", 10, None).unwrap().is_empty());
-        let (queue_tx, _queue_rx) = mpsc::channel(16);
-        let job = PhotoSearchIndexJob::Delete { file_uuid: "uuid-62".to_string() };
-        handle(&state.app, &queue_tx, &mut worker, job).await.unwrap();
+        push(&state, &mut worker).await;
         assert!(worker.index.frames_of("uuid-62").is_empty());
     }
 
-    /// PA-127: an `AssetChanged` for an asset whose vector is already there
-    /// sends nothing; a new vector is sent; a send that fails half-way
-    /// leaves the asset for the reconcile.
+    /// PA-127: a mark on an asset whose vector is already there sends no
+    /// vector; a new vector is sent; a send that fails half-way keeps its
+    /// mark and is tried again.
     #[tokio::test]
     async fn a_published_vector_is_not_sent_again_until_it_changes() {
         let state = test_state();
         seed_photo_asset(&state, 64, "same.mp4", "video", None);
         index(&state, 64, vec![0.5, 0.5], &[0, 5_000]);
         let mut worker = worker(MemoryIndex::default());
-        publish_vector(&state.app, &mut worker, 64).await.unwrap();
+        push(&state, &mut worker).await;
         assert_eq!(*worker.index.upserts.lock(), 1);
 
-        publish_vector(&state.app, &mut worker, 64).await.unwrap();
+        share_with_2000(&state, 64);
+        push(&state, &mut worker).await;
         assert_eq!(*worker.index.upserts.lock(), 1, "nothing changed, nothing sent");
 
         index(&state, 64, vec![0.6, 0.4], &[0, 7_000]);
         *worker.index.fail_upsert.lock() = true;
-        assert!(publish_vector(&state.app, &mut worker, 64).await.is_err());
-        assert_eq!(state.photo_store.unpublished_clip_inos(10).unwrap(), vec![64]);
+        push(&state, &mut worker).await;
+        assert_eq!(waiting(&state), vec![(64, false)], "put off, not lost");
+        assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 1);
 
-        publish_vector(&state.app, &mut worker, 64).await.unwrap();
+        try_again_now(&state, &mut worker);
+        push(&state, &mut worker).await;
         assert_eq!(*worker.index.upserts.lock(), 2);
         assert_eq!(worker.index.frames_of("uuid-64"), vec![Some(0), Some(7_000)]);
         assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 0);
     }
 
     /// PA-127: a deleted collection takes the published marks with it, so
-    /// the reconcile sends every vector again.
+    /// every vector is sent again.
     #[tokio::test]
     async fn a_lost_collection_unmarks_every_asset() {
         let state = test_state();
         seed_photo_asset(&state, 65, "a.jpg", "image", None);
         index(&state, 65, vec![0.1, 0.9], &[]);
         let mut worker = worker(MemoryIndex::default());
-        publish_vector(&state.app, &mut worker, 65).await.unwrap();
+        push(&state, &mut worker).await;
         assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 0);
 
-        forget_marks_of_a_lost_collection(&state.app, &worker.index).await;
+        look_for_collection(&state.app, &mut worker).await.unwrap();
         assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 0, "it is still there");
 
         *worker.index.size.lock() = None;
-        forget_marks_of_a_lost_collection(&state.app, &worker.index).await;
-        assert_eq!(state.photo_store.unpublished_clip_inos(10).unwrap(), vec![65]);
+        look_for_collection(&state.app, &mut worker).await.unwrap();
+        assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 1);
+        assert_eq!(waiting(&state), vec![(65, true)]);
     }
 
     /// PA-65: sharing a photo after its vector was published reaches the
@@ -848,71 +818,130 @@ mod tests {
         seed_photo_asset(&state, 66, "shared.jpg", "image", None);
         index(&state, 66, vec![0.3, 0.7], &[]);
         let mut worker = worker(MemoryIndex::default());
-        publish_vector(&state.app, &mut worker, 66).await.unwrap();
-        let principals = |worker: &WorkerState<MemoryIndex>| {
-            worker.index.points.lock().values().next().unwrap()["payload"]["acl_principals"].clone()
-        };
+        push(&state, &mut worker).await;
         assert_eq!(principals(&worker), json!(["1000"]));
 
-        let mut acl = crate::common::inode::Acl::default();
-        acl.entries.insert(
-            "2000".to_string(),
-            [crate::common::inode::Permission::Read].into_iter().collect(),
-        );
-        let update = crate::common::metadata::InodeUpdate {
-            acl: Some(acl),
-            ..Default::default()
-        };
-        assert!(state.metadata.update_inode(66, &update).unwrap());
-        refresh_visibility(&state.app, &worker, 66).await.unwrap();
+        share_with_2000(&state, 66);
+        push(&state, &mut worker).await;
         assert_eq!(principals(&worker), json!(["1000", "2000"]));
         assert_eq!(*worker.index.upserts.lock(), 1, "the vector itself is not sent again");
 
-        // An asset with no points has nothing to rewrite.
+        // chown, and an entry taken away, reach them too; a mode does not.
+        let owner = crate::common::metadata::InodeUpdate { owner_uid: Some(3000), ..Default::default() };
+        assert!(state.metadata.update_inode(66, &owner).unwrap());
+        push(&state, &mut worker).await;
+        assert_eq!(principals(&worker), json!(["2000", "3000"]));
+        let none = crate::common::metadata::InodeUpdate { acl: Some(Default::default()), ..Default::default() };
+        assert!(state.metadata.update_inode(66, &none).unwrap());
+        push(&state, &mut worker).await;
+        assert_eq!(principals(&worker), json!(["3000"]));
+        let mode = crate::common::metadata::InodeUpdate { mode: Some(0o600), ..Default::default() };
+        assert!(state.metadata.update_inode(66, &mode).unwrap());
+        assert!(waiting(&state).is_empty());
+
+        // An asset with no vector has nothing to rewrite.
         seed_photo_asset(&state, 67, "unpublished.jpg", "image", None);
-        refresh_visibility(&state.app, &worker, 67).await.unwrap();
+        share_with_2000(&state, 67);
+        assert!(waiting(&state).is_empty());
     }
 
-    /// PA-329: after a lag, one pass redoes what the dropped events asked
-    /// for — a document never built, a share never pushed to the points, the
-    /// row of an asset that went.
+    /// db-redesign-2026-12-28.md D2: with the collection away, what changed
+    /// waits in the database; the worker leaves it alone for a while, and a
+    /// worker started later answers all of it.
     #[tokio::test]
-    async fn a_catch_up_pass_redoes_what_the_dropped_events_asked_for() {
+    async fn what_changes_while_the_collection_is_away_waits_for_it() {
         let state = test_state();
-        seed_photo_asset(&state, 70, "shared.jpg", "image", None);
-        index(&state, 70, vec![0.3, 0.7], &[]);
+        let inos = [70, 71, 72, 73];
+        for ino in inos {
+            seed_photo_asset(&state, ino, &format!("p{ino}.jpg"), "image", None);
+            index(&state, ino as i64, vec![0.3, 0.7], &[]);
+        }
+        let mut away = worker(MemoryIndex::default());
+        push(&state, &mut away).await;
+        share_with_2000(&state, 70);
+        state.metadata.remove_inode(71).unwrap();
+        index(&state, 72, vec![0.9, 0.1], &[]);
+        share_with_2000(&state, 73);
+        *away.index.away.lock() = true;
+        push(&state, &mut away).await;
+        assert!(away.resume_at.is_some(), "three failures in a row");
+        assert_eq!(waiting(&state).len(), 4);
+        *away.index.away.lock() = false;
+        push(&state, &mut away).await;
+        assert_eq!(waiting(&state).len(), 4, "left alone for now");
+
+        let mut restarted = worker(away.index);
+        try_again_now(&state, &mut restarted);
+        push(&state, &mut restarted).await;
+        assert!(waiting(&state).is_empty());
+        assert!(restarted.index.frames_of("uuid-71").is_empty(), "the deleted one's points are gone");
+        assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 0);
+        let points = restarted.index.points.lock();
+        for uuid in ["uuid-70", "uuid-73"] {
+            let point = points.values().find(|point| point["payload"]["uuid"] == uuid).unwrap();
+            assert_eq!(point["payload"]["acl_principals"], json!(["1000", "2000"]));
+        }
+    }
+
+    /// A photo changed again while its points were being written keeps the
+    /// later change's mark.
+    #[tokio::test]
+    async fn a_mark_put_on_meanwhile_is_not_taken_off() {
+        let state = test_state();
+        seed_photo_asset(&state, 74, "a.jpg", "image", None);
+        index(&state, 74, vec![0.3, 0.7], &[]);
+        let read = state.photo_store.due_vector_marks(10).unwrap();
+        assert_eq!(read.len(), 1);
+        share_with_2000(&state, 74);
+        state.photo_store.settle_vector_mark(&read[0]).unwrap();
+        assert_eq!(waiting(&state), vec![(74, true)]);
+    }
+
+    /// A vector of a model the router does not run waits for its model.
+    #[tokio::test]
+    async fn vectors_wait_for_their_model() {
+        let state = test_state();
+        seed_photo_asset(&state, 75, "a.jpg", "image", None);
+        index(&state, 75, vec![0.3, 0.7], &[]);
+        state.settings.set_clip_model("other/model".to_string());
         let mut worker = worker(MemoryIndex::default());
-        publish_vector(&state.app, &mut worker, 70).await.unwrap();
-        seed_photo_asset(&state, 71, "new.jpg", "image", Some("松島"));
+        push(&state, &mut worker).await;
+        assert!(worker.index.points.lock().is_empty());
+        assert!(waiting(&state).is_empty());
+        state.settings.set_clip_model(photo_embedding::TEST_MODEL.to_string());
+        push(&state, &mut worker).await;
+        assert_eq!(worker.index.frames_of("uuid-75"), vec![None]);
+    }
 
-        // The events that would have said so were dropped.
-        let mut acl = crate::common::inode::Acl::default();
-        acl.entries.insert(
-            "2000".to_string(),
-            [crate::common::inode::Permission::Read].into_iter().collect(),
-        );
-        let update = crate::common::metadata::InodeUpdate {
-            acl: Some(acl),
-            ..Default::default()
-        };
-        assert!(state.metadata.update_inode(70, &update).unwrap());
-        state.photo_store.update_search_text(71, "").unwrap();
-        assert!(state.photo_store.search_fts("松島", 10, None).unwrap().is_empty());
-
-        rebuild_dirty(&state.app, -1).await;
-        state.photo_store.update_search_text(71, "").unwrap();
-        let (queue_tx, _queue_rx) = mpsc::channel(16);
-        handle(&state.app, &queue_tx, &mut worker, PhotoSearchIndexJob::CatchUp)
-            .await
-            .unwrap();
-        // The pass marks every document; the next take rebuilds them.
-        rebuild_dirty(&state.app, -1).await;
-
-        let principals =
-            worker.index.points.lock().values().next().unwrap()["payload"]["acl_principals"].clone();
-        assert_eq!(principals, json!(["1000", "2000"]));
-        assert_eq!(state.photo_store.search_fts("松島", 10, None).unwrap(), vec![71]);
-        assert_eq!(*worker.index.upserts.lock(), 1, "no vector is sent again");
+    /// db-redesign-2026-12-28.md D3: a document that cannot be built keeps its
+    /// mark, put off, and costs the others nothing; one marked again while it
+    /// was built keeps the later mark.
+    #[tokio::test]
+    async fn a_failed_document_keeps_its_mark_and_the_rest_go_on() {
+        let state = test_state();
+        for ino in [80, 81, 82] {
+            seed_photo_asset(&state, ino, &format!("p{ino}.jpg"), "image", None);
+        }
+        let store = &state.photo_store;
+        let tried = Mutex::new(Vec::new());
+        let rebuilt = rebuild_marked(store, -1, |mark| {
+            tried.lock().push(mark.ino);
+            match mark.ino {
+                80 => Err("unreadable".into()),
+                81 => {
+                    store.test_db().writer().execute("UPDATE inode_paths SET path = path WHERE ino = 81", [])?;
+                    store.settle_search_text(mark, "text")
+                }
+                _ => store.settle_search_text(mark, "text"),
+            }
+        });
+        let tried = tried.into_inner();
+        // 81 is marked again as it is written, and looked at once more when the second turns meanwhile.
+        assert_eq!(rebuilt, tried.len() - 1, "{tried:?}");
+        assert_eq!(tried.iter().filter(|ino| **ino == 80).count(), 1, "{tried:?}");
+        let left = |settle| store.settled_search_dirty(settle, None, 10).unwrap().iter().map(|mark| mark.ino).collect::<Vec<_>>();
+        assert_eq!(left(-1), vec![81]);
+        assert_eq!(left(-RETRY_SECS), vec![81, 80], "the failed one waits its turn");
     }
 
     /// architecture-review-photo-search-dirty-2026-10-18.md: a folder
@@ -940,12 +969,12 @@ mod tests {
         }
         let store = &state.photo_store;
         // Settled: nothing is out of date until a material moves.
-        assert!(store.take_settled_search_dirty(-1, 100).unwrap().len() >= 4);
-        assert!(store.take_settled_search_dirty(-1, 100).unwrap().is_empty());
+        assert!(rebuild_dirty(&state.app, -1).await >= 4);
+        assert!(store.settled_search_dirty(-1, None, 100).unwrap().is_empty());
 
         state.metadata.rename_entry(1, "旅行[2024]", 1, "京都2025").unwrap();
         // Not yet settled: the marks wait.
-        assert!(store.take_settled_search_dirty(DIRTY_SETTLE_SECS, 100).unwrap().is_empty());
+        assert!(store.settled_search_dirty(DIRTY_SETTLE_SECS, None, 100).unwrap().is_empty());
         assert_eq!(rebuild_dirty(&state.app, -1).await, 3, "the three photos below the folder, not its sibling's");
         let mut found = store.search_fts("京都", 10, None).unwrap();
         found.sort();
@@ -1003,9 +1032,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_collection_of_another_width_refuses_the_vector() {
-        // The operator changed the model: fail the job and leave the asset
-        // unpublished, so the reconcile retries it once the collection is
-        // rebuilt, rather than mixing two spaces in one collection.
+        // The operator changed the model: leave the asset unpublished and its
+        // mark on, to be tried again once the collection is rebuilt, rather
+        // than mixing two spaces in one collection.
         let state = test_state();
         seed_photo_asset(&state, 63, "wide.jpg", "image", None);
         index(&state, 63, vec![0.1, 0.2, 0.3], &[]);
@@ -1013,9 +1042,9 @@ mod tests {
         *index.size.lock() = Some(512);
         let mut worker = worker(index);
 
-        let error = publish_vector(&state.app, &mut worker, 63).await.unwrap_err();
+        push(&state, &mut worker).await;
 
-        assert!(error.contains("512"), "{error}");
+        assert_eq!(waiting(&state), vec![(63, false)]);
         assert!(worker.index.points.lock().is_empty());
         assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 1);
     }

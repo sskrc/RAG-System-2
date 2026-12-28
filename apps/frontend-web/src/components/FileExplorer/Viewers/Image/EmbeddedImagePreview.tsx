@@ -6,6 +6,7 @@ import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './EmbeddedImagePreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
+import type { ArchiveContents } from '../../../../types/api.generated';
 
 // Shows the flattened preview image embedded in design/painting app formats.
 // ZIP-based containers (kra, ora, sketch, xd, procreate, iWork) are read via
@@ -16,12 +17,6 @@ interface EmbeddedImagePreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-}
-
-interface ArchiveEntryDto {
-    name: string;
-    is_dir: boolean;
-    size: number;
 }
 
 // Ordered candidate patterns per extension; first listing match wins.
@@ -105,7 +100,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                 }
 
                 const listRes = await apiFetch(buildArchiveListUrl(fileUuid, shareToken), { signal });
-                const entries: ArchiveEntryDto[] = await listRes.json();
+                const { entries } = await listRes.json() as ArchiveContents;
                 const files = entries.filter(e => !e.is_dir);
 
                 const patterns = PREVIEW_CANDIDATES[ext] || [/\.(png|jpe?g|jpe)$/i];

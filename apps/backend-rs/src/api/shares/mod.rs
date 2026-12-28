@@ -26,6 +26,7 @@ use crate::stores::photo_store::{CatalogScope, PathMatch, PhotoAsset, PhotoPerso
 // The pieces, by what they do (backend-split-shares-2026-11-30.md).
 mod album;
 mod links;
+mod live;
 mod page;
 mod photo;
 mod walk;
@@ -35,6 +36,7 @@ mod tests;
 
 use album::*;
 use links::*;
+use live::*;
 use page::*;
 use photo::*;
 use walk::*;
@@ -47,7 +49,7 @@ pub(crate) use page::keep_password_share_out_of_caches;
 pub(crate) use photo::{
     ensure_photo_share_asset_context, people_named_in_share, person_for_share_response,
     resolve_public_photo_face_thumbnail_id, share_asset_gate, share_heavy_read, share_person_summaries,
-    share_relative_photo_path, shared_gallery_events, end_stream_with_share,
+    share_relative_photo_path, shared_gallery_events, end_stream_with_share, StreamOf,
 };
 pub(crate) use walk::{
     load_public_share, resolve_shared_inode_by_uuid, resolve_shared_relative, scan_share, share_children,
@@ -583,6 +585,8 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             "/api/v1/public/shares/:token/children",
             get(get_public_share_children),
         )
+        // What changes in the share, for the visitor's page (`live`).
+        .route("/api/v1/public/shares/:token/events", get(public_share_events))
         .route(
             "/api/v1/public/shares/:token/upload",
             // A file's content, streamed; the router's small public limit is
@@ -670,11 +674,11 @@ pub struct PublicUploadFinishRequest {
     pub overwrite: Option<bool>,
 }
 
-/// Public photo streams one share, and one address, may hold open at once.
+/// Public streams (the gallery's, the share's own, a conversation's) one share, and one address, may hold open at once.
 const PUBLIC_STREAMS_PER_SHARE: usize = 64;
 const PUBLIC_STREAMS_PER_SOURCE: usize = 8;
 
-/// The public photo streams of the shares: how many each share and each
+/// The public streams of the shares: how many each share and each
 /// address hold open. The news that a share changed, on which each stream
 /// looks at its share again, is the shared handles' (`services::sharing`).
 /// The API's (`ApiState::share_streams`).

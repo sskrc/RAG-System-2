@@ -12,7 +12,7 @@ use super::caller::{owner_of, Caller};
 use super::capabilities;
 use super::config::Config;
 use super::db::Db;
-use super::files::{FileError, FileRecord, Files, Holder};
+use super::files::{Conversation, FileError, FileRecord, Files, Holder};
 use super::liveness::Liveness;
 use super::refusal::Refusal;
 use super::request::{parse_body, Decision};
@@ -85,7 +85,7 @@ impl From<Refusal> for Error {
 impl From<FileError> for Error {
     fn from(error: FileError) -> Self {
         match error {
-            FileError::NotAllowed | FileError::Full | FileError::TooLarge | FileError::Busy | FileError::NotFound | FileError::Taken => Error::Refused(Refusal::new(error.code())),
+            FileError::NotAllowed | FileError::Full | FileError::TooLarge | FileError::Busy | FileError::NotFound | FileError::Taken | FileError::ConversationGone => Error::Refused(Refusal::new(error.code())),
             FileError::Failed(why) => Error::Unreadable(why),
         }
     }
@@ -208,10 +208,6 @@ pub struct Engine {
 /// MCP connections are closed all the same.
 const RETIRE_WAIT_MAX: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
-/// How long a file of a conversation that does not exist is left before the sweep
-/// removes it (a turn may write one just as its conversation is made or deleted).
-const ORPHAN_GRACE_MS: i64 = 10 * 60 * 1000;
-
 /// How long what a turn can do is taken as it was before it is worked out again.
 const CAPABILITIES_FRESH: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -271,7 +267,7 @@ impl Engine {
                     _ = every.tick() => {}
                 }
                 turns.sweep();
-                match db.run(|db| super::ports::sweep_cards(db, super::util::now_ms())).await {
+                match db.run(|db| super::ports::sweep_cards(db, crate::common::util::unix_now_secs_i64())).await {
                     Ok(0) => {}
                     Ok(swept) => tracing::info!(swept, "cards of the chat's tools that ran out were removed"),
                     Err(error) => tracing::warn!(%error, "the cards that ran out could not be removed"),
@@ -290,9 +286,9 @@ impl Engine {
                 if swept > 0 {
                     tracing::info!(swept, "files of the chat's that ran out were removed");
                 }
-                let orphans = sweeper.sweep_orphans(ORPHAN_GRACE_MS).await;
+                let orphans = sweeper.sweep_orphans().await;
                 if orphans > 0 {
-                    tracing::info!(orphans, "files of conversations that are gone were removed");
+                    tracing::info!(orphans, "copies left by conversations that are gone were removed");
                 }
             }
         });
@@ -346,25 +342,21 @@ impl Engine {
     pub async fn capabilities(&self, uid: u32) -> ai_harness::capabilities::Capabilities {
         let caller = self.caller(uid);
         let end_user = caller.end_user.clone();
-        let holder = Holder::of(&caller, Some(&end_user), "").expect("the caller's own user");
+        let holder = Holder::of(&caller, Some(&end_user), Conversation::named("")).expect("the caller's own user");
         capabilities::answer(self, &caller, Some(&end_user), holder).await
     }
 
-    /// Every file of the conversation `conversation` (a chat session's id) of the
-    /// user `uid` removed from the engine's store, and its copies no other
-    /// conversation of the user holds. How many files went.
-    pub async fn delete_conversation_files(&self, uid: u32, conversation: &str) -> usize {
-        let owner = super::caller::owner_of(&self.caller(uid));
-        self.files.delete_conversation(&owner, conversation).await
+    /// The copies of the files a deleted conversation took with it (its rows go by
+    /// the foreign key's cascade), removed from the engine's store; one another
+    /// conversation of the user holds stays. How many copies went.
+    pub async fn remove_orphan_files(&self) -> usize {
+        self.files.sweep_orphans().await
     }
 
     /// The engine as `uid` asks it, for the conversation `conversation` ('' when
-    /// none is known yet).
+    /// none is known yet: the line is then a conversation of its own).
     pub fn line(self: &Arc<Self>, uid: u32, conversation: &str) -> ChatLine {
-        // A call that names no conversation is a conversation of its own: the
-        // empty name is no bucket every such call shares (files are found by
-        // owner and conversation both).
-        let conversation = if conversation.trim().is_empty() { format!("{}{}", super::files::UNSCOPED_PREFIX, uuid::Uuid::new_v4()) } else { conversation.to_string() };
+        let conversation = Conversation::named(conversation);
         ChatLine::new(Arc::new(EngineLine { engine: self.clone(), caller: self.caller(uid), conversation }))
     }
 }
@@ -509,7 +501,7 @@ fn value_of(body: &impl Serialize) -> Result<Value> {
 pub struct EngineLine {
     engine: Arc<Engine>,
     caller: Caller,
-    conversation: String,
+    conversation: Conversation,
 }
 
 #[async_trait::async_trait]
@@ -531,7 +523,7 @@ impl Line for EngineLine {
         if body.decision.is_some() {
             return Err(Refusal::new("invalid_turn").into());
         }
-        let turn = start(self.engine.as_ref().clone(), self.caller.clone(), &self.conversation, body, None, None).await?;
+        let turn = start(self.engine.as_ref().clone(), self.caller.clone(), self.conversation.clone(), body, None, None).await?;
         Ok(TurnStream::of(&turn, None))
     }
 
@@ -544,7 +536,7 @@ impl Line for EngineLine {
         if !matches!(decision.outcome.as_str(), "approved" | "rejected" | "answered" | "skipped") {
             return Err(Refusal::new("invalid_decision").into());
         }
-        let turn = start(self.engine.as_ref().clone(), self.caller.clone(), &self.conversation, body, Some(decision), Some(turn_id)).await?;
+        let turn = start(self.engine.as_ref().clone(), self.caller.clone(), self.conversation.clone(), body, Some(decision), Some(turn_id)).await?;
         Ok(TurnStream::of(&turn, None))
     }
 
@@ -627,7 +619,7 @@ impl EngineLine {
     }
 
     fn holder(&self) -> Holder {
-        Holder::of(&self.caller, Some(&self.caller.end_user), &self.conversation).expect("the caller's own user")
+        Holder::of(&self.caller, Some(&self.caller.end_user), self.conversation.clone()).expect("the caller's own user")
     }
 
     async fn receive<F, Fut>(&self, name: &str, fill: F) -> Result<FileRecord>

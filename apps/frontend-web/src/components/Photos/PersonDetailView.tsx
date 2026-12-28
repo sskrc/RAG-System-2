@@ -346,6 +346,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
           onSearchChange={setMergeSearch}
           onClose={() => setMergeOpen(false)}
           onMerge={mergeInto}
+          isFace={isClusterView}
           getAvatarFaceId={faceIdOf}
           busyTargetId={mergeTargetId}
           shareToken={shareToken}

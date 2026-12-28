@@ -562,9 +562,38 @@ pub struct DerivativeRuns {
     /// ffmpeg; the worker compares this before and after to tell that apart
     /// from a real failure (see `photo_preview_worker::generate_for_asset`).
     generation: std::sync::atomic::AtomicU64,
+    /// When the full PNG of a photo ([`has_full_png`]) last could not be made,
+    /// by uuid. Its preview may be fine, so the photo's row says `ready`; the
+    /// reconcile pass asks here before it queues the photo again
+    /// (browser-unreadable-images-remaining-2026-12-01.md). Not kept over a
+    /// restart: one more try then is what a restart is for.
+    full_png_failures: std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
 }
 
 impl DerivativeRuns {
+    /// Records whether the full PNG of `uuid` could be made.
+    pub fn full_png_tried(&self, uuid: &str, made: bool) {
+        let mut failures = self.full_png_failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if made {
+            failures.remove(uuid);
+        } else {
+            failures.insert(uuid.to_string(), std::time::Instant::now());
+        }
+    }
+
+    /// Whether the full PNG of `uuid` failed less than `cooldown` ago.
+    pub fn full_png_failed_within(&self, uuid: &str, cooldown: std::time::Duration) -> bool {
+        let mut failures = self.full_png_failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match failures.get(uuid) {
+            Some(at) if at.elapsed() < cooldown => true,
+            Some(_) => {
+                failures.remove(uuid);
+                false
+            }
+            None => false,
+        }
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -701,6 +730,7 @@ pub(crate) fn write_full_png(read_path: &std::path::Path, extension: &str, outpu
     use crate::common::thumbnail::OwnDecoder;
     match OwnDecoder::of(extension) {
         Some(OwnDecoder::Heif) => crate::common::thumbnail::write_heic_primary_png(read_path, output_path, None),
+        Some(OwnDecoder::JpegXl) => crate::common::jpeg_xl::write_png(read_path, output_path, crate::common::thumbnail::DECODED_MAX_BYTES),
         Some(decoder) => decoder.decode_png(read_path, None).and_then(|png| write_derivative(output_path, &png)),
         None => {
             let output = crate::common::converter::create_output(output_path).map_err(|error| error.to_string())?;

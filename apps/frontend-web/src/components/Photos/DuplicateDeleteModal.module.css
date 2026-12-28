@@ -65,6 +65,12 @@
   overflow: auto;
 }
 
+.caution {
+  margin: 0 0 var(--space-5);
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+}
+
 .itemGrid {
   display: grid;
   gap: var(--space-5);
@@ -114,10 +120,23 @@
   font-weight: var(--weight-bold);
 }
 
-.itemStatus {
-  margin-top: var(--space-1);
+.itemFacts {
+  margin-top: var(--space-2);
   color: var(--text-secondary);
   font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Whole: the folder is often all that tells two copies apart. */
+.itemFolder {
+  overflow-wrap: anywhere;
+}
+
+.itemStatus {
+  margin-top: var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
 }
 
 .footer {

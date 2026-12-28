@@ -51,6 +51,21 @@ fn prune_audit_logs(conn: &Connection) -> rusqlite::Result<usize> {
         params![cutoff],
     )
 }
+/// How long a share or a published page is kept after it expired: its owner
+/// still finds it in the lists, and can see why the link stopped.
+const EXPIRED_LINK_KEPT_SECS: i64 = 30 * 86_400;
+
+/// Delete the rows that have had their time: old audit rows, links long
+/// expired, and face clusters nobody is in. Run at the start and every
+/// [`AUDIT_PRUNE_INTERVAL_SECS`] by the audit thread.
+fn prune_aged_rows(conn: &Connection) -> rusqlite::Result<()> {
+    prune_audit_logs(conn)?;
+    for table in ["shares", "published_pages"] {
+        conn.execute(&format!("DELETE FROM {table} WHERE expires_at < unixepoch() - ?1"), params![EXPIRED_LINK_KEPT_SECS])?;
+    }
+    crate::stores::photo_store::prune_empty_clusters(conn)?;
+    Ok(())
+}
 enum AuditMessage {
     Entry(crate::common::audit::AuditEntry),
     #[cfg(test)]
@@ -191,7 +206,7 @@ fn write_audit_batch(
     let now = crate::common::util::unix_now_secs_i64();
     if now - *last_prune >= AUDIT_PRUNE_INTERVAL_SECS {
         *last_prune = now;
-        prune_audit_logs(&tx)?;
+        prune_aged_rows(&tx)?;
     }
     tx.commit()
 }
@@ -226,9 +241,9 @@ pub struct RagLexicalUnit {
 }
 
 impl SystemStore {
-    /// Prunes the audit log past its retention, and starts the audit thread.
+    /// Prunes what is past its time, and starts the audit thread.
     pub fn new(db: Arc<Database>) -> Result<Self, BoxError> {
-        prune_audit_logs(&db.writer())?;
+        prune_aged_rows(&db.writer())?;
         Ok(Self { audit: AuditWriter::spawn(db.clone()), db })
     }
 
@@ -682,10 +697,11 @@ impl SystemStore {
         let rows = stmt.query_map(params![session_id], map_share)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
+    /// The shares of `uid`'s that still let somebody in.
     pub fn count_shares_created_by(&self, uid: u32) -> Result<usize, BoxError> {
         let conn = self.reader();
         let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM shares WHERE created_by = ?1",
+            "SELECT COUNT(*) FROM shares WHERE created_by = ?1 AND (expires_at IS NULL OR expires_at > unixepoch())",
             params![uid],
             |row| row.get(0),
         )?;
@@ -701,13 +717,14 @@ impl SystemStore {
     pub fn upsert_page(&self, page: crate::common::metadata::PublishedPage) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
-            "INSERT OR REPLACE INTO published_pages
-                (slug, inode_id, is_dir, owner_uid, password_hash, expires_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO published_pages (slug, inode_id, owner_uid, password_hash, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(slug) DO UPDATE SET
+                inode_id = excluded.inode_id, owner_uid = excluded.owner_uid,
+                password_hash = excluded.password_hash, expires_at = excluded.expires_at",
             params![
                 page.slug,
                 page.inode_id as i64,
-                page.is_dir as i32,
                 page.owner_uid,
                 page.password_hash,
                 page.expires_at.map(|v| v as i64)
@@ -778,7 +795,7 @@ fn map_share(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::common::metadat
     })
 }
 const PAGE_SELECT: &str =
-    "SELECT slug, inode_id, is_dir, owner_uid, password_hash, expires_at FROM published_pages";
+    "SELECT slug, inode_id, (SELECT i.kind = 1 FROM inodes i WHERE i.ino = inode_id), owner_uid, password_hash, expires_at FROM published_pages";
 fn map_page(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::common::metadata::PublishedPage> {
     Ok(crate::common::metadata::PublishedPage {
         slug: row.get(0)?,
@@ -908,6 +925,23 @@ mod tests {
     #[test]
     fn photo_album_share_round_trips_without_appearing_as_an_inode_share() {
         let (_tree, system) = stores();
+        let album = |id: i64| crate::common::metadata::Share {
+            token: format!("album-{id}"),
+            target: crate::common::metadata::ShareTarget::Album(id),
+            password_hash: None,
+            expires_at: None,
+            created_at: 100,
+            created_by: 1000,
+            allow_write: false,
+            allow_photo_mode: true,
+        };
+        assert!(system.create_share(album(42)).is_err(), "an album that is not there is not shared");
+        let make = |id: Option<i64>| -> i64 {
+            let conn = system.writer();
+            conn.execute("INSERT INTO photo_albums (id, owner_uid, title, created_at, updated_at) VALUES (?1, 1000, 'a', 0, 0)", params![id]).unwrap();
+            conn.last_insert_rowid()
+        };
+        make(Some(42));
         system
             .create_share(crate::common::metadata::Share {
                 token: "album-share".to_string(),
@@ -925,6 +959,50 @@ mod tests {
         assert!(loaded.allow_photo_mode);
         assert!(system.list_shares_for_inode(ROOT_INODE).unwrap().is_empty());
         assert_eq!(system.list_shares_for_photo_album(42).unwrap().len(), 1);
+        // Its shares go with it, and its number is not used again.
+        system.writer().execute("DELETE FROM photo_albums WHERE id = 42", []).unwrap();
+        assert!(system.get_share("album-share").unwrap().is_none());
+        assert_eq!(make(None), 43);
+    }
+
+    /// db-redesign-2026-12-28.md D8: an expired link stays in the lists for a
+    /// while, counts toward no limit, and goes.
+    #[test]
+    fn expired_links_are_not_counted_and_go_in_the_end() {
+        let (_tree, system) = stores();
+        let now = crate::common::util::unix_now_secs();
+        let share = |token: &str, expires_at| crate::common::metadata::Share {
+            token: token.to_string(),
+            target: crate::common::metadata::ShareTarget::Tree(ROOT_INODE),
+            password_hash: None,
+            expires_at,
+            created_at: 0,
+            created_by: 1000,
+            allow_write: false,
+            allow_photo_mode: false,
+        };
+        let long_ago = now - EXPIRED_LINK_KEPT_SECS as u64 - 10;
+        for (token, expires_at) in [("open", None), ("later", Some(now + 100)), ("ended", Some(now - 10)), ("old", Some(long_ago))] {
+            system.create_share(share(token, expires_at)).unwrap();
+            system
+                .upsert_page(crate::common::metadata::PublishedPage {
+                    slug: token.to_string(),
+                    inode_id: ROOT_INODE,
+                    is_dir: true,
+                    owner_uid: 1000,
+                    password_hash: None,
+                    expires_at,
+                })
+                .unwrap();
+        }
+        assert_eq!(system.count_shares_created_by(1000).unwrap(), 2);
+        prune_aged_rows(&system.writer()).unwrap();
+        for token in ["open", "later", "ended"] {
+            assert!(system.get_share(token).unwrap().is_some(), "{token}");
+            assert!(system.get_page(token).unwrap().unwrap().is_dir, "{token}");
+        }
+        assert!(system.get_share("old").unwrap().is_none());
+        assert!(system.get_page("old").unwrap().is_none());
     }
 
     #[test]

@@ -1181,6 +1181,46 @@ export const chatScenarios = {
       await sleep(600);
     },
   },
+  // Deleting a conversation: what goes with it, and what stays (feature-gaps-2026-12-28.md 50).
+  'ch-session-delete': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: basicConversation('c-basic', '議事録の要約') }), ready: threadReady(2),
+    act: async (cdp) => {
+      await jsClick(cdp, `document.querySelector('button[aria-label="この会話を削除"]')`);
+      await must(cdp, `document.body.innerText.includes('フォルダに保存したものは残ります')`, 'the question');
+      await sleep(500);
+    },
+  },
+  // The files of the conversations, and what happens to them (feature-gaps-2026-12-28.md 50).
+  'ch-files-page': {
+    path: '/chat?view=files', shell: SHELL,
+    routes: async (url, request) => (url.pathname === '/api/fs/ai/chat/files' ? json({ next: null, files: [
+      { id: 'f-1', session_id: 'c-basic', session_title: '議事録の要約', name: '予算の推移.png', mime: 'image/png', kind: 'image', size: 48210, created_at: 1791900000, origin: 'made' },
+      { id: 'f-2', session_id: 'c-basic', session_title: '議事録の要約', name: '定例-1013.md', mime: 'text/markdown', kind: 'document', size: 2120, created_at: 1791890000, origin: 'uploaded' },
+    ] }) : chatRoutes({ active: basicConversation('c-basic', '議事録の要約') })(url, request)),
+    ready: `document.body.innerText.includes('定例-1013.md')`,
+    act: async () => sleep(500),
+  },
+  // Another version asked for while the words typed on this one are not kept (feature-gaps-2026-12-28.md 48).
+  'ch-design-leave': {
+    path: '/chat', shell: SHELL, routes: designRoutes(chatRoutes({ active: designConversation })), ready: threadReady(4),
+    act: async (cdp) => {
+      const doc = `document.querySelector('iframe[title="見学会のご案内"]')?.contentDocument`;
+      // It opens running; typing on it is the canvas's.
+      await must(cdp, `!!document.querySelector('button[aria-label="文字を直接直す"]')`, 'the design area');
+      await jsClick(cdp, `document.querySelector('button[aria-label="文字を直接直す"]')`);
+      await must(cdp, `!!${doc}?.querySelector('h1')`, 'the page drawn');
+      await sleep(600);
+      const at = await evaluate(cdp, `(() => { const e = document.querySelector('iframe[title="見学会のご案内"]'); const f = e.getBoundingClientRect(); const h = ${doc}.querySelector('h1').getBoundingClientRect(); const s = f.width / e.offsetWidth; return { x: f.left + (h.left + 20) * s, y: f.top + (h.top + h.height / 2) * s }; })()`);
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+      await must(cdp, `${doc}.querySelector('h1').isContentEditable`, 'the words being typed over');
+      await cdp.send('Input.insertText', { text: '新しい' });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await must(cdp, `document.body.innerText.includes('文字 1 件')`, 'one change');
+      await jsClick(cdp, `document.querySelector('[role=group][aria-label="版を選ぶ"] button')`);
+      await must(cdp, `!!document.querySelector('[role=dialog], [role=alertdialog]')`, 'the question');
+      await sleep(500);
+    },
+  },
   // The editor's Ctrl+L chat: the file preview with the chat beside it. The
   // conversation list is a drawer at every width, closed until the header's
   // title button opens it (the second scene).

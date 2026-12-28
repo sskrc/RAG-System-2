@@ -991,9 +991,9 @@ impl ChatMedia {
         table().into_iter().filter(|tool| self.refusal(tool).is_none()).map(|tool| tool.spec.name).collect()
     }
 
-    /// The token's id, whose media places a run takes.
+    /// The app's id, whose media places a run takes (every user's runs together).
     pub(super) fn token(&self) -> &str {
-        &self.files.holder().token
+        crate::ai_chat::turns::caller::APP_ID
     }
 
     /// The holder's file `target` names, of one of `kinds`.

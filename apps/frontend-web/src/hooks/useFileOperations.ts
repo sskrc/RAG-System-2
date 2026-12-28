@@ -4,6 +4,7 @@ import { apiClient, buildUploadForm, isApiError, apiUrl, routes } from '../lib/a
 import { BATCH_MOVE_MAX_INOS, chunkInos, chunked, copyFailureKey } from './batchCopy';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../types';
+import type { SkippedItem } from '../types/api.generated';
 import { useFileUploadActions } from '../contexts/FileUploadContext';
 import { useNewItemDraft } from './useNewItemDraft';
 import { useItemDownload } from './useItemDownload';
@@ -22,12 +23,22 @@ export const renameError = (err: unknown, newName: string, t: (key: string, opti
     return new Error(t('hooks.renameFailed') as string);
 };
 
+/** What a move or copy left out, for the user to be told (feature-gaps-2026-12-28.md 18). */
+export interface LeftOut {
+    action: 'move' | 'copy';
+    /** How many items were asked for. */
+    total: number;
+    items: SkippedItem[];
+}
+
 interface UseFileOperationsProps {
     currentIno: number;
-    setSelectedFiles: (files: Inode[]) => void;
+    setSelectedFiles: (files: Inode[] | ((selected: Inode[]) => Inode[])) => void;
     onCreateSuccess?: (file: Inode) => void;
     /** The new item's name is taken: ask, and call `overwrite` to create it anyway. */
     onNameConflict: (name: string, overwrite: () => void) => void;
+    /** Some items could not go: say which, and why. */
+    onLeftOut: (left: LeftOut) => void;
 }
 
 /**
@@ -35,7 +46,7 @@ interface UseFileOperationsProps {
  * copy. The folder's rows are `useDirectoryListing`'s; the live events bring
  * what these change back into them.
  */
-export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSuccess, onNameConflict }: UseFileOperationsProps) => {
+export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSuccess, onNameConflict, onLeftOut }: UseFileOperationsProps) => {
     const { t } = useTranslation();
     const draft = useNewItemDraft();
     const { creating: isCreatingFolder, kind: createItemKind, name: newFolderName, setName: setNewFolderName, inputRef: newFolderInputRef } = draft;
@@ -128,46 +139,59 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
         }
     }, [t]);
 
-    /** Move `inos` into folder `destParentIno`; whether it went through. */
-    const handleBatchMove = useCallback(async (inos: number[], destParentIno: number): Promise<boolean> => {
+    /**
+     * Move `inos` into folder `destParentIno`. Returns the ones that are
+     * still where they were: left out by the server, or in a request that
+     * failed or was not sent. They stay selected.
+     */
+    const handleBatchMove = useEventCallback(async (inos: number[], destParentIno: number): Promise<number[]> => {
+        const skipped: SkippedItem[] = [];
+        let unsent = inos;
         try {
             // バックエンドは 1 回に BATCH_MOVE_MAX_INOS 件までなので、超える分は要求を分ける。
             for (const chunk of chunked(inos, BATCH_MOVE_MAX_INOS)) {
-                await apiClient.post(apiUrl(routes.batchMove), {
+                const response = await apiClient.post<{ skipped: SkippedItem[] }>(apiUrl(routes.batchMove), {
                     inos: chunk,
                     destination_parent_ino: destParentIno
                 });
+                skipped.push(...response.data.skipped);
+                unsent = unsent.slice(chunk.length);
             }
-            setSelectedFiles([]);
-            return true;
         } catch (err) {
             console.error("Batch move failed:", err);
-            alert(t('hooks.moveFailed') || 'Move failed');
-            return false;
+            alert(t('hooks.moveFailed'));
         }
-    }, [setSelectedFiles, t]);
+        const left = [...skipped.map((item) => item.ino), ...unsent];
+        const stays = new Set(left);
+        setSelectedFiles((selected) => selected.filter((file) => stays.has(file.id)));
+        if (skipped.length > 0) onLeftOut({ action: 'move', total: inos.length, items: skipped });
+        return left;
+    });
 
-    const handleBatchCopy = useCallback(async (inos: number[], destParentIno: number) => {
+    const handleBatchCopy = useEventCallback(async (inos: number[], destParentIno: number) => {
         // バックエンドは 1 回に BATCH_COPY_MAX_INOS 件までなので、超える分は要求を分ける。
         // 途中で失敗したら、そこまでにコピーできた分を返す。
         const copied: Inode[] = [];
+        const skipped: SkippedItem[] = [];
+        let failed = false;
         try {
             for (const chunk of chunkInos(inos)) {
-                const response = await apiClient.post(apiUrl(routes.batchCopy), {
+                const response = await apiClient.post<{ copied: Inode[]; skipped: SkippedItem[] }>(apiUrl(routes.batchCopy), {
                     inos: chunk,
                     destination_parent_ino: destParentIno
                 });
-                copied.push(...(response.data?.copied || []));
+                copied.push(...response.data.copied);
+                skipped.push(...response.data.skipped);
             }
-            setSelectedFiles(copied);
-            return copied;
         } catch (err) {
+            failed = true;
             console.error("Batch copy failed:", err);
-            alert(t(copyFailureKey(err)) || 'Copy failed');
-            if (copied.length > 0) setSelectedFiles(copied);
-            return copied;
+            alert(t(copyFailureKey(err)));
         }
-    }, [setSelectedFiles, t]);
+        if (copied.length > 0 || !failed) setSelectedFiles(copied);
+        if (skipped.length > 0) onLeftOut({ action: 'copy', total: inos.length, items: skipped });
+        return copied;
+    });
 
     return {
         isCreatingFolder,

@@ -213,6 +213,9 @@ export interface ChatHostWords {
     /** A question's button that picks a place (`chat.question.pickPlace`). */
     pickPlace?: string;
 
+    /** What goes with a conversation that is deleted, and that what was saved in the app stays (`chat.sessions.deleteFiles`). */
+    sessionDeleteFiles?: string;
+
     // The places a run writes under without asking: the composer's chip, its dialog and the
     // editor of the list (`chat.places.*`). The chat calls them places; an app says what they are.
 

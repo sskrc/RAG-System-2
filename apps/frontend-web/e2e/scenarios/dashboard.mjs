@@ -12,18 +12,18 @@ const MiB = 1024 ** 2;
 // replace the published-pages list with its "disabled" note.
 export const dashboardShell = { allow_publishing: true, allow_sharing: true, has_object_backend: true, ai_processing_enabled: true };
 
-const pool = (path, group, total, used, performance) => ({ path, group, total_bytes: total, available_bytes: total - used, used_bytes: used, performance });
+const pool = (path, group, read_rank, total, used, performance) => ({ path, group, offline: read_rank === null, read_rank, total_bytes: total, available_bytes: total - used, used_bytes: used, performance });
 
 const systemStats = {
   cpu: { model: 'AMD Ryzen 9 7950X 16-Core Processor' },
   memory: { total_bytes: 64 * GiB, available_bytes: 25 * GiB, used_bytes: 39 * GiB },
   storage: {
-    // pools[0] carries the "fastest" badge; the card sorts by path for display.
+    // Rank 0 carries the "fastest" badge; the card sorts by path for display.
     pools: [
-      pool('/srv/rag-data/nvme0', 'fast', 2 * TiB, Math.round(0.42 * 2 * TiB), { latency_us: 84, seq_read_mbps: 3124.6, seq_write_mbps: 2650.3, rand_read_iops: 412345.7 }),
-      pool('/srv/rag-data/nvme1', 'fast', 2 * TiB, Math.round(0.41 * 2 * TiB), { latency_us: 91, seq_read_mbps: 3010.2, seq_write_mbps: 2588.9, rand_read_iops: 398120.4 }),
-      pool('/srv/rag-data/hdd0', 'archive', 8 * TiB, Math.round(0.93 * 8 * TiB), { latency_us: 6120, seq_read_mbps: 241.8, seq_write_mbps: 228.4, rand_read_iops: 182.6 }),
-      pool('/srv/rag-data/hdd1', 'archive', 8 * TiB, Math.round(0.76 * 8 * TiB), null),
+      pool('/srv/rag-data/nvme0', 'fast', 0, 2 * TiB, Math.round(0.42 * 2 * TiB), { latency_us: 84, seq_read_mbps: 3124.6, seq_write_mbps: 2650.3, rand_read_iops: 412345.7 }),
+      pool('/srv/rag-data/nvme1', 'fast', 1, 2 * TiB, Math.round(0.41 * 2 * TiB), { latency_us: 91, seq_read_mbps: 3010.2, seq_write_mbps: 2588.9, rand_read_iops: 398120.4 }),
+      pool('/srv/rag-data/hdd0', 'archive', 2, 8 * TiB, Math.round(0.93 * 8 * TiB), { latency_us: 6120, seq_read_mbps: 241.8, seq_write_mbps: 228.4, rand_read_iops: 182.6 }),
+      pool('/srv/rag-data/hdd1', 'archive', null, 0, 0, null),
     ],
     fuse_performance: { latency_us: 152, seq_read_mbps: 2210.4, seq_write_mbps: 1580.9, rand_read_iops: 98210.0, measured_at: 1790812800 },
   },

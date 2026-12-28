@@ -24,7 +24,9 @@ mod tests {
     use crate::ai_chat::{ChatEngineStatus, ConnectionState, ConnectionStatus, McpFailureCode, McpServerState, McpServerStatus};
     use crate::api::service_health::ServiceHealthReply;
     use crate::common::build_version::BuildVersion;
+    use crate::api::files::{ArchiveContents, SkipReason, SkippedItem};
     use crate::api::shares::{ShareListing, ShareListingTarget};
+    use crate::common::archive::ArchiveEntry;
     use crate::services::speech::SpeechEngine;
     use crate::services::storyboards::StoryboardLayout;
     use ai_contract::music::{MusicCapabilities, MusicLength, MusicPlan, MusicQuality, ScoreDialect, ScoreFormat};
@@ -92,6 +94,12 @@ mod tests {
             score::Problem::decl(&cfg),
             score::ProblemCode::decl(&cfg),
             score::Voice::decl(&cfg),
+            // What a batch move or copy left out.
+            SkippedItem::decl(&cfg),
+            SkipReason::decl(&cfg),
+            // What is in an archive.
+            ArchiveContents::decl(&cfg),
+            ArchiveEntry::decl(&cfg),
             // Share links.
             ShareListing::decl(&cfg),
             ShareListingTarget::decl(&cfg),

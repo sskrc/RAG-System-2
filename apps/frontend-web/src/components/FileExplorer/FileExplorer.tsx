@@ -55,6 +55,7 @@ const DeleteConfirmModal = React.lazy(() => import('./Modals/DeleteConfirmModal'
 const ConflictModal = React.lazy(() => import('./Modals/ConflictModal'));
 const MoveToModal = React.lazy(() => import('./Modals/MoveToModal').then((module) => ({ default: module.MoveToModal })));
 const RenameModal = React.lazy(() => import('./Modals/RenameModal'));
+const LeftOutModal = React.lazy(() => import('./Modals/LeftOutModal'));
 const ShareModal = React.lazy(() => import('./Modals/ShareModal'));
 const FileDetailsSidebar = React.lazy(() => import('./FileDetailsSidebar'));
 const ConversionModal = React.lazy(() => import('./Modals/ConversionModal'));
@@ -179,6 +180,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setSelectedFiles,
         onCreateSuccess: selection.revealCreated,
         onNameConflict: (name, overwrite) => dialogs.open({ kind: 'nameConflict', name, overwrite }),
+        onLeftOut: (left) => dialogs.open({ kind: 'leftOut', left }),
     });
 
     // Explorer-wide keys. The dispatcher skips this scope whenever something
@@ -796,10 +798,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             isOpen
                             onClose={dialogs.close}
                             onMove={async (destIno) => {
-                                if (await handleBatchMove(dialog.items.map((item) => item.id), destIno)) dialogs.close();
+                                // What was left out is its own dialog, in this one's place.
+                                const left = await handleBatchMove(dialog.items.map((item) => item.id), destIno);
+                                if (left.length === 0) dialogs.close();
                             }}
                         />
                     )}
+                    {dialog?.kind === 'leftOut' && <LeftOutModal left={dialog.left} onClose={dialogs.close} />}
                     {dialog?.kind === 'rename' && (
                         <RenameModal
                             isOpen

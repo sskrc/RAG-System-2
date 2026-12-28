@@ -94,12 +94,15 @@ async fn the_cheap_settings_are_compared_before_any_argon2() {
     assert_eq!(find_reusable_share(&two, |_| true, Some("pw")).await.unwrap().token, "second");
 }
 
+/// A time these tests do not reach: only open shares count.
+const FAR_AHEAD: u64 = 10_000_000_000;
+
 #[tokio::test]
 async fn one_user_cannot_pile_up_shares_on_one_item() {
     let state = test_state();
     seed(&state);
     for i in 0..MAX_OWN_SHARES_PER_TARGET {
-        let expires = (i > 0).then_some(10_000 + i as u64);
+        let expires = (i > 0).then_some(FAR_AHEAD + i as u64);
         state.system.create_share(share_row(&format!("t{i}"), None, expires)).unwrap();
     }
     // A request for settings that already exist is answered; one that
@@ -115,7 +118,7 @@ async fn a_users_shares_in_all_are_capped() {
     let state = test_state();
     seed(&state);
     for i in 0..MAX_SHARES_PER_USER {
-        state.system.create_share(share_row(&format!("u{i}"), None, Some(10_000 + i as u64))).unwrap();
+        state.system.create_share(share_row(&format!("u{i}"), None, Some(FAR_AHEAD + i as u64))).unwrap();
     }
     assert_eq!(state.system.count_shares_created_by(1000).unwrap(), MAX_SHARES_PER_USER);
     assert_eq!(state.system.count_shares_created_by(2000).unwrap(), 0);

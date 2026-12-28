@@ -208,6 +208,7 @@
 .slugLine {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -223,8 +224,8 @@
 .badges {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
-  flex-shrink: 0;
 }
 
 .passwordBadge {

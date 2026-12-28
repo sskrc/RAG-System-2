@@ -511,6 +511,21 @@ export const explorerScenarios = {
     await must(cdp, `!!(${inScope(MODAL, '2026')})`, 'Reports opened');
   } }),
 
+  // A move that left some behind: which, and why (feature-gaps-2026-12-28.md 18).
+  'ex-left-out': base({ routes: async (url, request) => (url.pathname === '/api/fs/files/batch-move'
+    ? json({ moved_count: 1, skipped: [
+      { ino: 1, name: 'photo.jpg', reason: 'name_taken' }, { ino: 2, name: '長い名前の議事録-2026-10-13-最終版-確認済み-配布用.md', reason: 'denied' },
+      { ino: 3, name: null, reason: 'other' }] })
+    : exRoutes()(url, request)), act: async (cdp) => {
+    await selectRow(cdp, 'photo.jpg');
+    await click(cdp, `document.querySelector('${SIDEBAR} button[title="移動"]')`);
+    await modalUp(cdp, `!!(${inScope(MODAL, 'Documents')})`, 'move tree');
+    await click(cdp, inScope(MODAL, 'Documents'));
+    await click(cdp, `[...document.querySelectorAll('${MODAL} button')].find((b) => b.textContent.trim() === 'ここに移動')`);
+    await must(cdp, `document.body.innerText.includes('同じ名前のものが移動先にあります')`, 'what was left out');
+    await sleep(500);
+  } }),
+
   // Share modal for a folder: create form with password on (its field shows), write allowed, 7 days.
   'ex-share-modal-dir': base({ routes: exRoutes(), act: async (cdp) => {
     await selectRow(cdp, 'Documents');

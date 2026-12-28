@@ -4,6 +4,24 @@
 
 use super::*;
 
+/// How long a cluster with no face is kept: a photo taken out and put back
+/// the same day meets the same one.
+const EMPTY_CLUSTER_KEPT_SECS: i64 = 24 * 60 * 60;
+
+/// Delete the clusters no face is in, with their exemplars: what is left of
+/// people whose photos were all deleted. One the user named, or hid, is
+/// theirs and stays. How many.
+pub(crate) fn prune_empty_clusters(conn: &Connection) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM photo_face_clusters AS c
+         WHERE c.status = 'active' AND c.updated_at < unixepoch() - ?1
+           AND NOT EXISTS (SELECT 1 FROM photo_asset_faces f WHERE f.cluster_id = c.id)
+           AND NOT EXISTS (SELECT 1 FROM photo_asset_faces f WHERE f.manual_cluster_id = c.id)
+           AND NOT EXISTS (SELECT 1 FROM photo_person_clusters p WHERE p.cluster_id = c.id)",
+        params![EMPTY_CLUSTER_KEPT_SECS],
+    )
+}
+
 impl PhotoStore {
     pub fn list_asset_faces(
         &self,

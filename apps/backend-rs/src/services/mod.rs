@@ -19,7 +19,6 @@ pub mod office_socket;
 pub mod subtitle_translate;
 pub mod media_metadata;
 pub mod photo_derivatives;
-pub mod photo_search_jobs;
 pub mod photo_visibility;
 pub mod router_jobs;
 pub mod sessions;

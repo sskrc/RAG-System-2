@@ -149,6 +149,8 @@ export const routes = {
     shareVerify: pub('shares/:token/verify', 'POST'),
     /** `?uuid=` the folder; the share's root without. */
     shareChildren: pub('shares/:token/children', 'GET'),
+    /** Server-sent events: `resync` when what the share shows changed. */
+    shareEvents: pub('shares/:token/events', 'GET'),
     /** A shared conversation of the AI chat, read only (chat-share-link-2026-11-22.md): `?before=` the page above. */
     shareChat: pub('shares/:token/chat', 'GET'),
     shareChatEvents: pub('shares/:token/chat/events', 'GET'),
@@ -260,6 +262,8 @@ export const routes = {
     tasksStatus: fs('tasks/status', 'GET'),
     /** `?queue=` */
     tasksFailed: fs('tasks/failed', 'GET'),
+    /** `{ queue }` or `{ id }`: parked tasks queued again. */
+    tasksFailedRetry: fs('tasks/failed/retry', 'POST'),
     tasksEvents: fs('tasks/events', 'GET'),
     smbStatus: fs('smb/status', 'GET'),
     smbEnable: fs('smb/enable', 'POST'),

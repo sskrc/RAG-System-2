@@ -287,7 +287,9 @@
             "messageRender": "This message could not be shown. The others are as they were.",
             "failedToConnect": "Error: The chat server could not be reached, or the connection dropped and did not come back. The answer may still be running on the server; open the conversation again to see it.",
             "turnInProgress": "This conversation is still writing its previous answer. Send again once it has finished.",
-            "chatBusy": "The chat is busy and cannot start an answer now. Wait a moment and send again."
+            "chatBusy": "The chat is busy and cannot start an answer now. Wait a moment and send again.",
+            "notSent": "The message could not be sent. It is back in the box: check the connection and send it again.",
+            "maybeSent": "The connection did not come back, so the message may or may not have arrived. Its text is back in the box: open the conversation again, and send it if it is not there."
         },
         "toolTrace": {
             "sourceFile": "Source file",
@@ -479,6 +481,7 @@
             "unpin": "Unpin",
             "delete": "Delete this conversation",
             "deleteConfirm": "This conversation will be deleted. This cannot be undone.",
+            "deleteFiles": "The files you attached, the images, audio and designs made in it, its schedules and its share links go too. What was saved in the app stays.",
             "deleteHint": "Delete this conversation (Shift+click to skip the confirmation)",
             "open": "Conversation list",
             "loadFailed": "Could not load the conversation",

@@ -188,6 +188,24 @@ describe('UserJobsProvider', () => {
             unmount();
         });
 
+        it('stays through the tidying when its files wait to be downloaded, until the user clears it (feature-gaps-2026-12-28.md)', async () => {
+            const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+            // The page was reloaded while its jobs ran: both are taken in from the list.
+            listJobs.mockResolvedValue([job('files', { state: 'running' }), job('saved', { state: 'running', save_to_storage: true })]);
+            const { seen, unmount } = mount();
+            await settle();
+            listJobs.mockResolvedValue([job('files', { state: 'completed' }), job('saved', { state: 'completed', save_to_storage: true })]);
+            act(() => tellJobBegan());
+            await settle();
+            act(() => seen.current!.clearSucceeded());
+            expect(seen.current!.jobs.map((item) => item.id)).toEqual(['files']);
+            expect(click).not.toHaveBeenCalled();
+            act(() => seen.current!.clearCompleted());
+            expect(seen.current!.jobs).toHaveLength(0);
+            click.mockRestore();
+            unmount();
+        });
+
         it('is gone when the list no longer names it', async () => {
             listJobs.mockResolvedValue([job('elsewhere', { state: 'running' })]);
             const { seen, unmount } = mount();

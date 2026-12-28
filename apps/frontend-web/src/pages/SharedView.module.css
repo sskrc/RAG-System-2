@@ -66,6 +66,7 @@
   font-weight: var(--weight-bold);
   margin-bottom: var(--space-6);
   color: var(--danger);
+  text-wrap: balance;
 }
 
 .errorSubtitle {

@@ -20,6 +20,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import styles from './LinkShareModal.module.css';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { ownShareListings, type OwnShareListing } from '../../utils/shareLinks';
+import { formatExpiry } from '../../utils/expiry';
 
 export interface LinkShareModalProps {
   /** The dialog's heading (what is shared, as a kind: an album, a conversation). */
@@ -284,9 +285,7 @@ const LinkShareModal: React.FC<LinkShareModalProps> = ({
                   {share.has_password && <span><Lock size={11} /> {t('share.passwordProtected')}</span>}
                   <span>
                     <Calendar size={11} />{' '}
-                    {share.expires_at
-                      ? new Date(share.expires_at * 1000).toLocaleString()
-                      : t('sidebar.noExpiry')}
+                    {formatExpiry(share.expires_at, t)}
                   </span>
                 </div>
               </div>

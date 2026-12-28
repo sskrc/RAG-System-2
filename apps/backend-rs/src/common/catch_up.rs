@@ -134,7 +134,6 @@ pub struct CatchUps {
     /// asked of them now.
     pub photos: CatchUp,
     pub photo_previews: CatchUp,
-    pub photo_search_index: CatchUp,
     /// Asked by the RAG event worker, answered by the RAG reconcile worker.
     pub rag: CatchUp,
     /// Asked by the thumbnail worker, answered by the tree walk.
@@ -155,7 +154,6 @@ impl Default for CatchUps {
             media_metadata: CatchUp::new("media metadata event worker"),
             photos: CatchUp::new("photo event worker"),
             photo_previews: CatchUp::new("photo preview worker"),
-            photo_search_index: CatchUp::new("photo search index worker"),
             rag: CatchUp::new("RAG event worker"),
             thumbnails: CatchUp::new("thumbnail worker"),
             storyboards: CatchUp::new("storyboard worker"),

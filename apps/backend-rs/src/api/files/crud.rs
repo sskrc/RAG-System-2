@@ -177,6 +177,59 @@ pub(crate) fn rename_named_inode(
     }
 }
 
+/// An item a batch move or copy left out, and why (feature-gaps-2026-12-28.md 18).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SkippedItem {
+    pub ino: u64,
+    /// `None` for an item the caller does not see, which answers as one that
+    /// is not there does.
+    pub name: Option<String>,
+    pub reason: SkipReason,
+}
+
+/// Why an item was left out: what the screen has words for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum SkipReason {
+    NameTaken,
+    Denied,
+    IntoItself,
+    Other,
+}
+
+impl From<&crate::common::fs_error::FsError> for SkipReason {
+    fn from(error: &crate::common::fs_error::FsError) -> Self {
+        use crate::common::fs_error::FsError;
+        match error {
+            FsError::AlreadyExists { .. } => Self::NameTaken,
+            FsError::Denied(_) | FsError::NotPermitted(_) => Self::Denied,
+            FsError::IntoItself => Self::IntoItself,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// The answer's entry for `ino`. Of an item `uid` does not see, neither the
+/// name nor the reason is told: the ino in the request is the caller's guess.
+fn skipped_item(state: &crate::api::ApiState, uid: u32, ino: u64, reason: SkipReason) -> SkippedItem {
+    match state.metadata.get_inode(ino) {
+        Ok(Some(inode)) if state.files.policy().may_see(&inode, uid) => {
+            SkippedItem { ino, name: Some(inode.name.clone()), reason }
+        }
+        _ => SkippedItem { ino, name: None, reason: SkipReason::Other },
+    }
+}
+
+/// What a batch move did. An item that was in the folder already is in
+/// neither.
+#[derive(Serialize)]
+pub struct BatchMoveResponse {
+    pub moved_count: usize,
+    pub skipped: Vec<SkippedItem>,
+}
+
 pub async fn batch_move_files(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -205,37 +258,40 @@ pub async fn batch_move_files(
     }
 
     // An item that cannot go is left where it is (not visible, not the
-    // caller's to take out, a taken name, a folder into itself). The tree and
-    // the disk are written synchronously, so the loop runs off the async threads.
+    // caller's to take out, a taken name, a folder into itself), and the answer
+    // names it. The tree and the disk are written synchronously, so the loop
+    // runs off the async threads.
     let inos = payload.inos;
     let moved = {
         let state = state.clone();
         tokio::task::spawn_blocking(move || {
-            let mut moved_count = 0;
+            let mut answer = BatchMoveResponse { moved_count: 0, skipped: Vec::new() };
             for ino in inos {
-                let Ok(Some(inode)) = state.metadata.get_inode(ino) else {
-                    continue;
+                let inode = match state.metadata.get_inode(ino) {
+                    // Asked before anything else is: "already there" would
+                    // tell where an item the caller does not see is.
+                    Ok(Some(inode)) if state.files.policy().may_see(&inode, uid) => inode,
+                    _ => {
+                        answer.skipped.push(skipped_item(&state, uid, ino, SkipReason::Other));
+                        continue;
+                    }
                 };
                 if inode.parent_id == dest_parent_ino {
                     continue;
                 }
-                if state.files.rename(&ctx, &inode, dest_parent_ino, &inode.name).is_ok() {
-                    moved_count += 1;
+                match state.files.rename(&ctx, &inode, dest_parent_ino, &inode.name) {
+                    Ok(()) => answer.moved_count += 1,
+                    Err(error) => answer.skipped.push(skipped_item(&state, uid, ino, SkipReason::from(&error))),
                 }
             }
-            moved_count
+            answer
         })
         .await
     };
-    let Ok(moved_count) = moved else {
-        return AppError::internal("the move did not finish").into_response();
-    };
-
-    (
-        StatusCode::OK,
-        Json(serde_json::json!({ "moved_count": moved_count })),
-    )
-        .into_response()
+    match moved {
+        Ok(answer) => (StatusCode::OK, Json(answer)).into_response(),
+        Err(_) => AppError::internal("the move did not finish").into_response(),
+    }
 }
 
 pub async fn batch_copy_files(
@@ -289,13 +345,14 @@ pub async fn batch_copy_files(
             Ok(inode) => copied.push(inode_for_viewer(&state, &inode, uid)),
             Err(FsError::NoSpace) => {
                 full = true;
-                skipped.push(ino);
-                skipped.extend(pending.by_ref());
+                skipped.push(skipped_item(&state, uid, ino, SkipReason::Other));
+                skipped.extend(pending.by_ref().map(|ino| skipped_item(&state, uid, ino, SkipReason::Other)));
             }
-            Err(FsError::NotFound | FsError::IntoItself | FsError::Denied(_)) => skipped.push(ino),
             Err(error) => {
-                crate::api::util::log_api_error(ino, None, None, &format!("Batch copy skipped inode {ino}: {error}"));
-                skipped.push(ino);
+                if !matches!(error, FsError::NotFound | FsError::IntoItself | FsError::Denied(_)) {
+                    crate::api::util::log_api_error(ino, None, None, &format!("Batch copy skipped inode {ino}: {error}"));
+                }
+                skipped.push(skipped_item(&state, uid, ino, SkipReason::from(&error)));
             }
         }
     }

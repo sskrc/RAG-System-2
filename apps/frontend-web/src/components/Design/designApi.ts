@@ -1,11 +1,12 @@
 import { apiClient, apiUrl, routes } from '../../lib/api';
 
-/** A version the user made on the canvas, kept in the conversation without the model (D6, D7). */
+/** A version the user made on the canvas, kept in the conversation without the model (D6, D7); the new version's id. */
 export const saveDesignVersion = async (
     sessionId: string,
     version: { source: string; html: string; title?: string; made: 'edit' | 'tweaks' },
-): Promise<void> => {
-    await apiClient.post(apiUrl(routes.aiChatSessionDesigns, { session_id: sessionId }), version);
+): Promise<{ id: string }> => {
+    const response = await apiClient.post<{ simulation: { id: string } }>(apiUrl(routes.aiChatSessionDesigns, { session_id: sessionId }), version);
+    return { id: response.data.simulation.id };
 };
 
 /**

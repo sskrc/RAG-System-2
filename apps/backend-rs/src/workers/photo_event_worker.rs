@@ -837,16 +837,6 @@ mod tests {
         .await;
     }
 
-    /// The seeded asset records `modified_at = ino`; give the inode the same
-    /// time so the asset describes it.
-    fn match_mtime(state: &crate::api::ApiState, ino: u64) {
-        let update = crate::common::metadata::InodeUpdate {
-            mtime: Some(std::time::UNIX_EPOCH + Duration::from_secs(ino)),
-            ..Default::default()
-        };
-        assert!(state.metadata.update_inode(ino, &update).unwrap());
-    }
-
     /// AR-37: with AI processing off, a file event queues no photo analysis,
     /// just as the start-up scan queues none.
     #[test]
@@ -882,15 +872,13 @@ mod tests {
         use crate::api::test_support::make_inode;
         let (state, metadata) = test_state_for_workers();
         seed_photo_asset(&state, 10, "current.jpg", "image", None);
-        match_mtime(&state, 10);
         seed_photo_asset(&state, 11, "rewritten.jpg", "image", None);
-        match_mtime(&state, 11);
         // Written again after the asset was made.
-        let update = crate::common::metadata::InodeUpdate {
-            mtime: Some(std::time::UNIX_EPOCH + Duration::from_secs(500)),
-            ..Default::default()
-        };
+        let update = crate::common::metadata::InodeUpdate::content_written(None, std::time::UNIX_EPOCH + Duration::from_secs(500));
         state.metadata.update_inode(11, &update).unwrap();
+        // A new date alone is no new content.
+        let dated = crate::common::metadata::InodeUpdate { mtime: update.mtime, ..Default::default() };
+        state.metadata.update_inode(10, &dated).unwrap();
         seed_photo_asset(&state, 12, "gone.jpg", "image", None);
         state.metadata.unlink_child(1, "gone.jpg").unwrap();
         state.metadata.remove_inode(12).unwrap();
@@ -922,7 +910,6 @@ mod tests {
         let (state, metadata) = test_state_for_workers();
         for (ino, name) in [(40, "song.webm"), (41, "clip.webm"), (42, "voice.mp4")] {
             seed_photo_asset(&state, ino, name, "video", None);
-            match_mtime(&state, ino);
         }
         for ino in [40, 42] {
             let skipped = serde_json::json!({ "status": "skipped", "error": crate::stores::photo_store::NO_VIDEO_STREAM });
@@ -950,7 +937,6 @@ mod tests {
         let model = crate::common::photo_embedding::TEST_MODEL.to_string();
         let indexed = |ino: u64, vector_model: &str, faces: bool| {
             seed_photo_asset(&state, ino, &format!("{ino}.jpg"), "image", None);
-            match_mtime(&state, ino);
             let mut result = serde_json::json!({
                 "status": "ready",
                 "image_embedding_model": vector_model,
@@ -969,7 +955,6 @@ mod tests {
         indexed(31, "an-older-model", true);
         indexed(32, &model, false);
         seed_photo_asset(&state, 33, "33.jpg", "image", None);
-        match_mtime(&state, 33);
 
         let pass = |face: bool| {
             let settings = crate::common::settings::Settings {

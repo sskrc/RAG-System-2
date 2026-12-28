@@ -20,7 +20,8 @@ let host: HTMLDivElement;
 let root: Root;
 const onSave = vi.fn();
 
-const render = async (entries: Record<string, string[]> = {}) => {
+const onClose = vi.fn();
+const render = async (entries: Record<string, string[]> = {}, isDir = false) => {
     await act(async () => {
         root.render(
             <AclEditor
@@ -28,9 +29,9 @@ const render = async (entries: Record<string, string[]> = {}) => {
                 initialAcl={{ entries, inherit: false, inherit_owner: false }}
                 ownerUid={1000}
                 ownerGid={1000}
-                isDir={false}
+                isDir={isDir}
                 isAdmin={false}
-                onClose={() => {}}
+                onClose={onClose}
                 onSave={onSave}
             />,
         );
@@ -66,6 +67,7 @@ beforeEach(() => {
     root = createRoot(host);
     put.mockReset().mockResolvedValue({ data: {} });
     onSave.mockReset();
+    onClose.mockReset();
 });
 
 afterEach(() => {
@@ -120,5 +122,33 @@ describe('AclEditor', () => {
         expect(button('acl.saveChanges').disabled).toBe(true);
         await pressEnter();
         expect(listedUsers()).toEqual(['alice']);
+    });
+
+    it('stays open to say how many items below were skipped, and closes as a save does', async () => {
+        put.mockResolvedValue({ data: { status: 'updated', skipped: 2 } });
+        await render({ alice: ['Read'] }, true);
+        await save();
+
+        expect(onSave).not.toHaveBeenCalled();
+        expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('acl.skippedBelow');
+        await act(async () => [...document.body.querySelectorAll('button')].find(b => b.textContent === 'common.close')!.click());
+        expect(onSave).toHaveBeenCalledTimes(1);
+        expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('says that what is inside keeps a right taken away from the folder alone', async () => {
+        const hint = () => document.body.textContent?.includes('acl.existingKeepRights');
+        await render({ alice: ['Read'] }, true);
+        expect(hint()).toBe(false);
+        await act(async () => document.body.querySelector<HTMLButtonElement>('button[title="acl.removeUser"]')!.click());
+        expect(hint()).toBe(true);
+        await act(async () => document.body.querySelector<HTMLInputElement>('#recursive-acl')!.click());
+        expect(hint()).toBe(false);
+    });
+
+    it('says nothing of the kind on a file', async () => {
+        await render({ alice: ['Read'] });
+        await act(async () => document.body.querySelector<HTMLButtonElement>('button[title="acl.removeUser"]')!.click());
+        expect(document.body.textContent).not.toContain('acl.existingKeepRights');
     });
 });

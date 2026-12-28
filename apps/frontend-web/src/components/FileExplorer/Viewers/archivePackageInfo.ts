@@ -7,7 +7,7 @@
  * form (an APK's XML, a gem's gzipped YAML) names nothing here.
  */
 
-import type { ArchiveEntry } from './ArchiveViewer';
+import type { ArchiveEntry } from '../../../types/api.generated';
 
 export interface PackageInfo {
     name?: string;

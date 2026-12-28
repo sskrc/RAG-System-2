@@ -5,6 +5,7 @@ import * as Y from 'yjs';
 import { MONACO_THEME } from '../Common/viewerPalette';
 import { schemeOfTheme, useTheme } from '../../../../theme';
 import { useTranslation } from 'react-i18next';
+import { X } from 'lucide-react';
 import { useUser } from '../../../UserContext';
 import { EDITOR_FONT_SIZE_DEFAULT } from './editorShortcuts';
 import {
@@ -232,10 +233,14 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
 
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     // The file changed on disk under unsaved edits, and where both touched the
-    // same lines the file's version was taken (PA-79). An effect event so the
+    // same lines the file's version was taken (PA-79). Some of what was typed
+    // is gone, so it stays until it is closed: three seconds went by unseen
+    // (feature-gaps-2026-12-28.md 22). Keyed by file, like `bindRefusedRef`. An effect event so the
     // session effect does not re-run (and rejoin) when the language changes.
+    const [conflictFor, setConflictFor] = useState<string | null>(null);
+    const externalConflict = conflictFor === fileUuid;
     const showNotice = useEffectEvent((code: string) => {
-        if (code === 'external_conflict') setErrorMessage(t('preview.collabExternalConflict'));
+        if (code === 'external_conflict') setConflictFor(fileUuid);
     });
 
     // `status` / `isReady` mirror flags owned by the CollabSession, so they are
@@ -643,7 +648,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                 onChange={handleEditorChange}
                 options={editorOptions}
             />
-            {(statusLabel || errorMessage || bindRefused) && (
+            {(statusLabel || errorMessage || externalConflict || bindRefused) && (
                 <div className={styles.statusStack}>
                     {/* These two are the app reporting on its own connection,
                         not a badge over the user's pixels, so they are chrome
@@ -663,6 +668,20 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                     {statusLabel && (
                         <div className={styles.connectionNotice}>
                             {statusLabel}
+                        </div>
+                    )}
+                    {externalConflict && (
+                        <div role="alert" className={`${styles.errorNotice} ${styles.conflictNotice}`}>
+                            <span>{t('preview.collabExternalConflict')}</span>
+                            <button
+                                type="button"
+                                className={`ui-icon-button ${styles.conflictClose}`}
+                                onClick={() => setConflictFor(null)}
+                                aria-label={t('common.close')}
+                                title={t('common.close')}
+                            >
+                                <X size={14} />
+                            </button>
                         </div>
                     )}
                     {errorMessage && (

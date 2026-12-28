@@ -10,7 +10,7 @@ import {
     type UserJob,
 } from '../services/UserJobService';
 import { isActiveState } from '../chat/jobState';
-import { UserJobActionsContext, UserJobListContext, type JobSeed, type TrackedJob } from './UserJobsContext';
+import { awaitsDownload, UserJobActionsContext, UserJobListContext, type JobSeed, type TrackedJob } from './UserJobsContext';
 import { userJobOutcome, withoutSucceeded } from './jobOutcome';
 import useEventCallback from '../hooks/useEventCallback';
 import { useReconnectingEventSource } from '../hooks/useReconnectingEventSource';
@@ -30,7 +30,8 @@ import { watchUserNews } from '../lib/userNews';
  * longer has (PA-245).
  *
  * A job the user started on another screen is followed here too, shown but
- * never downloaded (that screen does): the user's news says when one begins
+ * never downloaded by itself (that screen does; the widget offers a link, as
+ * that screen may be this one before a reload, feature-gaps-2026-12-28.md): the user's news says when one begins
  * and as it goes (its state, its stage, each tenth of its progress), and the
  * list is read then, when the page opens and when the news came back after a
  * drop (live-sync-tail-2026-12-15.md T3). Such a job opens no stream of its
@@ -218,7 +219,8 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
     }, []);
 
     const clearSucceeded = useCallback(() => {
-        setJobs((prev) => withoutSucceeded(prev, (job) => userJobOutcome(job.state)));
+        // One whose files wait to be downloaded is not done with yet.
+        setJobs((prev) => withoutSucceeded(prev, (job) => (awaitsDownload(job) ? 'active' : userJobOutcome(job.state))));
     }, []);
 
     const onJobSaved = useCallback((callback: () => void) => {

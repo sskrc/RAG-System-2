@@ -16,7 +16,7 @@ AI 機能全体 (RAG インデックス・AI-Router への接続・写真 AI) �
 | ターンを動かすエンジン・モデルの接続・メディアの道具・ファイルの置き場 | `apps/backend-rs/src/ai_chat/turns/` |
 | 画面 | `apps/frontend-web/src/chat/` |
 
-- 状態 (カード・ファイル・保持の印) は `metadata.sql` の表 `ai_chat_engine_*` にあります。
+- 状態 (カード・ファイル・ファイルの写し) は `metadata.sql` の表 `ai_chat_engine_*` にあります。
 - 設定は `ai_chat_*` (`common/settings.rs` の `settings!`。一覧は [settings-reference.toml](settings-reference.toml)) で、管理者の設定画面の「チャット」の節で変えます。エンジンは起動のときの設定で作るので、変えたら再起動します。
 - モデルの接続は、AI-Router (`router` という名前の 1 本) と、外部 API の接続 `ai_chat_connections` (`openai` か `anthropic`。URL・鍵・モデルの行・`confirm_reads`) です。全員が使えます。トークンごとの方針はありません。
 - MCP のサーバーは `ai_chat_mcp_servers` です。

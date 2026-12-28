@@ -71,7 +71,7 @@ describe('RAG-System as the chat host', () => {
             expect(Object.keys(words).sort()).toEqual([
                 'pickPlace', 'placesByPath', 'placesChip', 'placesChipCount', 'placesChipHint', 'placesChipHintSome', 'placesExplain',
                 'placesFullWarning', 'placesList', 'placesPick', 'placesPickTitle', 'placesTitle', 'placesType', 'save', 'saveTitle',
-                'schedulesAccessChoicePlaces', 'schedulesAccessExplain', 'schedulesAccessListPlaces', 'schedulesDescription', 'showInApp',
+                'schedulesAccessChoicePlaces', 'schedulesAccessExplain', 'schedulesAccessListPlaces', 'schedulesDescription', 'sessionDeleteFiles', 'showInApp',
             ]);
             // The chat puts the file's name, the count and the chosen places in itself.
             expect(words.save).toContain('{{name}}');

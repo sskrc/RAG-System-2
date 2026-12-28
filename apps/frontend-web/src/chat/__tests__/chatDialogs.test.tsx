@@ -405,6 +405,8 @@ describe('the list of conversations as a drawer', () => {
         const confirm = document.querySelector<HTMLElement>('[role="alertdialog"]')!;
         expect(confirm.closest('[data-ai-chat-layer]')).toBe(layer());
         expect(drawer().closest('[inert]')).not.toBeNull();
+        // What goes with it is said before it goes (feature-gaps-2026-12-28.md).
+        expect(confirm.textContent).toContain('chat.sessions.deleteFiles');
         await escape(confirm);
         expect(document.querySelector('[role="alertdialog"]')).toBeNull();
         expect(onDelete).not.toHaveBeenCalled();

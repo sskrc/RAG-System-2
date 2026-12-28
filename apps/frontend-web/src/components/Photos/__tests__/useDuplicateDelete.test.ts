@@ -18,7 +18,6 @@ const asset = (id: number, ino = id * 100): PhotoAsset =>
 const group = (id: number, ids: number[]): SimilarityGroup => ({
     id,
     reason: 'phash',
-    status: 'open',
     items: ids.map((assetId) => ({ asset: asset(assetId) })) as SimilarityGroup['items'],
 });
 

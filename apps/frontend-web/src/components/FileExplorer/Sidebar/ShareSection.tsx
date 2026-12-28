@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
 import { apiClient, apiUrl, routes } from '../../../lib/api';
 import { copyTextToClipboard } from '../../../utils/clipboard';
+import { formatExpiry } from '../../../utils/expiry';
 import { Copy, Trash2, Check, Lock as LockIcon, Calendar, ExternalLink, Pencil, Images } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -39,13 +40,6 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
     // Delete Modal state
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [shareToDelete, setShareToDelete] = useState<ShareListing | null>(null);
-
-    const formatExpiry = (unixSeconds: number | null) => {
-        if (!unixSeconds) return String(t('sidebar.noExpiry') || 'No expiry');
-        const date = new Date(unixSeconds * 1000);
-        return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    };
-
 
     // Only the newest request may set the list. A reply that arrives after a
     // newer fetch (a quick reload after create/delete) is dropped; switching
@@ -242,7 +236,10 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     <>
                                         <div className={styles.modalToggleRow}>
                                             <Pencil size={14} className={styles.optionIcon} />
-                                            <span className={styles.optionLabel}>{String(t('sidebar.allowWrite') || 'Allow Write')}</span>
+                                            <div className={styles.optionText}>
+                                                <span className={styles.optionLabel}>{t('sidebar.allowWrite')}</span>
+                                                <span className={`ui-field-hint ${styles.optionHint}`}>{t('sidebar.allowWriteHint')}</span>
+                                            </div>
                                             <label className={`switch ${styles.optionSwitch}`}>
                                                 <input
                                                     type="checkbox"
@@ -254,7 +251,10 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         </div>
                                         <div className={styles.modalToggleRow}>
                                             <Images size={14} className={styles.optionIcon} />
-                                            <span className={styles.optionLabel}>{String(t('sidebar.allowPhotoMode') || 'Allow Photo Mode')}</span>
+                                            <div className={styles.optionText}>
+                                                <span className={styles.optionLabel}>{t('sidebar.allowPhotoMode')}</span>
+                                                <span className={`ui-field-hint ${styles.optionHint}`}>{t('sidebar.allowPhotoModeHint')}</span>
+                                            </div>
                                             <label className={`switch ${styles.optionSwitch}`}>
                                                 <input
                                                     type="checkbox"
@@ -399,7 +399,10 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     <div className={styles.fieldGroup}>
                                         <div className={styles.toggleRow}>
                                             <Pencil size={14} className={styles.optionIcon} />
-                                            <span className={styles.optionLabel}>{String(t('sidebar.allowWrite') || 'Allow Write')}</span>
+                                            <div className={styles.optionText}>
+                                                <span className={styles.optionLabel}>{t('sidebar.allowWrite')}</span>
+                                                <span className={`ui-field-hint ${styles.optionHint}`}>{t('sidebar.allowWriteHint')}</span>
+                                            </div>
                                             <label className={`switch ${styles.optionSwitch}`}>
                                                 <input
                                                     type="checkbox"
@@ -411,7 +414,10 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         </div>
                                         <div className={styles.toggleRow}>
                                             <Images size={14} className={styles.optionIcon} />
-                                            <span className={styles.optionLabel}>{String(t('sidebar.allowPhotoMode') || 'Allow Photo Mode')}</span>
+                                            <div className={styles.optionText}>
+                                                <span className={styles.optionLabel}>{t('sidebar.allowPhotoMode')}</span>
+                                                <span className={`ui-field-hint ${styles.optionHint}`}>{t('sidebar.allowPhotoModeHint')}</span>
+                                            </div>
                                             <label className={`switch ${styles.optionSwitch}`}>
                                                 <input
                                                     type="checkbox"
@@ -494,11 +500,11 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                             )}
                                                             {share.expires_at && (
                                                                 <span
-                                                                    title={formatExpiry(share.expires_at)}
+                                                                    title={t('shared.expires')}
                                                                     className={styles.expiryBadge}
                                                                 >
                                                                     <Calendar size={10} />
-                                                                    <span>{new Date(share.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                                                                    <span>{formatExpiry(share.expires_at, t)}</span>
                                                                 </span>
                                                             )}
                                                             {share.allow_write && (

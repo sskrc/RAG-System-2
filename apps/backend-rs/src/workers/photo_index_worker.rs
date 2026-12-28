@@ -106,8 +106,7 @@ struct PhotoIndexTaskContext {
     media_type: String,
     extension: String,
     ino: u64,
-    size: u64,
-    modified_at: Option<i64>,
+    source_version: i64,
 }
 
 /// Why a request brought no results.
@@ -252,8 +251,7 @@ fn resolve_task_context(task: &Task) -> Result<PhotoIndexTaskContext, String> {
         media_type,
         extension,
         ino: payload.ino,
-        size: payload.size,
-        modified_at: payload.modified_at,
+        source_version: payload.source_version,
     })
 }
 
@@ -261,8 +259,7 @@ fn build_base_result(context: &PhotoIndexTaskContext) -> PhotoIndexResult {
     PhotoIndexResult {
         file_uuid: Some(context.file_uuid.clone()),
         ino: Some(context.ino),
-        size: Some(context.size),
-        modified_at: context.modified_at,
+        source_version: Some(context.source_version),
         status: None,
         error: None,
         image_embedding_model: None,
@@ -584,13 +581,12 @@ struct PhotoStageReport {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct AnalyzedFile {
     file_uuid: String,
-    size: u64,
-    modified_at: Option<i64>,
+    source_version: i64,
 }
 
 impl AnalyzedFile {
     fn of(context: &PhotoIndexTaskContext) -> Self {
-        Self { file_uuid: context.file_uuid.clone(), size: context.size, modified_at: context.modified_at }
+        Self { file_uuid: context.file_uuid.clone(), source_version: context.source_version }
     }
 }
 
@@ -1707,8 +1703,7 @@ clip_child_result, combine_child_results,
             media_type: "image".to_string(),
             extension: "svg".to_string(),
             ino: 0,
-            size: 0,
-            modified_at: None,
+            source_version: 0,
         }
     }
 
@@ -1741,7 +1736,7 @@ clip_child_result, combine_child_results,
         let results = vec![done(Stage::Face, PhotoStageOutput::Faces { faces: Vec::new() }, &old)];
         assert!(super::results_describe(&results, &old));
         let mut changed = context();
-        changed.size = 4096;
+        changed.source_version = 1;
         assert!(!super::results_describe(&results, &changed));
         assert!(super::results_describe(&[failed(Stage::Clip, "worker returned 500")], &changed));
     }
@@ -2216,8 +2211,7 @@ mod photo_service_loss_tests {
                     media_type: "image".to_string(),
                     extension: "jpg".to_string(),
                     ino: 0,
-                    size: 0,
-                    modified_at: None,
+                    source_version: 0,
                 },
                 inputs: vec![PhotoAnalyzeInput {
                     frame_ms: None,

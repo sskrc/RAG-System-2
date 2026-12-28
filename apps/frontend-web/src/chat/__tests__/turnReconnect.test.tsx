@@ -3,10 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatTransportError, type ChatTransport, type ChatTurnRequest } from '../chatTransport';
+import { holdsSentMessage } from '../chatSessionsApi';
 import { fakeChatTransport } from '../testing/fakeChatTransport';
 import { WithChatHost } from '../testing/WithChatHost';
 import { isLostOnTheWay, isStartSentAgain, RECONNECTS, reconnectWaitMs } from '../turnReconnect';
-import { useChatThread } from '../useChatThread';
+import { useChatThread, type SendRefusal } from '../useChatThread';
 
 // chat-upstream-errors-2026-12-09.md: the connection to the chat's server
 // breaking while a turn answers is not the turn failing. The screen joins the
@@ -151,28 +152,6 @@ describe('a broken connection while the turn answers', () => {
         expect(thread.messages.at(-1)?.content).toBe('はい');
     });
 
-    it('says the connection failed when a start lost on the way began no turn', async () => {
-        const sent: ChatTurnRequest[] = [];
-        let follows = 0;
-        const transport = fakeChatTransport({
-            fetchSession: async (id) => session(id),
-            startTurn: async (request) => {
-                sent.push(request);
-                throw new ChatTransportError({ message: 'Network Error' });
-            },
-            followTurn: async () => {
-                follows += 1;
-                return 'idle';
-            },
-        });
-        await mount(transport);
-        await act(async () => { void thread.send({ text: 'やあ' }); });
-        await settle(1_300);
-        expect([sent.length, follows]).toEqual([1, 1]);
-        expect(thread.messages.at(-1)?.content).toBe('chat.errors.failedToConnect');
-        expect(thread.messages.at(-2)?.content).toBe('やあ');
-    });
-
     it('joins the turn a 502 hid instead of sending the message again', async () => {
         const sent: ChatTurnRequest[] = [];
         const transport = fakeChatTransport({
@@ -247,5 +226,142 @@ describe('a step asked again', () => {
         const answer = thread.messages.at(-1);
         expect(answer?.content).toBe('はい');
         expect((answer?.toolTrace ?? []).filter((item) => item.type === 'thinking').map((item) => item.content)).toEqual(['考え']);
+    });
+});
+
+/** A stored message as the server sends it. */
+const row = (id: string, seq: number, role: 'user' | 'assistant', content: string, extra: object = {}) => ({
+    id, seq, role, content, status: 'complete', created_at: 1, updated_at: 1, attachments: [], thinking_chars: 0, thinking_tail: null,
+    tool_trace: null, sources: null, presented_files: null, todos: null, row_id: null, ...extra,
+});
+const sessionOf = (rows: object[]) => ({ ...session('s1'), messages: rows }) as Awaited<ReturnType<ChatTransport['fetchSession']>>;
+
+// feature-gaps-2026-12-28.md: a message the server never got was gone from the
+// box and, once the conversation was opened again, from the thread too.
+describe('a message that may not have reached the server', () => {
+    const before = [row('u1', 1, 'user', 'やあ'), row('a1', 2, 'assistant', 'はい')];
+    const lost = () => new ChatTransportError({ message: 'Network Error' });
+    let refusals: SendRefusal[];
+    const send = async (text = 'やあ') => {
+        refusals = [];
+        await act(async () => { void thread.send({ text, onRefused: (reason) => refusals.push(reason) }); });
+    };
+    const shown = () => thread.messages.map((message) => message.content);
+    /** Past every wait between the tries (about 75 seconds), without waiting for them. */
+    const allTries = async () => {
+        await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    };
+
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('comes back when the conversation does not hold it, though an older message has the same words', async () => {
+        const sent: ChatTurnRequest[] = [];
+        await mount(fakeChatTransport({
+            fetchSession: async () => sessionOf(before),
+            startTurn: async (request) => {
+                sent.push(request);
+                throw lost();
+            },
+            followTurn: async () => 'idle',
+        }));
+        await send();
+        await settle(1_300);
+        expect(sent).toHaveLength(1);
+        expect(refusals).toEqual(['notSent']);
+        expect(shown()).toEqual(['やあ', 'はい']);
+        expect(thread.loading).toBe(false);
+    });
+
+    it('is shown as stored when it did arrive, and is not given back', async () => {
+        let arrived = false;
+        await mount(fakeChatTransport({
+            fetchSession: async () => sessionOf(arrived ? [...before, row('u2', 3, 'user', 'やあ'), row('a2', 4, 'assistant', '二度目')] : before),
+            startTurn: async () => {
+                arrived = true;
+                throw lost();
+            },
+            followTurn: async () => 'idle',
+        }));
+        await send();
+        await settle(1_300);
+        expect(refusals).toEqual([]);
+        expect(shown()).toEqual(['やあ', 'はい', 'やあ', '二度目']);
+        expect(thread.loading).toBe(false);
+    });
+
+    it('keeps its bubble and comes back too when nobody can say whether it arrived', async () => {
+        let offline = false;
+        await mount(fakeChatTransport({
+            fetchSession: async () => {
+                if (offline) throw lost();
+                return sessionOf(before);
+            },
+            startTurn: async () => {
+                offline = true;
+                throw lost();
+            },
+            followTurn: async () => { throw lost(); },
+        }));
+        vi.useFakeTimers();
+        await send('新しい');
+        await allTries();
+        expect(refusals).toEqual(['maybeSent']);
+        expect(shown()).toEqual(['やあ', 'はい', '新しい', 'chat.errors.failedToConnect']);
+        expect(thread.messages.at(-1)?.isStreaming).toBe(false);
+        expect(thread.loading).toBe(false);
+    });
+
+    it.each([
+        ['notSent', { message: 'x', status: 500, code: 'internal' }],
+        ['busy', { message: 'x', status: 429, code: 'chat_busy' }],
+    ] as const)('comes back as %s when every try of its start failed', async (reason, failure) => {
+        let starts = 0;
+        await mount(fakeChatTransport({
+            fetchSession: async () => sessionOf(before),
+            startTurn: async () => {
+                starts += 1;
+                throw new ChatTransportError(failure);
+            },
+            followTurn: async () => 'idle',
+        }));
+        vi.useFakeTimers();
+        await send();
+        await allTries();
+        expect(starts).toBe(RECONNECTS + 1);
+        expect(refusals).toEqual([reason]);
+        expect(shown()).toEqual(['やあ', 'はい']);
+    });
+
+    it('comes back when it is an edit, whose first version has the same words', async () => {
+        await mount(fakeChatTransport({
+            fetchSession: async () => sessionOf(before),
+            startTurn: async () => { throw lost(); },
+            followTurn: async () => 'idle',
+        }));
+        const given: SendRefusal[] = [];
+        await act(async () => { void thread.sendVersion(0, thread.messages[0], 'やあ', (reason) => given.push(reason)); });
+        await settle(1_300);
+        expect(given).toEqual(['notSent']);
+        // The version that was there is shown again.
+        expect(shown()).toEqual(['やあ', 'はい']);
+    });
+});
+
+describe('holdsSentMessage', () => {
+    const known = new Set(['u1', 'a1']);
+    const stored = (rows: object[]) => sessionOf(rows);
+    it('reads only what came after the messages the screen knew', () => {
+        const old = [row('u1', 1, 'user', 'x'), row('a1', 2, 'assistant', 'y')];
+        expect(holdsSentMessage(stored(old), { text: 'x', known })).toBe(false);
+        expect(holdsSentMessage(stored([...old, row('a2', 3, 'assistant', 'x')]), { text: 'x', known })).toBe(false);
+        expect(holdsSentMessage(stored([...old, row('u2', 3, 'user', 'x')]), { text: ' x\n', known })).toBe(true);
+    });
+    it('finds a message the server kept cut', () => {
+        const long = 'あ'.repeat(70_000);
+        expect(holdsSentMessage(stored([row('u2', 3, 'user', long.slice(0, 64_000))]), { text: long, known })).toBe(true);
+    });
+    it('tells an edit by its versions', () => {
+        expect(holdsSentMessage(stored([row('u1', 1, 'user', 'x')]), { text: 'x', known, editOf: 'u1' })).toBe(false);
+        expect(holdsSentMessage(stored([row('u9', 1, 'user', 'x', { versions: ['u1', 'u9'] })]), { text: 'x', known, editOf: 'u1' })).toBe(true);
     });
 });

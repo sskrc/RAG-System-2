@@ -10,13 +10,15 @@ import SandboxFrame from '../../chat/ui/SandboxFrame';
 import { documentKey, type PageError } from '../../chat/ui/sandboxMessage';
 import SelectMenu from '../../chat/ui/SelectMenu';
 import { HostPart } from '../../chat/partScope';
+import ConfirmDialog from '../../chat/ui/ConfirmDialog';
+import useEventCallback from '../../chat/ui/useEventCallback';
 import { markRun } from '../../chat/simulationReviewed';
 import { controls } from '../../chat/chatControls';
 import DesignCanvas, { VIEWPORT_WIDTHS, type Viewport } from './DesignCanvas';
-import { collectDesigns, openingView, type DesignVersion } from './designVersions';
+import { collectDesigns, openingView, type Design, type DesignVersion } from './designVersions';
 import { commentMessage, scriptErrorMessage, type DesignComment } from './designComments';
 import type { DesignTarget } from './designTarget';
-import { tweakControlsOf, withTextEdits, withTweaks, type TextEdit, type TweakValues } from './designEdits';
+import { tweakControlsOf, withChanges, type TextEdit, type TweakValues } from './designEdits';
 import DesignTweaks from './DesignTweaks';
 import { exportDesign, saveDesignVersion, type DesignExportFormat } from './designApi';
 import { staticDesignDocument } from './designSanitize';
@@ -40,6 +42,28 @@ const VIEWPORT_ICONS = { desktop: Monitor, tablet: Tablet, mobile: Smartphone } 
 const mergedEdit = (all: readonly TextEdit[], edit: TextEdit): TextEdit => {
     const earlier = all.find((item) => item.selector === edit.selector);
     return earlier ? { ...edit, before: earlier.before } : edit;
+};
+
+/** Where the user goes, once they said the unsaved changes may be dropped. */
+type Leaving =
+    | { to: 'design' | 'version'; id: string }
+    | { to: 'focus'; focus: NonNullable<ChatWorkspaceProps['focus']> }
+    | { to: 'close' };
+
+const NO_TWEAKS: TweakValues = {};
+
+/**
+ * The canvas, drawn with the words typed over so far: it is drawn anew when
+ * the user comes back from the code, or once the page's pictures are read, and
+ * showed the page before the edits then (feature-gaps-2026-12-28.md). Only
+ * then: an edit made on it is on it already, and a new document at each would
+ * take the user's place in it. The tweaks are not written in: the canvas sets
+ * them on the page's root, where taking them back shows the page's own values.
+ */
+const EditedCanvas: React.FC<React.ComponentProps<typeof DesignCanvas> & { edits: readonly TextEdit[] }> = ({ html, edits, ...canvas }) => {
+    const [drawn, setDrawn] = useState(() => ({ from: html, html: withChanges(html, edits, NO_TWEAKS).html }));
+    if (drawn.from !== html) setDrawn({ from: html, html: withChanges(html, edits, NO_TWEAKS).html });
+    return <DesignCanvas {...canvas} html={drawn.html} />;
 };
 
 /** The name a design is saved under on the device, without its extension. */
@@ -81,11 +105,20 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     const { t } = useTranslation();
     const designs = useMemo(() => collectDesigns(messages), [messages]);
     const [chosenDesign, setChosenDesign] = useState<string | null>(null);
-    const design = designs.find((item) => item.id === chosenDesign) ?? designs[0] ?? null;
+    // Words typed over and the tweak controls' values, until they are kept as a version or dropped.
+    const [edits, setEdits] = useState<TextEdit[]>([]);
+    const [tweaks, setTweaks] = useState<TweakValues>({});
+    const changed = edits.length > 0 || Object.keys(tweaks).length > 0;
+    // What they were made on stays on show while there are any: a version the AI made meanwhile took its place,
+    // and the changes went onto a page they were not made for (feature-gaps-2026-12-28.md).
+    const [changedOn, setChangedOn] = useState<{ design: Design; version: DesignVersion } | null>(null);
+    const held = changed ? changedOn : null;
+    const design = (held && (designs.find((item) => item.id === held.design.id) ?? held.design))
+        ?? designs.find((item) => item.id === chosenDesign) ?? designs[0] ?? null;
     // A version the user chose stays on show; otherwise the newest one is, as it comes.
     const [chosenVersion, setChosenVersion] = useState<string | null>(null);
     const latest = design?.versions[design.versions.length - 1] ?? null;
-    const version: DesignVersion | null = design?.versions.find((item) => item.id === chosenVersion) ?? latest;
+    const version: DesignVersion | null = held?.version ?? design?.versions.find((item) => item.id === chosenVersion) ?? latest;
     const [viewport, setViewport] = useState<Viewport>(compact ? 'mobile' : 'desktop');
     // A design on paper is laid out at the paper's size: the screen widths do nothing for it (P1).
     const [onPaper, setOnPaper] = useState(false);
@@ -94,12 +127,11 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     // What a click on the canvas does: nothing of the page's (`view`), point at an element, or type over its words.
     const [tool, setTool] = useState<'view' | 'comment' | 'edit'>('view');
     const commenting = tool === 'comment';
-    // Words typed over and the tweak controls' values, until they are kept as a version or dropped.
-    const [edits, setEdits] = useState<TextEdit[]>([]);
-    const [tweaks, setTweaks] = useState<TweakValues>({});
     const [startValues, setStartValues] = useState<TweakValues>({});
     const [tweaksOpen, setTweaksOpen] = useState(false);
     const [saving, setSaving] = useState(false);
+    // Asked of the user: the changes would go.
+    const [leaving, setLeaving] = useState<Leaving | null>(null);
     // Bumped to draw the version again as it was (the edits dropped).
     const [canvasKey, setCanvasKey] = useState(0);
     const [comments, setComments] = useState<DesignComment[]>([]);
@@ -111,7 +143,10 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     const home: View = openingView(design?.kind, simulationPage !== undefined);
     const shown: View = view ?? home;
     // The errors of the page running now: a new document is a new frame, and its own errors.
-    const runHtml = drawn ?? (page.status === 'ready' ? page.html : '');
+    // The run shows the unsaved changes as the canvas does.
+    const runBase = drawn ?? (page.status === 'ready' ? page.html : '');
+    const running = shown === 'run';
+    const runHtml = useMemo(() => (running && runBase ? withChanges(runBase, edits, tweaks).html : runBase), [running, runBase, edits, tweaks]);
     const runKey = useMemo(() => documentKey(runHtml), [runHtml]);
     // A running design made for paper is laid out at the paper's width: the screen widths do nothing for it (P1).
     const runOnPaper = useMemo(() => runHtml !== '' && (pageSizeOf(runHtml) !== null || sheetWidthOf(runHtml) !== null), [runHtml]);
@@ -127,7 +162,16 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     const [exporting, setExporting] = useState<DesignExportFormat | null>(null);
     const controlsOf = useMemo(() => (page.status === 'ready' ? tweakControlsOf(page.html) : []), [page]);
     const variableNames = useMemo(() => controlsOf.map((control) => control.name), [controlsOf]);
-    const changed = edits.length > 0 || Object.keys(tweaks).length > 0;
+    /** The design with the unsaved changes: `base` is the page as kept, or with its pictures put in (what leaves the conversation). */
+    const currentHtml = (base: string) => withChanges(base, edits, tweaks);
+    /** A change is being made on the version on show: it stays there. */
+    const holdShown = () => {
+        if (design && version) setChangedOn({ design, version });
+    };
+    // The values the page starts with. A canvas drawn anew has the tweaks on it already: what was read first stays.
+    const takeStartValues = useEventCallback((values: TweakValues) => {
+        if (Object.keys(tweaks).length === 0) setStartValues(values);
+    });
     const dropChanges = () => {
         setEdits([]);
         setTweaks({});
@@ -137,8 +181,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     // written out by the server (chat-attachments-documents-office-2026-11-29.md C2).
     const exportAs = async (format: DesignExportFormat) => {
         if (!version || !sessionId || page.status !== 'ready' || exporting) return;
-        const edited = withTextEdits(drawn ?? page.html, edits).html;
-        const html = staticDesignDocument(Object.keys(tweaks).length > 0 ? withTweaks(edited, tweaks) : edited);
+        const html = staticDesignDocument(currentHtml(drawn ?? page.html).html);
         const title = version.title || design?.title || '';
         setExporting(format);
         try {
@@ -150,21 +193,24 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
             setExporting(null);
         }
     };
-    const keepChanges = async () => {
-        if (!version || !sessionId || page.status !== 'ready' || !changed) return;
-        const edited = withTextEdits(page.html, edits);
-        if (edited.missed.length > 0) notify(t('design.edit.missed', { count: edited.missed.length }));
-        const html = Object.keys(tweaks).length > 0 ? withTweaks(edited.html, tweaks) : edited.html;
+    /** Keep the changes as a version; its id and what could not be put in, or null when it was not kept (the user is told why). */
+    const keepChanges = async (): Promise<{ id: string; missed: string | null } | null> => {
+        if (!version || !sessionId || page.status !== 'ready' || !changed || saving) return null;
+        const { html, missed: left } = currentHtml(page.html);
+        const missed = left.length > 0 ? t('design.edit.missed', { count: left.length }) : null;
+        if (missed) notify(missed);
         setSaving(true);
         try {
-            await saveDesignVersion(sessionId, { source: version.id, html, made: edits.length > 0 ? 'edit' : 'tweaks' });
+            const kept = await saveDesignVersion(sessionId, { source: version.id, html, made: edits.length > 0 ? 'edit' : 'tweaks' });
             setEdits([]);
             setTweaks({});
             setChosenVersion(null);
             setTool('view');
             await reload();
+            return { id: kept.id, missed };
         } catch (error) {
             notify(t('design.edit.saveFailed', { error: chatErrorMessage(error, t('design.saveFailedUnknown')) }));
+            return null;
         } finally {
             setSaving(false);
         }
@@ -185,20 +231,28 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
         setTool('view');
         setEdits([]);
         setTweaks({});
+        setLeaving(null);
     }
+
+    const showFocus = (asked: NonNullable<ChatWorkspaceProps['focus']>) => {
+        const holder = designs.find((item) => item.versions.some((v) => v.id === asked.id));
+        if (!holder) return;
+        setChosenDesign(holder.id);
+        setChosenVersion(holder.versions[holder.versions.length - 1].id === asked.id ? null : asked.id);
+        setView(null);
+        setComments([]);
+        setDraft(null);
+        setEdits([]);
+        setTweaks({});
+    };
 
     // A page the thread's line asked for: its design and that version go on show, on the canvas.
     const [followedFocus, setFollowedFocus] = useState(focus);
     if (followedFocus !== focus) {
         setFollowedFocus(focus);
-        const holder = focus ? designs.find((item) => item.versions.some((v) => v.id === focus.id)) : undefined;
-        if (focus && holder) {
-            setChosenDesign(holder.id);
-            setChosenVersion(holder.versions[holder.versions.length - 1].id === focus.id ? null : focus.id);
-            setView(null);
-            setComments([]);
-            setDraft(null);
-        }
+        // The page being changed is on show already.
+        if (focus && !changed) showFocus(focus);
+        else if (focus && focus.id !== version?.id) setLeaving({ to: 'focus', focus });
     }
 
     const chooseDesign = (id: string) => {
@@ -219,6 +273,18 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
         setTweaks({});
     };
 
+    const go = (where: Leaving) => {
+        if (where.to === 'design') chooseDesign(where.id);
+        else if (where.to === 'version') chooseVersion(where.id);
+        else if (where.to === 'focus') showFocus(where.focus);
+        else onClose();
+    };
+    /** Go there; with unsaved changes, once the user says they may go. */
+    const leaveTo = (where: Leaving) => {
+        if (changed) setLeaving(where);
+        else go(where);
+    };
+
     const sendComments = () => {
         if (!version || comments.length === 0) return;
         send(commentMessage(version.id, comments));
@@ -229,16 +295,19 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     const saveToFolder = async (place: string) => {
         setPicking(false);
         if (!version) return;
+        // The file is written from a kept version, so the changes are kept as one first: what is saved is what is on show.
+        const kept = changed ? await keepChanges() : { id: version.id, missed: null };
+        if (!kept) return;
         try {
-            const saved = await transport.saveAttachment(version.id, place, chatSession ?? '');
-            notify(t('design.saved', { place: saved.place }));
+            const saved = await transport.saveAttachment(kept.id, place, chatSession ?? '');
+            notify([t('design.saved', { place: saved.place }), kept.missed].filter(Boolean).join(' '));
         } catch (error) {
             notify(t('design.saveFailed', { error: chatErrorMessage(error, t('design.saveFailedUnknown')) }));
         }
     };
 
     const closeButton = (
-        <button type="button" className={controls.iconButton} aria-label={t('design.close')} title={t('design.close')} onClick={onClose}>
+        <button type="button" className={controls.iconButton} aria-label={t('design.close')} title={t('design.close')} onClick={() => leaveTo({ to: 'close' })}>
             <X size={15} />
         </button>
     );
@@ -256,7 +325,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                         compact
                         ariaLabel={t('design.designChoice')}
                         value={design.id}
-                        onChange={chooseDesign}
+                        onChange={(id) => { if (id !== design.id) leaveTo({ to: 'design', id }); }}
                         options={designs.map((item) => ({ value: item.id, label: item.title || t('design.untitled') }))}
                     />
                     </span>
@@ -274,7 +343,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                                 aria-label={t('design.versionOlder')}
                                 title={t('design.versionOlder')}
                                 disabled={at <= 0}
-                                onClick={() => chooseVersion(design.versions[at - 1].id)}
+                                onClick={() => leaveTo({ to: 'version', id: design.versions[at - 1].id })}
                             >
                                 <ChevronLeft size={15} />
                             </button>
@@ -290,7 +359,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                                 aria-label={t('design.versionNewer')}
                                 title={t('design.versionNewer')}
                                 disabled={isLatest}
-                                onClick={() => chooseVersion(design.versions[at + 1].id)}
+                                onClick={() => leaveTo({ to: 'version', id: design.versions[at + 1].id })}
                             >
                                 <ChevronRight size={15} />
                             </button>
@@ -442,7 +511,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                         title={t('design.download')}
                         disabled={page.status !== 'ready'}
                         // The file on the device carries its pictures: chat:<id> means nothing outside the conversation.
-                        onClick={() => page.status === 'ready' && download(version.title || design.title, drawn ?? page.html)}
+                        onClick={() => page.status === 'ready' && download(version.title || design.title, currentHtml(drawn ?? page.html).html)}
                     >
                         <Download size={15} />
                     </button>
@@ -475,7 +544,9 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                             type="button"
                             className={controls.iconButton}
                             aria-label={t('design.saveToFolder')}
-                            title={t('design.saveToFolder')}
+                            // The server keeps no version while an answer is written, and the changes need one.
+                            title={changed && loading ? t('design.saveToFolderBusy') : t('design.saveToFolder')}
+                            disabled={saving || (changed && (loading || page.status !== 'ready'))}
                             onClick={() => setPicking(true)}
                         >
                             <FolderInput size={15} />
@@ -533,27 +604,34 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                 {page.status === 'loading' && <p className={styles.hint}>{t('design.loading')}</p>}
                 {page.status === 'ready' && shown === 'canvas' && (
                     <div className={styles.canvasRow}>
-                        <DesignCanvas
+                        <EditedCanvas
                             key={`${version.id}:${canvasKey}`}
                             html={drawn ?? page.html}
+                            edits={edits}
                             printRequest={printRequest}
                             title={version.title || design.title}
                             viewport={viewport}
                             mode={tool}
                             onPick={(target) => setDraft({ target, text: '' })}
                             marked={marked}
-                            onEdit={(edit) => setEdits((all) => [...all.filter((item) => item.selector !== edit.selector), mergedEdit(all, edit)])}
+                            onEdit={(edit) => {
+                                holdShown();
+                                setEdits((all) => [...all.filter((item) => item.selector !== edit.selector), mergedEdit(all, edit)]);
+                            }}
                             onNotEditable={() => notify(t('design.edit.notWords'))}
                             tweaks={tweaks}
                             variables={variableNames}
-                            onVariables={setStartValues}
+                            onVariables={takeStartValues}
                             onPaper={setOnPaper}
                         />
                         {tweaksOpen && controlsOf.length > 0 && (
                             <DesignTweaks
                                 controls={controlsOf}
                                 values={{ ...startValues, ...tweaks }}
-                                onChange={(name, value) => setTweaks((all) => ({ ...all, [name]: value }))}
+                                onChange={(name, value) => {
+                                    holdShown();
+                                    setTweaks((all) => ({ ...all, [name]: value }));
+                                }}
                                 onReset={() => setTweaks({})}
                             />
                         )}
@@ -580,12 +658,12 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                 ))}
                 {page.status === 'ready' && shown === 'code' && (
                     <div className={styles.code}>
-                        {/* The page as kept (not with the pictures put in), read-only: a change is made by the model or on
+                        {/* The page as it is kept, or would be with the changes (not with the pictures put in), read-only: a change is made by the model or on
                             the canvas (design-code-view-editor-2026-12-15.md). The canvas and the run are its preview. */}
                         <React.Suspense fallback={<p className={styles.hint}>{t('design.loading')}</p>}>
                             <TextEditor
                                 key={version.id}
-                                value={page.html}
+                                value={currentHtml(page.html).html}
                                 onChange={ignoreEdits}
                                 filename="design.html"
                                 readOnly
@@ -664,6 +742,20 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                     )}
                 </div>
             )}
+
+            <ConfirmDialog
+                isOpen={leaving !== null}
+                onClose={() => setLeaving(null)}
+                onConfirm={() => {
+                    setLeaving(null);
+                    if (leaving) go(leaving);
+                }}
+                icon={<AlertTriangle size={24} />}
+                title={t('design.leave.title')}
+                message={t('design.leave.message')}
+                confirmLabel={t('design.leave.confirm')}
+                cancelLabel={t('design.leave.cancel')}
+            />
 
             {picking && PlacePicker && (
                 <HostPart>

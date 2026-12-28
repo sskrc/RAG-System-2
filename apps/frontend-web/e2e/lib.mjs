@@ -240,7 +240,7 @@ export async function mockApi(cdp, { inodesByParent = {}, shell = {}, user = {},
       if (hit) return fulfil(200, hit.__bytes, hit.mime, []);
     }
     if ((mm = p.match(/^\/api\/fs\/files\/([^/]+)\/archive\/contents$/)) && archives[mm[1]]) {
-      return json(Object.entries(archives[mm[1]]).map(([name, b]) => ({ name, is_dir: false, size: Buffer.from(b).length, last_modified: '2026-10-01T00:00:00Z' })));
+      return json({ entries: Object.entries(archives[mm[1]]).map(([name, b]) => ({ name, is_dir: false, size: Buffer.from(b).length, last_modified: '2026-10-01T00:00:00Z' })), truncated: false });
     }
     if ((mm = p.match(/^\/api\/fs\/files\/([^/]+)\/archive\/extract$/)) && archives[mm[1]]) {
       const b = archives[mm[1]][url.searchParams.get('path')];

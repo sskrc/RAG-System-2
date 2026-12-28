@@ -80,6 +80,7 @@ is_lxd_gpu_start_failure() {
      "$normalized" == *'failed to generate cdi spec'* ||
      "$normalized" == *'libcuda.so'* ||
      "$normalized" == *'libnvidia-ml.so'* ||
+     "$normalized" == *'nvidia-container-devices'* ||
      "$normalized" == *'nvidia.com/gpu'* ]]
 }
 
@@ -101,6 +102,11 @@ start_lxd_container_with_fallback() {
   output="$(lxc start "$LXD_CONTAINER_NAME" 2>&1)" || start_rc=$?
   (( start_rc != 0 )) || return 0
 
+  # LXC writes why a mount failed to the container's log and not to what `lxc start`
+  # prints: a CDI mount of the GPU's that cannot be made left the container stopped
+  # (lxd-cdi-gpu-start-fails-2026-11-28.md).
+  output+=$'\n'"$(lxc info --show-log "$LXD_CONTAINER_NAME" 2>&1 | tail -n 60 || true)"
+
   if is_lxd_gpu_start_failure "$output"; then
     log "LXD GPU passthrough failed while starting '$LXD_CONTAINER_NAME'; retrying without GPU devices"
     tail -n 20 <<<"$output" >&2
@@ -110,7 +116,7 @@ start_lxd_container_with_fallback() {
     start_rc=0
     output="$(lxc start "$LXD_CONTAINER_NAME" 2>&1)" || start_rc=$?
     if (( start_rc == 0 )); then
-      log "Started LXD container without GPU passthrough"
+      log "WARNING: GPU のデバイスを外して $LXD_CONTAINER_NAME を起動しました。動画の変換は CPU で動きます。原因 (上の記録) を直してからインストーラを流し直すと、GPU が付きます"
       return 0
     fi
     log "LXD container failed to start even after removing GPU devices"

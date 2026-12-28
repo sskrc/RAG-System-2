@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// An archive's entries, and whether a limit cut the list short: in the body,
+/// where every reader of the entries finds it (it was a header nobody read;
+/// feature-gaps-2026-12-28.md 69).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ArchiveContents {
+    pub entries: Vec<crate::common::archive::ArchiveEntry>,
+    pub truncated: bool,
+}
+
 pub async fn list_archive_contents(
     access: crate::api::file_access::FileAccess,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -35,13 +45,9 @@ pub async fn list_archive_contents(
     .await;
 
     match res {
-        Ok(Ok(listing)) if listing.truncated => (
-            StatusCode::OK,
-            [("X-Archive-Truncated", "true")],
-            Json(listing.entries),
-        )
-            .into_response(),
-        Ok(Ok(listing)) => (StatusCode::OK, Json(listing.entries)).into_response(),
+        Ok(Ok(listing)) => {
+            (StatusCode::OK, Json(ArchiveContents { entries: listing.entries, truncated: listing.truncated })).into_response()
+        }
         Ok(Err(e)) => AppError::internal(e).into_response(),
         Err(e) => AppError::internal(e.to_string()).into_response(),
     }

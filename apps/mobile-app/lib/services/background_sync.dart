@@ -35,16 +35,7 @@ void backgroundSyncDispatcher() {
           )),
     );
     throttle.stop();
-    await SyncNotificationService.showResult(
-      title: outcome.ok
-          ? (outcome.cancelled ? '同期をキャンセルしました' : '同期が完了しました')
-          : '同期に失敗しました',
-      body: outcome.ok
-          ? 'アップロード: ${outcome.uploaded}件  '
-              'スキップ: ${outcome.skipped}件  '
-              '失敗: ${outcome.failed}件'
-          : (outcome.fatalError ?? ''),
-    );
+    await SyncNotificationService.showResult(outcome);
     // 認証切れ・同期先の不一致・書き込み権限なしは再試行しても回復しないので
     // 成功扱いで終える (次にアプリを開いたときに再ログイン・同期先の選び直し)
     return outcome.ok ||

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { apiClient, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { formatExpiry } from '../../utils/expiry';
 import { buildVersionLabel } from '../../lib/buildVersion';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import { useTranslation } from 'react-i18next';
@@ -118,6 +119,7 @@ import StorageTreemap from './StorageTreemap';
 import { useVisiblePolling } from '../../hooks/useVisiblePolling';
 import { CardFreshness, type Freshness } from './CardFreshness';
 import FailedTasks from './FailedTasks';
+import { isFastest, poolGroups, totalCapacity } from './storagePools';
 import { queueTaskTarget } from './queueTaskTarget';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import PageHeader from '../common/PageHeader';
@@ -356,7 +358,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         { label: t('dashboard.stats.systemStatus'), value: rustOnline ? t('dashboard.stats.online') : t('dashboard.stats.offline'), icon: Shield, color: rustOnline ? 'var(--success)' : 'var(--danger)' },
         { label: t('dashboard.stats.aiRouter'), value: aiRouterState === 'up' ? t('dashboard.stats.online') : aiRouterState === 'down' ? t('dashboard.stats.offline') : t('dashboard.services.checking'), icon: Server, color: aiRouterState === 'up' ? 'var(--success)' : aiRouterState === 'down' ? 'var(--danger)' : 'var(--accent-primary)' },
         { label: t('dashboard.stats.ramUsage'), value: (systemStats && systemStats.memory) ? `${Math.round((systemStats.memory.used_bytes / systemStats.memory.total_bytes) * 100)}%` : '0%', icon: Cpu, color: 'var(--accent-secondary)' },
-        { label: t('dashboard.stats.totalStorage'), value: (systemStats && systemStats.storage) ? formatBytes(systemStats.storage.pools.reduce((acc, p) => acc + (p.total_bytes || 0), 0)) : '0 B', icon: HardDrive, color: 'var(--warning)' },
+        { label: t('dashboard.stats.totalStorage'), value: (systemStats && systemStats.storage) ? formatBytes(totalCapacity(systemStats.storage.pools)) : '0 B', icon: HardDrive, color: 'var(--warning)' },
     ];
 
     const describeRuntime = (entry?: { provider?: string; model?: string; device?: string }) => {
@@ -565,14 +567,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         <CardFreshness read={read.stats} />
                         <div className={styles.poolGroups}>
                         {systemStats ? (() => {
-                            const pools = [...systemStats.storage.pools].sort((a, b) => a.path.localeCompare(b.path));
-                            const groups: Record<string, typeof pools> = {};
-                            pools.forEach(p => {
-                                if (!groups[p.group]) groups[p.group] = [];
-                                groups[p.group].push(p);
-                            });
-
-                            const groupElements = Object.entries(groups).map(([groupName, groupPools], groupIdx) => (
+                            const groupElements = poolGroups(systemStats.storage.pools).map(([groupName, groupPools], groupIdx) => (
                                 <div key={groupIdx} className={styles.poolGroup}>
                                     <div className={styles.poolGroupTitle}>
                                         <Database size={12} />
@@ -580,8 +575,18 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     </div>
                                     <div className={styles.poolList}>
                                         {groupPools.map((pool, i) => {
+                                            if (pool.offline) {
+                                                return (
+                                                    <div key={i}>
+                                                        <div className={styles.poolTitle}>
+                                                            <div title={pool.path} className={`ui-text-ellipsis ${styles.poolPath}`}>{pool.path}</div>
+                                                            <div className={styles.offlineBadge}>{t('dashboard.storagePool.offline')}</div>
+                                                        </div>
+                                                        <p className={styles.offlineNote}>{t('dashboard.storagePool.offlineNote')}</p>
+                                                    </div>
+                                                );
+                                            }
                                             const usagePercent = Math.round((pool.used_bytes / pool.total_bytes) * 100) || 0;
-                                            const isFastest = systemStats.storage.pools[0]?.path === pool.path;
                                             const perf = pool.performance;
 
                                             return (
@@ -594,7 +599,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             >
                                                                 {pool.path}
                                                             </div>
-                                                            {isFastest && (
+                                                            {isFastest(pool) && (
                                                                 <div className={styles.fastestBadge}>
                                                                     <Zap size={10} fill="var(--warning)" />
                                                                     {t('dashboard.storagePool.fastest')}
@@ -656,7 +661,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <>
                                     {groupElements}
                                     <FusePerformancePanel
-                                        pools={pools}
+                                        pools={systemStats.storage.pools}
                                         measure={systemStats.storage.fuse_performance || null}
                                         onMeasured={setFuseMeasure}
                                     />
@@ -898,7 +903,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     {p.expires_at && (
                                                         <span className={styles.pageExpiry}>
                                                             <Calendar size={10} />
-                                                            {new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                                                            {formatExpiry(p.expires_at, t)}
                                                         </span>
                                                     )}
                                                 </div>
@@ -980,7 +985,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     {s.expires_at && (
                                                         <span className={styles.shareExpiry}>
                                                             <Calendar size={10} />
-                                                            {new Date(s.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                                                            {formatExpiry(s.expires_at, t)}
                                                         </span>
                                                     )}
                                                 </div>

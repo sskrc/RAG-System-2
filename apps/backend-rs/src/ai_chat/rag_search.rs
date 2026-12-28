@@ -2,6 +2,9 @@
 //! (`search::rag`), and what the model is told of the files it found.
 
 use super::*;
+use crate::services::access::check_visible;
+use crate::services::context::AppContext;
+use crate::stores::task_kind::TaskKind;
 use crate::search::rag::{
     build_query_profile, build_rag_review_targets, dedupe_strings, new_projection_cache,
     search_units, search_units_boolean,
@@ -119,13 +122,12 @@ pub(super) async fn rag_search_impl(
         }
         content_parts.push(review_lines.join("\n"));
     }
+    let had_variant_errors = search_result
+        .stats
+        .get("variant_errors")
+        .and_then(Value::as_array)
+        .is_some_and(|items| !items.is_empty());
     if search_result.contexts.is_empty() {
-        let had_variant_errors = search_result
-            .stats
-            .get("variant_errors")
-            .and_then(Value::as_array)
-            .map(|items| !items.is_empty())
-            .unwrap_or(false);
         if had_variant_errors {
             content_parts.push(
                 "RAG検索の実行中に埋め込み生成または検索バックエンドでエラーがあり、関連する根拠を取得できませんでした。raw.stats.variant_errors を確認してください。"
@@ -135,7 +137,17 @@ pub(super) async fn rag_search_impl(
             content_parts.push("RAG検索で関連する根拠は見つかりませんでした。".to_string());
         }
     } else {
+        if had_variant_errors {
+            content_parts.push("注記: 検索の一部がエラーで終わりました。下の結果に、当たるはずのものが抜けていることがあります。".to_string());
+        }
         content_parts.push(search_result.contexts.join("\n\n"));
+    }
+    let pending = pending_index(state, uid).await;
+    if !pending.is_empty() {
+        content_parts.push(format!(
+            "注記: 次のファイルは索引を作っている途中で、この検索には出ません (最近のもの)。探しているものがここにありそうなら、search_files や read_file で直接確かめてください。索引の途中のものを「無い」と答えないでください。\n{}",
+            pending.iter().map(|path| format!("- {path}")).collect::<Vec<_>>().join("\n")
+        ));
     }
 
     let mut result = ToolResult::ok("search_rag", call_id, step, content_parts.join("\n\n"));
@@ -147,12 +159,41 @@ pub(super) async fn rag_search_impl(
         "dropped_queries": dropped_queries,
         "query_match": query_match,
         "stats": search_result.stats,
+        "pending_index": pending,
         "files": search_result.files,
         "sources": search_result.sources,
         "review_recommended": !review_targets.is_empty(),
         "review_targets": review_targets,
     }));
     Ok(result)
+}
+
+/// How many files still being indexed a search names, and how many of the
+/// queue's newest tasks it looks through for them.
+const PENDING_SHOWN: usize = 5;
+const PENDING_LOOKED_AT: usize = 200;
+
+/// The paths of the newest files whose index is being made and that `uid`
+/// sees. A search leaves these out without a word (`resolve_current_projection`),
+/// and a question about a file uploaded a minute ago was answered with "there
+/// is no such document" (feature-gaps-2026-12-28.md). A file someone else keeps
+/// is not named, nor counted.
+fn pending_index_paths(app: &AppContext, uid: u32) -> Vec<String> {
+    let prefix = TaskKind::RagIndex.file_task_id("");
+    let ids = app.task_queue.newest_active_ids(TaskKind::RagIndex, PENDING_LOOKED_AT).unwrap_or_default();
+    ids.iter()
+        .filter_map(|id| id.strip_prefix(prefix.as_str()))
+        .filter_map(|uuid| app.metadata.get_inode_by_uuid(uuid).ok().flatten())
+        .filter(|inode| check_visible(app, inode, uid) && !app.system.rag_index_is_current(inode))
+        .filter_map(|inode| app.metadata.full_path(inode.id).ok())
+        .take(PENDING_SHOWN)
+        .collect()
+}
+
+/// [`pending_index_paths`], which reads the database, on a blocking thread.
+async fn pending_index(state: &ServerChat, uid: u32) -> Vec<String> {
+    let app = state.app.clone();
+    tokio::task::spawn_blocking(move || pending_index_paths(&app, uid)).await.unwrap_or_default()
 }
 
 /// How much of a hit's text its row keeps (`summary`, `excerpt`): what the
@@ -294,6 +335,26 @@ mod source_row_tests {
         assert!(gone.get("id").is_none(), "a file that is gone is no file to open: {gone}");
         let top = as_app_file(&state, &json!({"filename": "a.txt", "path": "/a.txt", "summary": "短い"}));
         assert_eq!((top["place"].as_str(), top["excerpt"].as_str()), (Some("/"), Some("短い")));
+    }
+
+    /// feature-gaps-2026-12-28.md: a search names the files still being
+    /// indexed, the newest first, and only those its user sees.
+    #[tokio::test]
+    async fn a_search_names_the_files_still_being_indexed_that_its_user_sees() {
+        use crate::common::inode::FileKind;
+        let state = test_chat();
+        for (ino, name, owner) in [(301u64, "old.txt", 20_001u32), (302, "new.txt", 20_001), (303, "others.txt", 20_002)] {
+            let mut inode = make_inode(ino, 1, name, FileKind::File, owner);
+            inode.mode = 0o600;
+            state.app.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+            state.app.metadata.link_child(1, name, ino).unwrap();
+            let task = crate::workers::rag_event_worker::rag_index_task(&state.app.metadata, &inode, false).unwrap();
+            state.app.task_queue.enqueue(&task).await.unwrap();
+        }
+        let mut named = pending_index(&state, 20_001).await;
+        named.sort();
+        assert_eq!(named, ["/new.txt", "/old.txt"], "not the other user's");
+        assert!(pending_index(&state, 20_003).await.is_empty());
     }
 
     /// A hit says where in its file it is, in words beside it (`at`), and

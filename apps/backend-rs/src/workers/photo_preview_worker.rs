@@ -4,6 +4,7 @@ use crate::stores::photo_store::{derivative_status, PhotoAsset, PhotoStore};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::services::context::AppContext;
+use crate::services::photo_derivatives::DerivativeRuns;
 use crate::common::catch_up::Wake;
 use crate::common::arbiter::media::MediaJobClass;
 use std::sync::Arc;
@@ -114,15 +115,16 @@ async fn generate_for_asset(
     }
 
     if heic_high_quality_enabled {
-        match crate::services::photo_derivatives::ensure_cached_photo_heic_high_quality(
+        let made = crate::services::photo_derivatives::ensure_cached_photo_heic_high_quality(
             &app.derivative_runs,
             &storage,
             &files,
             &asset,
             job.class,
         )
-        .await
-        {
+        .await;
+        app.derivative_runs.full_png_tried(&asset.file_uuid, matches!(made, Ok(Some(_))));
+        match made {
             Ok(Some(path)) => tracing::info!(
                 filename = asset.filename,
                 path = %path.display(),
@@ -388,6 +390,7 @@ async fn run_reconcile_loop(
             cursor = 0;
         }
         let outcome = reconcile_pass(
+            &app.derivative_runs,
             &settings_store,
             &photo_store,
             &storage,
@@ -425,6 +428,7 @@ struct ReconcileOutcome {
 /// once the walk runs off the end, so the whole library is revisited over
 /// time.
 async fn reconcile_pass(
+    runs: &Arc<DerivativeRuns>,
     settings_store: &SettingsStore,
     photo_store: &Arc<PhotoStore>,
     storage: &Storage,
@@ -443,12 +447,12 @@ async fn reconcile_pass(
         // The page's rows and the stats of its previews: on a blocking thread,
         // a page at a time.
         let page = off_the_runtime({
-            let (photo_store, storage, files) = (photo_store.clone(), storage.clone(), files.clone());
+            let (runs, photo_store, storage, files) = (runs.clone(), photo_store.clone(), storage.clone(), files.clone());
             let after = *cursor;
             move || -> Result<Vec<(i64, bool)>, String> {
                 let ids = photo_store.list_asset_ids_after(after, 500).map_err(|error| error.to_string())?;
                 let lacks = |id| match photo_store.get_asset(id) {
-                    Ok(Some(asset)) => needs_derivatives(&storage, &files, &asset, preview_enabled, heic_enabled),
+                    Ok(Some(asset)) => needs_derivatives(&runs, &storage, &files, &asset, preview_enabled, heic_enabled),
                     _ => false,
                 };
                 Ok(ids.into_iter().map(|id| (id, lacks(id))).collect())
@@ -510,8 +514,10 @@ fn unix_now() -> i64 {
 /// Whether `asset` lacks a derivative it should have. Rows in `error` are
 /// retried only once [`RECONCILE_ERROR_RETRY_AFTER`] has passed; before that
 /// they are left to the explicit retry (the regenerate button, or the file
-/// event when a missing original reappears).
+/// event when a missing original reappears). So is a full PNG that failed,
+/// which the row does not say (`DerivativeRuns::full_png_failed_within`).
 fn needs_derivatives(
+    runs: &DerivativeRuns,
     storage: &Storage,
     files: &FileOps,
     asset: &PhotoAsset,
@@ -528,6 +534,7 @@ fn needs_derivatives(
         && crate::services::photo_derivatives::fresh_cached_photo_preview(storage, files, asset).is_none();
     let heic_missing = heic_enabled
         && crate::services::photo_derivatives::has_full_png(asset)
+        && !runs.full_png_failed_within(&asset.file_uuid, RECONCILE_ERROR_RETRY_AFTER)
         && crate::services::photo_derivatives::fresh_cached_photo_heic_high_quality(storage, files, asset)
             .is_none();
     preview_missing || heic_missing
@@ -548,6 +555,19 @@ mod tests {
         assert!(error_retry_due(Some(now - cooldown), now));
         assert!(error_retry_due(Some(now - 10 * cooldown), now));
         assert!(error_retry_due(None, now));
+    }
+
+    #[test]
+    fn a_full_png_that_failed_is_left_for_the_cooldown() {
+        let runs = super::DerivativeRuns::default();
+        assert!(!runs.full_png_failed_within("u", RECONCILE_ERROR_RETRY_AFTER), "never tried");
+        runs.full_png_tried("u", false);
+        assert!(runs.full_png_failed_within("u", RECONCILE_ERROR_RETRY_AFTER));
+        assert!(!runs.full_png_failed_within("v", RECONCILE_ERROR_RETRY_AFTER), "another photo");
+        assert!(!runs.full_png_failed_within("u", std::time::Duration::ZERO), "the cooldown passed");
+        runs.full_png_tried("u", false);
+        runs.full_png_tried("u", true);
+        assert!(!runs.full_png_failed_within("u", RECONCILE_ERROR_RETRY_AFTER), "made since");
     }
 
     /// AR-72: the preview worker makes previews for a change of the file,

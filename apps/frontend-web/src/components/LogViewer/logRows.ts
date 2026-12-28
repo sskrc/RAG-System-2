@@ -14,6 +14,16 @@ export interface LogRows<Row extends { id: number }> {
 /** How many rows the live view keeps; rows asked for on purpose are kept beyond it. */
 export const LIVE_ROWS = 200;
 
+/** How far beyond that it goes for a reader who is not at the top. */
+export const AWAY_ROWS = 2000;
+
+/**
+ * How many rows to keep once `arrived` more come: `keep` at the top. Away from it the ones
+ * being read are not pushed out by new ones (feature-gaps-2026-12-28.md 57), up to `AWAY_ROWS` more.
+ */
+export const keptOnArrival = (held: number, arrived: number, keep: number, atTop: boolean): number =>
+    atTop ? keep : Math.max(keep, Math.min(held + arrived, keep + AWAY_ROWS));
+
 export const NO_ROWS: LogRows<never> = { rows: [], gaps: [], complete: false };
 
 const join = <Row extends { id: number }>(a: Row[], b: Row[]): Row[] => {
@@ -30,10 +40,15 @@ export const addNewer = <Row extends { id: number }>(held: LogRows<Row>, arrived
     const newest = held.rows[0]?.id;
     const from = lowest(arrived);
     const gaps = newest !== undefined && arrived.length >= limit && from > newest ? [from, ...held.gaps] : held.gaps;
-    const all = join(arrived, held.rows);
-    const rows = all.slice(0, keep);
-    const last = rows[rows.length - 1].id;
-    return { rows, gaps: gaps.filter((id) => id > last), complete: held.complete && rows.length === all.length };
+    return keepNewest({ rows: join(arrived, held.rows), gaps, complete: held.complete }, keep);
+};
+
+/** The newest `keep` rows, with the gaps between them: one under the last row is the end of the list. */
+export const keepNewest = <Row extends { id: number }>(held: LogRows<Row>, keep: number): LogRows<Row> => {
+    if (held.rows.length <= keep) return held;
+    const rows = held.rows.slice(0, keep);
+    const last = lowest(rows);
+    return { rows, gaps: held.gaps.filter((id) => id > last), complete: false };
 };
 
 /** Rows read below the row `below`, into a gap there or under the oldest row. */

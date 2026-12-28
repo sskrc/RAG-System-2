@@ -56,7 +56,8 @@ const RagSystemChat: React.FC<RagSystemChatProps> = ({ followsAddress = false, .
     const onActiveSessionChange = (id: string, how: 'chosen' | 'automatic') => {
         setShown(id);
         // A conversation the user chose is a new entry: Back goes to the one before.
-        if (onChatPage()) navigate(chatSessionPath(id), { replace: how === 'automatic' });
+        // One opened by itself takes nothing else away: the files' page stays over it (feature-gaps-2026-12-28.md 77).
+        if (onChatPage()) navigate(how === 'automatic' ? `${chatSessionPath(id)}${currentUrl().search}` : chatSessionPath(id), { replace: how === 'automatic' });
     };
     // Back on the chat's page with no conversation in the address (the
     // sidebar's link): the address says the one on show.

@@ -205,6 +205,16 @@ pub fn unix_now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_secs()).unwrap_or(0)
 }
 
+/// Has an `expires_at` (UNIX seconds, `None` = never) passed?
+///
+/// One implementation for every expiring public artefact — share links and
+/// published pages alike. These checks gate unauthenticated access, so the
+/// failure mode of a hand-copied one is fail-*open*; keep new expiring things
+/// on this function rather than re-deriving `now > exp`.
+pub fn is_expired(expires_at: Option<u64>) -> bool {
+    expires_at.is_some_and(|expires_at| unix_now_secs() > expires_at)
+}
+
 /// [`unix_now_secs`] as the stores keep it (an SQLite integer).
 pub fn unix_now_secs_i64() -> i64 {
     i64::try_from(unix_now_secs()).unwrap_or(i64::MAX)

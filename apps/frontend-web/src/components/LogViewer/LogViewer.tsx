@@ -7,7 +7,7 @@ import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import styles from './LogViewer.module.css';
 import PageHeader from '../common/PageHeader';
-import { addNewer, addOlder, LIVE_ROWS, NO_ROWS, type LogRows } from './logRows';
+import { addNewer, addOlder, keepNewest, keptOnArrival, LIVE_ROWS, NO_ROWS, type LogRows } from './logRows';
 
 /** One row of the audit log (the backend's `AuditEntry`). */
 interface AuditEntry {
@@ -38,6 +38,9 @@ const LOG_COLUMNS = '152px 72px 104px 144px minmax(0, 1fr) 80px';
 
 /** The most rows one message of the stream carries (`stream_logs`, api/logs.rs). */
 const STREAM_BATCH = 200;
+
+/** Within this of its top (px), the list is at its top. */
+const AT_TOP = 8;
 
 /** One status role per action, so the chip follows the theme instead of
     staying a dark-theme green on a light row. */
@@ -71,7 +74,15 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const takeNewer = (rows: AuditEntry[], limit: number) => {
         if (rows.length === 0) return;
         lastIdRef.current = rows.reduce((high, row) => Math.max(high, row.id), lastIdRef.current ?? 0);
-        setHeld((prev) => addNewer(prev, rows, limit, keepRef.current));
+        const keep = keepRef.current;
+        const atTop = (logScrollRef.current?.scrollTop ?? 0) <= AT_TOP;
+        setHeld((prev) => addNewer(prev, rows, limit, keptOnArrival(prev.rows.length, rows.length, keep, atTop)));
+    };
+
+    /** Back at the top, what was kept for the reader below goes. */
+    const cutBackAtTop = (list: HTMLElement) => {
+        const keep = keepRef.current;
+        if (list.scrollTop <= AT_TOP && held.rows.length > keep) setHeld((prev) => keepNewest(prev, keep));
     };
 
     /** One read at a time: a second press while one runs does nothing. */
@@ -182,7 +193,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     <div className={styles.statusHeading}>{t('logs.columns.status')}</div>
                 </div>
 
-                <div ref={logScrollRef} className="ui-list-scroll ui-oscroll">
+                <div ref={logScrollRef} className="ui-list-scroll ui-oscroll" onScroll={(event) => cutBackAtTop(event.currentTarget)}>
                     {logs.map((log) => {
                         const tone = actionTone(log.action);
                         const actionBg = `var(--${tone}-soft)`;

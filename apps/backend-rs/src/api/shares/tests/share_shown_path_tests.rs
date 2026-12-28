@@ -20,9 +20,9 @@ const INSIDE_ONLY: u64 = 63;
 ///      -> a-archive(100) -> report.pdf (60) , deep-copy.txt (61), other.txt (62)
 /// ```
 ///
-/// `/a-archive/...` sorts before `/alice/shared/...`, and the archive is
-/// numbered after the share, so the first name the store keeps by folder
-/// number is inside the share while the first path by sort order is not.
+/// The archive is numbered after the share, so the name the store gives a
+/// file with two (`get_path`) is the one inside; [`seed_outside_first`] has
+/// the other case.
 fn seed(share_root: u64) -> Arc<ApiState> {
     let state = test_state();
     let uid = 1000;
@@ -65,9 +65,10 @@ fn shown(state: &Arc<ApiState>, root: u64, ino: u64) -> Result<String, StatusCod
 
 #[test]
 fn the_shown_path_is_a_name_below_the_share_root() {
-    let state = seed(SHARED);
-    // The store's own first path is in the archive: the leak.
-    assert_eq!(state.metadata.get_path(LINKED).unwrap().unwrap(), "/a-archive/report.pdf");
+    // The store's own first path is outside: the leak.
+    let state = seed_outside_first();
+    assert_eq!(state.metadata.get_path(OUTSIDE_FIRST).unwrap().unwrap(), "/elsewhere/secret-original.txt");
+    assert_eq!(shown(&state, SHARED, OUTSIDE_FIRST), Ok("copy.txt".to_string()));
     assert_eq!(shown(&state, SHARED, LINKED), Ok("report.pdf".to_string()));
     assert_eq!(shown(&state, SHARED, DEEP), Ok("sub/deep.txt".to_string()));
     assert_eq!(shown(&state, SHARED, INSIDE_ONLY), Ok("mine.txt".to_string()));

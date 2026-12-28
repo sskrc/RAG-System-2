@@ -20,7 +20,7 @@ export const useSimilarGroups = (shareToken: string | undefined, hub: PhotoEvent
   useEffect(() => {
     const request = ++requestRef.current;
     apiClient
-      .get(apiUrl(routes.photoSimilarityGroups, { share: shareToken }), { params: { status: 'pending', limit: 80 } })
+      .get(apiUrl(routes.photoSimilarityGroups, { share: shareToken }), { params: { limit: 80 } })
       .then(({ data }) => {
         if (request === requestRef.current) setGroups(photoListPage<SimilarityGroup>(data, 'groups').items);
       })

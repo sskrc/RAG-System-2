@@ -6,6 +6,9 @@
 
 .statusStack {
   position: absolute;
+  /* Over the editor's own layers: its minimap covered the end of a notice, and the button that closes it. */
+  z-index: 12;
+  left: 14px;
   right: 14px;
   bottom: 14px;
   display: flex;
@@ -40,4 +43,19 @@
   border: 1px solid var(--danger-border);
   color: var(--danger);
   font-size: var(--text-2);
+}
+
+/* It is closed by hand, so it takes clicks where the stack lets them through. */
+.conflictNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  max-width: min(480px, calc(100% - var(--space-8)));
+  pointer-events: auto;
+}
+
+.conflictClose {
+  flex-shrink: 0;
+  width: var(--control-1);
+  height: var(--control-1);
 }

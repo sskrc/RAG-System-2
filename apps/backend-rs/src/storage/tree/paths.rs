@@ -42,7 +42,10 @@ impl TreeStore {
         let conn = self.reader();
         Ok(conn
             .cached_row(
-                "SELECT path FROM inode_paths WHERE ino = ?1 ORDER BY path LIMIT 1",
+                "SELECT CASE p.path WHEN '/' THEN '/' ELSE p.path || '/' END || d.name
+                 FROM dir_entries d JOIN inode_paths p ON p.ino = d.parent_ino
+                 WHERE d.child_ino = ?1
+                 ORDER BY d.parent_ino, d.name LIMIT 1",
                 params![ino as i64],
                 |row| row.get::<_, String>(0),
             )

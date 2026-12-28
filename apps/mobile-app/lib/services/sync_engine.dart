@@ -266,6 +266,13 @@ class SyncEngine {
     return raw == null ? null : DateTime.tryParse(raw);
   }
 
+  /// How many photos the sync of [lastSyncAt] could not send. The date alone
+  /// read as if everything was on the server (feature-gaps-2026-12-28.md).
+  static Future<int> lastSyncFailed() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt('lastSyncFailed') ?? 0;
+  }
+
   Future<SyncOutcome> run(
     SyncConfig config, {
     bool Function()? shouldCancel,
@@ -355,6 +362,7 @@ class SyncEngine {
       outcome.cancelled = cancelled();
       if (!outcome.cancelled) {
         final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('lastSyncFailed', outcome.failed);
         await prefs.setString('lastSyncAt', DateTime.now().toIso8601String());
       }
       outcome.currentName = null;
@@ -373,7 +381,7 @@ class SyncEngine {
   /// 同期モードとは別に、ユーザーが明示的に選択したアセットだけをアップロードする。
   /// 同期履歴 (SyncStore) に記録済みのものはスキップし、アップロードに成功した
   /// ものは履歴へ記録する (次回以降チェックマーク表示・差分同期のスキップ対象になる)。
-  /// lastSyncAt は更新しない (「同期」の実行記録ではないため)。
+  /// lastSyncAt・lastSyncFailed は更新しない (「同期」の実行記録ではないため)。
   Future<SyncOutcome> uploadAssets(
     SyncConfig config,
     List<AssetEntity> assets, {

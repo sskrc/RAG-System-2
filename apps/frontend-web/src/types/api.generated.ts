@@ -161,6 +161,25 @@ export type ScoreProblemCode = "header" | "structure" | "token" | "duration" | "
 
 export type ScoreVoice = "Vocal" | "Ins";
 
+export type SkippedItem = { ino: number, 
+/**
+ * `None` for an item the caller does not see, which answers as one that
+ * is not there does.
+ */
+name: string | null, reason: SkipReason, };
+
+export type SkipReason = "name_taken" | "denied" | "into_itself" | "other";
+
+export type ArchiveContents = { entries: Array<ArchiveEntry>, truncated: boolean, };
+
+export type ArchiveEntry = { name: string, size: number, is_dir: boolean, last_modified: string | null, 
+/**
+ * The entry's content needs a password. Only ZIP sets it: its name, size
+ * and date are still listed from the central directory, but extracting
+ * it is refused.
+ */
+encrypted?: boolean, };
+
 export type ShareListing = { 
 /**
  * The link's secret: to its creator (and an admin) only. Everyone else
@@ -311,7 +330,21 @@ export type QueueResources = { media: MediaJobSnapshot, };
 
 export type PerformanceStats = { latency_us: number, seq_read_mbps: number, seq_write_mbps: number, rand_read_iops: number, };
 
-export type PoolStats = { path: string, group: string, total_bytes: number, available_bytes: number, used_bytes: number, 
+export type PoolStats = { path: string, 
+/**
+ * The pools of a group hold the same files (mirrors).
+ */
+group: string, 
+/**
+ * Its disk is not there, or another one is in its place: it is neither
+ * read nor written, and the sizes are 0.
+ */
+offline: boolean, 
+/**
+ * Its place in the order the pools in use are read, 0 first; `None` when
+ * it is offline.
+ */
+read_rank: number | null, total_bytes: number, available_bytes: number, used_bytes: number, 
 /**
  * The last measure of the pool, when it was measured.
  */

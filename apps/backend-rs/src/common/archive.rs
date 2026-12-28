@@ -6,6 +6,7 @@
 use std::io::Read;
 
 #[derive(serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ArchiveEntry {
     pub name: String,
     pub size: u64,
@@ -15,11 +16,12 @@ pub struct ArchiveEntry {
     /// and date are still listed from the central directory, but extracting
     /// it is refused.
     #[serde(skip_serializing_if = "std::ops::Not::not", default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub encrypted: bool,
 }
 
 /// The most entries an archive listing returns, and the most name bytes in
-/// them; past either the listing stops and says so (`X-Archive-Truncated`).
+/// them; past either the listing stops and says so (`truncated`).
 const ARCHIVE_LIST_MAX_ENTRIES: usize = 10_000;
 
 const ARCHIVE_LIST_MAX_NAME_BYTES: usize = 8 * 1024 * 1024;

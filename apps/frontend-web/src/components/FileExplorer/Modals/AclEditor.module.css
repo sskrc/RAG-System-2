@@ -204,3 +204,14 @@
 .saveButtonIdle {
   cursor: pointer;
 }
+
+.note {
+  margin: 0;
+}
+
+.skippedNote {
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-1);
+  color: var(--warning);
+}

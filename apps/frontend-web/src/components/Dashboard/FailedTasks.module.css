@@ -1,8 +1,22 @@
 .failedTask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   padding: var(--space-3) var(--space-4);
   background: var(--danger-soft);
   border: 1px solid var(--danger-border);
   border-radius: var(--radius-2);
+}
+
+.failedTaskText {
+  flex: 1;
+  min-width: 0;
+}
+
+.retryOne {
+  flex: 0 0 auto;
+  width: var(--control-1);
+  height: var(--control-1);
 }
 
 .failedTaskTarget {
@@ -30,4 +44,8 @@
 .failedNote {
   font-size: var(--text-1);
   color: var(--text-secondary);
+}
+
+.retryFailed {
+  color: var(--danger);
 }

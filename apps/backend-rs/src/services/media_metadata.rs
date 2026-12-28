@@ -6,7 +6,7 @@
 use crate::common::inode::Inode;
 use crate::common::media_types::{extension_lower, media_kind_for_name};
 use crate::storage::tree::TreeStore;
-use crate::stores::media_metadata::{derive_media_mime, metadata_is_fresh, system_time_to_unix, MediaMetadata, MediaMetadataStore};
+use crate::stores::media_metadata::{derive_media_mime, metadata_is_fresh, MediaMetadata, MediaMetadataStore};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,7 +36,6 @@ pub async fn ensure_media_metadata(
             return Ok(None);
         }
     }
-    let modified_at = system_time_to_unix(inode.mtime);
     let virtual_path =
         metadata_store.full_path(inode.id).unwrap_or_else(|_| inode.name.clone());
     let mime = derive_media_mime(&inode.name);
@@ -90,7 +89,7 @@ pub async fn ensure_media_metadata(
         height: parsed.height,
         duration_ms: parsed.duration_ms,
         captured_at: parsed.captured_at,
-        modified_at,
+        modified_at: inode.mtime.duration_since(std::time::UNIX_EPOCH).ok().map(|since| since.as_secs() as i64),
         gps_lat: parsed.gps_lat,
         gps_lon: parsed.gps_lon,
         gps_alt: parsed.gps_alt,

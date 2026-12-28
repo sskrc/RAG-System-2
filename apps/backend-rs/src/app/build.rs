@@ -5,7 +5,6 @@
 use crate::api::ApiState;
 use crate::common::settings::Settings;
 use crate::services::context::{AppContext, SharedReceiver};
-use crate::services::photo_search_jobs::PhotoSearchIndexJob;
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use crate::stores::settings_store::SettingsStore;
@@ -23,11 +22,9 @@ pub struct Built {
     pub port: u16,
 }
 
-/// The queues of the photo search index and of the similar-photo groups:
-/// their senders are in the handles and the photo index worker, their
-/// receivers here, held for the supervised workers that read them.
+/// The queue of the similar-photo groups: its sender goes to the photo index
+/// worker, its receiver is held here for the supervised worker that reads it.
 pub struct Queues {
-    pub photo_search_index: SharedReceiver<PhotoSearchIndexJob>,
     pub similarity_tx: mpsc::Sender<PhotoSimilarityJob>,
     pub similarity: SharedReceiver<PhotoSimilarityJob>,
 }
@@ -145,8 +142,6 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     // is asked with its token (`ai_router_client`).
     let clients = crate::common::http::Clients::from_env()?;
 
-    let (photo_search_index_tx, photo_search_index_rx) =
-        mpsc::channel(crate::services::photo_search_jobs::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY);
     // The one place similar-photo groups are made: the photo index worker
     // hands each analyzed asset to it, and its own upkeep fills the rest
     // (AR-73).
@@ -172,7 +167,6 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         event_tx,
         user_news,
         audit_level,
-        photo_search_index_tx,
         task_queue,
         user_jobs,
         session_news: Default::default(),
@@ -191,7 +185,6 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         app,
         api,
         queues: Queues {
-            photo_search_index: shared(photo_search_index_rx),
             similarity_tx,
             similarity: shared(similarity_rx),
         },

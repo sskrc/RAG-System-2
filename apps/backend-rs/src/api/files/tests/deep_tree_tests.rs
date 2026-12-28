@@ -112,7 +112,7 @@ async fn a_batch_copy_that_would_pass_the_path_limit_makes_nothing() {
     let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["copied_count"], 0);
-    assert_eq!(body["skipped"], serde_json::json!([source[0]]));
+    assert_eq!(body["skipped"], serde_json::json!([{ "ino": source[0], "name": "a", "reason": "other" }]));
     assert!(state.metadata.readdir(bottom).unwrap().is_empty(), "not even the top folder");
     let _ = std::fs::remove_dir_all(&pool);
 }

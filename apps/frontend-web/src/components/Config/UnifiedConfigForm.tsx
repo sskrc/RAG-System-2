@@ -80,6 +80,8 @@ interface UnifiedConfigFormProps {
   /** The settings page shows the save button only once something changed; the setup wizard always does. */
   dirty?: boolean;
   error?: string | null;
+  /** A way on from the error, under it. */
+  errorAction?: React.ReactNode;
   /** What the last save did, when it went well; shown beside the button. */
   notice?: string | null;
   onSubmit: (e: React.FormEvent) => void;
@@ -87,7 +89,7 @@ interface UnifiedConfigFormProps {
   beforeBackendsSection?: React.ReactNode;
 }
 
-const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, dirty = true, error, notice, onSubmit, submitLabel, beforeBackendsSection }) => {
+const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, dirty = true, error, errorAction, notice, onSubmit, submitLabel, beforeBackendsSection }) => {
   const { t } = useTranslation();
   const googleOAuthPendingIndexRef = React.useRef<number | null>(null);
   const faviconInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -931,6 +933,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             <span>{error}</span>
           </div>
         )}
+        {error && errorAction}
         {!error && notice && (
           <div className={`${styles.submitResult} ${styles.submitNotice}`} role="status">
             <CheckCircle size={18} aria-hidden="true" />

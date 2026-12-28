@@ -223,6 +223,23 @@ impl TaskQueue {
         self.parts.store.queue_status()
     }
 
+    /// Blocks on the database, as [`Self::failed_tasks`] does.
+    pub fn newest_active_ids(&self, kind: TaskKind, limit: usize) -> Result<Vec<String>, rusqlite::Error> {
+        self.parts.store.newest_active_ids(kind, limit)
+    }
+
+    /// Parked tasks queued again; how many ([`TaskQueueStore::retry_failed`]).
+    pub async fn retry_failed(&self, which: crate::stores::task_queue_store::FailedTasksToRetry) -> Result<usize, rusqlite::Error> {
+        self.run(move |parts| {
+            let retried = parts.store.retry_failed(&which)?;
+            if retried > 0 {
+                parts.signal_work();
+            }
+            Ok(retried)
+        })
+        .await
+    }
+
     pub fn failed_tasks(&self, queue: &str, limit: usize) -> Result<Vec<crate::stores::task_queue_store::FailedTaskView>, rusqlite::Error> {
         self.parts.store.failed_tasks(queue, limit)
     }

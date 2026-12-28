@@ -174,7 +174,6 @@ pub async fn list_similarity_groups(
         .unwrap_or(50)
         .clamp(1, crate::stores::photo_store::SIMILARITY_GROUPS_PAGE_MAX);
     let offset = query.offset.unwrap_or(0);
-    let status = query.status;
     let access = Arc::new(access);
     let reader = access.clone();
     let (groups, next_offset, has_more) = access
@@ -183,7 +182,7 @@ pub async fn list_similarity_groups(
             fill_page(
                 offset,
                 page_size,
-                |offset, limit| state.photo_store.list_visible_similarity_groups(status.clone(), limit, offset, &gate),
+                |offset, limit| state.photo_store.list_visible_similarity_groups(limit, offset, &gate),
                 |groups| {
                     groups
                         .into_iter()

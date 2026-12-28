@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useEffectEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Check, ChevronDown, ChevronUp, FileCode, FileVideo, AlertCircle, AlertTriangle, X, Trash2, Sparkles, AudioLines, Eraser } from 'lucide-react';
+import { Loader2, Check, ChevronDown, ChevronUp, FileCode, FileVideo, AlertCircle, AlertTriangle, X, Trash2, Download, Sparkles, AudioLines, Eraser } from 'lucide-react';
 import { MAX_ROWS, shownRows, type JobRow } from './jobRows';
 import { useTranslation } from 'react-i18next';
 import { copyTextToClipboard } from '../utils/clipboard';
@@ -8,7 +8,7 @@ import styles from './JobMonitoringWidget.module.css';
 
 interface JobMonitoringWidgetProps {
     rows: JobRow[];
-    /** Drop the finished rows: all of them, or only the successes (`keepFailures`). */
+    /** Drop the finished rows: all of them, or only the successes nothing is left to do about (`keepFailures`). */
     clearFinished: (keepFailures: boolean) => void;
     cancelAll: () => void;
 }
@@ -29,17 +29,21 @@ const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs
     // still shows the old file, so "all complete" read as "it worked" (PA-196).
     const failedCount = allJobs.filter(j => j.outcome === 'failed').length;
 
+    // Files nobody has downloaded yet: said on the closed widget too, whose rows are not seen.
+    const downloadCount = allJobs.filter(j => j.downloads).length;
+    const keepsRows = failedCount > 0 || downloadCount > 0;
+
     // Once nothing is running, tidy up after 3 s: everything when all went
-    // well, only the successes when something failed — the failures stay
-    // until the user clears them.
+    // well, only the successes when something failed or has files to download
+    // — those stay until the user clears them.
     const clearFinished = useEffectEvent((keepFailures: boolean) => clearRows(keepFailures));
 
     useEffect(() => {
         if (totalCount > 0 && activeCount === 0) {
-            const timer = setTimeout(() => clearFinished(failedCount > 0), 3000);
+            const timer = setTimeout(() => clearFinished(keepsRows), 3000);
             return () => clearTimeout(timer);
         }
-    }, [totalCount, activeCount, failedCount]);
+    }, [totalCount, activeCount, keepsRows]);
 
     if (totalCount === 0) return null;
 
@@ -70,6 +74,8 @@ const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs
                         <Loader2 size={16} className="animate-spin" color="var(--accent-primary)" />
                     ) : failedCount > 0 ? (
                         <AlertTriangle size={16} color="var(--warning)" />
+                    ) : downloadCount > 0 ? (
+                        <Download size={16} color="var(--accent-primary)" />
                     ) : (
                         <Check size={16} color="var(--success)" />
                     )}
@@ -79,7 +85,9 @@ const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs
                                 ? t('jobs.processingCount', { count: activeCount })
                                 : failedCount > 0
                                     ? t('jobs.failedCount', { count: failedCount })
-                                    : t('jobs.allComplete')}
+                                    : downloadCount > 0
+                                        ? t('jobs.downloadsReady', { count: downloadCount })
+                                        : t('jobs.allComplete')}
                         </span>
                         {activeCount > 0 && failedCount > 0 && (
                             <span className={styles.summaryFailed}>
@@ -137,6 +145,12 @@ const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs
                                                     {job.detail}
                                                 </div>
                                             )}
+                                            {job.downloads?.map((file) => (
+                                                <a key={file.url} className={`job-monitor-btn-clear ${styles.download}`} href={file.url} download={file.name || 'download'} title={t('jobs.download', { name: file.name })}>
+                                                    <Download size={12} aria-hidden="true" />
+                                                    <span className="ui-text-ellipsis">{t('jobs.download', { name: file.name })}</span>
+                                                </a>
+                                            ))}
                                             {failureReason && (
                                                 <details className={styles.failureReason}>
                                                     <summary className={`ui-text-ellipsis ${styles.failureSummary}`}>{failureReason}</summary>

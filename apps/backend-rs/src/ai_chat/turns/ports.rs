@@ -1,5 +1,5 @@
 //! What the harness asks of the app that runs it, as the chat server answers:
-//! the settings of a turn, the cards waiting for a click (in `chat.db`), the
+//! the settings of a turn, the cards waiting for a click (rows of `metadata.db`), the
 //! files of a turn, and what answers.
 //!
 //! The harness takes these as traits (`ai_harness::ports`); the server answers
@@ -8,9 +8,8 @@
 use crate::ai_chat::turns::db::Db;
 use crate::ai_chat::turns::files::{FileError, FileRecord, Files, Holder, Kind};
 use crate::ai_chat::turns::services::RouterSide;
-use crate::ai_chat::turns::users::Users;
 use crate::ai_chat::turns::wire::FileObject;
-use crate::ai_chat::turns::util::now_ms;
+use crate::common::util::unix_now_secs_i64 as now_secs;
 use ai_contract::ai_services::ServiceKind;
 use ai_harness::{CurrentSettings, FileRow, ListedFile, Maker, PendingStore, PendingTake, Reachability, StagedFile};
 use parking_lot::Mutex;
@@ -90,27 +89,33 @@ impl Reachability for ChatReach {
     }
 }
 
-/// The cards waiting for a click, in `chat.db` (the table `cards`). A card
-/// is the token's (and its end user's): nobody else takes it.
+/// The cards of a turn's user that wait for a click (`ai_chat_engine_cards`). A
+/// card is the user's: nobody else takes it.
 pub struct DbPending {
     pub db: Db,
-    pub users: Arc<Users>,
+    /// The number the harness knows the turn's user by (`Users`). It means this user
+    /// in this process alone, so it is what a call is checked by and never what a
+    /// row holds.
+    pub user: u32,
+    /// The backend's user, whose the rows are.
+    pub owner_uid: u32,
     pub ttl: Duration,
 }
 
 impl DbPending {
-    fn owner(&self, uid: u32) -> Result<String, String> {
-        self.users.owner_of(uid).ok_or_else(|| "nobody holds this user".to_string())
+    /// The backend's user the harness's number `user` means: this turn's, or nobody.
+    fn owner(&self, user: u32) -> Result<u32, String> {
+        (user == self.user).then_some(self.owner_uid).ok_or_else(|| "nobody holds this user".to_string())
     }
 
-    /// The card `operation_id` of `owner`'s, without taking it: the turn it was
-    /// made by (`None` for one tied to none), and the card. `None` for no such
-    /// card, one that ran out, and one that is another's.
-    pub fn peek(&self, owner: &str, operation_id: &str) -> Option<(Option<String>, Value)> {
+    /// The user's card `operation_id`, without taking it: the turn it was made by
+    /// (`None` for one tied to none), and the card. `None` for no such card, one
+    /// that ran out, and one that is another's.
+    pub fn peek(&self, operation_id: &str) -> Option<(Option<String>, Value)> {
         self.db
             .read(|conn| {
                 Ok(conn
-                    .query_row("SELECT turn_id, body FROM ai_chat_engine_cards WHERE id = ?1 AND owner = ?2 AND expires_at > ?3", params![operation_id, owner, now_ms()], |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?)))
+                    .query_row("SELECT turn_id, body FROM ai_chat_engine_cards WHERE id = ?1 AND owner_uid = ?2 AND expires_at > ?3", params![operation_id, self.owner_uid, now_secs()], |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?)))
                     .optional()?)
             })
             .ok()
@@ -120,10 +125,10 @@ impl DbPending {
 }
 
 impl PendingStore for DbPending {
-    fn put(&self, operation_id: &str, owner_uid: u32, session_id: Option<&str>, operation: &Value, _ttl_secs: i64, max_per_owner: i64) -> Result<(), String> {
-        let owner = self.owner(owner_uid)?;
-        let now = now_ms();
-        let expires = now.saturating_add(self.ttl.as_millis() as i64);
+    fn put(&self, operation_id: &str, user: u32, session_id: Option<&str>, operation: &Value, _ttl_secs: i64, max_per_owner: i64) -> Result<(), String> {
+        let owner = self.owner(user)?;
+        let now = now_secs();
+        let expires = now.saturating_add(self.ttl.as_secs() as i64);
         let body = operation.to_string();
         self.db
             .with(|conn| {
@@ -132,12 +137,12 @@ impl PendingStore for DbPending {
                 // Past the limit, the owner's oldest go: it is the owner's own.
                 if max_per_owner > 0 {
                     tx.execute(
-                        "DELETE FROM ai_chat_engine_cards WHERE id IN (SELECT id FROM ai_chat_engine_cards WHERE owner = ?1 AND id != ?2 ORDER BY created_at DESC, id LIMIT -1 OFFSET ?3)",
+                        "DELETE FROM ai_chat_engine_cards WHERE seq IN (SELECT seq FROM ai_chat_engine_cards WHERE owner_uid = ?1 AND id != ?2 ORDER BY seq DESC LIMIT -1 OFFSET ?3)",
                         params![owner, operation_id, max_per_owner - 1],
                     )?;
                 }
                 tx.execute(
-                    "INSERT OR REPLACE INTO ai_chat_engine_cards (id, owner, turn_id, body, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    "INSERT OR REPLACE INTO ai_chat_engine_cards (id, owner_uid, turn_id, body, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     params![operation_id, owner, session_id, body, now, expires],
                 )?;
                 tx.commit()?;
@@ -146,14 +151,14 @@ impl PendingStore for DbPending {
             .map_err(|error| error.to_string())
     }
 
-    fn take(&self, operation_id: &str, owner_uid: u32, _ttl_secs: i64) -> Result<PendingTake, String> {
-        let owner = self.owner(owner_uid)?;
-        let now = now_ms();
+    fn take(&self, operation_id: &str, user: u32, _ttl_secs: i64) -> Result<PendingTake, String> {
+        let owner = self.owner(user)?;
+        let now = now_secs();
         self.db
             .with(|conn| {
                 let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                let found: Option<(String, Option<String>, String, i64)> = tx
-                    .query_row("SELECT owner, turn_id, body, expires_at FROM ai_chat_engine_cards WHERE id = ?1", [operation_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+                let found: Option<(u32, Option<String>, String, i64)> = tx
+                    .query_row("SELECT owner_uid, turn_id, body, expires_at FROM ai_chat_engine_cards WHERE id = ?1", [operation_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
                     .optional()?;
                 let Some((holder, turn_id, body, expires)) = found else {
                     return Ok(PendingTake::Missing);
@@ -175,7 +180,7 @@ impl PendingStore for DbPending {
     }
 }
 
-/// The cards that ran out by `now`, taken out of `chat.db` with what they show,
+/// The cards that ran out by `now` (seconds), removed with what they show,
 /// whether or not a new card comes (`DbPending::put` takes them too). How many.
 pub fn sweep_cards(db: &Db, now: i64) -> crate::ai_chat::turns::error::Result<usize> {
     db.with(|conn| Ok(conn.execute("DELETE FROM ai_chat_engine_cards WHERE expires_at <= ?1", [now])?))
@@ -218,7 +223,8 @@ impl TurnFiles {
         Self { store, holder, session, given: Mutex::default(), made: Mutex::default() }
     }
 
-    /// Whose files these are.
+    /// Whose files these are (the tests').
+    #[cfg(test)]
     pub fn holder(&self) -> &Holder {
         &self.holder
     }
@@ -255,7 +261,7 @@ impl TurnFiles {
                 None => lost.push(made.row.name),
             }
         }
-        kept.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+        kept.sort_by_key(|record| record.seq);
         (kept.iter().map(FileRecord::object).collect(), lost)
     }
 
@@ -269,8 +275,7 @@ impl TurnFiles {
 
     /// The holder's file `id` (`chat:<id>` or the bare id) a tool works on, and
     /// where its bytes are: the one way a tool of the server's finds its input, so
-    /// another holder's file (another token's, another end user's) is never found,
-    /// as by `Files::read`.
+    /// another user's file is never found.
     pub fn input(&self, id: &str) -> Option<(FileRecord, PathBuf)> {
         let record = self.store.get_in(&self.holder, ai_harness::bare_id(id))?;
         let path = self.store.path_of(&record);
@@ -278,7 +283,7 @@ impl TurnFiles {
     }
 
     /// The holder's file `id` and its bytes, when they are no more than `max`
-    /// (`Files::read`): a picture a tool shows the model.
+    /// (`Files::read_in`): a picture a tool shows the model.
     pub async fn read_input(&self, id: &str, max: u64) -> Result<(FileRecord, Vec<u8>), FileError> {
         self.store.read_in(&self.holder, ai_harness::bare_id(id), max).await
     }
@@ -317,10 +322,10 @@ impl TurnFiles {
             .collect()
     }
 
-    /// The most one file a tool makes may hold: the holder's room, the token's and
-    /// one file's limit. What it holds already is counted when the file is taken in.
+    /// The most one file a tool makes may hold: the user's room and one file's
+    /// limit. What it holds already is counted when the file is taken in.
     pub fn room_for_one(&self) -> u64 {
-        self.holder.room.min(self.holder.token_room).min(self.store.config().max_file_bytes())
+        self.holder.room.min(self.store.config().max_file_bytes())
     }
 
     /// A place in the store's temporary directory for a file a tool makes (a
@@ -427,8 +432,8 @@ impl ai_harness::ChatFiles for TurnFiles {
     }
 
     /// The bytes kept in the store as the holder's file `id`, with what the tool
-    /// said of it (`append`) when it said it first. The room is the holder's and
-    /// the token's (`files_bytes`), taken in the transaction that records the
+    /// said of it (`append`) when it said it first. The room is the user's
+    /// (`files_bytes`), taken in the transaction that records the
     /// file: tools that write at once never pass it together, and one that finds
     /// no room keeps nothing. An id of the holder's this turn did not make is
     /// not written over.
@@ -500,7 +505,7 @@ impl ai_harness::ChatFiles for TurnFiles {
         let mut made = self.made.lock();
         let stored = made.get(&id).is_some_and(|made| made.stored);
         if stored {
-            self.store.describe(&self.holder.key, &id, &row.name, &row.mime, told_kind(kind, &row.mime));
+            self.store.describe(self.holder.uid, &id, &row.name, &row.mime, told_kind(kind, &row.mime));
         }
         let size = made.get(&id).filter(|made| made.stored).map_or(size, |made| made.row.size);
         made.insert(id.clone(), Made { row: FileRow { size, ..row }, stored });
@@ -521,13 +526,17 @@ fn told_kind(kind: &str, mime: &str) -> Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai_chat::turns::files::Conversation;
     use ai_harness::ChatFiles;
 
-    /// The store of a test's own, over `room` bytes for the holder `token/alice`.
+    const ALICE: u32 = 2000;
+    const BOB: u32 = 2001;
+
+    /// The store of a test's own, over `room` bytes for `ALICE`.
     fn turn_files(room: u64) -> (TurnFiles, Files, std::path::PathBuf) {
         let dir = crate::ai_chat::turns::db::test_dir();
         let store = Files::open(Db::open_in_memory(), crate::ai_chat::turns::config::FilesConfig::in_dir(dir.join("files"))).unwrap();
-        let holder = Holder { token: "token".into(), key: "token/alice".into(), room, token_room: room, ttl_ms: 60_000, conversation: String::new() };
+        let holder = Holder { uid: ALICE, room, ttl_seconds: 60, conversation: Conversation::named("") };
         (TurnFiles::new(store.clone(), holder, "turn_a".into()), store, dir)
     }
 
@@ -552,8 +561,8 @@ mod tests {
         let (kept, lost) = files.settle();
         assert_eq!((kept.len(), kept[0].id.as_str(), kept[0].bytes, kept[0].filename.as_str(), kept[0].purpose.as_str()), (1, id.as_str(), 10, "plot.png", "output"));
         assert!(lost.is_empty());
-        assert!(store.get_now("token/alice", &id).is_some(), "kept after the turn, until it runs out");
-        assert!(store.get_now("token/bob", &id).is_none(), "the holder's alone");
+        assert!(store.get_now(ALICE, &id).is_some(), "kept after the turn, until it runs out");
+        assert!(store.get_now(BOB, &id).is_none(), "the holder's alone");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -565,9 +574,9 @@ mod tests {
         let (files, store, dir) = turn_files(1 << 20);
         let id = "7d6a1f2e-0000-4000-8000-000000000001";
         assert!(files.write_bytes("turn_a", id, b"%PDF-1.7").await);
-        assert_eq!(store.get_now("token/alice", id).unwrap().name, id, "a name till the tool says one");
+        assert_eq!(store.get_now(ALICE, id).unwrap().name, id, "a name till the tool says one");
         files.append("m", Some(id), "document", "report.pdf", "application/pdf", 8).unwrap();
-        let record = store.get_now("token/alice", id).unwrap();
+        let record = store.get_now(ALICE, id).unwrap();
         assert_eq!((record.name.as_str(), record.mime.as_str(), record.bytes), ("report.pdf", "application/pdf", 8));
         files.append("m", None, "image", "never.png", "image/png", 3).unwrap();
         let thumb = "7d6a1f2e-0000-4000-8000-000000000002";
@@ -578,7 +587,7 @@ mod tests {
         named.sort_unstable();
         assert_eq!(named, [id, thumb]);
         assert_eq!(lost, ["never.png"]);
-        assert!(store.get_now("token/alice", thumb).is_some(), "the thumbnail is read by its id after the turn");
+        assert!(store.get_now(ALICE, thumb).is_some(), "the thumbnail is read by its id after the turn");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -587,22 +596,27 @@ mod tests {
     #[tokio::test]
     async fn a_tool_writes_over_no_file_it_did_not_make() {
         let (files, store, dir) = turn_files(1 << 20);
-        let theirs = Holder { token: "token".into(), key: "token/bob".into(), room: 1 << 20, token_room: 1 << 20, ttl_ms: 60_000, conversation: String::new() };
+        let theirs = Holder { uid: BOB, room: 1 << 20, ttl_seconds: 60, conversation: Conversation::named("") };
         let bobs = store.put(&theirs, None, b"bob's", "bob.txt", "text/plain", Kind::Text).await.unwrap();
         let mine = store.put(files.holder(), None, b"mine", "mine.txt", "text/plain", Kind::Text).await.unwrap();
         for id in [&mine.id, &bobs.id] {
             assert!(!files.write_bytes("turn_a", id, b"over").await, "{id}");
             assert!(files.append("m", Some(id), "text", "x", "text/plain", 4).is_err(), "{id}");
         }
-        assert_eq!(store.read("token/alice", &mine.id, 100).await.unwrap().1, b"mine");
-        assert_eq!(store.read("token/bob", &bobs.id, 100).await.unwrap().1, b"bob's");
+        assert_eq!(store.read_now(ALICE, &mine.id).unwrap(), b"mine");
+        assert_eq!(store.read_now(BOB, &bobs.id).unwrap(), b"bob's");
         assert!(files.find(0, &bobs.id).unwrap().is_none(), "another holder's is not found");
         assert!(files.find(0, &mine.id).unwrap().is_some(), "the holder's own is, for the model to name");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    fn holder_of_conversation(key: &str, conversation: &str) -> Holder {
-        Holder { token: "token".into(), key: key.into(), room: 1 << 20, token_room: 1 << 20, ttl_ms: 60_000, conversation: conversation.into() }
+    fn holder_of_conversation(uid: u32, conversation: &str) -> Holder {
+        Holder { uid, room: 1 << 20, ttl_seconds: 60, conversation: Conversation::named(conversation) }
+    }
+
+    /// The session `id` of `uid`'s, as the chat makes one before a turn of it.
+    fn session(db: &Db, id: &str, uid: u32) {
+        db.with(|conn| Ok(conn.execute("INSERT INTO ai_chat_sessions (id, owner_uid, created_at, updated_at) VALUES (?1, ?2, 1, 1)", params![id, uid])?)).unwrap();
     }
 
     /// What of a file the tools find, as the turn of `holder`: by its id, as the model is
@@ -625,9 +639,12 @@ mod tests {
     #[tokio::test]
     async fn a_file_is_not_found_by_the_tools_of_another_conversation() {
         let dir = crate::ai_chat::turns::db::test_dir();
-        let store = Files::open(Db::open_in_memory(), crate::ai_chat::turns::config::FilesConfig::in_dir(dir.join("files"))).unwrap();
-        let a = TurnFiles::new(store.clone(), holder_of_conversation("token/alice", "conv_a"), "turn_x".into());
-        let b = TurnFiles::new(store.clone(), holder_of_conversation("token/alice", "conv_b"), "turn_x".into());
+        let db = Db::open_in_memory();
+        session(&db, "conv_a", ALICE);
+        session(&db, "conv_b", ALICE);
+        let store = Files::open(db, crate::ai_chat::turns::config::FilesConfig::in_dir(dir.join("files"))).unwrap();
+        let a = TurnFiles::new(store.clone(), holder_of_conversation(ALICE, "conv_a"), "turn_x".into());
+        let b = TurnFiles::new(store.clone(), holder_of_conversation(ALICE, "conv_b"), "turn_x".into());
         let record = store.put(a.holder(), None, b"secret", "plan.png", "image/png", Kind::Image).await.unwrap();
         assert_eq!(sees(&a, &record.id), [true; 5], "its own conversation finds it every way");
         assert_eq!(sees(&b, &record.id), [false; 5], "the same user's other conversation finds it no way");
@@ -642,9 +659,12 @@ mod tests {
     #[tokio::test]
     async fn a_file_is_not_found_by_the_tools_of_another_user() {
         let dir = crate::ai_chat::turns::db::test_dir();
-        let store = Files::open(Db::open_in_memory(), crate::ai_chat::turns::config::FilesConfig::in_dir(dir.join("files"))).unwrap();
-        let a = TurnFiles::new(store.clone(), holder_of_conversation("token/alice", "conv_a"), "turn_x".into());
-        let bob = TurnFiles::new(store.clone(), holder_of_conversation("token/bob", "conv_a"), "turn_x".into());
+        let db = Db::open_in_memory();
+        session(&db, "conv_a", ALICE);
+        session(&db, "conv_b", ALICE);
+        let store = Files::open(db, crate::ai_chat::turns::config::FilesConfig::in_dir(dir.join("files"))).unwrap();
+        let a = TurnFiles::new(store.clone(), holder_of_conversation(ALICE, "conv_a"), "turn_x".into());
+        let bob = TurnFiles::new(store.clone(), holder_of_conversation(BOB, "conv_a"), "turn_x".into());
         let record = store.put(a.holder(), None, b"secret", "plan.png", "image/png", Kind::Image).await.unwrap();
         assert_eq!(sees(&a, &record.id), [true; 5]);
         assert_eq!(sees(&bob, &record.id), [false; 5]);
@@ -724,14 +744,14 @@ mod tests {
         let record = files.keep(scratch, "../made.txt", "text/plain", Kind::Text).await.unwrap();
         assert_eq!((record.name.as_str(), record.bytes), ("made.txt", 5));
         assert!(!path.exists(), "taken in by a rename");
-        assert_eq!(store.read("token/alice", &record.id, 100).await.unwrap().1, b"hello");
+        assert_eq!(store.read_now(ALICE, &record.id).unwrap(), b"hello");
         let pictured = files.keep_bytes(b"\x89PNG", "p.png", "image/png", Kind::Image).await.unwrap();
         let (kept, lost) = files.settle();
         assert_eq!((kept.len(), lost.len()), (2, 0), "told as what the turn made");
         assert!(kept.iter().any(|file| file.id == pictured.id));
 
         assert_eq!(files.input(&format!("chat:{}", record.id)).map(|(found, _)| found.id), Some(record.id.clone()));
-        let bob = Holder { token: "token".into(), key: "token/bob".into(), room: 100, token_room: 100, ttl_ms: 60_000, conversation: String::new() };
+        let bob = Holder { uid: BOB, room: 100, ttl_seconds: 60, conversation: Conversation::named("") };
         let bobs = store.put(&bob, None, b"bob's", "bob.txt", "text/plain", Kind::Text).await.unwrap();
         assert!(files.input(&bobs.id).is_none(), "another holder's file is not a tool's input");
         assert!(files.read_input(&bobs.id, 100).await.is_err());
@@ -774,14 +794,14 @@ mod tests {
         assert!(said.mesh_engines().is_some_and(|engines| engines.trellis2.is_some()));
     }
 
-    /// A card that ran out is taken out of `chat.db` by the sweep, though no new
+    /// A card that ran out is removed by the sweep, though no new
     /// card came; one still waiting stays.
     #[test]
     fn cards_that_ran_out_are_swept() {
         let db = Db::open_in_memory();
         db.with(|conn| {
-            conn.execute("INSERT INTO ai_chat_engine_cards (id, owner, turn_id, body, created_at, expires_at) VALUES ('old', 't', NULL, '{\"preview\": \"secret\"}', 1, 1000)", [])?;
-            conn.execute("INSERT INTO ai_chat_engine_cards (id, owner, turn_id, body, created_at, expires_at) VALUES ('new', 't', NULL, '{}', 1, 3000)", [])?;
+            conn.execute("INSERT INTO ai_chat_engine_cards (id, owner_uid, turn_id, body, created_at, expires_at) VALUES ('old', 2000, NULL, '{\"preview\": \"secret\"}', 1, 1000)", [])?;
+            conn.execute("INSERT INTO ai_chat_engine_cards (id, owner_uid, turn_id, body, created_at, expires_at) VALUES ('new', 2000, NULL, '{}', 1, 3000)", [])?;
             Ok(())
         })
         .unwrap();
@@ -789,5 +809,53 @@ mod tests {
         let left: Vec<String> = db.with(|conn| Ok(conn.prepare("SELECT id FROM ai_chat_engine_cards")?.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?)).unwrap();
         assert_eq!(left, ["new"]);
         assert_eq!(sweep_cards(&db, 2000).unwrap(), 0);
+    }
+
+    /// A card is its user's row, whatever number the harness knew the user by when it
+    /// was made: after a restart, when the numbers begin again, the same number of
+    /// another user takes nothing of it.
+    #[test]
+    fn a_card_is_its_users_and_not_the_harness_numbers() {
+        let db = Db::open_in_memory();
+        let of = |user: u32, owner_uid: u32| DbPending { db: db.clone(), user, owner_uid, ttl: Duration::from_secs(60) };
+        of(1, ALICE).put("op", 1, Some("turn_a"), &serde_json::json!({"n": 1}), 0, 0).unwrap();
+        assert!(of(1, ALICE).put("op2", 2, None, &Value::Null, 0, 0).is_err(), "a number that is not this turn's user");
+        let bob = of(1, BOB);
+        assert!(bob.peek("op").is_none());
+        assert!(matches!(bob.take("op", 1, 0), Ok(PendingTake::Forbidden)));
+        let alice = of(7, ALICE);
+        assert_eq!(alice.peek("op"), Some((Some("turn_a".to_string()), serde_json::json!({"n": 1}))));
+        assert!(matches!(alice.take("op", 7, 0), Ok(PendingTake::Found { .. })));
+        assert!(matches!(alice.take("op", 7, 0), Ok(PendingTake::Missing)), "once");
+    }
+
+    /// Past the limit the oldest cards go, in the order they were made though they
+    /// were made in one second; another user's stay.
+    #[test]
+    fn the_oldest_cards_go_past_the_limit() {
+        let db = Db::open_in_memory();
+        let alice = DbPending { db: db.clone(), user: 1, owner_uid: ALICE, ttl: Duration::from_secs(60) };
+        let bob = DbPending { db: db.clone(), user: 2, owner_uid: BOB, ttl: Duration::from_secs(60) };
+        bob.put("bobs", 2, None, &Value::Null, 0, 3).unwrap();
+        // Ids that sort against the order they are made in.
+        for id in ["e", "d", "c", "b", "a"] {
+            alice.put(id, 1, None, &Value::Null, 0, 3).unwrap();
+        }
+        let left: Vec<&str> = ["e", "d", "c", "b", "a"].into_iter().filter(|id| alice.peek(id).is_some()).collect();
+        assert_eq!(left, ["c", "b", "a"]);
+        assert!(bob.peek("bobs").is_some());
+    }
+
+    /// A card is there for the seconds it was given and not one more.
+    #[test]
+    fn a_card_runs_out_at_its_time() {
+        let db = Db::open_in_memory();
+        let alice = DbPending { db: db.clone(), user: 1, owner_uid: ALICE, ttl: Duration::from_secs(60) };
+        alice.put("op", 1, None, &Value::Null, 0, 0).unwrap();
+        let (made, expires): (i64, i64) = db.read(|conn| Ok(conn.query_row("SELECT created_at, expires_at FROM ai_chat_engine_cards", [], |row| Ok((row.get(0)?, row.get(1)?)))?)).unwrap();
+        assert!((now_secs() - made).abs() <= 5, "seconds");
+        assert_eq!(expires - made, 60);
+        assert_eq!(sweep_cards(&db, expires - 1).unwrap(), 0);
+        assert_eq!(sweep_cards(&db, expires).unwrap(), 1);
     }
 }

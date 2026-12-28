@@ -9,18 +9,12 @@ import { packageInfoEntry, parsePackageInfo, type PackageInfo } from './archiveP
 import { isMobilePackage, readMobilePackage } from './Specialized/devForensic/mobilePackage';
 import styles from './ArchiveViewer.module.css';
 import LazyPreviewOverlay from '../LazyPreviewOverlay';
-
-export interface ArchiveEntry {
-    name: string;
-    is_dir: boolean;
-    size: number;
-    last_modified: string;
-    /** Only ZIP sets it: listed from the central directory, but opening it needs a password. */
-    encrypted?: boolean;
-}
+import type { ArchiveEntry } from '../../../types/api.generated';
 
 interface ArchiveViewerProps {
     entries: ArchiveEntry[];
+    /** The server stopped the listing at its limit (`ArchiveContents.truncated`): what is shown is not all there is. */
+    truncated?: boolean;
     /** The archive itself: when it is a package that names itself (a jar, a wheel...), its name and version are shown above the listing. */
     source?: { filename: string; fileUuid?: string; shareToken?: string };
 }
@@ -36,7 +30,7 @@ interface OpenedEntry {
     mime?: string;
 }
 
-export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source }) => {
+export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, truncated = false, source }) => {
     const { t } = useTranslation();
     const [currentPath, setCurrentPath] = useState<string>('');
     const [opened, setOpened] = useState<OpenedEntry | null>(null);
@@ -276,6 +270,10 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries, source })
                     ) : (
                         <div className={styles.entryStatus} role="status">{t('preview.archive.extracting', { name: extracting.name })}</div>
                     )
+                )}
+
+                {truncated && (
+                    <div className={styles.entryStatus} role="note">{t('preview.archive.truncated', { shown: entries.length.toLocaleString() })}</div>
                 )}
 
                 <div className={styles.listingCard}>

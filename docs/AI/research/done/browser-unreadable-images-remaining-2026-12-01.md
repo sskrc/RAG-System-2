@@ -18,6 +18,8 @@
   - JPEG XR: JxrDecApp の TIFF の読み戻し (1 GB) と、image クレートの上限 (一辺 32K・512 MiB)。
 - 前は HEIC だけがこの道を通った。2026-12-01 から JPEG XR・JPEG XL・EXR・DDS も通る。
 
+**2026-12-28**: A と B を両方入れた (`photo-full-png-retry-2026-12-28.md`)。
+
 ## 決めること (案)
 
 - A. 高品質 PNG の失敗を記録し (写真の記録の列か、印のファイル)、プレビューと同じ間を置く。

@@ -90,7 +90,7 @@ impl PhotoStore {
         )?;
         let sql = format!(
             "SELECT id, file_uuid, gps_lat, gps_lon, media_type, captured_at, place_label FROM photo_asset_view{condition}
-             ORDER BY COALESCE(captured_at, modified_at, 0) DESC, id DESC LIMIT ?"
+             ORDER BY taken_at DESC, id DESC LIMIT ?"
         );
         params.push(Box::new(limit as i64));
         let mut stmt = conn.prepare(&sql)?;

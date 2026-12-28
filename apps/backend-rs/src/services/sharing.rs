@@ -68,6 +68,15 @@ fn failed(error: impl std::fmt::Display) -> SharingError {
     SharingError::Failed(format!("Database error: {error}"))
 }
 
+/// Keep the new `share`. What it is to expose may have gone since it was
+/// looked up; the row's foreign key says so, and `gone` tells the caller.
+fn keep_share(app: &AppContext, share: &Share, gone: &'static str) -> Result<(), SharingError> {
+    app.system.create_share(share.clone()).map_err(|error| match error.downcast_ref::<rusqlite::Error>() {
+        Some(rusqlite::Error::SqliteFailure(cause, _)) if cause.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY => SharingError::NotFound(gone),
+        _ => failed(error),
+    })
+}
+
 /// What a new link asks for.
 #[derive(Debug, Clone, Default)]
 pub struct ShareAsk {
@@ -113,7 +122,7 @@ fn new_token() -> String {
     uuid::Uuid::new_v4().to_string().replace('-', "")
 }
 
-/// Shares one user may keep on one file, folder or album, and in all
+/// Shares one user may keep open on one file, folder or album, and in all
 /// (security-review-2026-10-10.md SD-30: a share could be made again and
 /// again with a new expiry, and each one is one more Argon2 check on every
 /// later request to make the same share).
@@ -191,7 +200,7 @@ pub async fn create_tree_share(app: &AppContext, uid: u32, ino: u64, ask: ShareA
     // share acts with its creator's rights, and handing back another user's
     // token gave a writer the owner's reach (security-review-2026-10-07.md
     // SC-3; the lists hide the token for the same reason).
-    let mine: Vec<Share> = app.system.list_shares_for_inode(ino).unwrap_or_default().into_iter().filter(|share| share.created_by == uid).collect();
+    let mine: Vec<Share> = app.system.list_shares_for_inode(ino).unwrap_or_default().into_iter().filter(|share| share.created_by == uid && !crate::common::util::is_expired(share.expires_at)).collect();
     let same_settings = |share: &Share| share.expires_at == expires_at && share.allow_write == ask.allow_write && share.allow_photo_mode == ask.allow_photo_mode;
     if let Some(share) = find_reusable_share(&mine, same_settings, requested.as_deref()).await {
         return Ok(ShareMade { share, reused: true });
@@ -208,7 +217,7 @@ pub async fn create_tree_share(app: &AppContext, uid: u32, ino: u64, ask: ShareA
         allow_write: ask.allow_write,
         allow_photo_mode: ask.allow_photo_mode,
     };
-    app.system.create_share(share.clone()).map_err(failed)?;
+    keep_share(app, &share, "File not found")?;
     Ok(ShareMade { share, reused: false })
 }
 
@@ -228,7 +237,7 @@ pub async fn create_album_share(app: &AppContext, uid: u32, album_id: i64, ask: 
     let now = crate::common::util::unix_now_secs();
     let expires_at = ask.expires_in_seconds.map(|seconds| now.saturating_add(seconds));
     let requested = requested_password(&ask);
-    let mine: Vec<Share> = app.system.list_shares_for_photo_album(album_id).map_err(failed)?.into_iter().filter(|share| share.created_by == uid).collect();
+    let mine: Vec<Share> = app.system.list_shares_for_photo_album(album_id).map_err(failed)?.into_iter().filter(|share| share.created_by == uid && !crate::common::util::is_expired(share.expires_at)).collect();
     if let Some(share) = find_reusable_share(&mine, |share| share.expires_at == expires_at, requested.as_deref()).await {
         return Ok(ShareMade { share, reused: true });
     }
@@ -246,7 +255,7 @@ pub async fn create_album_share(app: &AppContext, uid: u32, album_id: i64, ask: 
         allow_write: false,
         allow_photo_mode: true,
     };
-    app.system.create_share(share.clone()).map_err(failed)?;
+    keep_share(app, &share, "Photo album not found")?;
     Ok(ShareMade { share, reused: false })
 }
 
@@ -288,7 +297,7 @@ pub async fn create_chat_share(app: &AppContext, uid: u32, session_id: &str, ask
     let now = crate::common::util::unix_now_secs();
     let expires_at = ask.expires_in_seconds.map(|seconds| now.saturating_add(seconds));
     let requested = requested_password(&ask);
-    let mine: Vec<Share> = app.system.list_shares_for_chat_session(&session.id).map_err(failed)?.into_iter().filter(|share| share.created_by == uid).collect();
+    let mine: Vec<Share> = app.system.list_shares_for_chat_session(&session.id).map_err(failed)?.into_iter().filter(|share| share.created_by == uid && !crate::common::util::is_expired(share.expires_at)).collect();
     if let Some(share) = find_reusable_share(&mine, |share| share.expires_at == expires_at, requested.as_deref()).await {
         return Ok(ShareMade { share, reused: true });
     }
@@ -304,7 +313,7 @@ pub async fn create_chat_share(app: &AppContext, uid: u32, session_id: &str, ask
         allow_write: false,
         allow_photo_mode: false,
     };
-    app.system.create_share(share.clone()).map_err(failed)?;
+    keep_share(app, &share, "Chat session not found")?;
     app.sharing.announce_changed();
     // The owner's open share dialogs read their links again (code-leftovers-2026-12-20.md L11).
     app.user_news.chat_settings(uid, crate::common::user_news::ChatSettingsChange::Shares);
@@ -347,17 +356,6 @@ pub fn delete_share(app: &AppContext, uid: u32, id: &str) -> Result<Option<Share
         app.user_news.chat_settings(share.created_by, crate::common::user_news::ChatSettingsChange::Shares);
     }
     Ok(Some(share))
-}
-
-/// Every share of the album, taken away with it.
-pub fn delete_album_shares(app: &AppContext, album_id: i64) {
-    let Ok(shares) = app.system.list_shares_for_photo_album(album_id) else {
-        return;
-    };
-    for share in shares {
-        let _ = app.system.delete_share(&share.token);
-    }
-    app.sharing.announce_changed();
 }
 
 /// Whether `slug` can name a page. It is a URL path segment
@@ -418,11 +416,11 @@ pub fn unpublish_page(app: &AppContext, uid: u32, slug: &str) -> Result<(), Shar
     app.system.delete_page(slug).map_err(|error| SharingError::Failed(format!("Failed to delete publish mapping: {error}")))
 }
 
-/// Delete `uid`'s album `album_id` with its shares. `false`: there is none.
+/// Delete `uid`'s album `album_id`; its shares go with the row. `false`: there is none.
 pub fn delete_album(app: &AppContext, uid: u32, album_id: i64) -> Result<bool, SharingError> {
     let deleted = app.photo_store.delete_album(album_id, uid).map_err(|error| SharingError::Failed(error.to_string()))?;
     if deleted {
-        delete_album_shares(app, album_id);
+        app.sharing.announce_changed();
     }
     Ok(deleted)
 }

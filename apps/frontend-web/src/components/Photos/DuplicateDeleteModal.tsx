@@ -4,6 +4,7 @@ import { galleryThumbnailUrl } from './photoShared';
 import { wholeThumbnailUrl } from '../FileExplorer/Viewers/Common/fileUrls';
 import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
 import type { SimilarityGroup } from './photoTypes';
+import { duplicateFacts } from './utils/duplicateFacts';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -20,7 +21,7 @@ const DuplicateDeleteModal: React.FC<{
   onClose: () => void;
   onConfirm: () => void;
 }> = ({ isOpen, group, keepIds, deleting, onToggleKeep, onClose, onConfirm }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const modalLayerRef = useModalLayer('all', { onEscape: onClose });
   const titleId = useId();
 
@@ -73,10 +74,14 @@ const DuplicateDeleteModal: React.FC<{
               </div>
 
               <div className={`dup-modal-body ${styles.itemsPane}`}>
+                {/* What sets them apart, and what cannot be taken back, before anything is chosen
+                    (feature-gaps-2026-12-28.md 30). */}
+                <p className={styles.caution}>{t('photos.duplicates.caution')}</p>
                 <div className={`dup-modal-grid ${styles.itemGrid}`}>
                   {items.map((item) => {
                     const asset = item.asset;
                     const selected = keepSet.has(asset.id);
+                    const facts = duplicateFacts(asset, i18n.language);
                     return (
                       <button
                         key={asset.id}
@@ -111,6 +116,11 @@ const DuplicateDeleteModal: React.FC<{
                         <div className={styles.itemInfo}>
                           <div className={`ui-text-ellipsis ${styles.itemFilename}`}>
                             {asset.filename}
+                          </div>
+                          <div className={styles.itemFacts}>
+                            <div>{facts.pixels ? `${facts.pixels} · ${facts.size}` : facts.size}</div>
+                            <div>{facts.captured ?? t('photos.duplicates.noCaptureDate')}</div>
+                            {facts.folder && <div className={styles.itemFolder}>{facts.folder}</div>}
                           </div>
                           <div className={styles.itemStatus}>
                             {selected ? t('photos.duplicates.keep') : t('photos.duplicates.delete')}

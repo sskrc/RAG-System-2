@@ -65,8 +65,56 @@ class _LoginScreenState extends State<LoginScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// Why the app is here and not at the photos. Nothing on the first start and
+  /// after a logout (feature-gaps-2026-12-28.md).
+  Widget? _buildReason(AppState app) {
+    final unreachable = app.status == AuthStatus.unreachable;
+    if (!unreachable && !app.sessionExpired) return null;
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              unreachable ? 'サーバーに届きません' : 'セッションが切れました',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              unreachable
+                  ? '${app.sessionCookie != null ? 'ログインは保存されています。' : ''}'
+                      'ネットワークとサーバーを確認して、もう一度試してください'
+                  : '「接続」からもう一度ログインしてください',
+              style: theme.textTheme.bodyMedium,
+            ),
+            if (unreachable) ...[
+              if (app.unreachableDetail != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  app.unreachableDetail!,
+                  style: theme.textTheme.bodySmall,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : app.retry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('再試行'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final reason = _buildReason(context.watch<AppState>());
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -91,6 +139,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
+                  if (reason != null) ...[
+                    const SizedBox(height: 24),
+                    reason,
+                  ],
                   const SizedBox(height: 32),
                   TextField(
                     controller: _urlController,

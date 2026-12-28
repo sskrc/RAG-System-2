@@ -68,6 +68,30 @@ type SearchTextRow = (
     String,
 );
 
+const MARK_UNPUBLISHED: &str = "
+    INSERT INTO photo_vector_dirty (file_uuid, ino, marked_at, stamp)
+    SELECT i.uuid, i.ino, unixepoch(), random() FROM photo_assets a JOIN inodes i ON i.ino = a.ino
+    WHERE a.image_embedding IS NOT NULL AND a.clip_published_model IS NULL
+    ON CONFLICT(file_uuid) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp";
+
+/// A photo whose lexical document is out of date (a row of
+/// `photo_search_dirty`), as it was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchMark {
+    pub ino: i64,
+    marked_at: i64,
+    stamp: i64,
+}
+
+/// A file whose points in the vector collection are out of date (a row of
+/// `photo_vector_dirty`), as it was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VectorMark {
+    pub file_uuid: String,
+    pub ino: i64,
+    stamp: i64,
+}
+
 impl PhotoStore {
     // ---------------------------------------------------------------- vectors
 
@@ -149,26 +173,6 @@ impl PhotoStore {
             .collect())
     }
 
-    /// Assets that hold a vector nobody has published yet.
-    ///
-    /// This is the startup reconcile, not a migration: it recovers the jobs a
-    /// full queue dropped and the points a deleted collection took with it.
-    pub fn unpublished_clip_inos(
-        &self,
-        limit: i64,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut stmt = conn.prepare(
-            "SELECT ino FROM photo_assets
-             WHERE image_embedding IS NOT NULL AND clip_published_model IS NULL
-             ORDER BY ino LIMIT ?1",
-        )?;
-        let inos = stmt
-            .query_map(params![limit.max(1)], |row| row.get::<_, i64>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(inos)
-    }
-
     /// How many vectors are waiting to be published — the number that says
     /// whether the image search has caught up with the library. Library-wide:
     /// the caller decides who may see it.
@@ -204,45 +208,22 @@ impl PhotoStore {
         Ok(changed > 0)
     }
 
-    /// Take the published mark off before the asset's points are replaced,
-    /// so a publish that fails half-way (old points deleted, new ones not
-    /// written) leaves an asset the reconcile retries (PA-127).
-    pub fn mark_clip_unpublished(
-        &self,
-        ino: i64,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
-        conn.execute(
-            "UPDATE photo_assets SET clip_published_model = NULL WHERE ino = ?1",
-            params![ino],
-        )?;
-        Ok(())
-    }
-
     /// Forget every published mark: the collection is gone, and with it the
-    /// points the marks speak for. Returns how many assets now wait.
+    /// points the marks speak for. The assets are marked to be published
+    /// again. Returns how many there were.
     pub fn clear_clip_published(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
-        let changed = conn.execute(
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let changed = tx.execute(
             "UPDATE photo_assets SET clip_published_model = NULL
              WHERE clip_published_model IS NOT NULL",
             [],
         )?;
+        if changed > 0 {
+            tx.execute(MARK_UNPUBLISHED, [])?;
+        }
+        tx.commit()?;
         Ok(changed)
-    }
-
-    /// Whether this asset has points in the collection.
-    pub fn is_clip_published(&self, ino: i64) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let published = conn
-            .query_row(
-                "SELECT clip_published_model IS NOT NULL FROM photo_assets WHERE ino = ?1",
-                params![ino],
-                |row| row.get::<_, bool>(0),
-            )
-            .optional()?
-            .unwrap_or(false);
-        Ok(published)
     }
 
     // ------------------------------------------------------------ lexical index
@@ -438,6 +419,16 @@ impl PhotoStore {
         ino: i64,
         source_text: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.write_search_text(ino, source_text, None)
+    }
+
+    /// The document, and with `stamp` the mark it answers, in one transaction.
+    fn write_search_text(
+        &self,
+        ino: i64,
+        source_text: &str,
+        stamp: Option<i64>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let document = text_tokens::fts_document(source_text);
         let kanji = text_tokens::fts_kanji(source_text);
         {
@@ -449,6 +440,9 @@ impl PhotoStore {
                     "INSERT INTO photo_search_fts (rowid, grams, kanji) VALUES (?1, ?2, ?3)",
                     params![ino, document, kanji],
                 )?;
+            }
+            if let Some(stamp) = stamp {
+                tx.execute("DELETE FROM photo_search_dirty WHERE ino = ?1 AND stamp = ?2", params![ino, stamp])?;
             }
             tx.commit()?;
         }
@@ -687,94 +681,86 @@ impl PhotoStore {
             .collect())
     }
 
-    /// Take the photos whose lexical document is out of date and whose
-    /// marks have settled (`photo_search_dirty`: nothing touched them for
-    /// `settle_secs`), at most `limit`, oldest marks first. Taken means
-    /// unmarked: a write after this marks the photo again.
-    pub fn take_settled_search_dirty(
+    /// The photos whose lexical document is out of date and whose marks have
+    /// settled (`photo_search_dirty`: nothing touched them for `settle_secs`),
+    /// at most `limit`, oldest marks first, after the mark `after`. The marks
+    /// stay until [`Self::settle_search_text`].
+    pub fn settled_search_dirty(
         &self,
         settle_secs: i64,
+        after: Option<SearchMark>,
         limit: usize,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        let inos = {
-            let mut stmt = tx.prepare(
-                "DELETE FROM photo_search_dirty WHERE ino IN (
-                     SELECT ino FROM photo_search_dirty
-                     WHERE marked_at <= unixepoch() - ?1
-                     ORDER BY marked_at, ino LIMIT ?2
-                 ) RETURNING ino",
-            )?;
-            let inos = stmt
-                .query_map(params![settle_secs, limit as i64], |row| row.get::<_, i64>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            inos
-        };
-        tx.commit()?;
-        Ok(inos)
+    ) -> Result<Vec<SearchMark>, Box<dyn std::error::Error + Send + Sync>> {
+        let (after_marked_at, after_ino) = after.map_or((i64::MIN, i64::MIN), |mark| (mark.marked_at, mark.ino));
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(
+            "SELECT ino, marked_at, stamp FROM photo_search_dirty
+             WHERE marked_at <= unixepoch() - ?1 AND (marked_at, ino) > (?2, ?3)
+             ORDER BY marked_at, ino LIMIT ?4",
+        )?;
+        let marks = stmt
+            .query_map(params![settle_secs, after_marked_at, after_ino, limit as i64], |row| {
+                Ok(SearchMark { ino: row.get(0)?, marked_at: row.get(1)?, stamp: row.get(2)? })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(marks)
     }
 
-    /// Mark photos out of date again (their rebuild failed).
-    pub fn mark_search_dirty(&self, inos: &[i64]) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        for ino in inos {
-            tx.execute(
-                "INSERT INTO photo_search_dirty (ino, marked_at)
-                 SELECT ino, unixepoch() FROM photo_assets WHERE ino = ?1
-                 ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at",
-                params![ino],
-            )?;
-        }
-        tx.commit()?;
+    /// Write the document built from `source_text` for `mark` and take the
+    /// mark off, together. A mark put on since the text was read stays.
+    pub fn settle_search_text(&self, mark: &SearchMark, source_text: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.write_search_text(mark.ino, source_text, Some(mark.stamp))
+    }
+
+    /// Put `mark` off for `secs`: its rebuild failed.
+    pub fn defer_search_mark(&self, mark: &SearchMark, secs: i64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.writer().execute(
+            "UPDATE photo_search_dirty SET marked_at = unixepoch() + ?3 WHERE ino = ?1 AND stamp = ?2",
+            params![mark.ino, mark.stamp, secs],
+        )?;
         Ok(())
     }
 
-    /// Mark the photos with no lexical document (the startup reconcile), or
-    /// every photo (`everything`: the catch-up pass, when events were lost
-    /// and nothing says which). How many were marked.
-    pub fn mark_search_dirty_missing(&self, everything: bool) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        let sql = if everything {
-            "INSERT INTO photo_search_dirty (ino, marked_at) SELECT ino, unixepoch() FROM photo_assets WHERE 1
-             ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at"
-        } else {
-            "INSERT INTO photo_search_dirty (ino, marked_at)
-             SELECT a.ino, unixepoch() FROM photo_assets a
-             WHERE NOT EXISTS (SELECT 1 FROM photo_search_fts f WHERE f.rowid = a.ino)
-             ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at"
-        };
-        Ok(self.writer().execute(sql, [])?)
-    }
-
-    /// The assets with points in the collection, after `after_ino`: the
-    /// catch-up pass rewrites who may see them (PA-329).
-    pub fn published_clip_inos_after(
-        &self,
-        after_ino: i64,
-        limit: i64,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.inos_after(
-            "SELECT ino FROM photo_assets
-             WHERE clip_published_model IS NOT NULL AND ino > ?1
-             ORDER BY ino LIMIT ?2",
-            after_ino,
-            limit,
-        )
-    }
-
-    fn inos_after(
-        &self,
-        sql: &str,
-        after_ino: i64,
-        limit: i64,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+    /// The marks on the photo vector collection that may be tried now
+    /// (`photo_vector_dirty`), at most `limit`, oldest first. They stay until
+    /// [`Self::settle_vector_mark`].
+    pub fn due_vector_marks(&self, limit: usize) -> Result<Vec<VectorMark>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let mut stmt = conn.prepare(sql)?;
-        let inos = stmt
-            .query_map(params![after_ino, limit.max(1)], |row| row.get::<_, i64>(0))?
+        let mut stmt = conn.prepare_cached(
+            "SELECT file_uuid, ino, stamp FROM photo_vector_dirty
+             WHERE marked_at <= unixepoch() ORDER BY marked_at, file_uuid LIMIT ?1",
+        )?;
+        let marks = stmt
+            .query_map(params![limit as i64], |row| {
+                Ok(VectorMark { file_uuid: row.get(0)?, ino: row.get(1)?, stamp: row.get(2)? })
+            })?
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(inos)
+        Ok(marks)
+    }
+
+    /// Take `mark` off: the collection has what it asked for. One put on
+    /// since it was read stays.
+    pub fn settle_vector_mark(&self, mark: &VectorMark) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.writer().execute(
+            "DELETE FROM photo_vector_dirty WHERE file_uuid = ?1 AND stamp = ?2",
+            params![mark.file_uuid, mark.stamp],
+        )?;
+        Ok(())
+    }
+
+    /// Put `mark` off for `secs`: the collection could not be written.
+    pub fn defer_vector_mark(&self, mark: &VectorMark, secs: i64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.writer().execute(
+            "UPDATE photo_vector_dirty SET marked_at = unixepoch() + ?3 WHERE file_uuid = ?1 AND stamp = ?2",
+            params![mark.file_uuid, mark.stamp, secs],
+        )?;
+        Ok(())
+    }
+
+    /// Mark every asset with a vector that is not in the collection: the
+    /// picture model became known or changed. How many were marked.
+    pub fn mark_unpublished_vectors(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.writer().execute(MARK_UNPUBLISHED, [])?)
     }
 }
 

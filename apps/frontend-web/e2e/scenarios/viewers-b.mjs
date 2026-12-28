@@ -393,14 +393,14 @@ export const viewerScenariosB = {
     await click(cdp, archiveRow('src'));
     await must(cdp, `!!(${archiveRow('main.rs')}) && !!(${archiveRow('..')})`, 'inside src');
     await park(cdp);
-  }, { routes: async (url) => (url.pathname === `/api/fs/files/${FIRST}/archive/contents` ? json([
+  }, { routes: async (url) => (url.pathname === `/api/fs/files/${FIRST}/archive/contents` ? json({ truncated: false, entries: [
     { name: 'src/', is_dir: true, size: 0, last_modified: '2026-10-01 09:00' },
     { name: 'src/lib/', is_dir: true, size: 0, last_modified: '2026-10-01 09:00' },
     { name: 'src/main.rs', is_dir: false, size: 13, last_modified: '2026-10-01 09:00' },
     { name: 'src/lib/util.rs', is_dir: false, size: 14, last_modified: '2026-10-01 09:00' },
     { name: 'src/secret.key', is_dir: false, size: 2048, last_modified: '2026-10-01 09:00', encrypted: true },
     { name: 'README.md', is_dir: false, size: 10, last_modified: '2026-10-01 09:00' },
-  ]) : undefined) }),
+  ] }) : undefined) }),
 
   // TextEditor panes (each switched to "プレート"). The source editor stays mounted, hidden.
   // `.csv` itself belongs to the Office viewer; the table is TextEditor's content sniff on plain text.
@@ -541,6 +541,11 @@ export const viewerScenariosB = {
   // DjvuPreview (DjVu.js from /libs/djvu) on a one-page document with only its INFO chunk.
   'vwb-djvu': view({ name: 'scan.djvu', path: V('scan.djvu'), mime: 'image/vnd.djvu' }, `${has('canvas, img')} && ${noOverlay}`),
   // DocumentPreview: the Office island and its frame (Collabora's page answered blank).
+  // The office server is down: words and a way to try again, not its answer in the frame.
+  'vwb-office-down': view({ name: 'report.docx', body: 'PK\u0003\u0004', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, cardText('再試行'), {
+    routes: async (url) => (url.pathname === `/api/fs/wopi/token/${FIRST}` ? json({ access_token: 'tok', access_token_ttl: 0 }) : undefined),
+    appRoutes: async (url) => (url.pathname === '/browser/dist/cool.html' ? { status: 502, body: '{"error":"office_unavailable"}', contentType: 'application/json' } : undefined),
+  }),
   'vwb-office': view({ name: 'report.docx', body: 'PK\u0003\u0004', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, has('iframe'), {
     routes: async (url) => (url.pathname === `/api/fs/wopi/token/${FIRST}` ? json({ access_token: 'tok', access_token_ttl: 0 }) : undefined),
     appRoutes: async (url) => (url.pathname === '/browser/dist/cool.html' ? { body: '<!doctype html><html><body></body></html>', contentType: 'text/html' } : undefined),

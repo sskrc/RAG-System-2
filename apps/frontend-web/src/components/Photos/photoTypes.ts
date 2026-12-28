@@ -89,7 +89,6 @@ export interface SimilarityGroup {
   id: number;
   reason: string;
   score?: number | null;
-  status: string;
   representative_asset_id?: number | null;
   items: SimilarityItem[];
 }

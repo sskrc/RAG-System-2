@@ -124,7 +124,7 @@ const files = (...entries) => {
 const archiveRoutes = (uuid, entries) => async (url) => {
   const p = url.pathname;
   if (p === `/api/fs/files/${uuid}/archive/contents`) {
-    return { body: JSON.stringify(Object.entries(entries).map(([name, b]) => ({ name, is_dir: false, size: b.length, last_modified: '2026-10-01T00:00:00Z' }))) };
+    return { body: JSON.stringify({ entries: Object.entries(entries).map(([name, b]) => ({ name, is_dir: false, size: b.length, last_modified: '2026-10-01T00:00:00Z' })), truncated: false }) };
   }
   if (p === `/api/fs/files/${uuid}/archive/extract`) {
     const b = entries[url.searchParams.get('path')];

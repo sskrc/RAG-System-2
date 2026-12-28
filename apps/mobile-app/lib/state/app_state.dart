@@ -7,14 +7,36 @@ import '../services/api_client.dart';
 import '../services/app_settings.dart';
 import '../services/background_sync.dart';
 import '../services/cleanup_service.dart';
+import '../services/origin.dart';
 import '../services/session_store.dart';
 
-enum AuthStatus { loading, needsSetup, ready }
+enum AuthStatus {
+  loading,
+
+  /// No server yet, or the server wants a login.
+  needsSetup,
+
+  /// The saved server did not answer as expected. That says nothing about the
+  /// session, so it is kept (feature-gaps-2026-12-28.md).
+  unreachable,
+  ready,
+}
 
 /// サーバー接続情報・同期設定を保持するアプリ全体の状態。
 class AppState extends ChangeNotifier {
   AuthStatus status = AuthStatus.loading;
   ApiClient? api;
+
+  /// Why the login is asked for: the server refused the session the app had.
+  bool sessionExpired = false;
+
+  /// What went wrong while [status] is [AuthStatus.unreachable].
+  String? unreachableDetail;
+
+  /// Replaced in tests.
+  @visibleForTesting
+  ApiClient Function({required String baseUrl, String? sessionCookie})
+      newClient = ApiClient.new;
 
   String? serverUrl;
   String? _sessionCookie;
@@ -63,17 +85,47 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    api = ApiClient(baseUrl: url, sessionCookie: _sessionCookie);
+    api = newClient(baseUrl: url, sessionCookie: _sessionCookie);
     try {
       final info = await api!.userInfo();
       await adoptServer(await api!.serverIdentity(info));
       _applyUserInfo(info);
-      status = AuthStatus.ready;
-    } catch (_) {
-      // セッション失効 (FS_SESSION_MAX_AGE_SECONDS 超え・FS_SESSION_GENERATION の変更) や、サーバーに届かないとき → 再ログインへ
-      status = AuthStatus.needsSetup;
+      _enter();
+      return;
+    } on ApiException catch (e) {
+      if (e.isAuthError) {
+        // セッション失効 (FS_SESSION_MAX_AGE_SECONDS 超え・FS_SESSION_GENERATION の変更) → 再ログインへ
+        sessionExpired = _sessionCookie != null;
+        status = AuthStatus.needsSetup;
+      } else {
+        _setUnreachable(e);
+      }
+    } catch (e) {
+      _setUnreachable(e);
     }
     notifyListeners();
+  }
+
+  /// The session may well be alive (no network, the server restarting), so
+  /// nothing saved is touched (feature-gaps-2026-12-28.md).
+  void _setUnreachable(Object error) {
+    status = AuthStatus.unreachable;
+    unreachableDetail = '$error';
+  }
+
+  void _enter() {
+    sessionExpired = false;
+    unreachableDetail = null;
+    status = AuthStatus.ready;
+    notifyListeners();
+  }
+
+  /// Tries the saved server again with the saved session.
+  Future<void> retry() async {
+    if (status != AuthStatus.unreachable) return;
+    status = AuthStatus.loading;
+    notifyListeners();
+    await init();
   }
 
   /// 保存済みの設定を読む (サーバーには問い合わせない)。
@@ -122,32 +174,44 @@ class AppState extends ChangeNotifier {
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
       return 'URL は http:// または https:// で始めてください';
     }
-    final client = ApiClient(baseUrl: url);
+    // The saved session first, when it is this server's: it may still be
+    // alive, and a login would start another. Never to another origin
+    // (feature-gaps-2026-12-28.md).
+    final cookie = _isSavedServer(url) ? _sessionCookie : null;
+    final client = newClient(baseUrl: url, sessionCookie: cookie);
     try {
-      // 認証無効サーバーならこれが素通しで成功する
+      // 認証無効サーバーなら Cookie が無くても成功する
       final info = await client.userInfo();
       final identity = await client.serverIdentity(info);
       api = client;
       serverUrl = url;
-      _sessionCookie = null;
+      _sessionCookie = cookie;
       await adoptServer(identity);
       _applyUserInfo(info);
       await _persistServer();
-      status = AuthStatus.ready;
-      notifyListeners();
+      _enter();
       return 'ok';
     } on ApiException catch (e) {
-      if (e.isAuthError) return 'login-required';
+      if (e.isAuthError) {
+        if (cookie != null) markSessionExpired();
+        return 'login-required';
+      }
       return '接続できません: $e';
     } catch (e) {
       return '接続できません: $e';
     }
   }
 
+  bool _isSavedServer(String url) {
+    final saved = Uri.tryParse(serverUrl ?? '');
+    final target = Uri.tryParse(url);
+    return saved != null && target != null && sameOrigin(saved, target);
+  }
+
   /// WebView ログインで得た Cookie でセッションを確立する。
   Future<String> completeLogin(String inputUrl, String cookieHeader) async {
     final url = normalizeUrl(inputUrl);
-    final client = ApiClient(baseUrl: url, sessionCookie: cookieHeader);
+    final client = newClient(baseUrl: url, sessionCookie: cookieHeader);
     try {
       final info = await client.userInfo();
       final identity = await client.serverIdentity(info);
@@ -157,8 +221,7 @@ class AppState extends ChangeNotifier {
       await adoptServer(identity);
       _applyUserInfo(info);
       await _persistServer();
-      status = AuthStatus.ready;
-      notifyListeners();
+      _enter();
       return 'ok';
     } on ApiException catch (e) {
       return 'ログインの検証に失敗しました: $e';
@@ -178,6 +241,7 @@ class AppState extends ChangeNotifier {
 
   /// 同期中に 401 (セッション切れ) を受けたときに呼ばれ、再ログイン画面へ戻す。
   void markSessionExpired() {
+    sessionExpired = true;
     status = AuthStatus.needsSetup;
     notifyListeners();
   }
@@ -224,6 +288,7 @@ class AppState extends ChangeNotifier {
     api = null;
     username = null;
     await SessionStore.write(null);
+    sessionExpired = false;
     status = AuthStatus.needsSetup;
     notifyListeners();
   }

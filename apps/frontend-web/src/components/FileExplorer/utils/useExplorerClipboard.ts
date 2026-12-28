@@ -9,7 +9,8 @@ import { isKeyboardEditableTarget } from './fileNavigator';
 interface ExplorerClipboardOptions {
     selection: () => Inode[];
     currentIno: () => number;
-    move: (inos: number[], destination: number) => Promise<unknown>;
+    /** Returns the ones that did not go. */
+    move: (inos: number[], destination: number) => Promise<number[]>;
     copy: (inos: number[], destination: number) => Promise<unknown>;
     /** The open folder read again after a paste. */
     reload: () => void;
@@ -45,8 +46,12 @@ export const useExplorerClipboard = (options: ExplorerClipboardOptions) => {
         const inos = clipboard.items.map((item) => item.id);
         const destination = options.currentIno();
         if (clipboard.mode === 'cut') {
-            await options.move(inos, destination);
-            setClipboard(null);
+            const left = new Set(await options.move(inos, destination));
+            const items = clipboard.items.filter((item) => left.has(item.id));
+            // What did not go stays cut, for another folder
+            // (feature-gaps-2026-12-28.md 18); a newer cut or copy made while
+            // the move ran stays as it is.
+            setClipboard((current) => (current !== clipboard ? current : items.length > 0 ? { mode: 'cut', items } : null));
         } else {
             await options.copy(inos, destination);
         }

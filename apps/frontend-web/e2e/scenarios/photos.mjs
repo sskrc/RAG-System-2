@@ -18,7 +18,7 @@
 //   GET  /api/fs/photos/albums?limit                { albums }
 //   GET  /api/fs/photos/albums/:id?limit&offset     { album, assets, next_offset, has_more }
 //   GET  /api/fs/photos/albums/:id/shares           ShareListing[]
-//   POST /api/fs/photos/people/:id/merge            held (the merge modal's busy card)
+//   POST /api/fs/photos/people/:id/merge            held (the merge modal's busy button)
 //   GET  /api/fs/photos/events                      SSE, held open
 //
 // `pending_geocode` stays 0: above it PlacesView polls every 10 s.
@@ -132,9 +132,9 @@ const NEW_GROUP = { id: 9, name: '新しいグループ', description: null, par
 // --- similarity / albums / places / cameras -------------------------------
 
 const SIMILAR = [
-  { id: 1, reason: 'near_duplicate', score: 0.97, status: 'pending', representative_asset_id: 1, items: [{ asset: A[1], score: 1, rank: 0 }, { asset: A[2], score: 0.97, rank: 1 }, { asset: A[4], score: 0.95, rank: 2 }] },
-  { id: 2, reason: 'burst', score: 0.88, status: 'pending', representative_asset_id: 5, items: [{ asset: A[5], score: 1, rank: 0 }, { asset: A[6], score: 0.9, rank: 1 }, { asset: A[7], score: 0.88, rank: 2 }] },
-  { id: 3, reason: 'same_scene', score: null, status: 'pending', representative_asset_id: 8, items: [{ asset: A[8], score: null, rank: 0 }, { asset: A[9], score: null, rank: 1 }] },
+  { id: 1, reason: 'near_duplicate', score: 0.97, representative_asset_id: 1, items: [{ asset: A[1], score: 1, rank: 0 }, { asset: A[2], score: 0.97, rank: 1 }, { asset: A[4], score: 0.95, rank: 2 }] },
+  { id: 2, reason: 'burst', score: 0.88, representative_asset_id: 5, items: [{ asset: A[5], score: 1, rank: 0 }, { asset: A[6], score: 0.9, rank: 1 }, { asset: A[7], score: 0.88, rank: 2 }] },
+  { id: 3, reason: 'same_scene', score: null, representative_asset_id: 8, items: [{ asset: A[8], score: null, rank: 0 }, { asset: A[9], score: null, rank: 1 }] },
 ];
 
 const album = (id, title, cover, count, o = {}) => ({
@@ -485,7 +485,7 @@ export const photoScenarios = {
     },
   }),
 
-  // PersonMergeModal with its candidates; one picked and waiting on the server (busy card, the rest disabled).
+  // PersonMergeModal with its candidates; one picked, and the step that asks.
   'ph-person-merge': base({
     path: '/photos?person=1',
     routes,
@@ -494,7 +494,7 @@ export const photoScenarios = {
       await click(cdp, btn('別の人物とまとめる'));
       await must(cdp, `document.querySelectorAll('.merge-card-grid > button').length === 6`, 'merge modal');
       await click(cdp, sel('.merge-card-grid > button[aria-label="Bob"]'));
-      await must(cdp, `!!document.querySelector('.merge-card-grid > button[aria-label="Bob"] .animate-spin')`, 'merge busy');
+      await must(cdp, `!document.querySelector('.merge-card-grid') && !!document.querySelector('[role="dialog"] .ui-primary-action')`, 'merge confirm');
       await park(cdp);
     },
   }),

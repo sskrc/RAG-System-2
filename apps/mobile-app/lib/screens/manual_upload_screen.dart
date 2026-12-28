@@ -12,6 +12,7 @@ import '../services/sync_engine.dart';
 import '../services/sync_service.dart';
 import '../services/sync_store.dart';
 import '../state/app_state.dart';
+import '../widgets/failed_files_card.dart';
 
 /// 同期モードとは別に、端末の写真をグリッドから選んで手動アップロードする画面。
 /// 日付ヘッダーはスクロール位置に追従し、ピンチでの表示密度変更、
@@ -624,6 +625,7 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final failures = _progress;
     return Scaffold(
       appBar: AppBar(
         title: const Text('選択してアップロード'),
@@ -652,7 +654,23 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: _uploading ? _buildProgress(context) : _buildUploadButton(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The reasons stay until the next upload; the message that says
+              // how many failed is gone in seconds (feature-gaps-2026-12-28.md).
+              if (failures != null && failures.errors.isNotEmpty) ...[
+                FailedFilesCard(
+                  failed: failures.failed,
+                  errors: failures.errors,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+                ),
+                const SizedBox(height: 8),
+              ],
+              _uploading ? _buildProgress(context) : _buildUploadButton(),
+            ],
+          ),
         ),
       ),
     );

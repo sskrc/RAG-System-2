@@ -12,6 +12,8 @@ interface PreviewHeaderProps {
   /** "12 KB" */
   sizeLabel: string;
   mime: string;
+  /** Said between the two: what a cut-off line should still show. */
+  note?: string;
   /** The save button, for a file the caller saves; null for none. */
   save: { loading: boolean; dirty: boolean; onSave: () => void } | null;
   /** "Open as text": a file with a viewer of its own that the text editor can open; null for any other. */
@@ -25,7 +27,7 @@ interface PreviewHeaderProps {
 }
 
 /** The file's name, size and type, and what can be done with it. */
-const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel, mime, save, asText, info, download, onClose }) => {
+const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel, mime, note, save, asText, info, download, onClose }) => {
   const { t } = useTranslation();
   const downloadLabel = t('common.download') || 'Download';
   const infoLabel = info?.showing === 'info' ? t('preview.mediaInfo.backToImage') : t('preview.mediaInfo.title');
@@ -37,7 +39,7 @@ const PreviewHeader: React.FC<PreviewHeaderProps> = ({ file, filename, sizeLabel
         </div>
         <div className={`full-preview-file-info ${styles.fileInfo}`}>
           <h3 className="full-preview-title ui-text-ellipsis" title={filename}>{filename}</h3>
-          <p className={`full-preview-meta ui-text-ellipsis ${styles.fileMeta}`}>{sizeLabel} • {mime}</p>
+          <p className={`full-preview-meta ui-text-ellipsis ${styles.fileMeta}`}>{[sizeLabel, note, mime].filter(Boolean).join(' • ')}</p>
         </div>
       </div>
       <div className={styles.headerActions}>

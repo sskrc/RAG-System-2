@@ -44,6 +44,8 @@ impl TreeStore {
         if let Some(uid) = viewer {
             crate::common::acl::push_reads(&mut visible, &mut visible_params, "i", crate::common::acl::Subject::of(uid));
         }
+        // CROSS JOIN keeps the order: the planner takes `sub` for large and reads
+        // every inode of the server for a folder of a few files.
         let sql = format!(
             "WITH RECURSIVE sub(root, ino) AS (
                  SELECT d.parent_ino, d.child_ino FROM dir_entries d
@@ -53,7 +55,7 @@ impl TreeStore {
                  FROM dir_entries d JOIN sub s ON d.parent_ino = s.ino
              )
              SELECT s.root, COALESCE(SUM(i.size), 0)
-             FROM sub s JOIN inodes i ON i.ino = s.ino
+             FROM sub s CROSS JOIN inodes i ON i.ino = s.ino
              WHERE i.kind != 1{visible}
              GROUP BY s.root"
         );

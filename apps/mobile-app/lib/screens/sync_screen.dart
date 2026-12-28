@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../services/sync_service.dart';
 import '../state/app_state.dart';
+import '../widgets/failed_files_card.dart';
 import 'manual_upload_screen.dart';
 
 class SyncScreen extends StatelessWidget {
@@ -38,7 +39,8 @@ class SyncScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.history),
                   title: const Text('最終同期'),
-                  subtitle: Text(_dateTimeLabel(sync.lastSyncAt)),
+                  subtitle: Text(
+                      lastSyncLabel(sync.lastSyncAt, sync.lastSyncFailed)),
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -107,18 +109,7 @@ class SyncScreen extends StatelessWidget {
               ),
             ),
           if (sync.errors.isNotEmpty)
-            Card(
-              child: ExpansionTile(
-                title: Text('失敗したファイル (${sync.errors.length})'),
-                children: [
-                  for (final e in sync.errors)
-                    ListTile(
-                      dense: true,
-                      title: Text(e, style: theme.textTheme.bodySmall),
-                    ),
-                ],
-              ),
-            ),
+            FailedFilesCard(failed: sync.failed, errors: sync.errors),
           const SizedBox(height: 16),
           sync.running
               ? OutlinedButton.icon(
@@ -159,7 +150,14 @@ class SyncScreen extends StatelessWidget {
     );
   }
 
-  String _dateTimeLabel(DateTime? dt) {
+  /// The last sync's date, and how many photos it left behind
+  /// (feature-gaps-2026-12-28.md).
+  @visibleForTesting
+  static String lastSyncLabel(DateTime? at, int failed) =>
+      '${_dateTimeLabel(at)}'
+      '${at != null && failed > 0 ? '（$failed 件は送れていません）' : ''}';
+
+  static String _dateTimeLabel(DateTime? dt) {
     if (dt == null) return '(まだありません)';
     final local = dt.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');

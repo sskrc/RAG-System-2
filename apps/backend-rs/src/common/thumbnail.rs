@@ -109,7 +109,7 @@ pub fn decode_image(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
 
 /// The most a decoder's output in its workspace may hold to be read back:
 /// a full-size picture as PNG or TIFF.
-const DECODED_MAX_BYTES: u64 = 1024 * 1024 * 1024;
+pub(crate) const DECODED_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// JxrDecApp on `input` (a name in `workspace`) into `output` (another).
 fn run_jxr_decoder(

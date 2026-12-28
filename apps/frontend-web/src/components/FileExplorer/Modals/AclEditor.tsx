@@ -36,7 +36,13 @@ interface AclEditorProps {
 
 const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, ownerGid, isDir, isAdmin, onClose, onSave }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer('all', { onEscape: onClose });
+    // How many entries below a saved change left alone (the server's
+    // `skipped`): it was dropped, and the change passed for a whole one
+    // (feature-gaps-2026-12-28.md 19). The dialog stays open to say so, and
+    // closes as a save does: the folder's own change was made.
+    const [skippedBelow, setSkippedBelow] = useState(0);
+    const close = skippedBelow > 0 ? onSave : onClose;
+    const modalLayerRef = useModalLayer('all', { onEscape: close });
     const titleId = useId();
     const [entries, setEntries] = useState<AclEntry[]>(
         Object.entries(initialAcl.entries).map(([uid, perms]) => ({ uid, permissions: perms }))
@@ -62,16 +68,27 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
     const draftUid = draft.uid.trim();
     const draftDuplicate = draftUid !== '' && entries.some(e => e.uid === draftUid);
 
+    /** What Save sends: the list, and the row being typed. */
+    const entriesToSave = () => {
+        const next: Record<string, string[]> = {};
+        entries.forEach(e => next[e.uid] = e.permissions);
+        if (draftUid) next[draftUid] = draft.permissions;
+        return next;
+    };
+    // Each item is checked by its own ACL alone (`common/acl.rs`), and takes
+    // the folder's only as it is made: a right taken away here stays on what
+    // is inside already.
+    const nextEntries = entriesToSave();
+    const takesRightsAway = Object.entries(initialAcl.entries)
+        .some(([uid, permissions]) => permissions.some(perm => !nextEntries[uid]?.includes(perm)));
+
     const handleSave = async () => {
         if (draftDuplicate) return;
         setLoading(true);
+        setSkippedBelow(0);
         try {
-            const payloadEntries: Record<string, string[]> = {};
-            entries.forEach(e => payloadEntries[e.uid] = e.permissions);
-            if (draftUid) payloadEntries[draftUid] = draft.permissions;
-
-            await apiClient.put(apiUrl(routes.fileAcl, { ino: fileId }), {
-                entries: payloadEntries,
+            const response = await apiClient.put<{ skipped: number }>(apiUrl(routes.fileAcl, { ino: fileId }), {
+                entries: nextEntries,
                 inherit,
                 inherit_owner: inheritOwner,
                 recursive,
@@ -79,7 +96,8 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                 owner_gid: ownerGidChanged ? nextOwnerGid : undefined,
                 recursive_owner: recursive && recursiveOwner && (ownerUidChanged || ownerGidChanged),
             });
-            onSave();
+            if (response.data.skipped > 0) setSkippedBelow(response.data.skipped);
+            else onSave();
         } catch (error) {
             console.error('Failed to update ACL:', error);
             alert(errorMessage(error, t('acl.errors.saveFailed')));
@@ -138,7 +156,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
             >
                 <div className={styles.header}>
                     <h3 id={titleId} className={styles.title}>{t('acl.title')}</h3>
-                    <button type="button" onClick={onClose} aria-label={t('common.close')} title={t('common.close')} className={styles.closeButton}>
+                    <button type="button" onClick={close} aria-label={t('common.close')} title={t('common.close')} className={styles.closeButton}>
                         <X size={24} />
                     </button>
                 </div>
@@ -280,12 +298,21 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     {permissionToggles(draft.permissions, perm => setDraft({ ...draft, permissions: togglePermission(draft.permissions, perm) }))}
                 </div>
 
+                {isDir && !recursive && takesRightsAway && (
+                    <p role="note" className={`ui-field-hint ${styles.note}`}>{t('acl.existingKeepRights')}</p>
+                )}
+                {skippedBelow > 0 && (
+                    <p role="alert" className={`ui-field-hint ${styles.note} ${styles.skippedNote}`}>
+                        {t('acl.skippedBelow', { count: skippedBelow })}
+                    </p>
+                )}
+
                 <div className={styles.footerActions}>
                     <button
-                        onClick={onClose}
+                        onClick={close}
                         className={styles.cancelButton}
                     >
-                        {t('common.cancel')}
+                        {skippedBelow > 0 ? t('common.close') : t('common.cancel')}
                     </button>
                     <button
                         onClick={handleSave}

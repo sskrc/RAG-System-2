@@ -135,7 +135,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   const [davCopiedAt, setDavCopiedAt] = useState(0);
   const [smbStatus, setSmbStatus] = useState<{ enabled: boolean; username?: string; provisioned?: boolean; share?: string } | null>(null);
   const [smbModalOpen, setSmbModalOpen] = useState(false);
-  const [smbCopiedAt, setSmbCopiedAt] = useState(0);
+  const [smbCopied, setSmbCopied] = useState<string | null>(null);
   const settingsScrollRef = useRef<HTMLDivElement | null>(null);
 
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -183,10 +183,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   }, [davCopiedAt]);
 
   useEffect(() => {
-    if (!smbCopiedAt) return;
-    const timer = window.setTimeout(() => setSmbCopiedAt(0), 1800);
+    if (!smbCopied) return;
+    const timer = window.setTimeout(() => setSmbCopied(null), 1800);
     return () => window.clearTimeout(timer);
-  }, [smbCopiedAt]);
+  }, [smbCopied]);
 
   const refreshSmbStatus = React.useCallback(async () => {
     try {
@@ -245,13 +245,17 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
     }
   };
 
-  const smbSharePath = `\\\\${typeof window !== 'undefined' ? window.location.hostname : 'server'}\\${smbStatus?.share || 'rag'}`;
+  // Explorer takes only the first form, Finder and the Linux file managers only the second
+  // (feature-gaps-2026-12-28.md 24).
+  const smbHost = typeof window !== 'undefined' ? window.location.hostname : 'server';
+  const smbShare = smbStatus?.share || 'rag';
+  const smbAddresses = [
+    { label: t('settings.smb.address_windows'), address: `\\\\${smbHost}\\${smbShare}` },
+    { label: t('settings.smb.address_unix'), address: `smb://${smbHost}/${encodeURIComponent(smbShare)}` },
+  ];
 
-  const handleCopySmbPath = async () => {
-    const copied = await copyTextToClipboard(smbSharePath);
-    if (copied) {
-      setSmbCopiedAt(Date.now());
-    }
+  const handleCopySmbPath = async (address: string) => {
+    if (await copyTextToClipboard(address)) setSmbCopied(address);
   };
 
   // The client already unwrapped the backend's string / {error} / {detail}
@@ -546,39 +550,38 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
                     ? t('settings.smb.description_ready')
                     : t('settings.smb.description')}
                 </p>
+                <p className={styles.cardDescription}>{t('settings.smb.password_lapse')}</p>
               </div>
             </div>
 
-            <div className={`settings-form-row ${styles.addressRow}`}>
-              <div className={styles.addressField}>
-                <div className={styles.addressLabel}>
-                  {t('settings.smb.address_label')}
+            <div className={styles.addressList}>
+              {smbAddresses.map(({ label, address }) => (
+                <div key={address} className={`settings-form-row ${styles.addressRow}`}>
+                  <div className={styles.addressField}>
+                    <div className={styles.addressLabel}>{label}</div>
+                    <div className={styles.addressValue}>{address}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySmbPath(address)}
+                    className="ui-secondary-action settings-form-button"
+                  >
+                    {smbCopied === address ? <Check size={16} /> : <Copy size={16} />}
+                    {smbCopied === address ? t('common.copied') : t('common.copy')}
+                  </button>
                 </div>
-                <div
-                  className={styles.addressValue}
-                >
-                  {smbSharePath}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopySmbPath}
-                className="ui-secondary-action settings-form-button"
-              >
-                {smbCopiedAt ? <Check size={16} /> : <Copy size={16} />}
-                {smbCopiedAt ? t('common.copied') : t('common.copy')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSmbModalOpen(true)}
-                className="ui-secondary-action settings-form-button-lg"
-              >
-                <HardDrive size={16} />
-                {smbStatus.provisioned
-                  ? t('settings.smb.resync_button')
-                  : t('settings.smb.enable_button')}
-              </button>
+              ))}
             </div>
+            <button
+              type="button"
+              onClick={() => setSmbModalOpen(true)}
+              className={`ui-secondary-action settings-form-button-lg ${styles.smbEnable}`}
+            >
+              <HardDrive size={16} />
+              {smbStatus.provisioned
+                ? t('settings.smb.resync_button')
+                : t('settings.smb.enable_button')}
+            </button>
           </section>
         )}
 

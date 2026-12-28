@@ -7,7 +7,7 @@ import PreviewSourceMenu from './Viewers/Common/PreviewSourceMenu';
 import MediaInfoSheet from './MediaInfoSheet';
 import type { PhotoAssetDetail, PhotoFace } from '../Photos/photoTypes';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
-import type { ArchiveEntry } from './Viewers/ArchiveViewer';
+import type { ArchiveContents, ArchiveEntry } from '../../types/api.generated';
 import { chooseViewer, type ViewerDefinition } from './Viewers/Registry';
 import { useSniffTests } from './Viewers/sniffLoader';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
@@ -91,6 +91,8 @@ interface FullPreviewOverlayProps {
     detachedFile?: DetachedFile;
     /** A still picture is taken of it (`PreviewViewerContext.still`): the chat's `view_file` page. */
     still?: boolean;
+    /** Said beside the file's size and type (a shared file's: until when its link opens). */
+    note?: string;
     /** The file is a folder shown as a file (`folderFormats.ts`): how to go into it as a folder. */
     onOpenAsFolder?: () => void;
 }
@@ -113,6 +115,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         detachedFile,
         still = false,
         onOpenAsFolder,
+        note,
     } = props;
 
     // A file outside the explorer is named by a key no file of the explorer's
@@ -153,8 +156,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // A folder shown as a file (`folderFormats.ts`) has no bytes to read, as text or otherwise.
     const isFolder = file?.kind === 'Directory';
     // The listing of an archive; the preview shows its loading state until it is in.
-    const archiveResource = useApiResource<ArchiveEntry[]>(isArchiveFile(actualFilename) && !bytesOnly ? resolveUrl('archive') : null);
-    const localArchiveEntries = Array.isArray(archiveResource.data) ? archiveResource.data : EMPTY_ARCHIVE_ENTRIES;
+    const archiveResource = useApiResource<ArchiveContents>(isArchiveFile(actualFilename) && !bytesOnly ? resolveUrl('archive') : null);
+    const localArchiveEntries = archiveResource.data?.entries ?? EMPTY_ARCHIVE_ENTRIES;
     const archivePending = archiveResource.loading;
     // A `.zip` may be a ROM set: the server looks inside and names the system.
     const romDetect = useApiResource<{ system?: unknown; is_mame_rom?: unknown }>(
@@ -529,9 +532,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         </div>
     );
     const binaryPreview = <BinaryPreview fileUuid={actualFileUuid} filename={actualFilename} shareToken={shareToken} />;
-    const archiveList = (
+    // Not read is not "empty": a listing that failed says so (feature-gaps-2026-12-28.md 69).
+    const archiveList = archiveResource.error ? (
+        <StatusPane tone="error">{t('preview.archive.listFailed')}</StatusPane>
+    ) : (
         <React.Suspense fallback={<div className="status-pane status-pane--filled"><Clock size={28} className="animate-spin" /></div>}>
-            <ArchiveViewer entries={localArchiveEntries} source={{ filename: actualFilename, fileUuid: actualFileUuid, shareToken }} />
+            <ArchiveViewer entries={localArchiveEntries} truncated={archiveResource.data?.truncated} source={{ filename: actualFilename, fileUuid: actualFileUuid, shareToken }} />
         </React.Suspense>
     );
     const renderBody = (): React.ReactNode => {
@@ -551,7 +557,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                     <GerberArchiveView
                         mode={previewMode}
                         onModeChange={(mode) => setGerberTabChoice({ contentKey, mode })}
-                        entries={localArchiveEntries}
+                        listing={archiveList}
                         fileUuid={actualFileUuid}
                         filename={actualFilename}
                         richMetadata={richMetadata}
@@ -695,6 +701,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             filename={actualFilename}
                             sizeLabel={formatSize(metadata.size)}
                             mime={metadata.mime}
+                            note={note}
                             save={text.canSave
                                 ? { loading: textWrite.saving, dirty: isDirty, onSave: handleSaveWrapper }
                                 : null}

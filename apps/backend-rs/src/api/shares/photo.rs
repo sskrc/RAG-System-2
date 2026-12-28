@@ -286,26 +286,38 @@ pub(super) const SHARE_STREAM_RECHECK: std::time::Duration = std::time::Duration
 #[cfg(test)]
 pub(super) const SHARE_STREAM_RECHECK: std::time::Duration = std::time::Duration::from_millis(200);
 
-/// Whether a photo share still lets its visitor in: the checks that opened
-/// the stream, asked again. The share is there, not expired, sharing and the
-/// photo explorer are on, the visitor's unlock cookie still matches the
-/// password, photo mode is allowed, and what the share points at is still
-/// there for its creator (the album, or the shared folder as they see it).
-pub(super) fn photo_share_still_open(
+/// What a public stream tells of, which says what it is held to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StreamOf {
+    /// The share's gallery: the photo explorer is on and photo mode allowed.
+    Photos,
+    /// What the share points at: a folder, a file, a conversation. These were
+    /// held to the photos' conditions too, which a shared conversation never
+    /// meets, so its stream was cut at every look (share-live-2026-12-28.md).
+    Share,
+}
+
+/// Whether a share still lets its visitor in: the checks that opened the
+/// stream, asked again. The share is there, not expired, sharing is on, the
+/// visitor's unlock cookie still matches the password, and what the share
+/// points at is still there for its creator (the album, the conversation, or
+/// the shared folder as they see it); and a gallery's own (`StreamOf::Photos`).
+pub(super) fn share_still_open(
     state: &Arc<ApiState>,
     token: &str,
     headers: &axum::http::HeaderMap,
+    of: StreamOf,
 ) -> bool {
-    if ensure_photo_feature_enabled(state).is_err() {
+    if of == StreamOf::Photos && ensure_photo_feature_enabled(state).is_err() {
         return false;
     }
-    load_public_share(state, token, Some(headers)).is_ok_and(|(share, _)| share.allow_photo_mode)
+    load_public_share(state, token, Some(headers)).is_ok_and(|(share, _)| of == StreamOf::Share || share.allow_photo_mode)
 }
 
 /// Resolves once the share the stream was opened on no longer lets the
 /// visitor in: at the next look after a deletion (at once) or the periodic
 /// one.
-pub(super) async fn public_share_closed(state: Arc<ApiState>, token: String, headers: axum::http::HeaderMap) {
+pub(super) async fn public_share_closed(state: Arc<ApiState>, token: String, headers: axum::http::HeaderMap, of: StreamOf) {
     let mut changed = state.sharing.subscribe();
     let mut recheck = tokio::time::interval_at(
         tokio::time::Instant::now() + SHARE_STREAM_RECHECK,
@@ -318,7 +330,7 @@ pub(super) async fn public_share_closed(state: Arc<ApiState>, token: String, hea
             // Lagged or not, look; the sender lives as long as the process.
             _ = changed.recv() => {}
         }
-        if !photo_share_still_open(&state, &token, &headers) {
+        if !share_still_open(&state, &token, &headers, of) {
             return;
         }
     }
@@ -335,6 +347,7 @@ pub(crate) fn end_stream_with_share(
     token: String,
     headers: axum::http::HeaderMap,
     slot: PublicStreamSlot,
+    of: StreamOf,
 ) -> axum::response::Response {
     let is_stream = response
         .headers()
@@ -347,7 +360,7 @@ pub(crate) fn end_stream_with_share(
     let (parts, body) = response.into_parts();
     let ended = futures::StreamExt::take_until(
         body.into_data_stream(),
-        Box::pin(public_share_closed(state, token, headers)),
+        Box::pin(public_share_closed(state, token, headers, of)),
     );
     let body = tokio_stream::StreamExt::map(ended, move |chunk| {
         let _held = &slot;
@@ -451,7 +464,7 @@ pub(crate) async fn shared_gallery_events(
         let response = Sse::new(stream)
             .keep_alive(axum::response::sse::KeepAlive::default())
             .into_response();
-        return Ok(end_stream_with_share(response, state, token, headers, slot));
+        return Ok(end_stream_with_share(response, state, token, headers, slot, StreamOf::Photos));
     }
 
     let SharePhotoScope::Album { album_id, owner_uid, asset_ids } = root else {
@@ -492,5 +505,5 @@ pub(crate) async fn shared_gallery_events(
     let response = Sse::new(stream)
         .keep_alive(axum::response::sse::KeepAlive::default())
         .into_response();
-    Ok(end_stream_with_share(response, state, token, headers, slot))
+    Ok(end_stream_with_share(response, state, token, headers, slot, StreamOf::Photos))
 }

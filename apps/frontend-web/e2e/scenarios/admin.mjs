@@ -290,10 +290,14 @@ const setupReady = `!!document.querySelector('#setup-token') && !!document.query
 // 2026-10-13 12:00:00 JST (03:00Z, the page's frozen "now") and back.
 const T0 = Date.UTC(2026, 9, 13, 3, 0, 0) / 1000;
 const ts = (agoSeconds, nanos = 0) => ({ secs_since_epoch: T0 - agoSeconds, nanos_since_epoch: nanos });
-const entry = (id, ago, uid, action, path, status = 0, detail = null) => ({ id, timestamp: ts(ago, (id * 7919) % 1000000000), uid, gid: uid === 0 ? 0 : 1000, action, path, status, detail });
+const SOURCES = { START: 'conversion', STOP: 'conversion', UPSERT_DONE: 'index', ERROR: 'upscale', write: 'mount', rename: 'mount', open: 'mount', LOOKUP: 'mount', 'WebDAV MOVE': 'webdav' };
+const entry = (id, ago, uid, action, path, status = 0, detail = null) => ({
+  id, timestamp: ts(ago, (id * 7919) % 1000000000), source: SOURCES[action] ?? 'web', action,
+  authority_uid: uid, actor_uid: uid === 0 ? null : uid, actor_gid: uid === 0 ? null : 1000, ino: 100, full_path: path, status, detail,
+});
 
 // Newest first, as GET /logs returns them. Covers each chip tone (info /
-// warning / success / danger), services from `detail`, FUSE's lower-case
+// warning / success / danger), the sources, FUSE's lower-case
 // names, long action names that ellipsize, a long path, and errno statuses.
 const logs = [
   entry(1012, 4, 1000, 'UPLOAD', '/Photos/2026/10/IMG_2041.HEIC'),
@@ -437,5 +441,20 @@ export const adminScenarios = {
     },
   },
   setup: { path: '/', routes: setupRoutes, ready: setupReady },
+  // The identity provider did not answer: its field's error, and the way on (feature-gaps-2026-12-28.md 59).
+  'setup-issuer-unanswered': {
+    path: '/', ready: setupReady,
+    routes: async (url, request) => (url.pathname === '/api/setup' && request.method === 'POST'
+      ? json({ error: 'invalid_settings', message: 'invalid settings', fields: [{ field: 'oidc_issuer_url', code: 'issuer_unanswered' }] }, 400)
+      : setupRoutes(url, request)),
+    act: async (cdp) => {
+      await evaluate(cdp, `document.querySelector('#setup-token').focus()`);
+      await cdp.send('Input.insertText', { text: 'token' });
+      await evaluate(cdp, `document.querySelector('form button[type=submit]').click()`);
+      if (!(await waitFor(cdp, `document.body.innerText.includes('このまま確定')`, 15000))) throw new Error('not reached: the way on');
+      await evaluate(cdp, `[...document.querySelectorAll('button')].find((b) => b.textContent.includes('このまま確定')).scrollIntoView({ block: 'center' })`);
+      await sleep(500);
+    },
+  },
   logs: { path: '/logs', user: { is_admin: true }, routes: logsRoutes, ready: logsReady },
 };

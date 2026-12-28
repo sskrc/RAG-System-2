@@ -110,23 +110,17 @@ impl AnalysisFactsOfAll {
     }
 }
 
-/// Whether `asset` was made from the content `inode` holds now (same blob,
-/// size, modification time and name) and holds what the photo index would
+/// Whether `asset` was made from the content `inode` holds now (the same
+/// content version and name) and holds what the photo index would
 /// produce for it today under `settings`.
 pub(crate) fn freshness(settings: &Settings, asset: &PhotoAsset, inode: &Inode, facts: &AnalysisFacts) -> bool {
     describes_content(asset, inode) && analysis_is_current(settings, asset, facts)
 }
 
 /// Whether the asset's media metadata was read from the file's content as
-/// it is now, and still carries its date and name.
+/// it is now, and still carries its name.
 fn describes_content(asset: &PhotoAsset, inode: &Inode) -> bool {
-    let mtime = inode
-        .mtime
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .map(|d| d.as_secs() as i64);
     asset.source_version == inode.content_version as i64
-        && asset.modified_at == mtime
         && asset.filename == inode.name
 }
 
@@ -187,8 +181,7 @@ pub(crate) async fn queue_photo_index(
             filename: asset.filename.clone(),
             media_type: asset.media_type.clone(),
             extension: asset.extension.clone(),
-            size: asset.size,
-            modified_at: asset.modified_at,
+            source_version: asset.source_version,
         },
     );
     task_queue.enqueue(&task).await?;
@@ -210,7 +203,6 @@ mod tests {
         let mut asset = state.photo_store.get_asset(40).unwrap().unwrap();
         let inode = state.metadata.get_inode(40).unwrap().unwrap();
         // The row as read from the content the inode holds now.
-        asset.modified_at = inode.mtime.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64);
         asset.source_version = inode.content_version as i64;
         let mut settings = (*state.settings.current()).clone();
         settings.ai_processing_enabled = true;

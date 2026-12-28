@@ -65,7 +65,6 @@ fn state_over_with_storage(
     storage: Storage,
 ) -> Arc<ApiState> {
     let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
-    let (photo_search_index_tx, _psx) = tokio::sync::mpsc::channel(16);
     // Beside the test database, so it goes when the database is dropped.
     let config_dir = db.path().parent().expect("a temp database has a directory").to_path_buf();
 
@@ -114,7 +113,6 @@ fn state_over_with_storage(
         event_tx,
         user_news,
         audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
-        photo_search_index_tx,
         task_queue,
         user_jobs,
         session_news: Default::default(),
@@ -207,6 +205,7 @@ pub(crate) fn seed_photo_asset(
 ) {
     let mut inode = make_inode(ino, 1, name, FileKind::File, 1000);
     inode.size = 100;
+    inode.mtime = std::time::UNIX_EPOCH + std::time::Duration::from_secs(ino);
     state.metadata.save_inode(Arc::new(inode)).unwrap();
     state.metadata.link_child(1, name, ino).unwrap();
     seed_photo_row(state, ino, name, media_type, place);

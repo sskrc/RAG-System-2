@@ -126,6 +126,19 @@ async fn sharing_and_adding_wait_for_each_other() {
     let (status, body) = sharing.await.unwrap();
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert!(state.system.list_shares_for_photo_album(album.id).unwrap().is_empty());
+
+    // An album deleted while its share is being made: there is none.
+    let album = state.photo_store.create_album(20_001, "c".into(), None).unwrap();
+    let held = state.sharing.album_locks.lock(album.id).await;
+    let sharing = tokio::spawn({
+        let state = state.clone();
+        async move { share(&state, album.id, 20_001).await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(crate::services::sharing::delete_album(&state, 20_001, album.id).unwrap());
+    drop(held);
+    let (status, body) = sharing.await.unwrap();
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
 
 /// SR-58: an album share still resolves a uuid by its listing (the only

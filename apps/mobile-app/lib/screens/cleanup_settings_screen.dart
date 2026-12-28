@@ -12,7 +12,15 @@ import '../state/app_state.dart';
 /// この専用画面に隔離し、無効 → 有効に切り替えるときは警告ダイアログで
 /// 明示的な確認を取る。
 class CleanupSettingsScreen extends StatelessWidget {
-  const CleanupSettingsScreen({super.key});
+  const CleanupSettingsScreen({super.key, @visibleForTesting this.isIOS});
+
+  /// The device's own when null.
+  final bool? isIOS;
+
+  /// iOS keeps deleted photos in "Recently Deleted" for up to 40 days, and the
+  /// space with them; on Android they are gone at once
+  /// (feature-gaps-2026-12-28.md).
+  bool get _isIOS => isIOS ?? Platform.isIOS;
 
   /// 無効 → 有効への切り替え時のみ警告を出してから反映する。
   Future<void> _changeMode(BuildContext context, CleanupMode mode) async {
@@ -24,10 +32,11 @@ class CleanupSettingsScreen extends StatelessWidget {
         builder: (context) => AlertDialog(
           icon: const Icon(Icons.warning_amber),
           title: const Text('自動削除を有効にしますか?'),
-          content: const Text(
+          content: Text(
               'この機能は端末から写真を削除します。\n\n'
               '・対象は「同期済み」と記録された写真のみです (未同期・同期失敗のものは削除されません)\n'
-              '・削除された写真は端末には残りません。取り戻すにはサーバー側のファイルが必要です\n'
+              '${_isIOS ? '・削除した写真は「最近削除した項目」に最大 40 日残り、空き容量はすぐには増えません\n'
+                  '・「最近削除した項目」から消えたあとに取り戻すには、サーバー側のファイルが必要です\n' : '・削除された写真は端末には残りません。取り戻すにはサーバー側のファイルが必要です\n'}'
               '・削除の実行時には OS の確認ダイアログが表示されます\n\n'
               '内容を理解した上で有効にしてください。'),
           actions: [
@@ -85,19 +94,23 @@ class CleanupSettingsScreen extends StatelessWidget {
     final app = context.read<AppState>();
     if (app.cleanupMode == CleanupMode.none) return;
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(const SnackBar(content: Text('整理を実行しています…')));
-    final result = await CleanupService.run(
-      api: app.api,
-      server: app.serverIdentity,
-      mode: app.cleanupMode,
-      keepDays: app.cleanupKeepDays,
-      minFreeGb: app.cleanupMinFreeGb,
-      includeVideos: app.includeVideos,
-      albumScope: app.albumScope,
-      albumIds: app.deviceAlbumIds,
-    );
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(content: Text(result.message)));
+    String message;
+    try {
+      final result = await CleanupService.run(
+        api: app.api,
+        server: app.serverIdentity,
+        mode: app.cleanupMode,
+        keepDays: app.cleanupKeepDays,
+        minFreeGb: app.cleanupMinFreeGb,
+        includeVideos: app.includeVideos,
+        albumScope: app.albumScope,
+        albumIds: app.deviceAlbumIds,
+      );
+      message = result.message;
+    } catch (e) {
+      message = '整理できませんでした: $e';
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -113,7 +126,8 @@ class CleanupSettingsScreen extends StatelessWidget {
             child: Text(
               '同期済みの写真を端末から自動削除して空き容量を確保します。'
               '同期済みの写真のみが対象で、未同期・同期失敗のものは削除されません。'
-              '削除した写真は端末には残らないため、有効化は慎重に行ってください。',
+              '${_isIOS ? '削除した写真は「最近削除した項目」に最大 40 日残り、空き容量が増えるのはそこから消えたあとです。' : '削除した写真は端末には残りません。'}'
+              '有効化は慎重に行ってください。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -152,7 +166,7 @@ class CleanupSettingsScreen extends StatelessWidget {
                   title: const Text('空き容量が少ないとき削除'),
                   subtitle: Text(
                       '空き容量が ${app.cleanupMinFreeGb} GB を下回ったら古い同期済み写真から削除'
-                      '${Platform.isIOS ? '(削除した写真は「最近削除した項目」に最大 40 日残り、'
+                      '${_isIOS ? '(削除した写真は「最近削除した項目」に最大 40 日残り、'
                           'その間は空いたものとして数えます)' : ''}'),
                 ),
               ],
@@ -173,11 +187,24 @@ class CleanupSettingsScreen extends StatelessWidget {
             ),
           if (app.cleanupMode != CleanupMode.none) ...[
             const Divider(),
-            ListTile(
-              leading: const Icon(Icons.cleaning_services),
-              title: const Text('今すぐ整理を実行'),
-              subtitle: const Text('削除時は OS の確認ダイアログが表示されます'),
-              onTap: () => _runCleanupNow(context),
+            // Also while the one after a sync runs: a second would only join it.
+            ValueListenableBuilder<bool>(
+              valueListenable: CleanupService.running,
+              builder: (context, running, _) => ListTile(
+                enabled: !running,
+                leading: running
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.cleaning_services),
+                title: const Text('今すぐ整理を実行'),
+                subtitle: Text(running
+                    ? '整理を実行しています…'
+                    : '削除時は OS の確認ダイアログが表示されます'),
+                onTap: () => _runCleanupNow(context),
+              ),
             ),
           ],
         ],

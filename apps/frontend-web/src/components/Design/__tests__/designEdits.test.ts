@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { tweakControlsOf, withTextEdits, withTweaks } from '../designEdits';
+import { tweakControlsOf, withTextEdits, withTweaks, withChanges } from '../designEdits';
 
 const page = `<!doctype html><html><head><style>:root { --accent: #2563eb; --space: 16px; }</style>
 <script type="application/json" id="design-tweaks">[
@@ -45,5 +45,16 @@ describe('the canvas changes put back into the page', () => {
         ]);
         expect(tweakControlsOf('<p>none</p>')).toEqual([]);
         expect(tweakControlsOf('<script type="application/json" id="design-tweaks">{oops</script>')).toEqual([]);
+    });
+});
+
+describe('withChanges (feature-gaps-2026-12-28.md)', () => {
+    it('is the page itself while nothing changed, and has the edits and the tweaks otherwise', () => {
+        const page = '<p>a</p>';
+        expect(withChanges(page, [], {}).html).toBe(page);
+        const { html, missed } = withChanges(page, [{ selector: 'p', before: 'a', after: 'b' }, { selector: 'h1', before: 'x', after: 'y' }], { '--gap': '4px' });
+        expect(html).toContain('<p>b</p>');
+        expect(html).toContain('--gap: 4px');
+        expect(missed).toHaveLength(1);
     });
 });

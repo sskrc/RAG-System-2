@@ -7,17 +7,12 @@ import StatusPane from '../../../common/StatusPane';
 import { useShortcutScope, useShortcuts } from '../../../../shortcuts';
 import styles from './ComicViewer.module.css';
 import { useReadSignal } from '../Common/useReadSignal';
+import type { ArchiveContents } from '../../../../types/api.generated';
 
 interface ComicViewerProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-}
-
-interface ArchiveEntryDto {
-    name: string;
-    is_dir: boolean;
-    size: number;
 }
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|jpe|jfif|gif|webp|avif|bmp)$/i;
@@ -55,7 +50,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
         (async () => {
             try {
                 const res = await apiFetch(buildArchiveListUrl(fileUuid, shareToken), { signal });
-                const entries: ArchiveEntryDto[] = await res.json();
+                const { entries } = await res.json() as ArchiveContents;
                 const imageEntries = entries
                     .filter(e => !e.is_dir && IMAGE_EXT_RE.test(e.name) && !/(^|\/)__MACOSX\//.test(e.name) && !/(^|\/)\./.test(e.name))
                     .map(e => e.name)

@@ -15,6 +15,8 @@ const SetupWizard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The issuer URL nothing answered at: while the form still has it, it can be taken as it is.
+  const [unansweredIssuer, setUnansweredIssuer] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [apiDown, setApiDown] = useState(false);
   // The one-time token the backend wrote to a root-only file (SR-7).
@@ -61,8 +63,7 @@ const SetupWizard: React.FC = () => {
     }
   }, [config?.instance_name]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (issuerUnchecked: boolean) => {
     if (!config) return;
 
     if (!token.trim()) {
@@ -71,8 +72,9 @@ const SetupWizard: React.FC = () => {
     }
     setSaving(true);
     setError(null);
+    setUnansweredIssuer(null);
     try {
-      await submitSetup(config);
+      await submitSetup(config, issuerUnchecked);
       setSuccess(true);
       setTimeout(() => {
         window.location.href = '/';
@@ -80,6 +82,7 @@ const SetupWizard: React.FC = () => {
     } catch (err) {
       // The server checks the settings and names each value it refused.
       const refused = settingErrorsOf(err);
+      if (refused.some((one) => one.code === 'issuer_unanswered')) setUnansweredIssuer(config.oidc_issuer_url);
       setError(refused.length > 0 ? describeSettingErrors(refused, t) : errorMessage(err, t('setup.errors.saveConfiguration')));
     } finally {
       setSaving(false);
@@ -141,7 +144,15 @@ const SetupWizard: React.FC = () => {
             setConfig={setConfig as React.Dispatch<React.SetStateAction<UnifiedConfig>>}
             saving={saving}
             error={error}
-            onSubmit={handleSubmit}
+            errorAction={unansweredIssuer !== null && unansweredIssuer === config.oidc_issuer_url && (
+              <button type="button" className="ui-secondary-action" disabled={saving} onClick={() => void submit(true)}>
+                {t('setup.confirmIssuerUnchecked')}
+              </button>
+            )}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit(false);
+            }}
             submitLabel={saving ? t('setup.initializing') : t('setup.confirm')}
           />
         </div>

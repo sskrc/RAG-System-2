@@ -206,8 +206,8 @@ pub struct PhotoIndexPayload {
     pub filename: String,
     pub media_type: String,
     pub extension: String,
-    pub size: u64,
-    pub modified_at: Option<i64>,
+    /// The content version its metadata was read from.
+    pub source_version: i64,
 }
 
 /// What a child task reported to its parent (a row of `task_results`): what

@@ -91,6 +91,21 @@ async fn the_share_page_carries_the_open_graph_tags_and_the_apps_policy() {
     // Its image is the instance's own icon, not a preview of the file.
     assert!(html.contains("content=\"https://files.test/api/v1/public/branding/icon-512x512.png\""), "{html}");
 
+    // A link that ran out, and one that never was, get the page that says so
+    // (not a line of JSON), with the status kept and no name of what was shared.
+    let ended = "0123456789abcdef0123456789abcd23";
+    let mut row = share(ended, None);
+    row.expires_at = Some(1);
+    state.system.create_share(row).unwrap();
+    for (token, status) in [(ended, StatusCode::GONE), ("0123456789abcdef0123456789abcd24", StatusCode::NOT_FOUND)] {
+        let (parts, html) = page(&state, token).await;
+        assert_eq!(parts.status, status);
+        assert_eq!(parts.headers[axum::http::header::CONTENT_TYPE], "text/html; charset=utf-8");
+        assert_eq!(parts.headers[axum::http::header::CONTENT_SECURITY_POLICY], spa_content_security_policy());
+        assert!(html.contains("<div id=\"root\"></div>") && !html.contains(".txt"), "{html}");
+        assert!(html.contains("content=\"https://files.test/api/v1/public/branding/icon-512x512.png\""), "{html}");
+    }
+
     crate::common::env::set_for_test("FS_FRONTEND_SITE_DIR", None);
     let _ = std::fs::remove_dir_all(&site);
 }

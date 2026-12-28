@@ -33,8 +33,10 @@ use sql::*;
 
 pub use assets::{AssetVisibilityFilter, CatalogScope, RemovedPhoto};
 pub use faces::FACE_CLUSTERS_PAGE_MAX;
+pub(crate) use faces::prune_empty_clusters;
 pub use similarity::SIMILARITY_GROUPS_PAGE_MAX;
 pub use people::GroupsToLeave;
+pub use search::{ClipPublishRow, SearchMark, VectorMark};
 
 
 // photo root 概念は廃止。写真インデックスは (photo explorer 有効時)
@@ -176,8 +178,8 @@ pub struct PhotoIndexFaceInput {
 pub struct PhotoIndexResult {
     pub file_uuid: Option<String>,
     pub ino: Option<u64>,
-    pub size: Option<u64>,
-    pub modified_at: Option<i64>,
+    /// The content version the photo was read as (`PhotoAsset::source_version`).
+    pub source_version: Option<i64>,
     pub status: Option<String>,
     pub error: Option<String>,
     pub image_embedding_model: Option<String>,
@@ -631,7 +633,6 @@ pub struct PhotoSimilarityGroup {
     pub time_window_seconds: Option<i64>,
     pub representative_asset_id: Option<i64>,
     pub score: Option<f64>,
-    pub status: String,
     pub created_at: i64,
     pub updated_at: i64,
     pub items: Vec<PhotoSimilarityItem>,
@@ -731,6 +732,12 @@ impl PhotoStore {
     /// Never waits on the writer.
     fn reader(&self) -> parking_lot::MutexGuard<'_, Connection> {
         self.db.reader()
+    }
+
+    /// The database itself, for what a test outside the store sets or reads.
+    #[cfg(test)]
+    pub(crate) fn test_db(&self) -> &Database {
+        &self.db
     }
 
     /// Schema and PRAGMAs are owned by [`Database`].
@@ -945,6 +952,13 @@ mod tests {
                 )))?;
                 self.inodes
                     .link_child(parent, &asset.filename, asset.ino)?;
+                if let Some(modified_at) = asset.modified_at {
+                    let update = crate::common::metadata::InodeUpdate {
+                        mtime: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified_at as u64)),
+                        ..Default::default()
+                    };
+                    self.inodes.update_inode(asset.ino, &update)?;
+                }
             }
             let now = unix_now();
             self.media.upsert(&MediaMetadata {
@@ -1239,12 +1253,12 @@ mod tests {
     }
 
     #[test]
-    fn publishing_a_vector_clears_it_from_the_reconcile_list() {
+    fn publishing_a_vector_takes_it_off_the_waiting_count() {
         let fx = fixture();
         fx.seed(test_asset_upsert("uuid-vec", 51, "vec.jpg")).unwrap();
         // No vector yet: nothing to publish.
-        assert!(fx.store.unpublished_clip_inos(10).unwrap().is_empty());
         assert_eq!(fx.store.count_unpublished_clip().unwrap(), 0);
+        assert!(fx.store.due_vector_marks(10).unwrap().is_empty());
 
         {
             let conn = fx.store.db.writer();
@@ -1255,7 +1269,7 @@ mod tests {
             )
             .unwrap();
         }
-        assert_eq!(fx.store.unpublished_clip_inos(10).unwrap(), vec![51]);
+        assert_eq!(fx.store.due_vector_marks(10).unwrap()[0].ino, 51);
         assert_eq!(fx.store.count_unpublished_clip().unwrap(), 1);
         let rows = fx.store.clip_publish_rows(&[51]).unwrap();
         assert_eq!(rows.len(), 1);
@@ -1267,16 +1281,11 @@ mod tests {
         assert!(!fx.store.mark_clip_published(51, "test/model", &[1.0, 0.0]).unwrap());
         assert_eq!(fx.store.count_unpublished_clip().unwrap(), 1);
         assert!(fx.store.mark_clip_published(51, "test/model", &[0.0, 1.0]).unwrap());
-        assert!(fx.store.unpublished_clip_inos(10).unwrap().is_empty());
         assert_eq!(fx.store.count_unpublished_clip().unwrap(), 0);
-        assert!(fx.store.is_clip_published(51).unwrap());
         assert_eq!(fx.store.clip_publish_rows(&[51]).unwrap()[0].published_model.as_deref(), Some("test/model"));
 
-        fx.store.mark_clip_unpublished(51).unwrap();
-        assert!(!fx.store.is_clip_published(51).unwrap());
-        assert!(fx.store.mark_clip_published(51, "test/model", &[0.0, 1.0]).unwrap());
         assert_eq!(fx.store.clear_clip_published().unwrap(), 1);
-        assert_eq!(fx.store.unpublished_clip_inos(10).unwrap(), vec![51]);
+        assert_eq!(fx.store.count_unpublished_clip().unwrap(), 1);
     }
 
     /// PA-123: `_` and `%` in what was typed are matched as themselves.
@@ -1455,7 +1464,7 @@ mod tests {
         assert_eq!(cache_key, "35.685175:139.752800");
         assert_eq!((lat, lon), (35.685_175, 139.752_8));
         // Resolving the spot marks both photos' lexical documents.
-        store.take_settled_search_dirty(-1, 100).unwrap();
+        store.writer().execute("DELETE FROM photo_search_dirty", []).unwrap();
         store
             .upsert_geocode_metadata(&PhotoGeocodeMetadata {
                 cache_key,
@@ -1465,7 +1474,7 @@ mod tests {
             })
             .unwrap();
 
-        let mut marked = store.take_settled_search_dirty(-1, 100).unwrap();
+        let mut marked = store.settled_search_dirty(-1, None, 100).unwrap().iter().map(|mark| mark.ino).collect::<Vec<_>>();
         marked.sort();
         assert_eq!(marked, vec![asset.id, named.id]);
         let updated = store.get_asset(asset.id).unwrap().unwrap();
@@ -1687,8 +1696,8 @@ mod tests {
             r#"
             INSERT INTO photo_similarity_groups (
                 group_key, reason, time_window_seconds, representative_asset_id,
-                score, status, created_at, updated_at
-            ) VALUES ('test-group', 'near_duplicate', 60, ?1, 0.87, 'pending', ?2, ?2)
+                score, created_at, updated_at
+            ) VALUES ('test-group', 'near_duplicate', 60, ?1, 0.87, ?2, ?2)
             "#,
             rusqlite::params![asset.id, now],
         )
@@ -1737,7 +1746,7 @@ mod tests {
         let conn = store.writer();
         let pending: i64 = conn
             .query_row(
-                "SELECT COUNT(*) FROM photo_similarity_groups WHERE status = 'pending'",
+                "SELECT COUNT(*) FROM photo_similarity_groups",
                 [],
                 |row| row.get(0),
             )
@@ -1799,10 +1808,120 @@ mod tests {
         assert!(store.refresh_similarity_for_asset_by_id(ids[1]).unwrap().is_none(), "2000 has no other photo");
     }
 
+    fn plan_of(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Vec<String> {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let steps = stmt.query_map(params, |row| row.get::<_, String>(3)).unwrap();
+        steps.collect::<Result<_, _>>().unwrap()
+    }
+
+    /// db-redesign-2026-12-28.md D7: a file with several names is shown by one
+    /// of them, its path and its name of the same one, as the tree says.
+    #[test]
+    fn a_photo_with_two_names_shows_the_path_of_the_name_it_shows() {
+        let fx = fixture();
+        let mut photo = test_asset_upsert("two-names", 612, "foo.jpg");
+        photo.virtual_path = "/z/foo.jpg".to_string();
+        fx.seed(photo).unwrap();
+        let other = fx.ensure_dir("/a");
+        fx.inodes.link_child(other, "bar.jpg", 612).unwrap();
+        let shown = fx.store.get_asset(612).unwrap().unwrap();
+        assert!(shown.virtual_path.ends_with(&format!("/{}", shown.filename)), "{} / {}", shown.virtual_path, shown.filename);
+        let inode = fx.inodes.get_inode(612).unwrap().unwrap();
+        assert_eq!(shown.filename, inode.name);
+        assert_eq!(shown.virtual_path, fx.inodes.full_path(612).unwrap());
+    }
+
+    /// db-redesign-2026-12-28.md D6: the faces of deleted photos leave no
+    /// cluster behind, but for one that was named or hidden.
+    #[test]
+    fn a_cluster_nobody_is_in_goes_unless_it_was_named_or_hidden() {
+        let fx = fixture();
+        let store = &fx.store;
+        let faces = [(613, "gone"), (614, "named"), (615, "hidden"), (616, "fresh"), (617, "here")];
+        let mut ids = HashMap::new();
+        for (ino, key) in faces {
+            fx.seed(test_asset_upsert(&format!("face-{ino}"), ino, &format!("{ino}.jpg"))).unwrap();
+            ids.insert(key, store.seed_face_for_tests(ino as i64, &format!("face_{key}")));
+        }
+        store.create_person("山田".to_string(), Vec::new(), vec![ids["named"]]).unwrap();
+        for ino in [613, 614, 615, 616] {
+            fx.inodes.remove_inode(ino).unwrap();
+        }
+        let conn = store.writer();
+        conn.execute("UPDATE photo_face_clusters SET updated_at = CASE WHEN id = ?1 THEN unixepoch() ELSE 0 END", [ids["fresh"]]).unwrap();
+        conn.execute("UPDATE photo_face_clusters SET status = 'hidden' WHERE id = ?1", [ids["hidden"]]).unwrap();
+        assert_eq!(prune_empty_clusters(&conn).unwrap(), 1);
+        let gone: bool = conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM photo_face_clusters WHERE id = ?1)", [ids["gone"]], |row| row.get(0)).unwrap();
+        assert!(gone);
+    }
+
+    /// db-redesign-2026-12-28.md D4: when a photo was taken is its capture
+    /// time, else its file's date as it is now, whichever is written last.
+    #[test]
+    fn when_a_photo_was_taken_follows_the_file_and_what_it_says() {
+        let fx = fixture();
+        let mut photo = test_asset_upsert("when", 611, "when.jpg");
+        photo.captured_at = None;
+        photo.modified_at = Some(500);
+        fx.seed(photo.clone()).unwrap();
+        let taken = || -> i64 { fx.store.reader().query_row("SELECT taken_at FROM photo_assets WHERE ino = 611", [], |row| row.get(0)).unwrap() };
+        let dated = |secs: u64| {
+            let update = crate::common::metadata::InodeUpdate {
+                mtime: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)),
+                ..Default::default()
+            };
+            fx.inodes.update_inode(611, &update).unwrap();
+        };
+        assert_eq!(taken(), 500);
+        dated(700);
+        assert_eq!(taken(), 700, "a date set on the file alone");
+        assert_eq!(fx.store.get_asset(611).unwrap().unwrap().modified_at, Some(700));
+        photo.captured_at = Some("1970-01-01T00:10:00Z".to_string());
+        fx.seed(photo.clone()).unwrap();
+        assert_eq!(taken(), 600);
+        dated(800);
+        assert_eq!(taken(), 600, "the capture time stands");
+        fx.media.delete_by_ino(611).unwrap();
+        assert_eq!(taken(), 800);
+    }
+
+    /// A page of photos is read in index order: no sort of the whole library
+    /// (db-redesign-2026-12-28.md D4), for everyone and for one viewer.
+    #[test]
+    fn a_page_of_photos_reads_the_index_in_order() {
+        let fx = fixture();
+        let viewer = AssetVisibilityFilter { unrestricted: false, uid: 1000 };
+        // The one sort is of the page's own rows; a user's folder rules add
+        // the sort that finds the nearest one.
+        for (visibility, index_uid, sorts) in [(None, None, 1), (Some(viewer), None, 1), (Some(viewer), Some(1000), 2)] {
+            let query = PhotoAssetQuery { visibility, index_uid, limit: 50, ..Default::default() };
+            let (sql, params) = PhotoStore::asset_page_sql(query);
+            let plan = plan_of(&fx.store.reader(), &sql, params_from_iter(params.iter().map(|p| &**p)));
+            assert!(plan.iter().any(|step| step.contains("SCAN a USING") && step.contains("idx_photo_assets_taken")), "{plan:?}");
+            assert_eq!(plan.iter().filter(|step| step.contains("TEMP B-TREE FOR ORDER BY")).count(), sorts, "{plan:?}");
+        }
+    }
+
+    /// An answer of the geocoder looks up the photos of its spot by index,
+    /// not by reading every photo while holding the writer
+    /// (db-redesign-2026-12-28.md D5).
+    #[test]
+    fn a_geocoder_answer_finds_its_photos_by_index() {
+        let fx = fixture();
+        let conn = fx.store.reader();
+        let names = ["photo_geocode_cache_search_dirty_insert", "photo_geocode_cache_search_dirty_update"];
+        for name in names {
+            let sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE name = ?1", [name], |row| row.get(0)).unwrap();
+            let start = sql.find("SELECT").unwrap();
+            let select = sql[start..sql.find("ON CONFLICT").unwrap()].replace("NEW.cache_key", "?1");
+            let plan = plan_of(&conn, &select, ["35.000000:139.000000"]);
+            assert!(plan[0].contains("idx_media_metadata_geocode") && !plan.iter().any(|step| step.starts_with("SCAN")), "{plan:?}");
+        }
+    }
+
     /// The near copies are looked for by when a photo was taken: its capture
-    /// time, else its modification time, else its file's — each through the
-    /// index, and not by reading every photo
-    /// (project-review-fixes-2026-12-26.md).
+    /// time, else its file's, through the index, and not by reading every
+    /// photo (project-review-fixes-2026-12-26.md).
     #[test]
     fn near_copies_are_found_by_each_kind_of_time_through_the_index() {
         let fx = fixture();
@@ -1830,16 +1949,9 @@ mod tests {
         let members = store.get_similarity_group(group).unwrap().unwrap().items.into_iter().map(|item| item.asset.id).collect::<HashSet<_>>();
         assert_eq!(members, HashSet::from([base, captured, modified, by_file]));
 
-        let conn = store.reader();
-        let plan = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {}", similarity::NEAR_IN_TIME))
-            .unwrap()
-            .query_map(params![base, 0i64, 1i64, 1000i64, 0i64], |row| row.get::<_, String>(3))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        assert_eq!(plan.iter().filter(|step| step.contains("idx_media_metadata_capture")).count(), 3, "{plan:?}");
-        assert!(!plan.iter().any(|step| step.starts_with("SCAN") && !step.contains("near")), "{plan:?}");
+        let plan = plan_of(&store.reader(), similarity::NEAR_IN_TIME, params![base, 0i64, 1i64, 1000i64, 0i64]);
+        assert!(plan[0].contains("idx_photo_assets_taken"), "{plan:?}");
+        assert!(!plan.iter().any(|step| step.starts_with("SCAN")), "{plan:?}");
     }
 
     /// The upkeep writes what changed and nothing else: over groups that are
@@ -1894,8 +2006,8 @@ mod tests {
                     r#"
                     INSERT INTO photo_similarity_groups (
                         group_key, reason, time_window_seconds, representative_asset_id,
-                        score, status, created_at, updated_at
-                    ) VALUES (?1, 'near_duplicate', 3600, ?2, 0.9, 'pending', ?3, ?3)
+                        score, created_at, updated_at
+                    ) VALUES (?1, 'near_duplicate', 3600, ?2, 0.9, ?3, ?3)
                     "#,
                     params![key, representative, now],
                 )
@@ -1918,7 +2030,7 @@ mod tests {
         store
             .maintain_similarity_groups(10, &mut HashSet::new())
             .unwrap();
-        let groups = store.list_similarity_groups(None, 10, 0).unwrap();
+        let groups = store.list_similarity_groups(10, 0).unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].items.len(), 2);
     }
@@ -2632,12 +2744,12 @@ mod tests {
             )
             .unwrap();
         let group = store.seed_similarity_group_for_tests("pair", &[lonely.id, other.id]);
-        assert_eq!(store.list_similarity_groups(None, 10, 0).unwrap().len(), 1);
+        assert_eq!(store.list_similarity_groups(10, 0).unwrap().len(), 1);
         store
             .writer()
             .execute("DELETE FROM photo_similarity_items WHERE asset_id = ?1", params![other.id])
             .unwrap();
-        assert!(store.list_similarity_groups(None, 10, 0).unwrap().is_empty(), "one photo is no group");
+        assert!(store.list_similarity_groups(10, 0).unwrap().is_empty(), "one photo is no group");
         assert!(store.get_similarity_group(group).unwrap().is_some(), "listing deleted nothing");
 
         let mut tried = HashSet::new();
@@ -2703,8 +2815,7 @@ mod tests {
         let result = PhotoIndexResult {
             file_uuid: None,
             ino: None,
-            size: None,
-            modified_at: None,
+            source_version: None,
             status: Some("ready".to_string()),
             error: None,
             image_embedding_model: None,
@@ -2750,8 +2861,7 @@ mod tests {
                     PhotoIndexResult {
                         file_uuid: None,
                         ino: None,
-                        size: None,
-                        modified_at: None,
+                        source_version: None,
                         status: Some("ready".to_string()),
                         error: None,
                         image_embedding_model: None,
@@ -2792,8 +2902,7 @@ mod tests {
         let result = |faces: Vec<PhotoIndexFaceInput>| PhotoIndexResult {
             file_uuid: None,
             ino: None,
-            size: None,
-            modified_at: None,
+            source_version: None,
             status: Some("ready".to_string()),
             error: None,
             image_embedding_model: None,
@@ -2877,8 +2986,7 @@ mod tests {
                     PhotoIndexResult {
                         file_uuid: None,
                         ino: None,
-                        size: None,
-                        modified_at: None,
+                        source_version: None,
                         status: Some("ready".to_string()),
                         error: None,
                         image_embedding_model: None,
@@ -2934,8 +3042,7 @@ mod tests {
         let result = |faces: Vec<PhotoIndexFaceInput>| PhotoIndexResult {
             file_uuid: None,
             ino: None,
-            size: None,
-            modified_at: None,
+            source_version: None,
             status: Some("ready".to_string()),
             error: None,
             image_embedding_model: None,
@@ -2985,8 +3092,7 @@ mod tests {
         let base = PhotoIndexResult {
             file_uuid: None,
             ino: None,
-            size: None,
-            modified_at: None,
+            source_version: None,
             status: Some("ready".to_string()),
             error: None,
             image_embedding_model: Some("clip-model".to_string()),
@@ -3480,8 +3586,7 @@ mod tests {
                     PhotoIndexResult {
                         file_uuid: None,
                         ino: None,
-                        size: None,
-                        modified_at: None,
+                        source_version: None,
                         status: Some("ready".to_string()),
                         error: None,
                         image_embedding_model: None,
