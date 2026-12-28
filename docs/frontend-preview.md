@@ -229,7 +229,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | MaterialX / Substance | `mtlx` `sbs` | ノードグラフ (SVG。sbs はファイルの位置どおり)、使うテクスチャの一覧。`.sbsar` は対象外 |
 | Live2D | `model3.json` `motion3.json` | model3 は moc・テクスチャ・表情・モーション・当たり判定の一覧、motion3 はパラメータの曲線 (ベジェを標本化) |
 | 埋め込みのサムネイル (中身は描かない) | `max` `sldprt` `sldasm` `slddrw` `ipt` `iam` `idw` `f3d` `f3z` `skp` `rvt` `rfa` `dwg` `mxd` `afdesign` `afphoto` `afpub` `fig` `cdr` `cmx` `indd` `pub` `graffle` `fla` | ファイルが自分で持つプレビュー画像 (OLE の SummaryInformation・RevitPreview・DWG のヘッダ・zip の thumbnail・InDesign の XMP・RIFF DISP・本体の PNG) と作成者・日付・版・入れ物の名前。`.pub` `.max` `.mxd` は OLE の印、`.fig` は zip か `fig-` の印で分ける |
-| Vensim | `mdl` | [WebVensim](https://github.com/sskrc/WebVensim) のエディタで開く。モデル図の編集・式・シミュレーション (SyntheSim のスライダー)・グラフと表・ループ分析・感度分析をブラウザの中で行い、ヘッダの保存か Ctrl+S で `.mdl` に書き戻す。開いている間にファイルが書き換わると (チャットの編集など)、変わった所だけを図に反映する。スマホ幅では WebVensim のスマホ向けの配置 (図を全画面・ツールは下に横一列・パネルは下から出るシート) になる。共有リンクの訪問者は閲覧だけ。Simulink の `.mdl` (`Model {`) はテキストとして開く。エディタは WebVensim のリリースの束 (`web-assets.manifest.json`) で、通信は一切しない |
+| Vensim | `mdl` | [SysDynLab](https://github.com/sskrc/sysdynlab) のエディタで開く。モデル図の編集・式・シミュレーション (ライブ調整のスライダー)・グラフと表・ループ分析・感度分析をブラウザの中で行い、ヘッダの保存か Ctrl+S で `.mdl` に書き戻す。開いている間にファイルが書き換わると (チャットの編集など)、変わった所だけを図に反映する。スマホ幅では SysDynLab のスマホ向けの配置 (図を全画面・ツールは下に横一列・パネルは下から出るシート) になる。共有リンクの訪問者は閲覧だけ。Simulink の `.mdl` (`Model {`) はテキストとして開く。エディタは SysDynLab のリリースの束 (`web-assets.manifest.json`) で、通信は一切しない |
 | DICOM | `dcm` | 医用画像ビューア (dwv) で表示 (表示だけで、ウィンドウ調整などのツールは無い) |
 
 ![STL の 3D 表示](./assets/3D.png)

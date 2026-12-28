@@ -24,7 +24,7 @@ const mediaFiles = makeInodes([
   { name: 'song.mid', path: join(HERE, 'samples', 'vwa', 'song.mid'), mime: 'audio/midi' },
 ]);
 
-// WebVensim's sample model (its packages/mdl/samples/population.mdl).
+// SysDynLab's sample model (its packages/mdl/samples/population.mdl).
 const vensimFiles = makeInodes([{ name: 'population.mdl', path: S('population.mdl'), mime: 'text/plain' }]);
 
 const m3u = '#EXTM3U\n#EXTINF:3,Tone A\ntone-a.mp3\n#EXTINF:3,Tone B\ntone-b.mp3\n';
@@ -349,7 +349,7 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
-  // A Vensim model opens in WebVensim's editor (public/libs/webvensim) and runs; an
+  // A Vensim model opens in SysDynLab's editor (public/libs/sysdynlab) and runs; an
   // edit makes the file unsaved (the header's save button), and saving writes the
   // .mdl the editor gives back (webvensim-integration-2026-10-28.md).
   'vensim': async () => {
@@ -366,7 +366,7 @@ const TESTS = {
     try {
       await openFile(cdp, 'population.mdl');
       const opened = await waitFor(cdp, `!!(${topCard})?.querySelector('iframe')?.contentDocument?.querySelector('[data-name="Population"]')`, 30000);
-      // SyntheSim is on: the model compiled and ran in the editor's worker
+      // Live Tuning is on: the model compiled and ran in the editor's worker
       const ran = await waitFor(cdp, `((${topCard})?.querySelector('iframe')?.contentDocument?.body?.innerText || '').includes('モデル OK')`, 15000);
       await shot(cdp, 'vensim-desktop');
       const at = await inFrame(cdp, '[data-name="birth rate normal"]');

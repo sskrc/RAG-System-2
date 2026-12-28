@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The assets that are not in git, from GitHub Releases: the frontend's large
-vendored runtimes (EmulatorJS, Ruffle, Scratch, and WebVensim's editor from
+vendored runtimes (EmulatorJS, Ruffle, Scratch, and SysDynLab's editor from
 that project's own releases) and what the other products release for this one
 to build on, a manifest each: AI-Router's crates and types
 (ai-router-assets.manifest.json; the chat's came back into this repository,
@@ -30,7 +30,7 @@ pnpm reads as `file:`).
 
 A bundle with its own `repo` and `release_tag` comes from that repository's
 release, not the manifest's: a component built and released by another
-project (WebVensim's embedded editor, the other products' crates). A file with
+project (SysDynLab's embedded editor, the other products' crates). A file with
 an `asset` is one asset of a release (the manifest's `repo` and `release_tag`,
 or its own). `pack` and `upload` leave both alone; `pin` moves either to
 another of its releases.

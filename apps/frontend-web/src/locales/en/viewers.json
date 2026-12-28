@@ -1091,8 +1091,8 @@
         "vensim": {
             "loading": "Opening the model…",
             "loadFailed": "Could not open the model",
-            "noEditor": "The WebVensim editor did not start (is public/libs/webvensim unpacked? scripts/assets-dist.py ensure web-assets.manifest.json)",
-            "unsupported": "This WebVensim editor speaks {{protocol}}, which this app does not know",
+            "noEditor": "The SysDynLab editor did not start (is public/libs/sysdynlab unpacked? scripts/assets-dist.py ensure web-assets.manifest.json)",
+            "unsupported": "This SysDynLab editor speaks {{protocol}}, which this app does not know",
             "warnings_one": "{{count}} unsupported part",
             "warnings_other": "{{count}} unsupported parts",
             "saving": "Saving…",

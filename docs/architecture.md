@@ -96,7 +96,7 @@ ffmpeg / ffprobe / exiftool / ImageMagick / rsvg-convert / JxrDecApp / heif-thum
 
 git に載せない資産は、[scripts/assets-dist.py](../scripts/assets-dist.py) が GitHub Releases から取ります ([assets-distribution.md](assets-distribution.md))。
 
-- フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch・WebVensim): [web-assets.manifest.json](../web-assets.manifest.json)
+- フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch・SysDynLab): [web-assets.manifest.json](../web-assets.manifest.json)
 - ほかの製品の Release の資産 (クレートの束と、画面のパッケージの tarball): [ai-router-assets.manifest.json](../ai-router-assets.manifest.json)
 
 ## リクエストの流れ

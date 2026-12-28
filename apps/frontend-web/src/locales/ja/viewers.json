@@ -1088,8 +1088,8 @@
         "vensim": {
             "loading": "モデルを開いています…",
             "loadFailed": "モデルを開けませんでした",
-            "noEditor": "WebVensim のエディタが起動しませんでした (public/libs/webvensim が展開されているか: scripts/assets-dist.py ensure web-assets.manifest.json)",
-            "unsupported": "この WebVensim のエディタの取り決め ({{protocol}}) には対応していません",
+            "noEditor": "SysDynLab のエディタが起動しませんでした (public/libs/sysdynlab が展開されているか: scripts/assets-dist.py ensure web-assets.manifest.json)",
+            "unsupported": "この SysDynLab のエディタの取り決め ({{protocol}}) には対応していません",
             "warnings_other": "未対応の機能が {{count}} 件あります",
             "saving": "保存中…",
             "saveFailed": "保存に失敗しました",

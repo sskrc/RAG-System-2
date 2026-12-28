@@ -24,8 +24,8 @@ const POLICIES = [
     'STEP_WORKER_CONTENT_SECURITY_POLICY',
     'SWF_FRAME_CONTENT_SECURITY_POLICY',
     'NETRON_CONTENT_SECURITY_POLICY',
-    'WEBVENSIM_CONTENT_SECURITY_POLICY',
-    'WEBVENSIM_WORKER_CONTENT_SECURITY_POLICY',
+    'SYSDYNLAB_CONTENT_SECURITY_POLICY',
+    'SYSDYNLAB_WORKER_CONTENT_SECURITY_POLICY',
 ] as const;
 
 const lines = setup.split('\n');
@@ -76,8 +76,8 @@ describe('the frontend handles in the Caddyfile', () => {
             '/emulator.html',
             '/emulatorjs/*',
             '/libs/scratch/*',
-            '/libs/webvensim/assets/sim-worker-*',
-            '/libs/webvensim/*',
+            '/libs/sysdynlab/assets/sim-worker-*',
+            '/libs/sysdynlab/*',
             '/netron/*',
         ]);
         for (const { path, body } of handles) {
@@ -98,13 +98,13 @@ describe('the frontend handles in the Caddyfile', () => {
         expect(header('/assets/rhino3dm.worker-*')).toBe(`header Content-Security-Policy "${policyOf('STEP_WORKER_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/assets/typstRender.worker-*')).toBe(`header Content-Security-Policy "${policyOf('STEP_WORKER_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/netron/*')).toBe(`header Content-Security-Policy "${policyOf('NETRON_CONTENT_SECURITY_POLICY')}"`);
-        expect(header('/libs/webvensim/*')).toBe(`header Content-Security-Policy "${policyOf('WEBVENSIM_CONTENT_SECURITY_POLICY')}"`);
-        expect(header('/libs/webvensim/assets/sim-worker-*')).toBe(`header Content-Security-Policy "${policyOf('WEBVENSIM_WORKER_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/libs/sysdynlab/*')).toBe(`header Content-Security-Policy "${policyOf('SYSDYNLAB_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/libs/sysdynlab/assets/sim-worker-*')).toBe(`header Content-Security-Policy "${policyOf('SYSDYNLAB_WORKER_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/emulatorjs/*')).toBeUndefined();
     });
 
     it('send no page the cross-origin isolation headers', () => {
-        // Anywhere in the Caddyfile they would break the frames of Collabora, Scratch and WebVensim.
+        // Anywhere in the Caddyfile they would break the frames of Collabora, Scratch and SysDynLab.
         expect(setup).not.toMatch(/Cross-Origin-Embedder-Policy|Document-Isolation-Policy/);
     });
 

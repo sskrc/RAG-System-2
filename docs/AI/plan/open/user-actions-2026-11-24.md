@@ -110,7 +110,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | # | 操作 | 出どころ | 状態 |
 | --- | --- | --- | --- |
 | U11 | Actions の秘密 `AI_ROUTER_ASSETS_TOKEN` (`sskrc/ai-router` の Contents: Read-only) を置き、課金を戻して CI を一度通す | `ai-router-switch-remaining-2026-11-07.md` (5b-4) | |
-| U92 | Actions の秘密 `WEB_ASSETS_TOKEN` (`sskrc/WebVensim` の Contents: Read-only) を置く。無いと CI の画面の段が、非公開の Release を取れずに止まる | `project-review-fixes-2026-12-26.md` (prs) | |
+| U92 | Actions の秘密 `WEB_ASSETS_TOKEN` (`sskrc/WebVensim` の Contents: Read-only) を置く。無いと CI の画面の段が、非公開の Release を取れずに止まる | `project-review-fixes-2026-12-26.md` (prs) | 2026-12-28 要らなくなった。利用者の指示で WebVensim を SysDynLab に改名して公開し、`github.token` で取れる (`webvensim-to-sysdynlab-2026-12-28.md` (prs)) |
 | U95 | dev のほかの、すでに入れたコンテナで、使わなくなった apt-fast の PPA を消す: コンテナの root で `rm -f /etc/apt/sources.list.d/apt-fast.sources /etc/apt/keyrings/apt-fast.gpg`。新しく入れるコンテナには入らない | `project-review-fixes-2026-12-26.md` (prs) | |
 | U12 | 使わなくなった秘密 `UI_KIT_ASSETS_TOKEN` を消す | `cleanup-and-dev-redeploy-leftovers-2026-11-15.md`・`ai-chat-leftovers-2026-11-20.md` | |
 

@@ -7,17 +7,17 @@ import { apiFetch, apiUrl, routes } from '../../../../lib/api';
 import { useTheme } from '../../../../theme/ThemeContext';
 import { schemeOfTheme } from '../../../../theme/theme';
 import { randomUUID } from '../../../../utils/randomId';
-import { WEBVENSIM_EMBED_URL, WEBVENSIM_PROTOCOL, isWebVensimMessage, type WebVensimMessage } from './vensim/webvensimEmbed';
+import { SYSDYNLAB_EMBED_URL, SYSDYNLAB_PROTOCOL, isSysDynLabMessage, type SysDynLabMessage } from './vensim/sysdynlabEmbed';
 import styles from './VensimPreview.module.css';
 import { useContentUrl } from '../Common/ShareContext';
 import { useReadSignal } from '../Common/useReadSignal';
 
-// Vensim .mdl models, opened in WebVensim's editor (webvensim-integration-2026-10-28.md).
+// Vensim .mdl models, opened in SysDynLab's editor (webvensim-integration-2026-10-28.md).
 //
-// The editor is WebVensim's own build, vendored under public/libs/webvensim from
+// The editor is SysDynLab's own build, vendored under public/libs/sysdynlab from
 // its releases, and runs in a same-origin frame under a policy of its own with
-// no network (WEBVENSIM_CONTENT_SECURITY_POLICY): the file goes in and comes out
-// as messages (vensim/webvensimEmbed.ts). This side reads and writes the file;
+// no network (SYSDYNLAB_CONTENT_SECURITY_POLICY): the file goes in and comes out
+// as messages (vensim/sysdynlabEmbed.ts). This side reads and writes the file;
 // the editor says whether its document differs from the file. When the file is
 // written elsewhere (the chat, another window), its new bytes are handed over
 // and the editor applies the difference to the open model. Saving is the
@@ -69,7 +69,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
     const canFullscreen = typeof document !== 'undefined' && document.fullscreenEnabled === true;
     const iframeRef = useRef<HTMLIFrameElement>(null);
     // The first paint takes the app's look from the address; later changes go as messages.
-    const [src] = useState(() => `${WEBVENSIM_EMBED_URL}?theme=${scheme}&lang=${lang}`);
+    const [src] = useState(() => `${SYSDYNLAB_EMBED_URL}?theme=${scheme}&lang=${lang}`);
 
     const [status, setStatus] = useState<Status>('booting');
     const [error, setError] = useState<string | null>(null);
@@ -105,7 +105,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
             const data = await readFile(signal);
             if (signal.aborted) return;
             sentVersion.current = version;
-            post({ type: 'wv:load', data, name: filename, readOnly, theme: scheme, lang }, [data]);
+            post({ type: 'sdl:load', data, name: filename, readOnly, theme: scheme, lang }, [data]);
         } catch (e) {
             if (signal.aborted) return;
             setStatus('error');
@@ -115,7 +115,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
 
     const requestBytes = useCallback((requestId: string) => new Promise<ArrayBuffer>((resolve, reject) => {
         pendingSaves.current.set(requestId, { resolve, reject });
-        post({ type: 'wv:save', requestId });
+        post({ type: 'sdl:save', requestId });
         window.setTimeout(() => {
             const pending = pendingSaves.current.get(requestId);
             if (!pending) return;
@@ -125,7 +125,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
     }), [post]);
 
     /**
-     * Resolves on the editor's next `wv:changed`, or after a moment. The editor
+     * Resolves on the editor's next `sdl:changed`, or after a moment. The editor
      * says only when its state changes: no word means an edit made while the
      * file was being stored keeps the document unsaved.
      */
@@ -154,7 +154,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
                 body: bytes,
             });
             const acknowledged = nextChange();
-            post({ type: 'wv:saved', requestId });
+            post({ type: 'sdl:saved', requestId });
             await acknowledged;
             return true;
         } catch (e) {
@@ -177,43 +177,43 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
         const onMessage = (evt: MessageEvent) => {
             const win = iframeRef.current?.contentWindow;
             if (!win || evt.source !== win || evt.origin !== window.location.origin) return;
-            if (!isWebVensimMessage(evt.data)) return;
-            const msg: WebVensimMessage = evt.data;
+            if (!isSysDynLabMessage(evt.data)) return;
+            const msg: SysDynLabMessage = evt.data;
             switch (msg.type) {
-                case 'wv:ready':
-                    if (msg.protocol !== WEBVENSIM_PROTOCOL) {
+                case 'sdl:ready':
+                    if (msg.protocol !== SYSDYNLAB_PROTOCOL) {
                         setStatus('error');
                         setError(t('preview.vensim.unsupported', { protocol: msg.protocol }));
                         return;
                     }
                     void load();
                     return;
-                case 'wv:loaded':
+                case 'sdl:loaded':
                     setStatus('ready');
                     setWarnings(msg.warnings.map((w) => (w.line ? `${w.line}: ${w.message}` : w.message)));
                     markDirty(false);
                     return;
-                case 'wv:load-error':
+                case 'sdl:load-error':
                     setStatus('error');
                     setError(msg.message);
                     return;
-                case 'wv:changed':
+                case 'sdl:changed':
                     markDirty(msg.dirty);
                     changeWaiters.current.forEach((done) => done());
                     return;
-                case 'wv:save-data':
-                case 'wv:save-error': {
+                case 'sdl:save-data':
+                case 'sdl:save-error': {
                     const pending = pendingSaves.current.get(msg.requestId);
                     if (!pending) return;
                     pendingSaves.current.delete(msg.requestId);
-                    if (msg.type === 'wv:save-data') pending.resolve(msg.data);
+                    if (msg.type === 'sdl:save-data') pending.resolve(msg.data);
                     else pending.reject(new Error(msg.message));
                     return;
                 }
-                case 'wv:save-shortcut':
+                case 'sdl:save-shortcut':
                     if (!readOnly && dirtyRef.current) void save();
                     return;
-                case 'wv:external-applied':
+                case 'sdl:external-applied':
                     return;
             }
         };
@@ -234,7 +234,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
 
     // The app's look, after the first paint.
     useEffect(() => {
-        if (status === 'ready') post({ type: 'wv:config', theme: scheme, lang });
+        if (status === 'ready') post({ type: 'sdl:config', theme: scheme, lang });
     }, [lang, post, scheme, status]);
 
     // The file was written (by the chat, in another window, or by our own save):
@@ -246,7 +246,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
         const controller = new AbortController();
         const { signal } = controller;
         readFile(signal)
-            .then((data) => { if (!signal.aborted) post({ type: 'wv:external-change', data }, [data]); })
+            .then((data) => { if (!signal.aborted) post({ type: 'sdl:external-change', data }, [data]); })
             .catch((e: unknown) => { if (!signal.aborted) console.error('Vensim reload failed:', e); });
         return () => controller.abort();
     }, [contentVersion, post, readFile, status]);
@@ -289,7 +289,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
             )}
 
             <div className={styles.editorArea}>
-                {/* no-sandbox: the vendored WebVensim editor (same origin) is the editor, not untrusted content, and needs its worker and storage; it runs under a policy of its own that allows no network (WEBVENSIM_CONTENT_SECURITY_POLICY). */}
+                {/* no-sandbox: the vendored SysDynLab editor (same origin) is the editor, not untrusted content, and needs its worker and storage; it runs under a policy of its own that allows no network (SYSDYNLAB_CONTENT_SECURITY_POLICY). */}
                 <iframe
                     ref={iframeRef}
                     title={filename}

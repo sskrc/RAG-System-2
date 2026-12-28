@@ -44,7 +44,7 @@ apps/frontend-web/.vite/
 apps/frontend-web/public/libs/scratch/gui/
 apps/frontend-web/public/emulatorjs/
 apps/frontend-web/public/libs/ruffle/
-apps/frontend-web/public/libs/webvensim/
+apps/frontend-web/public/libs/sysdynlab/
 apps/frontend-web/public/libs/duckdb/
 apps/frontend-web/public/libs/typst/
 .assets-dist/

@@ -247,11 +247,11 @@ CONTENT_SECURITY_POLICIES="${RAG_TREE:-/opt/rag-system}/deploy/content-security-
 # headers for a page that runs what a model wrote: no DNS prefetch (a name in a
 # <link rel=dns-prefetch> reaches a resolver outside the policy's connect rules)
 # and no Referer. No page is sent COOP/COEP: with COEP on the app, the frames of
-# Collabora, Scratch and WebVensim would stop loading. The separate apps (v86,
+# Collabora, Scratch and SysDynLab would stop loading. The separate apps (v86,
 # EmulatorJS, Scratch, Netron) bring their own scripts and are left as they
 # are; the preview frames and the STEP, 3DM and Typst workers have policies of their own. Each
 # is a handle of its own with no fallback, so a missing file there is a 404.
-# WebVensim's editor is vendored too but has a policy (no network, eval only in
+# SysDynLab's editor is vendored too but has a policy (no network, eval only in
 # its simulation worker); Caddy puts the longer path's handle first.
 # Under one handle with the app's try_files, a missing path was rewritten to
 # /index.html after its header had already been chosen by the original path,
@@ -269,8 +269,8 @@ FRONTEND_OWN_POLICY_FILES=(
   "/emulator.html -"
   "/emulatorjs/* -"
   "/libs/scratch/* -"
-  "/libs/webvensim/assets/sim-worker-* WEBVENSIM_WORKER_CONTENT_SECURITY_POLICY"
-  "/libs/webvensim/* WEBVENSIM_CONTENT_SECURITY_POLICY"
+  "/libs/sysdynlab/assets/sim-worker-* SYSDYNLAB_WORKER_CONTENT_SECURITY_POLICY"
+  "/libs/sysdynlab/* SYSDYNLAB_CONTENT_SECURITY_POLICY"
   "/netron/* NETRON_CONTENT_SECURITY_POLICY"
 )
 

@@ -6,7 +6,7 @@ RAG-System は AI を動かしません。AI-Router を使うための資産 (cr
 
 | manifest | 中身 | 置き場所 |
 | --- | --- | --- |
-| [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター・WebVensim のエディタ) | `apps/frontend-web/public/` の下 |
+| [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター・SysDynLab のエディタ) | `apps/frontend-web/public/` の下 |
 | [fm-audio-assets.manifest.json](../fm-audio-assets.manifest.json) | FM 音源ビューアの WASM の束 (`fm-audio.tar.gz`) と、それに対応するソースの束 (`fm-audio-sources.tar.gz`)。このリポジトリの Release (`fm-audio-20261121` から) | `apps/frontend-web/public/libs/fm-audio/`・`apps/fm-audio/sources/` |
 | [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) | AI-Router の crate (`ai-contract`・`ai-router-client`・`llm-wire`) の束と、型のパッケージ (`@sskrc/ai-router-types`) の tarball | `vendor/ai-router-crates/`・`vendor/ai-router-packages/` (git 管理外。cargo は path 依存、pnpm は `file:` で読む) |
 
@@ -34,7 +34,7 @@ scripts/assets-dist.py ensure web-assets.manifest.json
 scripts/assets-dist.py verify web-assets.manifest.json
 ```
 
-private のリポジトリなので、Releases から取るには認証が要ります。`gh auth login` してあればそのまま動きます。gh が無ければ `GITHUB_TOKEN` (Fine-grained PAT / Contents: read-only) を設定すると、curl と API で取ります。トークンは、取る manifest のリポジトリを全部読めるものにします。Fine-grained PAT なら、このリポジトリ (web-assets の Release)・`sskrc/WebVensim` と、`sskrc/ai-router` に Contents: read が要ります (トークンは 0600 の一時ファイルのヘッダとして渡し、コマンドラインには載せない)。
+private のリポジトリなので、Releases から取るには認証が要ります。`gh auth login` してあればそのまま動きます。gh が無ければ `GITHUB_TOKEN` (Fine-grained PAT / Contents: read-only) を設定すると、curl と API で取ります。トークンは、取る manifest のリポジトリを全部読めるものにします。Fine-grained PAT なら、このリポジトリ (web-assets の Release) と `sskrc/ai-router` に Contents: read が要ります。`sskrc/sysdynlab` は公開なので、権限は要りません (トークンは 0600 の一時ファイルのヘッダとして渡し、コマンドラインには載せない)。
 
 ## 束を作り直して配る (メンテナ向け)
 
@@ -48,16 +48,16 @@ scripts/assets-dist.py upload web-assets.manifest.json
 
 束を足すときは、manifest の `bundles` に 1 行 (`name`・`dir`) を足して pack します。
 
-## 別のプロジェクトが出す束 (WebVensim)
+## 別のプロジェクトが出す束 (SysDynLab)
 
-束の行に `repo` と `release_tag` があれば、その束は manifest の Release ではなく、そのリポジトリの Release から取ります。今は WebVensim のエディタ (`webvensim-embed.tar.gz`、`sskrc/WebVensim`) がそうです。WebVensim でタグを打つと、その Release に束が上がります (WebVensim の `docs/EMBEDDING.md`)。こちらで版を上げるのは次の 1 行です。
+束の行に `repo` と `release_tag` があれば、その束は manifest の Release ではなく、そのリポジトリの Release から取ります。今は SysDynLab のエディタ (`sysdynlab-embed.tar.gz`、`sskrc/sysdynlab`) がそうです。SysDynLab でタグを打つと、その Release に束が上がります (SysDynLab の `docs/EMBEDDING.md`)。こちらで版を上げるのは次の 1 行です。
 
 ```bash
 # 新しい Release の束を取り、manifest の tag・大きさ・sha256 を書き換える
-scripts/assets-dist.py pin web-assets.manifest.json webvensim-embed.tar.gz --tag vX.Y.Z
+scripts/assets-dist.py pin web-assets.manifest.json sysdynlab-embed.tar.gz --tag vX.Y.Z
 scripts/assets-dist.py ensure web-assets.manifest.json
-# 取り決めの名 (wv-embed/1) が変わっていないか、Worker の名前が Caddy の規則に合うか
-(cd apps/frontend-web && npx vitest run --configLoader runner src/components/FileExplorer/Viewers/Specialized/__tests__/webvensimEmbed.test.ts)
+# 取り決めの名 (sdl-embed/1) が変わっていないか、Worker の名前が Caddy の規則に合うか
+(cd apps/frontend-web && npx vitest run --configLoader runner src/components/FileExplorer/Viewers/Specialized/__tests__/sysdynlabEmbed.test.ts)
 ```
 
 取り決めの名が同じなら、コードは変えずに manifest だけをコミットします。名が変わったら、`VensimPreview` を新しい取り決めに合わせます。`pack` と `upload` はこの束に触りません。2GiB (Release のアセットの上限) を超える束は、pack が `*.partNN` に分け、取るときに繋ぎます。モデルの sha256 は Hugging Face の上流の LFS oid と同じことを確かめてあります。

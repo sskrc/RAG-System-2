@@ -26,12 +26,12 @@
       "parts": []
     },
     {
-      "name": "webvensim-embed.tar.gz",
-      "dir": "apps/frontend-web/public/libs/webvensim",
-      "repo": "sskrc/WebVensim",
-      "release_tag": "v0.3.1",
-      "size": 878738,
-      "sha256": "81198e514b75f0feabf54528417aa9877386ba53cced0958dd45e9478276d88e",
+      "name": "sysdynlab-embed.tar.gz",
+      "dir": "apps/frontend-web/public/libs/sysdynlab",
+      "repo": "sskrc/sysdynlab",
+      "release_tag": "v0.4.0",
+      "size": 931935,
+      "sha256": "30c2ee06639a0cbf605a862c885f9f20b19c11cbee9f18d7c22ac0468370cc82",
       "parts": []
     }
   ],
