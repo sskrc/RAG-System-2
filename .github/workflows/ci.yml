@@ -198,6 +198,10 @@ jobs:
           python3 -I scripts/assets-dist.py ensure fm-audio-assets.manifest.json
       - name: vite build (pnpm build の後半と同じ)
         if: steps.assets.outputs.available == 'true'
+        env:
+          # インストーラのビルドと同じ上限 (setup/container/60-builds.sh)。Node の既定の約 4 GB では足りない
+          # (project-review-remaining-2026-12-26.md の N6)
+          NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm exec vite build
 
   mobile:

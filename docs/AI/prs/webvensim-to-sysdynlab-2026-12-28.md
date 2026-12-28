@@ -22,6 +22,8 @@ Release を読む鍵 (`WEB_ASSETS_TOKEN`) が無く、束を取る段で止ま�
 - CI は `github.token` で束を取る。`WEB_ASSETS_TOKEN` は要らない (user-actions の U92 を閉じた)。
 - 過去の記録 (`docs/AI/`) とそのファイル名は、書いた時の名前のまま残した。
 
+- 束が取れるようになって、CI は `vite build` まで初めて進み、ヒープが足りずに落ちた。インストーラと同じ上限 (6,144 MB) にした。使う量そのものは `project-review-remaining-2026-12-26.md` の N6 に残る。
+
 ## 確かめたこと
 
 - 束の取り決め・`VensimPreview`・CSP の規則・iframe・`assets-dist.py` の試験。
