@@ -103,6 +103,8 @@ const vwaRoutes = (opts = {}) => async (url, request) => {
     const lines = (opts.transcript || {})[idOfUuid(decodeURIComponent(m[1]))];
     return lines ? json(transcriptReport(m[1], lines)) : json({ units: [] });
   }
+  // Whether the user may correct the transcript, and did (`api/word_corrections.rs`).
+  if (/^\/api\/fs\/files\/[^/]+\/corrections$/.test(p)) return json(opts.corrections || { state: 'none', reusable: false, editable: true });
   // A score's drawing (`api/music_score.rs`): the answer the backend gives
   // for song.abc, the one score these scenarios open.
   if (p === '/api/fs/music/score/render' && request.method === 'POST') {
@@ -333,6 +335,27 @@ export const viewerScenariosA = {
       await openPreview(cdp, 'tone.wav', audioReady('0:03'));
       await press(cdp, buttonLabel('文字起こしを表示'));
       await must(cdp, cardText('最後の一文です。'), 'transcript lines');
+      await sleep(600);
+    } }),
+  // ... a line of it being corrected, others corrected before.
+  'vwa-audio-transcript-correct': single({ name: 'tone.wav', path: V('tone.wav'), mime: 'audio/wav' }, {
+    routeOpts: { transcript: { 100: audioLines }, corrections: { state: 'in_use', reusable: false, editable: true } },
+    act: async (cdp) => {
+      await openPreview(cdp, 'tone.wav', audioReady('0:03'));
+      await press(cdp, buttonLabel('文字起こしを表示'));
+      await must(cdp, cardText('最後の一文です。'), 'transcript lines');
+      await press(cdp, buttonLabel('文字起こしを直す'));
+      await press(cdp, cardButton(`b.textContent.includes('これは試験用')`));
+      await must(cdp, `!!document.querySelector('${CARD} textarea')`, 'the field');
+      await sleep(600);
+    } }),
+  // ... corrected before the file changed.
+  'vwa-audio-transcript-outdated': single({ name: 'tone.wav', path: V('tone.wav'), mime: 'audio/wav' }, {
+    routeOpts: { transcript: { 100: audioLines }, corrections: { state: 'outdated', reusable: true, editable: true } },
+    act: async (cdp) => {
+      await openPreview(cdp, 'tone.wav', audioReady('0:03'));
+      await press(cdp, buttonLabel('文字起こしを表示'));
+      await must(cdp, cardText('前の内容を使う'), 'the notice');
       await sleep(600);
     } }),
   // VideoPlayer on a phone: the double-tap skip bubble. The timer that clears it

@@ -1,16 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, X, Captions } from 'lucide-react';
+import { FileText, X, Captions, Pencil, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiIndexReport, AiIndexUnit } from '../../Sidebar/aiIndexTypes';
 import { buildTranscriptUrl } from './fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import ConfirmDialog from '../../../common/ConfirmDialog';
+import WordEditor from './wordCorrections/WordEditor';
+import { transcriptEdit } from './wordCorrections/transcriptEdit';
+import { useWordCorrections } from './wordCorrections/useWordCorrections';
 import SubtitleLanguageMenu from './subtitleTranslation/SubtitleLanguageMenu';
 import { translatedRows, type TranslatedCue } from './subtitleTranslation/translationCues';
 import type { TranslationStatus } from './subtitleTranslation/useSubtitleTranslation';
 import styles from './TranscriptPanel.module.css';
 
 type TranscriptChunk = {
+    /** Its place in the stored list. */
+    index: number;
     text: string;
     start: number;
     end: number;
@@ -62,6 +68,8 @@ interface TranscriptPanelProps {
     translation?: { cues: readonly TranslatedCue[]; status: TranslationStatus };
     /** When provided (and not on a share), the header offers the language. */
     onTranslateLangChange?: (lang: string | null) => void;
+    /** The transcript was corrected: whatever was made from its words is of the old ones. */
+    onCorrected?: () => void;
 }
 
 const formatTime = (seconds: number) => {
@@ -92,7 +100,7 @@ const asNumber = (value: unknown): number | null => {
     return null;
 };
 
-const normalizeChunk = (chunk: unknown): TranscriptChunk | null => {
+const normalizeChunk = (chunk: unknown, index: number): TranscriptChunk | null => {
     if (!chunk || typeof chunk !== 'object') return null;
     const record = chunk as Record<string, unknown>;
     const text = asText(record.text);
@@ -114,6 +122,7 @@ const normalizeChunk = (chunk: unknown): TranscriptChunk | null => {
     }
 
     return {
+        index,
         text,
         start,
         end,
@@ -126,7 +135,7 @@ const extractTranscriptChunks = (unit: AiIndexUnit): TranscriptChunk[] => {
         const raw = fieldSet.transcription_chunks;
         if (!Array.isArray(raw)) continue;
         const chunks = raw
-            .map((item) => normalizeChunk(item))
+            .map((item, index) => normalizeChunk(item, index))
             .filter((item): item is TranscriptChunk => Boolean(item));
         if (chunks.length > 0) return chunks;
     }
@@ -364,11 +373,19 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     translateLang = null,
     translation,
     onTranslateLangChange,
+    onCorrected,
 }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [segments, setSegments] = useState<TranscriptSegment[]>([]);
+    // How many times the words were changed from here: each reads them again.
+    const [revision, setRevision] = useState(0);
+    const corrections = useWordCorrections(fileUuid, open && !shareToken && segments.length > 0);
+    const [correcting, setCorrecting] = useState(false);
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const [askingToDrop, setAskingToDrop] = useState(false);
+    const [changeFailed, setChangeFailed] = useState(false);
     const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
     const activeSegmentRef = useRef<HTMLButtonElement | null>(null);
     const previousActiveIndexRef = useRef<number>(-1);
@@ -382,6 +399,9 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         setLoading(false);
         setError(null);
         setSegments([]);
+        setCorrecting(false);
+        setEditingId(null);
+        setChangeFailed(false);
     }, [cacheKey]);
 
     useEffect(() => {
@@ -394,11 +414,15 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
 
     useEffect(() => {
         if (!needsTranscript || !fileUuid) return;
-        if (loadedKeyRef.current === cacheKey) return;
+        const wanted = `${cacheKey}#${revision}`;
+        if (loadedKeyRef.current === wanted) return;
+        // The words after a correction take the place of the ones shown; the
+        // list and where it is scrolled to stay until then.
+        const again = loadedKeyRef.current.startsWith(`${cacheKey}#`);
 
         const controller = new AbortController();
         const { signal } = controller;
-        setLoading(true);
+        if (!again) setLoading(true);
         setError(null);
 
         (async () => {
@@ -413,7 +437,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     setSegments(nextSegments);
                     // An empty answer is not kept: the transcription may
                     // still be running, so opening the panel again asks again.
-                    if (transcriptUnits.length > 0) loadedKeyRef.current = cacheKey;
+                    if (transcriptUnits.length > 0 || again) loadedKeyRef.current = wanted;
                 }
             } catch (fetchError) {
                 if (signal.aborted) return;
@@ -427,7 +451,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         })();
 
         return () => controller.abort();
-    }, [cacheKey, fileUuid, needsTranscript, shareToken, t]);
+    }, [cacheKey, fileUuid, needsTranscript, revision, shareToken, t]);
 
     // The list: the original lines, or the sentences of the translation where
     // there is one (`translatedRows`), each line with what it says in the original.
@@ -470,6 +494,34 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         return index >= 0 ? segments[index] : null;
     }, [currentTime, subtitles, segments, translateLang]);
 
+    // A translated list is of sentences, not of the transcript's lines.
+    const correctable = corrections.editable && !translation && !shareToken && segments.length > 0;
+    const editing = correctable && correcting;
+
+    const wordsChanged = () => {
+        setEditingId(null);
+        setRevision((count) => count + 1);
+        onCorrected?.();
+    };
+
+    const saveLine = async (segment: TranscriptSegment, text: string) => {
+        const edit = transcriptEdit(segment.chunks, text);
+        if (edit) await corrections.correct(edit);
+        wordsChanged();
+    };
+
+    /** Drops the correction, or takes the outdated one up. */
+    const changeAll = async (change: () => Promise<void>) => {
+        setChangeFailed(false);
+        try {
+            await change();
+            wordsChanged();
+        } catch (failure) {
+            console.error('Failed to change the corrections of a transcript:', failure);
+            setChangeFailed(true);
+        }
+    };
+
     if (!open && !subtitles) return null;
 
     const subtitleOverlay = subtitleSegment
@@ -503,11 +555,29 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     <span>{t('preview.transcript')}</span>
                 </div>
                 <div className={styles.headerActions}>
-                    <div className={styles.lineCount}>
-                        {t('preview.transcriptLineCount', { count: segments.length })}
-                    </div>
+                    {/* The language takes its place: the panel is 380px, and the title is to stay on one line. */}
+                    {!(onTranslateLangChange && !shareToken) && (
+                        <div className={styles.lineCount}>
+                            {t('preview.transcriptLineCount', { count: segments.length })}
+                        </div>
+                    )}
                     {onTranslateLangChange && !shareToken && (
                         <SubtitleLanguageMenu lang={translateLang} onChange={onTranslateLangChange} />
+                    )}
+                    {correctable && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setCorrecting(!correcting);
+                                setEditingId(null);
+                            }}
+                            aria-pressed={correcting}
+                            aria-label={correcting ? t('preview.words.finish') : t('preview.words.correctTranscript')}
+                            title={correcting ? t('preview.words.finish') : t('preview.words.correctTranscript')}
+                            className={`ui-icon-button ui-icon-button--round ${correcting ? styles.subtitleToggleOn : ''}`}
+                        >
+                            <Pencil size={14} />
+                        </button>
                     )}
                     {onSubtitlesChange && (
                         <button
@@ -539,6 +609,26 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 </div>
             </div>
 
+            {(editing || (corrections.editable && corrections.reusable)) && (
+                <div className={styles.correctionNotice}>
+                    <span role="status">
+                        {changeFailed
+                            ? t('preview.words.failed')
+                            : t(corrections.reusable ? 'preview.words.outdatedReusable' : (corrections.state === 'in_use' ? 'preview.words.inUse' : 'preview.words.pickLine'))}
+                    </span>
+                    {corrections.reusable && (
+                        <button type="button" className={`ui-secondary-action ${styles.correctionAction}`} onClick={() => void changeAll(corrections.reuse)}>
+                            {t('preview.words.reuse')}
+                        </button>
+                    )}
+                    {editing && corrections.state === 'in_use' && (
+                        <button type="button" className={`ui-secondary-action ${styles.correctionAction}`} onClick={() => setAskingToDrop(true)}>
+                            {t('preview.words.drop')}
+                        </button>
+                    )}
+                </div>
+            )}
+
             <div className={`${styles.segmentList} ${segmentListClass(variant, compact, placement)}`} ref={transcriptScrollRef}>
                 {loading && (
                     // `filled={false}`: the panel already paints its own
@@ -566,16 +656,32 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
 
                 {!loading && !error && rows.map((segment, index) => {
                     const isActive = index === activeIndex;
+                    const line = editing && segment.id === editingId ? segments.find((candidate) => candidate.id === segment.id) : undefined;
+                    if (line) {
+                        return (
+                            <div key={segment.id} className={`${styles.segmentRow} ${styles.segmentRowEditing}`}>
+                                <div className={`${styles.segmentTime} ${styles.segmentTimeActive}`}>{formatTime(segment.start)}</div>
+                                <WordEditor
+                                    text={line.text}
+                                    label={t('preview.words.lineLabel', { time: formatTime(segment.start) })}
+                                    onSave={(text) => saveLine(line, text)}
+                                    onCancel={() => setEditingId(null)}
+                                />
+                            </div>
+                        );
+                    }
                     return (
                         <button
                             key={segment.id}
                             ref={isActive ? activeSegmentRef : undefined}
                             type="button"
+                            // While correcting, a press opens the line; it
+                            // is heard from its start as well.
                             onClick={() => {
-                                if (!onSeek) return;
-                                onSeek(Math.max(0, segment.start));
+                                onSeek?.(Math.max(0, segment.start));
+                                if (editing) setEditingId(segment.id);
                             }}
-                            disabled={!onSeek}
+                            disabled={!onSeek && !editing}
                             // The line being spoken is a state-driven resting
                             // fill, which is what `.ui-state-row` is for: the
                             // background goes in as `--row-base` so the class
@@ -596,6 +702,17 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 })}
             </div>
         </div>
+        <ConfirmDialog
+            isOpen={askingToDrop}
+            onClose={() => setAskingToDrop(false)}
+            onConfirm={async () => {
+                await changeAll(corrections.drop);
+                setAskingToDrop(false);
+            }}
+            icon={<Undo2 size={24} />}
+            title={t('preview.words.dropTitle')}
+            message={t('preview.words.dropTranscript')}
+        />
         </>
     );
 };

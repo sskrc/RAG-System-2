@@ -110,6 +110,7 @@
   color: var(--text-primary);
   font-size: var(--text-3);
   font-weight: var(--weight-bold);
+  white-space: nowrap;
 }
 
 .headerActions {
@@ -228,6 +229,28 @@
 /* A line the translation has not reached: the original, quieter. */
 .segmentTextPending {
   opacity: 0.55;
+}
+
+/* The line being corrected: the same row, holding its field. */
+.segmentRowEditing {
+  background: var(--surface-color);
+  border: 1px solid var(--accent-border);
+}
+
+.correctionNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+}
+
+.correctionAction {
+  flex-shrink: 0;
+  min-height: var(--control-3);
+  font-size: var(--text-2);
 }
 
 .translateNotice {

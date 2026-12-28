@@ -72,6 +72,7 @@ pub mod util;
 pub mod webdav;
 pub mod webdav_login;
 pub mod office_ai;
+pub mod word_corrections;
 pub mod wopi;
 
 /// The API's state: the shared handles (`AppContext`, which it derefs to)
@@ -403,6 +404,18 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(
             "/api/fs/files/:uuid/editor/save",
             post(editor_collab::save_document),
+        )
+        // The transcript and a picture's text, corrected by hand: the owner
+        // side only, so not among `file_routes`.
+        .route(
+            "/api/fs/files/:uuid/corrections",
+            get(word_corrections::get_corrections)
+                .patch(word_corrections::correct_words)
+                .delete(word_corrections::drop_corrections),
+        )
+        .route(
+            "/api/fs/files/:uuid/corrections/reuse",
+            post(word_corrections::reuse_corrections),
         )
         .route(
             "/api/fs/files/:uuid/rotate",

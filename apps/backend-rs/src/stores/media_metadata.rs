@@ -122,13 +122,13 @@ impl MediaMetadataStore {
     /// Lock the shared write connection. Never call another store while
     /// holding it (they share the mutex).
     #[track_caller]
-    fn writer(&self) -> crate::stores::db::WriterGuard<'_> {
+    pub(super) fn writer(&self) -> crate::stores::db::WriterGuard<'_> {
         self.db.writer()
     }
 
     /// A read-only connection from the shared pool ([`Database::reader`]).
     /// Never waits on the writer.
-    fn reader(&self) -> parking_lot::MutexGuard<'_, Connection> {
+    pub(super) fn reader(&self) -> parking_lot::MutexGuard<'_, Connection> {
         self.db.reader()
     }
 
@@ -285,7 +285,8 @@ impl MediaMetadataStore {
         source: ContentFingerprint,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = ino; // transcriptions are a property of the content, not the tree position
-        let conn = self.writer();
+        let mut conn = self.writer();
+        let conn = crate::stores::db::begin_write(&mut conn)?;
         // Only for a file that is still there (PA-134).
         if !blob_has_inode(&conn, file_uuid)? {
             return Ok(());
@@ -304,6 +305,8 @@ impl MediaMetadataStore {
                 source.version as i64
             ],
         )?;
+        super::word_corrections::follow_reading(&conn, file_uuid, transcription_json, source)?;
+        conn.commit()?;
         Ok(())
     }
 
@@ -314,7 +317,7 @@ impl MediaMetadataStore {
         let conn = self.reader();
         let raw = conn
             .query_row(
-                "SELECT transcription_json FROM media_transcriptions WHERE blob_id = ?1",
+                "SELECT words_json FROM media_words WHERE blob_id = ?1",
                 params![file_uuid],
                 |row| row.get::<_, String>(0),
             )
@@ -339,8 +342,8 @@ impl MediaMetadataStore {
         let conn = self.reader();
         let row = conn
             .query_row(
-                "SELECT transcription_json, source_version
-                 FROM media_transcriptions WHERE blob_id = ?1",
+                "SELECT words_json, source_version
+                 FROM media_words WHERE blob_id = ?1",
                 params![file_uuid],
                 |row| {
                     Ok((
@@ -597,7 +600,7 @@ impl MediaMetadataStore {
         let conn = self.reader();
         let raw = conn
             .query_row(
-                "SELECT transcription_json FROM media_transcriptions
+                "SELECT words_json FROM media_words
                  WHERE blob_id IN (SELECT uuid FROM inodes WHERE ino = ?1)",
                 params![ino as i64],
                 |row| row.get::<_, String>(0),

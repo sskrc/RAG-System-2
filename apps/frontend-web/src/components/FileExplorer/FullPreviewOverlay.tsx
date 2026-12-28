@@ -32,6 +32,7 @@ import { previewEndpoint, type PreviewEndpointKind } from './Preview/previewEndp
 import { previewMediaSources } from './Preview/previewMediaSources';
 import { usePhotoRotation } from './Preview/usePhotoRotation';
 import { usePreviewOcr } from './Preview/usePreviewOcr';
+import { useWordCorrections } from './Viewers/Common/wordCorrections/useWordCorrections';
 import { usePreviewHead } from './Preview/usePreviewHead';
 import { usePreviewText } from './Preview/usePreviewText';
 import { useUnsavedCloseGuard } from './Preview/useUnsavedCloseGuard';
@@ -413,6 +414,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const imagePreviewUrl = rotation.previewUrl || undefined;
     // OCR is the server's reading of an explorer's file: a file outside it has none to ask for.
     const ocr = usePreviewOcr(bytesOnly ? '' : actualFileUuid, resolveUrl('ocr'));
+    const ocrCorrections = useWordCorrections(actualFileUuid, !readOnly && ocr.status === 'ready');
     const richMetadataSize = toFiniteNumber(richMetadata?.size) ?? toFiniteNumber(richMetadata?.format?.size);
     const fileMetadata = file as (Inode & { mime?: string | null; mime_type?: string | null }) | undefined;
     const metadata = {
@@ -618,6 +620,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 ocrMetadata={ocr.metadata}
                 ocrMetadataStatus={ocr.status}
                 onRequestOcrMetadata={ocr.request}
+                ocrCorrections={ocrCorrections}
+                onOcrCorrected={ocr.reload}
                 rotationEnabled={rotationEnabled}
                 onRotateCommit={rotateBy}
                 rotationDegrees={rotationDegrees}

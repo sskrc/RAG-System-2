@@ -1,0 +1,62 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1;
+  min-width: 0;
+}
+
+.field {
+  resize: vertical;
+  line-height: var(--leading-normal);
+}
+
+/* On the plate drawn over a picture, dark in both themes. */
+.fieldOnMedia {
+  background: var(--on-media-track);
+  border-color: var(--on-media-border);
+  color: var(--on-media-text);
+}
+
+.fieldOnMedia::placeholder {
+  color: var(--on-media-text-muted);
+}
+
+.failure {
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  color: var(--danger);
+}
+
+.failureOnMedia {
+  color: var(--on-media-danger);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+.actionOnMedia {
+  min-height: var(--control-4);
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--on-media-border);
+  background: transparent;
+  color: var(--on-media-text);
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.primaryOnMedia {
+  background: var(--on-media-track);
+  font-weight: var(--weight-semibold);
+}
+
+@media (max-width: 768px) {
+  .action {
+    min-height: var(--control-6);
+  }
+}

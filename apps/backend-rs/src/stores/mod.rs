@@ -8,3 +8,4 @@ pub mod share_uploads;
 pub mod system_store;
 pub mod task_kind;
 pub mod task_queue_store;
+pub mod word_corrections;

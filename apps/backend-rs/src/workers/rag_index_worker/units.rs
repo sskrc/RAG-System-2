@@ -899,8 +899,22 @@ pub(super) async fn reusable_transcription(
         }
     };
     // An empty transcript is indistinguishable from "we never ran", and
-    // reusing it would pin a file to no text forever.
-    crate::common::transcription::transcription_from_stored(&payload)
+    // reusing it would pin a file to no text forever — unless a person took
+    // the last line out (word-corrections-2026-12-28.md).
+    let corrected = is_corrected(&payload);
+    crate::common::transcription::transcription_from_stored(&payload).or_else(|| if corrected { serde_json::from_value(payload).ok() } else { None })
+}
+
+fn is_corrected(payload: &Value) -> bool {
+    payload.get("corrected").and_then(Value::as_bool) == Some(true)
+}
+
+/// The text of a picture as a person corrected it, while the picture is the
+/// one they corrected; empty when they left none. `None` when nobody did: the
+/// OCR's own text is read anew on every run, a person's is not read over.
+pub(super) async fn corrected_text(backend: &BackendClient, file_uuid: &str) -> Result<Option<String>, String> {
+    let payload = backend.get_json(&format!("files/{file_uuid}/metadata/transcription/fresh")).await?;
+    Ok(payload.filter(is_corrected).map(|payload| payload.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_string()))
 }
 
 /// The file's text subtitle track as a transcript, read by the backend from

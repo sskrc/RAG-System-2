@@ -89,6 +89,7 @@ pub use rag_core::{
     tool_policy,
     transcription,
     util,
+    word_corrections,
     xml_depth,
     xml_text,
     zip_open,

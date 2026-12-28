@@ -26,17 +26,19 @@ export const usePreviewOcr = (fileUuid: string, ocrUrl: string) => {
   const readSignal = useReadSignal(fileUuid);
   const current = result?.fileUuid === fileUuid ? result : null;
 
-  const request = useEventCallback(() => {
+  // `again`: the text was corrected. What is on screen stays until the new
+  // answer is here.
+  const request = useEventCallback((again?: 'again') => {
     const uuid = fileUuid.trim();
     if (!uuid || uuid === 'root') return;
-    const cached = cacheRef.current.get(uuid);
+    const cached = again ? undefined : cacheRef.current.get(uuid);
     if (cached !== undefined) {
       setResult({ fileUuid: uuid, metadata: cached, status: cached ? 'ready' : 'empty' });
       return;
     }
-    if (current?.status === 'loading') return;
+    if (current?.status === 'loading' && !again) return;
     const requestId = ++requestIdRef.current;
-    setResult({ fileUuid: uuid, metadata: null, status: 'loading' });
+    if (!again) setResult({ fileUuid: uuid, metadata: null, status: 'loading' });
     const settle = (metadata: PreviewOcrMetadata | null) => {
       cacheRef.current.set(uuid, metadata);
       if (requestIdRef.current === requestId) setResult({ fileUuid: uuid, metadata, status: metadata ? 'ready' : 'empty' });
@@ -62,6 +64,7 @@ export const usePreviewOcr = (fileUuid: string, ocrUrl: string) => {
   return {
     metadata: current?.metadata ?? null,
     status: current?.status ?? 'idle',
-    request,
+    request: useEventCallback(() => request()),
+    reload: useEventCallback(() => request('again')),
   };
 };

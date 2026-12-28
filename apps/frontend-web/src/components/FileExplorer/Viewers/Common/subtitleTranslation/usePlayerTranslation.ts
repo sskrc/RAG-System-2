@@ -4,6 +4,8 @@ import { useSubtitleTranslation } from './useSubtitleTranslation';
 
 interface PlayerTranslationOptions {
     fileUuid: string;
+    /** Goes up with each correction of the transcript, whose translation is made again. */
+    wordsRevision?: number;
     /** A share's visitor has no translation: it spends the server's model. */
     shareToken?: string;
     /** The language chosen; `null` is the original. */
@@ -26,9 +28,9 @@ interface PlayerTranslationOptions {
  * time and says things a little differently, and a caption that differs from
  * the voice is worse than one that matches it.
  */
-export const usePlayerTranslation = ({ fileUuid, shareToken, lang, captionOn, listOpen, currentTime, dubLang, dubLines }: PlayerTranslationOptions) => {
+export const usePlayerTranslation = ({ fileUuid, wordsRevision, shareToken, lang, captionOn, listOpen, currentTime, dubLang, dubLines }: PlayerTranslationOptions) => {
     const active = !shareToken && lang && (captionOn || listOpen) ? lang : null;
-    const own = useSubtitleTranslation(fileUuid, active, currentTime, listOpen);
+    const own = useSubtitleTranslation(fileUuid, active, currentTime, listOpen, wordsRevision);
     const cues = useMemo(
         () => (active && dubLang === active && dubLines.length > 0 ? mergeCues(own.cues, dubLines) : own.cues),
         [active, dubLang, dubLines, own.cues],

@@ -8,7 +8,7 @@
 
 import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, animate as animateMotionValue, useMotionValue } from 'framer-motion';
-import { X, Clock } from 'lucide-react';
+import { X, Clock, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
     IMAGE_KEY_ZOOM_STEP,
@@ -41,6 +41,7 @@ import {
     OCR_LONG_PRESS_DELAY_MS,
     OCR_LONG_PRESS_MOVE_TOLERANCE,
     buildOcrRegions,
+    correctableRegion,
     regionPriority,
     regionStyleByKind,
     type OcrRegion,
@@ -49,6 +50,9 @@ import {
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { copyBlobToClipboard, copyTextToClipboard } from '../../utils/clipboard';
 import StatusPane from '../common/StatusPane';
+import ConfirmDialog from '../common/ConfirmDialog';
+import WordEditor from './Viewers/Common/wordCorrections/WordEditor';
+import type { useWordCorrections } from './Viewers/Common/wordCorrections/useWordCorrections';
 import styles from './ZoomablePreviewImage.module.css';
 
 type OcrMetadataStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
@@ -75,6 +79,10 @@ interface ZoomablePreviewImageProps {
     ocrMetadata?: PreviewOcrMetadata | null;
     ocrMetadataStatus?: OcrMetadataStatus;
     onRequestOcrMetadata?: () => void;
+    /** The user's corrections of the text (`useWordCorrections`), where they may make any. */
+    ocrCorrections?: Pick<ReturnType<typeof useWordCorrections>, 'state' | 'editable' | 'correct' | 'drop'>;
+    /** The text was corrected: it is to be read again. */
+    onOcrCorrected?: () => void;
     rotationEnabled?: boolean;
     /** False when the rotation was not taken (one is still in flight): the gesture settles back. */
     onRotateCommit?: (deltaDegrees: number) => boolean | void;
@@ -93,6 +101,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     ocrMetadata,
     ocrMetadataStatus = 'idle',
     onRequestOcrMetadata,
+    ocrCorrections,
+    onOcrCorrected,
     rotationEnabled = false,
     onRotateCommit,
     rotationDegrees = 0,
@@ -128,6 +138,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const [isMouseDragging, setIsMouseDragging] = useState(false);
     const [ocrSelectionActive, setOcrSelectionActive] = useState(false);
     const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
+    // The block whose text is being corrected, as it was when that began.
+    const [correcting, setCorrecting] = useState<OcrRegion | null>(null);
+    const [askingToDrop, setAskingToDrop] = useState(false);
+    const [dropFailed, setDropFailed] = useState(false);
     const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
     // Transient rotation visuals live in motion values so per-frame gesture updates
     // and the snap animation bypass React re-renders entirely; `rotationTransient`
@@ -388,6 +402,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const selectRegion = useCallback((region: OcrRegion) => {
         setOcrSelectionActive(true);
         setSelectedRegionId(region.id);
+        setCorrecting(null);
         setCopyState('idle');
         pendingOcrSelectionPointRef.current = null;
     }, []);
@@ -472,6 +487,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         clearLongPressTimer();
         setOcrSelectionActive(false);
         setSelectedRegionId(null);
+        setCorrecting(null);
         setCopyState('idle');
         pendingOcrSelectionPointRef.current = null;
     }, [clearLongPressTimer]);
@@ -1189,11 +1205,35 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const selectedRegionActionLabel = selectedRegion?.kind === 'figure'
         ? t('preview.copyImage')
         : t('preview.copyText');
+    const regionToCorrect = selectedRegion && ocrCorrections?.editable ? correctableRegion(selectedRegion, ocrRegions) : null;
+
+    const saveCorrection = async (region: OcrRegion, text: string) => {
+        await ocrCorrections?.correct({ at: region.at ?? '', was: region.text, text });
+        // The words under the block went with the old text: the block is what is picked now.
+        setSelectedRegionId(text.trim() ? region.id : null);
+        setCorrecting(null);
+        onOcrCorrected?.();
+    };
+
+    const dropCorrections = async () => {
+        setDropFailed(false);
+        try {
+            await ocrCorrections?.drop();
+            setSelectedRegionId(null);
+            onOcrCorrected?.();
+        } catch (error) {
+            console.error('Failed to drop the corrections of a picture:', error);
+            setDropFailed(true);
+        }
+        setAskingToDrop(false);
+    };
+
     const canCopySelectedRegion = selectedRegion
         ? (selectedRegion.kind === 'figure' || selectedRegion.text.trim().length > 0)
         : false;
 
     return (
+        <>
         <div
             ref={containerRef}
             onPointerDown={handlePointerDown}
@@ -1296,9 +1336,18 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                     className={styles.ocrPanel}
                 >
                     <div className={styles.ocrPanelHeader}>
-                        <div className={`${styles.selectedRegionText} ${(selectedRegion?.kind === 'figure' || selectedRegionText) ? styles.selectedRegionTextActive : styles.selectedRegionTextHint}`}>
+                        {correcting ? (
+                            <WordEditor
+                                key={correcting.id}
+                                text={correcting.text}
+                                label={t('preview.words.blockLabel')}
+                                onSave={(text) => saveCorrection(correcting, text)}
+                                onCancel={() => setCorrecting(null)}
+                                onMedia
+                            />
+                        ) : <div className={`${styles.selectedRegionText} ${(selectedRegion?.kind === 'figure' || selectedRegionText) ? styles.selectedRegionTextActive : styles.selectedRegionTextHint}`}>
                             {selectedRegionDisplayText}
-                        </div>
+                        </div>}
                         <button
                             type="button"
                             onClick={(event) => {
@@ -1306,13 +1355,13 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                 event.stopPropagation();
                                 exitOcrSelection();
                             }}
-                            className="no-preview-zoom ui-icon-button ui-icon-button--round"
+                            className={`no-preview-zoom vw-media-btn ${styles.ocrPanelClose}`}
                             aria-label={t('common.close') || 'Close'}
                         >
                             <X size={16} />
                         </button>
                     </div>
-                    <div className={styles.ocrPanelActions}>
+                    {!correcting && <div className={styles.ocrPanelActions}>
                         {selectedRegion && (
                             <button
                                 type="button"
@@ -1327,13 +1376,54 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                 {selectedRegionActionLabel}
                             </button>
                         )}
+                        {regionToCorrect && (
+                            <button
+                                type="button"
+                                onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    setCorrecting(regionToCorrect);
+                                }}
+                                className={`no-preview-zoom ${styles.copyRegionButton} ${styles.copyRegionButtonEnabled}`}
+                            >
+                                {t('preview.words.correct')}
+                            </button>
+                        )}
+                        {ocrCorrections?.editable && ocrCorrections.state === 'in_use' && (
+                            <button
+                                type="button"
+                                onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    setAskingToDrop(true);
+                                }}
+                                className={`no-preview-zoom ${styles.copyRegionButton} ${styles.copyRegionButtonPlain}`}
+                            >
+                                {t('preview.words.drop')}
+                            </button>
+                        )}
                         <div className={`${styles.copyStatus} ${(copyState === 'failed') ? styles.copyStatusFailed : styles.copyStatusNormal}`}>
                             {copyState === 'copied' ? t('common.copied') : (copyState === 'failed' ? t('preview.ocrSelection.copyFailed') : '')}
                         </div>
-                    </div>
+                    </div>}
+                    {!correcting && ocrCorrections?.editable && (dropFailed || ocrCorrections.state !== 'none') && (
+                        <div role="status" className={styles.correctionNote}>
+                            {t(dropFailed ? 'preview.words.failed' : (ocrCorrections.state === 'in_use' ? 'preview.words.inUse' : 'preview.words.outdated'))}
+                        </div>
+                    )}
                 </div>
             )}
         </div>
+        {/* Outside the surface: its presses are not the picture's. */}
+        <ConfirmDialog
+            isOpen={askingToDrop}
+            onClose={() => setAskingToDrop(false)}
+            onConfirm={dropCorrections}
+            icon={<Undo2 size={24} />}
+            title={t('preview.words.dropTitle')}
+            message={t('preview.words.dropText')}
+        />
+        </>
     );
 };
 

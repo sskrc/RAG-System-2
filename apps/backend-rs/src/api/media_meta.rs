@@ -157,7 +157,17 @@ pub async fn get_fresh_transcription(
         .get_fresh_transcription_by_uuid(&uuid, source)
     {
         Ok(Some(stored)) => match crate::stores::media_metadata::transcription_payload(Some(&stored)) {
-            Some(payload) => (StatusCode::OK, Json(payload)).into_response(),
+            // Told apart: a person's words are not read over by the models,
+            // and none at all is an answer too when a person left none.
+            Some(mut payload) => match state.media_metadata_store.words_are_corrected(&uuid, source) {
+                Ok(corrected) => {
+                    if let (true, Some(root)) = (corrected, payload.as_object_mut()) {
+                        root.insert("corrected".to_string(), Value::Bool(true));
+                    }
+                    (StatusCode::OK, Json(payload)).into_response()
+                }
+                Err(error) => AppError::internal(error.to_string()).into_response(),
+            },
             None => (StatusCode::NO_CONTENT, "").into_response(),
         },
         Ok(None) => (StatusCode::NO_CONTENT, "").into_response(),

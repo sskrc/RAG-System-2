@@ -382,15 +382,16 @@ impl PhotoStore {
             parts.push(keywords_json.replace(['[', ']', '"', ','], " "));
         }
 
-        // `media_transcriptions` holds whatever was read *off* the file: the
+        // `media_words` holds whatever was read *off* the file (and corrected
+        // by hand, where it was): the
         // OCR layout for a still, the spoken words for a video. Both expose
         // `.text`, and both are things a person types into the search box, so
         // one query serves both — but the name has to say that, because
         // reading it as "OCR" is what left the video branch unexamined.
         let read_text: Option<Option<String>> = conn
             .query_row(
-                "SELECT json_extract(transcription_json, '$.text')
-                 FROM media_transcriptions
+                "SELECT json_extract(words_json, '$.text')
+                 FROM media_words
                  WHERE blob_id = ?1 AND source_version = ?2",
                 params![&file_uuid, version],
                 |row| row.get(0),

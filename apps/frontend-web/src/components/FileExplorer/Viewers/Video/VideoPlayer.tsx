@@ -152,8 +152,10 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // The dub and the translation of the text are the player's, since the
     // caption and the transcript list show them and the caption follows the dub.
     const dub = useDubbing(fileUuid, activeVideo);
+    const [wordsRevision, setWordsRevision] = useState(0);
     const translation = usePlayerTranslation({
         fileUuid,
+        wordsRevision,
         shareToken,
         lang: translateLang,
         captionOn: showSubtitles,
@@ -1045,6 +1047,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 translateLang={translateLang}
                 translation={translation.list}
                 onTranslateLangChange={translatable ? setTranslateLang : undefined}
+                onCorrected={() => setWordsRevision((count) => count + 1)}
                 fileUuid={fileUuid}
                 filename={filename}
                 currentTime={currentTime}

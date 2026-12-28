@@ -1042,12 +1042,16 @@ pub(super) async fn build_media_modality(
     // downloads the media or runs whisper or the vision model in their place
     // — the coordinator has neither a GPU slot nor an attempt limit (AR-44,
     // PA-94).
-    let words = precomputed.transcription.take().unwrap_or_default();
+    let mut words = precomputed.transcription.take().unwrap_or_default();
     ctx.log("TRANSCRIBE", stage, 0, &format!("media_kind={media_kind}; extension={}; text_chars={}; reused={}", if ext.is_empty() { "none" } else { ext }, words.transcription.as_ref().map_or(0, |found| found.text.chars().count()), words.reused)).await;
     // Nothing to write back when the text came from the store.
     if let (Some(transcription), false) = (words.transcription.as_ref(), words.reused) {
         if let Err(error) = persist_media_transcription(backend, file_uuid, transcription, version).await {
             tracing::error!(filename, %error, "failed to persist media transcription metadata");
+        } else if let Some(kept) = reusable_transcription(backend, file_uuid).await {
+            // What is kept is what is indexed: a correction made on the same
+            // words of an earlier content is taken up as they are written.
+            words.transcription = Some(kept);
         }
     }
     let media_metadata = match plan.media_metadata {

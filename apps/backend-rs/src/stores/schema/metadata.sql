@@ -291,6 +291,33 @@ CREATE TABLE media_transcriptions (
     source_version INTEGER NOT NULL DEFAULT -1
 );
 
+-- What a person corrected in the row above: the whole of it, corrected, in the
+-- same shape. The models' own reading stays beside it, so it can be gone back
+-- to, and a new run of the models does not write over the correction.
+--
+-- It counts while its version is the reading's (`media_words`). One of an
+-- earlier content is kept, not used: the words were a person's work, and the
+-- same content may come back (word-corrections-2026-12-28.md).
+CREATE TABLE media_word_corrections (
+    blob_id TEXT PRIMARY KEY REFERENCES inodes(uuid) ON DELETE CASCADE,
+    corrected_json TEXT NOT NULL,
+    source_version INTEGER NOT NULL,
+    -- The reading it was made on (`word_corrections::reading_hash`): when the
+    -- models read the same in a later content (its tags were edited), the
+    -- correction is of that content too.
+    reading_hash TEXT NOT NULL,
+    corrected_at INTEGER NOT NULL
+);
+
+-- The words of a file, for every reader: the corrected ones, else the models'.
+CREATE VIEW media_words AS
+SELECT t.blob_id,
+       COALESCE(c.corrected_json, t.transcription_json) AS words_json,
+       t.source_version,
+       c.blob_id IS NOT NULL                            AS corrected
+FROM media_transcriptions t
+LEFT JOIN media_word_corrections c ON c.blob_id = t.blob_id AND c.source_version = t.source_version;
+
 -- Vision-model captions for sampled video frames, with the same fingerprint
 -- rule as media_transcriptions above. They are kept here
 -- rather than read back out of Qdrant because the Qdrant payload trims long
@@ -1415,6 +1442,24 @@ BEGIN
     ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
 END;
 CREATE TRIGGER media_transcriptions_search_dirty_update AFTER UPDATE ON media_transcriptions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
+END;
+CREATE TRIGGER media_word_corrections_search_dirty_insert AFTER INSERT ON media_word_corrections
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
+END;
+CREATE TRIGGER media_word_corrections_search_dirty_delete AFTER DELETE ON media_word_corrections
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at, stamp)
+    SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp;
+END;
+CREATE TRIGGER media_word_corrections_search_dirty_update AFTER UPDATE ON media_word_corrections
 BEGIN
     INSERT INTO photo_search_dirty (ino, marked_at, stamp)
     SELECT a.ino, unixepoch(), random() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id

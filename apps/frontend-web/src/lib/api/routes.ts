@@ -66,6 +66,10 @@ export const routes = {
     fileLinkStatus: fs('files/:ino/link-status', 'GET'),
     fileShares: fs('files/:ino/shares', 'GET', 'POST'),
     fileRotate: fs('files/:uuid/rotate', 'POST'),
+    /** The user's corrections of a transcript or of a picture's text. */
+    fileCorrections: fs('files/:uuid/corrections', 'GET', 'PATCH', 'DELETE'),
+    /** Uses the correction of an earlier content for the file as it is now. */
+    fileCorrectionsReuse: fs('files/:uuid/corrections/reuse', 'POST'),
     fileSummaryEvents: fs('files/:uuid/summary/events', 'GET'),
     /** The collaborative editor's socket (`?client_id=`). */
     fileEditorSocket: fs('files/:uuid/editor/ws', 'GET'),

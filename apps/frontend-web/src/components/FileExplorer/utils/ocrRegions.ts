@@ -24,6 +24,8 @@ export type OcrRegion = {
     text: string;
     box: OcrNormalizedBox;
     raw?: Record<string, unknown>;
+    /** Where the text is in the OCR's answer, for the ones whose text can be corrected. */
+    at?: string;
 };
 
 export interface PreviewOcrMetadata {
@@ -276,10 +278,13 @@ export const buildOcrRegions = (ocrMetadata: PreviewOcrMetadata | null | undefin
     const imageHeight = toFiniteNumber(ocrMetadata.image_size?.height);
     const regions: OcrRegion[] = [];
 
-    const pushRegion = (kind: OcrRegionKind, id: string, raw: unknown, text: string, box: OcrNormalizedBox | null) => {
+    const pushRegion = (kind: OcrRegionKind, id: string, raw: unknown, text: string, box: OcrNormalizedBox | null, at?: string) => {
         if (!box) return;
-        regions.push({ kind, id, raw: raw as Record<string, unknown>, text: text.trim(), box });
+        regions.push({ kind, id, raw: raw as Record<string, unknown>, text: text.trim(), box, at });
     };
+    // The regions are in reading order; a correction names the item by its
+    // place in the answer as it is kept.
+    const placeIn = (list: string, items: unknown, item: unknown) => `/layout/${list}/${(items as unknown[]).indexOf(item)}`;
 
     const paragraphs = Array.isArray(layout.paragraphs) ? sortOcrItemEntries(layout.paragraphs) : [];
     paragraphs.forEach((paragraph, index) => {
@@ -288,7 +293,7 @@ export const buildOcrRegions = (ocrMetadata: PreviewOcrMetadata | null | undefin
         const text = extractOcrText(firstMeaningfulValue(record.contents, record.content, record.text, record));
         const box = normalizeRegionBox(record.box, coordinateSpace, imageWidth, imageHeight)
             ?? normalizePointsToBox(record.points, coordinateSpace, imageWidth, imageHeight);
-        pushRegion('paragraph', `paragraph-${index}`, record, text, box);
+        pushRegion('paragraph', `paragraph-${index}`, record, text, box, placeIn('paragraphs', layout.paragraphs, paragraph));
     });
 
     const tables = Array.isArray(layout.tables) ? sortOcrItemEntries(layout.tables) : [];
@@ -307,7 +312,7 @@ export const buildOcrRegions = (ocrMetadata: PreviewOcrMetadata | null | undefin
             const cellText = extractOcrText(firstMeaningfulValue(cellRecord.contents, cellRecord.content, cellRecord.text, cellRecord));
             const cellBox = normalizeRegionBox(cellRecord.box, coordinateSpace, imageWidth, imageHeight)
                 ?? normalizePointsToBox(cellRecord.points, coordinateSpace, imageWidth, imageHeight);
-            pushRegion('table_cell', `table-${index}-cell-${cellIndex}`, cellRecord, cellText, cellBox);
+            pushRegion('table_cell', `table-${index}-cell-${cellIndex}`, cellRecord, cellText, cellBox, placeIn(`tables/${(layout.tables as unknown[]).indexOf(table)}/cells`, record.cells, cell));
         });
     });
 
@@ -319,6 +324,18 @@ export const buildOcrRegions = (ocrMetadata: PreviewOcrMetadata | null | undefin
         const box = normalizeRegionBox(record.box, coordinateSpace, imageWidth, imageHeight)
             ?? normalizePointsToBox(record.points, coordinateSpace, imageWidth, imageHeight);
         pushRegion('figure', `figure-${index}`, record, text, box);
+
+        // The text inside a figure, by its own blocks: most of what is read
+        // in a photo is there.
+        const inside = Array.isArray(record.paragraphs) ? sortOcrItemEntries(record.paragraphs) : [];
+        inside.forEach((paragraph, paragraphIndex) => {
+            if (!paragraph || typeof paragraph !== 'object') return;
+            const own = paragraph as Record<string, unknown>;
+            const ownBox = normalizeRegionBox(own.box, coordinateSpace, imageWidth, imageHeight)
+                ?? normalizePointsToBox(own.points, coordinateSpace, imageWidth, imageHeight);
+            pushRegion('paragraph', `figure-${index}-paragraph-${paragraphIndex}`, own, extractOcrText(own), ownBox,
+                placeIn(`figures/${(layout.figures as unknown[]).indexOf(figure)}/paragraphs`, record.paragraphs, paragraph));
+        });
     });
 
     const words = Array.isArray(layout.words) ? sortOcrItemEntries(layout.words) : [];
@@ -328,8 +345,23 @@ export const buildOcrRegions = (ocrMetadata: PreviewOcrMetadata | null | undefin
         const text = extractOcrText(firstMeaningfulValue(record.content, record.text, record.contents, record));
         const box = normalizePointsToBox(record.points, coordinateSpace, imageWidth, imageHeight)
             ?? normalizeRegionBox(record.box, coordinateSpace, imageWidth, imageHeight);
-        pushRegion('word', `word-${index}`, record, text, box);
+        pushRegion('word', `word-${index}`, record, text, box, placeIn('words', layout.words, word));
     });
 
     return regions.filter((region) => region.box.right > region.box.left && region.box.bottom > region.box.top);
+};
+
+/**
+ * The region whose text is corrected when `region` is picked: the block it is
+ * a word of, since the picture's text is its blocks; a word no block has is
+ * corrected by itself.
+ */
+export const correctableRegion = (region: OcrRegion, regions: readonly OcrRegion[]): OcrRegion | null => {
+    if (region.kind !== 'word') return region.at ? region : null;
+    const x = (region.box.left + region.box.right) / 2;
+    const y = (region.box.top + region.box.bottom) / 2;
+    const area = (box: OcrNormalizedBox) => (box.right - box.left) * (box.bottom - box.top);
+    const blocks = regions.filter((block) => block.at && block.kind !== 'word'
+        && x >= block.box.left && x <= block.box.right && y >= block.box.top && y <= block.box.bottom);
+    return blocks.reduce<OcrRegion>((smallest, block) => (smallest === region || area(block.box) < area(smallest.box) ? block : smallest), region);
 };

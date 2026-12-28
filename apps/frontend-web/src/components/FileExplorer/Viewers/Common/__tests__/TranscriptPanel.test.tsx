@@ -74,19 +74,78 @@ describe('TranscriptPanel', () => {
     });
 
     it('asks again when reopened after an empty answer, but not after lines arrived', async () => {
+        const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/transcript')).length;
         fetchMock.mockImplementation(() => answer(200, emptyReport));
         await render(true);
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(asked()).toBe(1);
 
         // The transcription finished while the panel was closed.
         fetchMock.mockImplementation(() => answer(200, spokenReport));
         await render(false);
         await render(true);
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(asked()).toBe(2);
         expect(host.textContent).toContain('こんにちは。');
 
         await render(false);
         await render(true);
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(asked()).toBe(2);
+    });
+
+    /** The server: a transcript of two chunks in one line, corrected by PATCH. */
+    const correctableServer = (editable: boolean, patched: (edit: unknown) => Promise<Response>) => {
+        let said = '関司会です。';
+        fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+            if (!url.includes('/corrections')) {
+                return answer(200, { units: [{ ...spokenReport.units[0], source_text: said, custom_fields: { transcription_chunks: [{ text: '今日は', start: 0, end: 1 }, { text: said, start: 1, end: 2 }] } }] });
+            }
+            if (init?.method !== 'PATCH') return answer(200, { state: 'none', reusable: false, editable });
+            const edit = JSON.parse(String(init.body)) as { text: string };
+            return patched(edit).then((response) => {
+                if (response.ok) said = edit.text;
+                return response;
+            });
+        });
+    };
+    const button = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)
+        ?? [...host.querySelectorAll('button')].find((candidate) => candidate.textContent === name);
+    const press = async (target?: HTMLElement | null) => { await act(async () => { target?.click(); }); };
+    const type = async (text: string) => {
+        await act(async () => {
+            const field = host.querySelector('textarea')!;
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, text);
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+    };
+
+    it('corrects a line where it is, and shows what is kept', async () => {
+        const patched = vi.fn(() => answer(200, { state: 'in_use', reusable: false, editable: true }));
+        correctableServer(true, patched);
+        await render(true);
+        await press(button('preview.words.correctTranscript'));
+        await press([...host.querySelectorAll('button')].find((row) => row.textContent?.includes('今日は関司会です。')));
+        await type('今日は関が司会です。');
+        await press(button('common.save'));
+        expect(patched).toHaveBeenCalledWith({ at: '/chunks/1', was: '関司会です。', text: '関が司会です。' });
+        expect(host.querySelector('textarea')).toBeNull();
+        expect(host.textContent).toContain('今日は関が司会です。');
+        expect(host.textContent).toContain('preview.words.inUse');
+    });
+
+    it('keeps what was typed when the words changed meanwhile', async () => {
+        correctableServer(true, () => answer(409, { error: 'conflict' }));
+        await render(true);
+        await press(button('preview.words.correctTranscript'));
+        await press([...host.querySelectorAll('button')].find((row) => row.textContent?.includes('今日は関司会です。')));
+        await type('今日は関が司会です。');
+        await press(button('common.save'));
+        expect(host.querySelector('textarea')?.value).toBe('今日は関が司会です。');
+        expect(host.textContent).toContain('preview.words.changed');
+    });
+
+    it('offers no correcting to who may not write the file', async () => {
+        correctableServer(false, () => answer(403, {}));
+        await render(true);
+        expect(host.textContent).toContain('今日は関司会です。');
+        expect(button('preview.words.correctTranscript')).toBeUndefined();
     });
 });

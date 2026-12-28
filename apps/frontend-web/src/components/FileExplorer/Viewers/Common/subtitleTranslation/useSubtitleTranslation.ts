@@ -18,9 +18,11 @@ export type TranslationStatus = 'idle' | 'working' | 'failed' | 'no-model';
  * [`RETRY_AFTER_MS`] (the model may be back by then) and until then says so.
  * With `whole` it goes on past the lookahead until all the cues are there (the
  * transcript list is open and shows all of them), and stops when it is off.
+ * Another `revision` is other words of the same file (the transcript was
+ * corrected): what was translated is of the old ones.
  */
-export const useSubtitleTranslation = (fileUuid: string, lang: string | null, currentTime: number, whole = false) => {
-    const key = `${fileUuid}|${lang ?? ''}`;
+export const useSubtitleTranslation = (fileUuid: string, lang: string | null, currentTime: number, whole = false, revision = 0) => {
+    const key = `${fileUuid}|${lang ?? ''}|${revision}`;
     const [owner, setOwner] = useState(key);
     const [cues, setCues] = useState<TranslatedCue[]>([]);
     const [total, setTotal] = useState<number | null>(null);

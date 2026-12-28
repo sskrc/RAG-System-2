@@ -309,6 +309,44 @@ mod tests {
         assert!(analyze_image(&bare, "gemma", b"png", "ctx", crate::common::language::Language::Ja).await.is_err());
     }
 
+    /// A picture whose text a person corrected is not read by the model
+    /// again, and what they wrote is what the index gets, none included
+    /// (word-corrections-2026-12-28.md).
+    #[tokio::test]
+    async fn a_corrected_text_is_indexed_without_running_the_ocr() {
+        for said in ["第三埠頭", ""] {
+            let reported: std::sync::Arc<parking_lot::Mutex<Vec<Value>>> = Default::default();
+            let log = reported.clone();
+            let app = axum::Router::new()
+                .route(
+                    "/files/u1/metadata/transcription/fresh",
+                    axum::routing::get(move || async move { axum::Json(json!({"text": said, "layout": {}, "corrected": true})) }),
+                )
+                .fallback(move |body: String| async move {
+                    log.lock().push(serde_json::from_str(&body).unwrap_or_default());
+                    axum::Json(json!({}))
+                });
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let backend = BackendClient::new(url, reqwest::Client::new());
+
+            let fake = FakeRouter::start().await;
+            let mut flags = under_window(&fake, Stage::Ocr).await;
+            flags.settings.yomitoku_ocr_enabled = true;
+            let staged = RagStagePayload {
+                file: RagFilePayload { uuid: "u1".to_string(), filename: "sign.jpg".to_string(), path: "/sign.jpg".to_string(), force: false },
+                media: StageMedia::Image,
+                analyzed_version: 0,
+            };
+            let task = Task::new(TaskKind::Stage(Stage::Ocr), "rag_index:u1-ocr", &staged);
+            super::super::ocr::process_yomitoku_batch(&backend, &[task], &flags).await;
+            assert!(fake.asked("ocr").is_empty());
+            let sent = serde_json::to_string(&*reported.lock()).unwrap();
+            assert!(sent.contains("corrected") && sent.contains(said), "{sent}");
+        }
+    }
+
     /// A call that fails while the router's service is down is tried again
     /// without being counted; while it is up the failure is the item's.
     #[tokio::test]

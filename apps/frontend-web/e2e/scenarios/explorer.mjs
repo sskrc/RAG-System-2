@@ -261,11 +261,24 @@ const exRoutes = (opts = {}) => async (url, request) => {
   if (/^\/api\/fs\/photos\/assets\/\d+\/(preview|thumbnail)$/.test(p)) return { body: readFileSync(S('photo-c.jpg')), contentType: 'image/jpeg' };
   if ((m = p.match(/^\/api\/fs\/photos\/faces\/(\d+)\/thumbnail$/))) return { body: readFileSync(S(`face${(Number(m[1]) % 3) + 1}.png`)), contentType: 'image/png' };
   if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/metadata\/ocr$/))) return idOfUuid(m[1]) === 105 ? json(photoOcr) : { status: 204, body: '' };
+  if (/^\/api\/fs\/files\/[^/]+\/corrections$/.test(p)) return json({ state: opts.corrected ? 'in_use' : 'none', reusable: false, editable: true });
   if (p === '/api/fs/photos/events' || p === '/api/fs/photos/assets/events') return 'hold';
   return undefined;
 };
 
 // --- page helpers ---------------------------------------------------------
+
+/** The preview of photo.jpg after a long press on its middle: the OCR panel. */
+const openOcrPanel = async (cdp) => {
+  await openPreview(cdp, 'photo.jpg', `!!document.querySelector('.full-preview-card img') && ${imagesLoaded}`);
+  await sleep(800);
+  const b = await stableBox(cdp, `document.querySelector('.full-preview-scroll-section--media img')`);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: b.x, y: b.y });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+  await sleep(900);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+  await must(cdp, `${hasText('.full-preview-card', '関係者以外立入禁止')} && ${hasText('.full-preview-card', 'テキストをコピー')}`, 'ocr panel');
+};
 
 /** Center of the element once it has stopped moving (sidebars slide, modals scale in). */
 const stableBox = async (cdp, elExpr) => {
@@ -709,14 +722,18 @@ export const explorerScenarios = {
 
   // Image preview after a long press: OCR regions and the OCR panel.
   'ex-preview-ocr': base({ routes: exRoutes(), act: async (cdp) => {
-    await openPreview(cdp, 'photo.jpg', `!!document.querySelector('.full-preview-card img') && ${imagesLoaded}`);
-    await sleep(800);
-    const b = await stableBox(cdp, `document.querySelector('.full-preview-scroll-section--media img')`);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: b.x, y: b.y });
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: b.x, y: b.y, button: 'left', clickCount: 1 });
-    await sleep(900);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', clickCount: 1 });
-    await must(cdp, `${hasText('.full-preview-card', '関係者以外立入禁止')} && ${hasText('.full-preview-card', 'テキストをコピー')}`, 'ocr panel');
+    await openOcrPanel(cdp);
+  } }),
+
+  // ... its text corrected before.
+  'ex-preview-ocr-corrected': base({ routes: exRoutes({ corrected: true }), act: async (cdp) => {
+    await openOcrPanel(cdp);
+    await must(cdp, `!!(${byText('元に戻す')})`, 'the way back');
+  } }),
+  // ... and the block picked being corrected.
+  'ex-preview-ocr-correct': base({ routes: exRoutes({ corrected: true }), act: async (cdp) => {
+    await openOcrPanel(cdp);
+    await clickUntil(cdp, byText('直す'), `!!document.querySelector('.full-preview-card textarea')`, 'the field');
   } }),
 
   // --- phone (390 px touch) ---

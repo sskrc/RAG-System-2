@@ -42,6 +42,10 @@ impl Default for OcrOutcome {
     }
 }
 
+fn corrected_outcome(text: String) -> OcrOutcome {
+    OcrOutcome { text, provider: "corrected".to_string(), device: "none".to_string(), ..OcrOutcome::default() }
+}
+
 pub(super) async fn ocr_image_payload(
     backend: &BackendClient,
     router: &ai_router_client::RouterClient,
@@ -145,6 +149,20 @@ pub(super) async fn process_yomitoku_batch(backend: &BackendClient, tasks: &[Tas
                 release_batch(backend, &tasks[index..], "no window for the OCR").await;
                 return;
             };
+            // A person's reading outranks the model's: it is not run.
+            match corrected_text(backend, &file_uuid).await {
+                Ok(None) => {}
+                Ok(Some(text)) => {
+                    report_stage(backend, task, StageOutput::Ocr(corrected_outcome(text))).await;
+                    continue;
+                }
+                Err(error) => {
+                    if let Err(error) = backend.fail(&task.claim(), &StageFailure::processing(format!("could not ask for corrected text: {error}")), true).await {
+                        tracing::error!(task_id = task.id, %error, "RAG index worker failed to requeue an OCR task");
+                    }
+                    continue;
+                }
+            }
             match fetch_image_payload(backend, &file_uuid, remote_flags.settings.ai_index_max_image_pixels)
                 .await
             {
@@ -177,6 +195,11 @@ pub(super) async fn process_yomitoku_batch(backend: &BackendClient, tasks: &[Tas
                     }
                     if let Some(warning) = payload.warning {
                         ocr.warnings.push(warning);
+                    }
+                    // Read the same as before the file was written, and
+                    // corrected then: the store took the correction up.
+                    if let Ok(Some(text)) = corrected_text(backend, &file_uuid).await {
+                        ocr.text = text;
                     }
                     ocr
                 }

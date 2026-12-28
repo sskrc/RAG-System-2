@@ -40,6 +40,7 @@ pub mod song_text;
 pub mod text_tokens;
 pub mod tool_policy;
 pub mod transcription;
+pub mod word_corrections;
 pub mod util;
 pub mod xml_depth;
 pub mod xml_text;

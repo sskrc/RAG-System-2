@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     buildOcrRegions,
+    correctableRegion,
     extractOcrText,
     extractTableText,
     firstMeaningfulValue,
@@ -189,5 +190,44 @@ describe('buildOcrRegions', () => {
             layout: { paragraphs: [{ box: [100, 50, 300, 150], text: 'x' }] },
         });
         expect(region.box).toEqual({ left: 0.1, top: 0.1, right: 0.3, bottom: 0.3 });
+    });
+});
+
+describe('correctableRegion', () => {
+    const metadata = {
+        coordinate_space: 'normalized',
+        layout: {
+            // Kept in another order than they are read in.
+            paragraphs: [
+                { box: [0, 0.5, 1, 0.6], contents: '下', order: 1 },
+                { box: [0, 0, 1, 0.1], contents: '上の段', order: 0 },
+            ],
+            figures: [{ box: [0, 0.7, 1, 1], order: 2, paragraphs: [{ box: [0.1, 0.8, 0.5, 0.9], contents: '図の字' }] }],
+            words: [
+                { content: '上の', points: [[0.1, 0.02], [0.3, 0.02], [0.3, 0.08], [0.1, 0.08]] },
+                { content: '図', points: [[0.12, 0.82], [0.2, 0.82], [0.2, 0.88], [0.12, 0.88]] },
+                { content: '離れた字', points: [[0.1, 0.3], [0.2, 0.3], [0.2, 0.35], [0.1, 0.35]] },
+            ],
+        },
+    };
+    const regions = buildOcrRegions(metadata);
+    const target = (text: string) => {
+        const region = regions.find((candidate) => candidate.text === text && candidate.kind !== 'figure')!;
+        return correctableRegion(region, regions);
+    };
+
+    it('names the place in the answer as it is kept, not in reading order', () => {
+        expect(target('上の段')?.at).toBe('/layout/paragraphs/1');
+        expect(target('下')?.at).toBe('/layout/paragraphs/0');
+    });
+
+    it('corrects the block a word is in, and a word of no block by itself', () => {
+        expect(target('上の')?.at).toBe('/layout/paragraphs/1');
+        expect(target('図')?.at).toBe('/layout/figures/0/paragraphs/0');
+        expect(target('離れた字')?.at).toBe('/layout/words/2');
+    });
+
+    it('has none for a whole figure', () => {
+        expect(correctableRegion(regions.find((region) => region.kind === 'figure')!, regions)).toBeNull();
     });
 });

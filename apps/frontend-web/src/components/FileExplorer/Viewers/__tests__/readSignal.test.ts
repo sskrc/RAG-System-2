@@ -21,6 +21,7 @@ const WITHOUT: Record<string, { count: number; why: string }> = {
     'Viewers/Code/collabSession.ts': { count: 1, why: 'a save: it goes on after the editor is closed' },
     'Viewers/Specialized/ScratchPreview.tsx': { count: 1, why: 'a save' },
     'Viewers/Specialized/VensimPreview.tsx': { count: 1, why: 'a save' },
+    'Viewers/Common/wordCorrections/useWordCorrections.ts': { count: 1, why: 'a save' },
     'Preview/usePhotoRotation.ts': { count: 1, why: 'a save' },
     'Viewers/Specialized/dataEngine/duckdbEngine.ts': { count: 1, why: 'a HEAD whose answer every viewer shares' },
 };
