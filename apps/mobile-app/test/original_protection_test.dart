@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -102,7 +103,11 @@ class FakeServer {
 
   Future<ResponseBody> _upload(FormData form) async {
     uploads++;
-    final name = form.files.single.value.filename!;
+    final file = form.files.single.value;
+    final name = file.filename!;
+    // The client's own bytes: which of two photos comes first is not given.
+    final bytes = BytesBuilder();
+    await file.clone().finalize().forEach(bytes.add);
     sending++;
     if (sending > sendingAtOnce) sendingAtOnce = sending;
     if (uploadTakes > Duration.zero) await Future<void>.delayed(uploadTakes);
@@ -112,12 +117,9 @@ class FakeServer {
     if (month.containsKey(name)) {
       return FakeHttp.json({'error': 'already_exists'}, status: 409);
     }
-    put(name, sent[name] ?? List.filled(form.files.single.value.length, 0));
+    put(name, bytes.takeBytes());
     return FakeHttp.json(_file(name));
   }
-
-  /// What an upload under a name carries (the fake does not read the form).
-  final Map<String, List<int>> sent = {};
 }
 
 void main() {
@@ -211,7 +213,6 @@ void main() {
   test('another file of the same name and size is not taken for the photo',
       () async {
     server.put('IMG_1.DNG', [9, 9, 9, 9]);
-    server.sent['IMG_1 (1).DNG'] = [1, 2, 3, 4];
     photo('a', [1, 2, 3, 4]);
 
     final outcome = await sync();
@@ -234,12 +235,15 @@ void main() {
   });
 
   test('two photos of the phone with one name and size are both sent', () async {
-    server.sent['IMG_1.DNG'] = [1, 1, 1, 1];
-    server.sent['IMG_1 (1).DNG'] = [2, 2, 2, 2];
     photo('a', [1, 1, 1, 1]);
     photo('b', [2, 2, 2, 2]);
     expect((await sync()).uploaded, 2);
     expect(server.month.keys, ['IMG_1.DNG', 'IMG_1 (1).DNG']);
+    expect([for (final f in server.month.values) f.bytes],
+        unorderedEquals([
+          [1, 1, 1, 1],
+          [2, 2, 2, 2],
+        ]));
   });
 
   test('records of the earlier version do not delete anything', () async {
@@ -257,7 +261,6 @@ void main() {
   test('a photo that is more than the file sent, or edited since, stays',
       () async {
     for (final id in ['whole', 'live', 'edited', 'later']) {
-      server.sent['$id.HEIC'] = [1, 2, 3, 4];
       photo(id, [1, 2, 3, 4], title: '$id.HEIC', subtype: id == 'live' ? 8 : 0);
     }
     // iOS sends the original; the size is the edited picture's.
@@ -307,8 +310,6 @@ void main() {
 
   test('an edit that keeps the size is sent, and what was sent before stays',
       () async {
-    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
-    server.sent['IMG_1 (1).DNG'] = [5, 6, 7, 8];
     final p = photo('a', [1, 2, 3, 4]);
     await sync();
     p.file.writeAsBytesSync([5, 6, 7, 8]);
@@ -322,7 +323,6 @@ void main() {
   });
 
   test('a changed time alone is compared, not sent again', () async {
-    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
     photo('a', [1, 2, 3, 4]);
     await sync();
     phone.photos.single.modified++;
@@ -333,7 +333,6 @@ void main() {
   test('on iOS the original on the server does not let an edited photo go',
       () async {
     // The edit is not in the file iOS sends, and happens to have its size.
-    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
     photo('a', [1, 2, 3, 4]);
     await sync(isIOS: true);
     phone.photos.single.modified++;
@@ -346,7 +345,6 @@ void main() {
   });
 
   test('a photo that has not changed is not asked for its size', () async {
-    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
     photo('a', [1, 2, 3, 4]);
     await sync();
     phone.sizesAsked = 0;
@@ -398,7 +396,6 @@ void main() {
     final asset =
         AssetEntity(id: 'a', typeInt: 1, width: 1, height: 1);
     server.onUpload = null;
-    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
     await engine().uploadAssets(config(), [asset]);
     expect(await SyncEngine.lastSyncFailed(), 1);
     // The next clean sync takes it back.
@@ -418,7 +415,6 @@ void main() {
   });
 
   test('two cleanups at once are one, and the next one runs again', () async {
-    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
     photo('a', [1, 2, 3, 4]);
     await sync();
     final both = [cleanup(), cleanup()];
@@ -441,7 +437,6 @@ void main() {
   });
 
   test('the result says where the photos went', () async {
-    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
     photo('a', [1, 2, 3, 4]);
     await sync();
     expect((await cleanup()).message, '1 件を端末から削除しました');
@@ -449,7 +444,6 @@ void main() {
   });
 
   test('an unexpected end keeps the records made before it', () async {
-    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
     photo('a', [1, 2, 3, 4]);
     phone.pagesFailFrom = 1;
     expect((await sync()).fatalError, contains('エラー'));
@@ -461,7 +455,6 @@ void main() {
   test('a photo another isolate has sent meanwhile is not sent again',
       () async {
     photo('a', [1, 2, 3, 4]);
-    server.sent['IMG_1.DNG'] = [1, 2, 3, 4];
     await sync();
     final other = await SyncStore.openFile(File('${dir.path}/sync_state.json'));
     final record = other.recordFor('a')!;
@@ -496,7 +489,6 @@ void main() {
     test('of one name wait for each other', () async {
       for (var i = 0; i < 4; i++) {
         photo('p$i', [1, 2, 3, i], title: 'image.jpg');
-        server.sent[i == 0 ? 'image.jpg' : 'image ($i).jpg'] = [1, 2, 3, i];
       }
       final outcome = await sync();
       expect((outcome.uploaded, outcome.failed), (4, 0));
@@ -508,13 +500,18 @@ void main() {
       for (var i = 0; i < 12; i++) {
         photo('p$i', [1, 2, 3, 4], title: 'IMG_$i.DNG');
       }
-      server.onUpload = (name) => name == 'IMG_1.DNG'
-          ? FakeHttp.json({'error': 'unauthorized'}, status: 401)
-          : null;
+      var untilRefused = 0;
+      server.onUpload = (name) {
+        if (name != 'IMG_1.DNG') return null;
+        untilRefused = server.uploads;
+        return FakeHttp.json({'error': 'unauthorized'}, status: 401);
+      };
       final outcome = await sync();
       expect(outcome.abortReason, SyncAbortReason.auth);
       expect(outcome.failed, 0);
-      expect(server.uploads, lessThanOrEqualTo(SyncEngine.photosAtOnce + 1));
+      // Only the other lanes' own photos may still have been on their way.
+      expect(server.uploads,
+          lessThanOrEqualTo(untilRefused + SyncEngine.photosAtOnce - 1));
       // What was sent before is recorded, and nothing runs on behind.
       final recorded = server.month.length;
       await Future<void>.delayed(const Duration(milliseconds: 300));
