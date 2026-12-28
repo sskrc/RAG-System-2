@@ -117,11 +117,11 @@ pub async fn release_unfinished(queue: &dyn QueueClient, tasks: &[Task], reason:
     if tasks.is_empty() {
         return;
     }
-    let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
-    if let Err(error) = queue.release(&ids, 0).await {
+    let claims = Task::claims(tasks);
+    if let Err(error) = queue.release(&claims, 0).await {
         tracing::error!(%error, "could not give the tasks back");
     }
-    tracing::info!(released = ids.len(), reason, "the batch stops: its unbegun tasks go back to the queue");
+    tracing::info!(released = claims.len(), reason, "the batch stops: its unbegun tasks go back to the queue");
 }
 
 /// Keeps a claimed batch's leases alive while it is worked through; stops when
@@ -129,13 +129,12 @@ pub async fn release_unfinished(queue: &dyn QueueClient, tasks: &[Task], reason:
 pub struct LeaseKeeper(tokio::task::JoinHandle<()>);
 
 impl LeaseKeeper {
-    pub fn start(queue: Arc<dyn QueueClient>, tasks: &[Task], holder: &str, lease_seconds: u64) -> Self {
-        let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
-        let holder = holder.to_string();
+    pub fn start(queue: Arc<dyn QueueClient>, tasks: &[Task], lease_seconds: u64) -> Self {
+        let claims = Task::claims(tasks);
         Self(tokio::spawn(async move {
             loop {
                 tokio::time::sleep(LEASE_RENEWAL).await;
-                let _ = queue.heartbeat(&ids, &holder, lease_seconds).await;
+                let _ = queue.heartbeat(&claims, lease_seconds).await;
             }
         }))
     }
@@ -301,11 +300,11 @@ impl StageRunner {
     /// work waits for the service.
     async fn wait_for_the_service(&self, name: &str, stage: Stage, queue_name: &str, limit: usize, why: &str) -> StageOutcome {
         let batch = self.claim(name, queue_name, limit).await;
-        let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
-        if let Err(error) = self.queue.release(&ids, UNREACHABLE_RELEASE_DELAY_SECONDS).await {
+        let claims = Task::claims(&batch);
+        if let Err(error) = self.queue.release(&claims, UNREACHABLE_RELEASE_DELAY_SECONDS).await {
             tracing::error!(worker = name, %error, "could not release a batch");
         }
-        tracing::warn!(worker = name, %stage, released = ids.len(), why, "the batch waits in the queue");
+        tracing::warn!(worker = name, %stage, released = claims.len(), why, "the batch waits in the queue");
         StageOutcome::Handled
     }
 
@@ -338,7 +337,7 @@ async fn run_stage(
     let stage = turn.stage;
     let queue_name = TaskKind::Stage(stage).queue();
     loop {
-        let leases = LeaseKeeper::start(queue.clone(), &batch, &holder, lease_seconds);
+        let leases = LeaseKeeper::start(queue.clone(), &batch, lease_seconds);
         crate::common::mem::trim_heap_throttled();
         let processed = std::panic::AssertUnwindSafe(processor.run(stage, turn.clone(), batch)).catch_unwind().await;
         drop(leases);
@@ -369,7 +368,7 @@ async fn run_stage(
 /// Fail a batch for good: `reason`, with no retry.
 pub async fn fail_batch(queue: &dyn QueueClient, batch: &[Task], reason: &str) {
     for task in batch {
-        if let Err(error) = queue.fail(&task.id, &StageFailure::processing(reason), false).await {
+        if let Err(error) = queue.fail(&task.claim(), &StageFailure::processing(reason), false).await {
             // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
             tracing::warn!(task_id = %task.id, %error, "stage batch: the queue did not take a task's failure");
         }
@@ -465,7 +464,7 @@ mod tests {
                     return;
                 }
                 self.ran.lock().push(task.id.clone());
-                self.queue.complete(&task.id, Ack::OK).await.unwrap();
+                self.queue.complete(&task.claim(), Ack::OK).await.unwrap();
                 if self.yield_after == Some(index + 1) {
                     self.fake.script.lock().yield_windows = true;
                     while !turn.must_stop() {

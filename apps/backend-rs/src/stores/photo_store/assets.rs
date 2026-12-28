@@ -164,12 +164,13 @@ impl PhotoStore {
     }
 
     /// What the photo index left on record for every asset, by its id: the
-    /// model of its vector and whether faces were looked for.
+    /// model of its vector, whether faces were looked for, and the content
+    /// both are of.
     pub fn analyses_on_record(
         &self,
     ) -> Result<HashMap<i64, AnalysisOnRecord>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let mut stmt = conn.prepare("SELECT ino, image_embedding_model, faces_analyzed FROM photo_assets")?;
+        let mut stmt = conn.prepare("SELECT ino, image_embedding_model, faces_analyzed, analyzed_version FROM photo_assets")?;
         let records = stmt
             .query_map([], |row| {
                 Ok((
@@ -177,6 +178,7 @@ impl PhotoStore {
                     AnalysisOnRecord {
                         image_embedding_model: row.get(1)?,
                         faces_analyzed: row.get::<_, i64>(2)? != 0,
+                        analyzed_version: row.get(3)?,
                     },
                 ))
             })?
@@ -272,6 +274,12 @@ impl PhotoStore {
         Ok(ids)
     }
 
+    /// Records what the photo index found in photo `asset_id`, if the file
+    /// still has the content it was found in
+    /// ([`PhotoStoreError::AnalysisOvertaken`]). A stage that did not run
+    /// leaves what is on record of this same content, and clears what is there
+    /// of an earlier one; only the faces themselves stay then, for the manual
+    /// work on them, until they are looked for again.
     pub fn apply_index_result(
         &self,
         asset_id: i64,
@@ -300,9 +308,9 @@ impl PhotoStore {
         let current = tx
             .query_row(
                 r#"
-                SELECT file_uuid, ino, source_version
-                FROM photo_asset_view
-                WHERE ino = ?1
+                SELECT i.uuid, i.ino, i.content_version, a.analyzed_version
+                FROM photo_assets a JOIN inodes i ON i.ino = a.ino
+                WHERE a.ino = ?1
                 "#,
                 params![asset_id],
                 |row| {
@@ -310,13 +318,14 @@ impl PhotoStore {
                         row.get::<_, String>(0)?,
                         row.get::<_, i64>(1)? as u64,
                         row.get::<_, i64>(2)?,
+                        row.get::<_, Option<i64>>(3)?,
                     ))
                 },
             )
             .optional()?
             .ok_or(PhotoStoreError::AssetGone)?;
 
-        let (current_uuid, current_ino, current_version) = current;
+        let (current_uuid, current_ino, current_version, analyzed_version) = current;
         if result
             .file_uuid
             .as_ref()
@@ -328,11 +337,13 @@ impl PhotoStore {
             return Err("stale photo index result: inode changed".into());
         }
         if result.source_version.is_some_and(|version| version != current_version) {
-            return Err("stale photo index result: the file was written since".into());
+            return Err(PhotoStoreError::AnalysisOvertaken.into());
         }
 
-        // Only the stages that ran touch what they produce (PA-24).
-        let clip_ran = result.clip_ran();
+        // Only the stages that ran touch what they produce (PA-24), unless
+        // what is there is of an earlier content.
+        let of_another_content = analyzed_version != Some(current_version);
+        let replaces_clip = result.clip_ran() || of_another_content;
         if let Some(faces) = result.faces.as_ref() {
             replace_asset_faces(&tx, asset_id, faces, prematch.as_ref(), now)?;
         }
@@ -352,7 +363,7 @@ impl PhotoStore {
         // them. `clip_published_model` goes back to NULL in the same
         // statement below, which is what tells the search index worker that
         // this asset has to be published again.
-        if !result.frame_embeddings.is_empty() {
+        if replaces_clip {
             tx.execute(
                 "DELETE FROM photo_asset_frames WHERE ino = ?1",
                 params![asset_id],
@@ -380,7 +391,8 @@ impl PhotoStore {
                 clip_published_model = CASE WHEN ?9 THEN NULL ELSE clip_published_model END,
                 perceptual_hash = CASE WHEN ?9 THEN ?3 ELSE perceptual_hash END,
                 face_count = COALESCE(?4, face_count),
-                faces_analyzed = CASE WHEN ?4 IS NULL THEN faces_analyzed ELSE 1 END,
+                faces_analyzed = CASE WHEN ?4 IS NOT NULL THEN 1 WHEN ?10 THEN 0 ELSE faces_analyzed END,
+                analyzed_version = ?11,
                 photo_index_status = ?5,
                 last_indexed_at = ?6,
                 last_error = ?7,
@@ -396,7 +408,9 @@ impl PhotoStore {
                 now,
                 clean_string(result.error),
                 asset_id,
-                clip_ran,
+                replaces_clip,
+                of_another_content,
+                current_version,
             ],
         )?;
 

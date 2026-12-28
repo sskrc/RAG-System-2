@@ -191,7 +191,9 @@ fn read_pool_id(pool: &str) -> Option<String> {
 fn write_pool_id(pool: &str) -> std::io::Result<String> {
     let id = uuid::Uuid::new_v4().to_string();
     let path = Path::new(pool).join(POOL_ID_FILE);
-    crate::storage::durable::replace_all(&[path], id.as_bytes())?;
+    if !crate::storage::durable::replace_all(&[path], id.as_bytes())?.synced {
+        return Err(std::io::Error::other("the pool's directory could not be synced"));
+    }
     Ok(id)
 }
 

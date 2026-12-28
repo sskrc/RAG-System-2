@@ -114,7 +114,7 @@ impl AnalysisFactsOfAll {
 /// content version and name) and holds what the photo index would
 /// produce for it today under `settings`.
 pub(crate) fn freshness(settings: &Settings, asset: &PhotoAsset, inode: &Inode, facts: &AnalysisFacts) -> bool {
-    describes_content(asset, inode) && analysis_is_current(settings, asset, facts)
+    describes_content(asset, inode) && analysis_is_current(settings, asset, inode, facts)
 }
 
 /// Whether the asset's media metadata was read from the file's content as
@@ -124,17 +124,27 @@ fn describes_content(asset: &PhotoAsset, inode: &Inode) -> bool {
         && asset.filename == inode.name
 }
 
-fn analysis_is_current(settings: &Settings, asset: &PhotoAsset, facts: &AnalysisFacts) -> bool {
+fn analysis_is_current(settings: &Settings, asset: &PhotoAsset, inode: &Inode, facts: &AnalysisFacts) -> bool {
     let work = wanted_work(settings, &asset.media_type);
     // Nothing would run: queueing it again would only mark it queued.
     if !work.any() {
         return true;
     }
     match asset.photo_index_status.as_str() {
-        "ready" => outputs_are_current(&facts.record, work, facts.clip_model.as_deref()),
-        "skipped" => true,
+        "ready" => is_of_content(&facts.record, inode) && outputs_are_current(&facts.record, work, facts.clip_model.as_deref()),
+        "skipped" => is_of_content(&facts.record, inode),
         "queued" | "metadata" => facts.task_active,
         _ => false,
+    }
+}
+
+/// Whether the analysis on record is of the content `inode` holds now
+/// (metadata-architecture-fixes-2026-12-28.md M4).
+fn is_of_content(record: &Recorded, inode: &Inode) -> bool {
+    match record {
+        Recorded::Known(record) => record.analyzed_version == Some(inode.content_version as i64),
+        Recorded::Missing => false,
+        Recorded::Unreadable => true,
     }
 }
 
@@ -212,7 +222,7 @@ mod tests {
         let model = crate::common::photo_embedding::TEST_MODEL.to_string();
         let known = |model: &str, faces: bool| AnalysisFacts {
             clip_model: Some(crate::common::photo_embedding::TEST_MODEL.to_string()),
-            record: Recorded::Known(AnalysisOnRecord { image_embedding_model: Some(model.to_string()), faces_analyzed: faces }),
+            record: Recorded::Known(AnalysisOnRecord { image_embedding_model: Some(model.to_string()), faces_analyzed: faces, analyzed_version: Some(inode.content_version as i64) }),
             task_active: false,
         };
 
@@ -222,6 +232,13 @@ mod tests {
         assert!(!freshness(&settings, &asset, &inode, &known(&model, false)), "faces never looked for");
         let unreadable = AnalysisFacts { record: Recorded::Unreadable, task_active: false, clip_model: None };
         assert!(freshness(&settings, &asset, &inode, &unreadable), "a failed read is not staleness");
+
+        let mut of_older = known(&model, true);
+        of_older.record = Recorded::Known(AnalysisOnRecord { image_embedding_model: Some(model.clone()), faces_analyzed: true, analyzed_version: Some(-1) });
+        assert!(!freshness(&settings, &asset, &inode, &of_older), "the analysis is of an earlier content");
+        asset.photo_index_status = "skipped".to_string();
+        assert!(!freshness(&settings, &asset, &inode, &of_older));
+        assert!(freshness(&settings, &asset, &inode, &known(&model, true)));
 
         asset.photo_index_status = "queued".to_string();
         assert!(!freshness(&settings, &asset, &inode, &known(&model, true)));

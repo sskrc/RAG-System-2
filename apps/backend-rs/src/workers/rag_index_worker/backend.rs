@@ -562,21 +562,21 @@ impl QueueClient for BackendClient {
         self.ask_queue::<Depth>(task_path::DEPTH, &DepthRequest { queue: queue.to_string() }, 0).await
     }
 
-    async fn complete(&self, id: &str, ack: Ack) -> QueueResult<()> {
-        self.tell_queue(task_path::COMPLETE, &CompleteRequest { id: id.to_string(), ack }).await
+    async fn complete(&self, claim: &Claim, ack: Ack) -> QueueResult<()> {
+        self.tell_queue(task_path::COMPLETE, &CompleteRequest { claim: claim.clone(), ack }).await
     }
 
-    async fn fail(&self, id: &str, failure: &StageFailure, requeue: bool) -> QueueResult<()> {
-        let request = FailRequest { id: id.to_string(), failure: failure.clone(), requeue };
+    async fn fail(&self, claim: &Claim, failure: &StageFailure, requeue: bool) -> QueueResult<()> {
+        let request = FailRequest { claim: claim.clone(), failure: failure.clone(), requeue };
         self.tell_queue(task_path::FAIL, &request).await
     }
 
-    async fn release(&self, ids: &[String], delay_seconds: u64) -> QueueResult<()> {
-        self.tell_queue(task_path::RELEASE, &ReleaseRequest { ids: ids.to_vec(), delay_seconds }).await
+    async fn release(&self, claims: &[Claim], delay_seconds: u64) -> QueueResult<()> {
+        self.tell_queue(task_path::RELEASE, &ReleaseRequest { claims: claims.to_vec(), delay_seconds }).await
     }
 
-    async fn heartbeat(&self, ids: &[String], worker_id: &str, lease_seconds: u64) -> QueueResult<()> {
-        let request = HeartbeatRequest { ids: ids.to_vec(), worker_id: worker_id.to_string(), lease_seconds };
+    async fn heartbeat(&self, claims: &[Claim], lease_seconds: u64) -> QueueResult<()> {
+        let request = HeartbeatRequest { claims: claims.to_vec(), lease_seconds };
         self.tell_queue(task_path::HEARTBEAT, &request).await
     }
 
@@ -584,13 +584,13 @@ impl QueueClient for BackendClient {
         self.tell_queue(task_path::RESET_WORKER, &ResetWorkerRequest { worker_id: worker_id.to_string() }).await
     }
 
-    async fn spawn_children(&self, parent_id: &str, children: &[Task]) -> QueueResult<()> {
-        let request = SpawnChildrenRequest { parent_id: parent_id.to_string(), children: children.to_vec() };
+    async fn spawn_children(&self, parent: &Claim, children: &[Task]) -> QueueResult<()> {
+        let request = SpawnChildrenRequest { parent: parent.clone(), children: children.to_vec() };
         self.tell_queue(task_path::SPAWN_CHILDREN, &request).await
     }
 
-    async fn complete_child(&self, id: &str, result: &Value) -> QueueResult<()> {
-        let request = CompleteChildRequest { id: id.to_string(), result: result.clone() };
+    async fn complete_child(&self, child: &Claim, result: &Value) -> QueueResult<()> {
+        let request = CompleteChildRequest { claim: child.clone(), result: result.clone() };
         self.tell_queue(task_path::COMPLETE_CHILD, &request).await
     }
 

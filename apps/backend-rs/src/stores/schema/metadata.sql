@@ -349,6 +349,11 @@ CREATE TABLE photo_assets (
     photo_index_status    TEXT    NOT NULL DEFAULT 'metadata'
                           CHECK (photo_index_status IN ('metadata', 'queued', 'ready', 'error', 'skipped')),
     last_indexed_at       INTEGER,
+    -- The content version (inodes.content_version) the vector, the hash, the
+    -- frames and faces_analyzed are of. NULL: not analysed. What is on record
+    -- of a stage never outlives the content it was made from
+    -- (metadata-architecture-fixes-2026-12-28.md M4).
+    analyzed_version      INTEGER,
     last_error            TEXT,
     derivative_status     TEXT    NOT NULL DEFAULT 'pending'
                           CHECK (derivative_status IN ('pending', 'ready', 'error')),
@@ -799,6 +804,10 @@ CREATE TABLE task_queue (
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'waiting', 'failed')),
     attempts INTEGER NOT NULL DEFAULT 0,
     claimed_by TEXT,
+    -- Of the claim that runs it: a new one each time it is handed out, which
+    -- what ends the run has to name. A worker whose lease ran out may still
+    -- report, when the task is another run's (metadata-architecture-fixes-2026-12-28.md M3).
+    claim_token TEXT,
     claimed_at INTEGER,
     lease_expires_at INTEGER,
     available_at INTEGER NOT NULL DEFAULT 0,

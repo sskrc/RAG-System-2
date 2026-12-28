@@ -80,9 +80,22 @@ pub async fn start_rag_reconcile_worker(
             continue;
         }
         if last_sweep.is_none_or(|at| at.elapsed() >= SWEEP_INTERVAL) {
-            let deleted = sweep_gone_files(&system, &task_queue, &qdrant).await;
-            if deleted > 0 {
-                tracing::info!(deleted, "RAG reconcile queued the deletion of vectors whose file is gone");
+            // A vector store started anew has no collection: it is made empty
+            // first, so that the sweep reads that it holds nothing.
+            if let Some(record) = crate::services::index_router::recorded(&app) {
+                let made = qdrant
+                    .ensure_collection(qdrant.rag_collection(), record.dimension, crate::common::qdrant::RAG_PAYLOAD_INDEXES)
+                    .await;
+                if let Err(error) = made {
+                    tracing::warn!(%error, "RAG reconcile could not make sure of the vector collection");
+                }
+            }
+            let swept = sweep_vectors(&system, &task_queue, &qdrant).await;
+            if swept.deleted > 0 {
+                tracing::info!(deleted = swept.deleted, "RAG reconcile queued the deletion of vectors whose file is gone");
+            }
+            if swept.forgotten > 0 {
+                tracing::warn!(files = swept.forgotten, "the vector store lacks files recorded as indexed; they are indexed again");
             }
             last_sweep = Some(Instant::now());
         }
@@ -120,33 +133,53 @@ async fn reconcile_pass(
         Some(duration) => duration.as_nanos() as i64,
         None => return PassOutcome::default(),
     };
-    // The files, and the index tasks there are already, read once for the
-    // pass and off the async threads.
-    let (listing, queue) = (system.clone(), task_queue.clone());
-    let listed = tokio::task::spawn_blocking(move || {
-        let stale = listing.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS, &served).map_err(|error| error.to_string())?;
-        let active = queue.active_ids(TaskKind::RagIndex).map_err(|error| error.to_string())?;
-        Ok::<_, String>((stale, active))
-    })
-    .await
-    .unwrap_or_else(|error| Err(error.to_string()));
-    let (stale, active) = match listed {
-        Ok(listed) => listed,
+    // The index tasks there are already, read once for the pass.
+    let queue = task_queue.clone();
+    let active = tokio::task::spawn_blocking(move || queue.active_ids(TaskKind::RagIndex).map_err(|error| error.to_string()))
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()));
+    let active = match active {
+        Ok(active) => active,
         Err(error) => {
-            tracing::error!(%error, "RAG reconcile could not list stale files");
+            tracing::error!(%error, "RAG reconcile could not list the index tasks");
             return PassOutcome::default();
         }
     };
 
+    // On past the files already queued: a page of nothing else hid the ones
+    // behind it from every pass (metadata-architecture-fixes-2026-12-28.md M7).
     let mut outcome = PassOutcome::default();
-    for ino in stale {
-        match enqueue_index(metadata, task_queue, &active, ino).await {
-            EnqueueResult::Queued => outcome.queued += 1,
-            EnqueueResult::InFlight => outcome.in_flight += 1,
-            EnqueueResult::Skipped => {}
+    let mut after_ino = 0;
+    loop {
+        let (listing, served) = (system.clone(), served.clone());
+        let page = tokio::task::spawn_blocking(move || {
+            listing.list_rag_stale_inos(after_ino, cutoff_ns, MAX_PER_PASS, &served).map_err(|error| error.to_string())
+        })
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()));
+        let page = match page {
+            Ok(page) => page,
+            Err(error) => {
+                tracing::error!(%error, "RAG reconcile could not list stale files");
+                return outcome;
+            }
+        };
+        let last_page = page.len() < MAX_PER_PASS;
+        for ino in page {
+            if outcome.queued == MAX_PER_PASS {
+                return outcome;
+            }
+            after_ino = ino;
+            match enqueue_index(metadata, task_queue, &active, ino).await {
+                EnqueueResult::Queued => outcome.queued += 1,
+                EnqueueResult::InFlight => outcome.in_flight += 1,
+                EnqueueResult::Skipped => {}
+            }
+        }
+        if last_page {
+            return outcome;
         }
     }
-    outcome
 }
 
 enum EnqueueResult {
@@ -155,21 +188,33 @@ enum EnqueueResult {
     Skipped,
 }
 
-/// Queue a `rag_delete` for each file the RAG collection holds vectors for
-/// that has no name now. How many were queued.
-async fn sweep_gone_files(system: &Arc<SystemStore>, task_queue: &TaskQueue, qdrant: &crate::common::qdrant::Qdrant) -> usize {
+#[derive(Debug, Default, PartialEq)]
+struct Swept {
+    /// `rag_delete` tasks queued.
+    deleted: usize,
+    /// Files whose index state was forgotten.
+    forgotten: usize,
+}
+
+/// Compares the files the RAG collection holds vectors for with the tree and
+/// the index state: queues a `rag_delete` for each that has no name now, and
+/// forgets the state of the files whose vectors are gone.
+async fn sweep_vectors(system: &Arc<SystemStore>, task_queue: &TaskQueue, qdrant: &crate::common::qdrant::Qdrant) -> Swept {
+    // What is indexed from here on may be missing from the listing.
+    let started = crate::common::util::unix_now_secs_i64();
     let uuids = match qdrant.rag_file_uuids().await {
         Ok(uuids) => uuids,
         Err(error) => {
             tracing::warn!(%error, "RAG reconcile could not list the files the vector store holds");
-            return 0;
+            return Swept::default();
         }
     };
     // Thousands of files to a statement: nearly all of them are named, so a
     // question for each was one for every file of the library
     // (project-review-fixes-2026-12-26.md).
     let asking = system.clone();
-    let gone = tokio::task::spawn_blocking(move || {
+    let compared = tokio::task::spawn_blocking(move || {
+        let forgotten = asking.forget_unheld_rag_index_state(&uuids, started).map_err(|error| error.to_string())?;
         let uuids: Vec<String> = uuids.into_iter().collect();
         let mut gone = Vec::new();
         for asked in uuids.chunks(SWEEP_ASKS) {
@@ -178,25 +223,25 @@ async fn sweep_gone_files(system: &Arc<SystemStore>, task_queue: &TaskQueue, qdr
                 break;
             }
         }
-        Ok::<_, String>(gone)
+        Ok::<_, String>((gone, forgotten))
     })
     .await
     .unwrap_or_else(|error| Err(error.to_string()));
-    let gone = match gone {
-        Ok(gone) => gone,
+    let (gone, forgotten) = match compared {
+        Ok(compared) => compared,
         Err(error) => {
-            tracing::warn!(%error, "RAG reconcile could not ask which files are gone");
-            return 0;
+            tracing::warn!(%error, "RAG reconcile could not compare the vector store with the files");
+            return Swept::default();
         }
     };
-    let mut queued = 0;
+    let mut deleted = 0;
     for uuid in &gone {
         match task_queue.enqueue(&crate::workers::rag_event_worker::rag_delete_task(uuid)).await {
-            Ok(_) => queued += 1,
+            Ok(_) => deleted += 1,
             Err(error) => tracing::error!(uuid, %error, "RAG reconcile failed to enqueue rag_delete"),
         }
     }
-    queued
+    Swept { deleted, forgotten }
 }
 
 /// Queue one file the event path would take ([`crate::workers::rag_event_worker::rag_index_task`]).
@@ -315,6 +360,29 @@ mod tests {
         assert!(queue.claim_one_for_tests(TaskKind::RagIndex.queue(), "w").is_none());
     }
 
+    /// metadata-architecture-fixes-2026-12-28.md M7: files already queued do
+    /// not use up the pass.
+    #[tokio::test]
+    async fn a_pass_reads_on_past_the_files_already_queued() {
+        use crate::services::task_queue::TaskQueue;
+        use crate::stores::task_queue_store::TaskQueueStore;
+        let (store, system) = stores();
+        let system = Arc::new(system);
+        let long_ago = SystemTime::now() - Duration::from_secs(3600);
+        for ino in 1000..1000 + super::MAX_PER_PASS as u64 + 1 {
+            add_file(&store, ino, &format!("{ino}.txt"), 5, long_ago);
+        }
+        let queue = Arc::new(TaskQueue::new(
+            Arc::new(TaskQueueStore::new_in_memory().unwrap()),
+            Arc::new(crate::services::task_queue::NoOutcomes),
+        ));
+        let pass = || super::reconcile_pass(&store, &system, &queue, Vec::new());
+        assert_eq!(pass().await.queued, super::MAX_PER_PASS);
+        let second = pass().await;
+        assert_eq!((second.queued, second.in_flight), (1, super::MAX_PER_PASS));
+        assert_eq!(pass().await.queued, 0);
+    }
+
     /// sync-index-fixes-2026-12-26.md S1: vectors with no recorded
     /// state say nothing about which content they were made from. The file is
     /// indexed again, and until then it does not count as current.
@@ -380,10 +448,23 @@ mod tests {
             Arc::new(crate::services::task_queue::NoOutcomes),
         );
 
-        assert_eq!(super::sweep_gone_files(&system, &queue, &qdrant).await, 1);
+        // Recorded as indexed, with its words, and no vectors in the store.
+        for (ino, uuid) in [(31, "blob-31"), (32, "blob-32")] {
+            add_file(&store, ino, &format!("{uuid}.txt"), 5, SystemTime::now());
+            system.record_rag_index_state(uuid, "ok", 0, None, &[]).unwrap();
+        }
+        // The one without words may have nothing to hold vectors for.
+        let words = crate::stores::system_store::RagLexicalUnit { unit_index: 0, unit_type: "text".into(), modality: "text".into(), text: "words".into() };
+        assert!(system.replace_rag_lexical("blob-31", &[words], true).unwrap());
+        assert_eq!(super::sweep_vectors(&system, &queue, &qdrant).await, super::Swept { deleted: 1, forgotten: 0 }, "just indexed");
         let task = queue.claim_one_for_tests(TaskKind::RagDelete.queue(), "w").unwrap();
         assert_eq!(task.payload::<RagDeletePayload>().unwrap().uuid, "gone-1");
         assert!(queue.claim_one_for_tests(TaskKind::RagDelete.queue(), "w").is_none());
+        system.age_rag_index_state_for_tests(60);
+
+        assert_eq!(super::sweep_vectors(&system, &queue, &qdrant).await, super::Swept { deleted: 1, forgotten: 1 });
+        assert!(system.get_rag_index_state("blob-31").unwrap().is_none());
+        assert!(system.get_rag_index_state("blob-32").unwrap().is_some());
     }
 
     #[test]
@@ -405,7 +486,7 @@ mod tests {
         system.record_rag_index_state("blob-13", "failed", 0, None, &[]).unwrap();
 
         let cutoff = ns(SystemTime::now());
-        let stale = system.list_rag_stale_inos(cutoff, 100, &[]).unwrap();
+        let stale = system.list_rag_stale_inos(0, cutoff, 100, &[]).unwrap();
         assert_eq!(
             stale,
             vec![10, 12],
@@ -414,12 +495,12 @@ mod tests {
 
         // Once it is recorded as current, the rewritten file drops out.
         system.record_rag_index_state("blob-12", "ok", 1, None, &[]).unwrap();
-        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![10]);
+        assert_eq!(system.list_rag_stale_inos(0, cutoff, 100, &[]).unwrap(), vec![10]);
 
         // Deleting the state makes it eligible again (what rag_delete does).
         system.clear_rag_index_state("blob-11").unwrap();
         assert_eq!(
-            system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(),
+            system.list_rag_stale_inos(0, cutoff, 100, &[]).unwrap(),
             vec![10, 11]
         );
     }
@@ -431,7 +512,7 @@ mod tests {
         add_file(&store, 20, "just-written.txt", 3, now);
         add_file(&store, 21, "settled.txt", 3, now - Duration::from_secs(3600));
         let cutoff = ns(now - Duration::from_secs(600));
-        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![21]);
+        assert_eq!(system.list_rag_stale_inos(0, cutoff, 100, &[]).unwrap(), vec![21]);
     }
 
     #[test]
@@ -463,6 +544,6 @@ mod tests {
         store.save_inode(Arc::new(dir)).unwrap();
         store.link_child(ROOT_INODE, "a-dir", 31).unwrap();
         let cutoff = ns(SystemTime::now());
-        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![30]);
+        assert_eq!(system.list_rag_stale_inos(0, cutoff, 100, &[]).unwrap(), vec![30]);
     }
 }

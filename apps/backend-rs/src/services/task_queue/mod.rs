@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use crate::stores::task_queue_store::{Claimed, FailedTask, FinishedTask, TaskQueueStore};
-use crate::stores::task_kind::{StageFailure, StageReport, Task, TaskKind};
+use crate::stores::task_kind::{Claim, StageFailure, StageReport, Task, TaskKind};
 use protocol::{Ack, ChildResult, ClaimRequest, QueueClient, QueueResult, WaitRequest};
 
 /// What a task's end means beyond the queue, by kind. The queue is generic;
@@ -96,7 +96,7 @@ impl Drop for HandOver {
             return;
         }
         for task in &self.tasks {
-            if let Err(error) = self.parts.store.release(&task.id, 0) {
+            if let Err(error) = self.parts.store.release(&task.claim(), 0) {
                 tracing::warn!(task_id = task.id, %error, "a claimed task nobody waits for could not be given back");
             }
         }
@@ -124,8 +124,9 @@ impl Parts {
     /// Acknowledge a task with what the worker says of it; its kind's
     /// outcomes record that ([`TaskOutcomes::completed`]). `true` means the
     /// task was re-queued once because a newer enqueue arrived while it ran.
-    fn finish(&self, task_id: &str, ack: Ack) -> Result<bool, rusqlite::Error> {
-        let Some(finished) = self.store.complete(task_id)? else {
+    /// A report of a run that no longer holds the task says nothing of it.
+    fn finish(&self, claim: &Claim, ack: Ack) -> Result<bool, rusqlite::Error> {
+        let Some(finished) = self.store.complete(claim)? else {
             return Ok(false);
         };
         self.outcomes.completed(&finished, ack);
@@ -207,8 +208,14 @@ impl TaskQueue {
 
     /// [`Parts::finish`] for a test that looks at the re-queue.
     #[cfg(test)]
-    pub fn finish_for_tests(&self, task_id: &str, ack: Ack) -> Result<bool, rusqlite::Error> {
-        self.parts.finish(task_id, ack)
+    pub fn finish_for_tests(&self, claim: &Claim, ack: Ack) -> Result<bool, rusqlite::Error> {
+        self.parts.finish(claim, ack)
+    }
+
+    /// The run a task was last handed to.
+    #[cfg(test)]
+    pub fn claim_for_tests(&self, task_id: &str) -> Claim {
+        self.parts.store.claim_for_tests(task_id)
     }
 
     /// The first task of `queue` for `worker`, now.
@@ -304,15 +311,15 @@ impl QueueClient for TaskQueue {
             .map_err(queue_error)
     }
 
-    async fn complete(&self, id: &str, ack: Ack) -> QueueResult<()> {
-        let id = id.to_string();
-        self.run(move |parts| parts.finish(&id, ack)).await.map(|_| ()).map_err(queue_error)
+    async fn complete(&self, claim: &Claim, ack: Ack) -> QueueResult<()> {
+        let claim = claim.clone();
+        self.run(move |parts| parts.finish(&claim, ack)).await.map(|_| ()).map_err(queue_error)
     }
 
-    async fn fail(&self, id: &str, failure: &StageFailure, requeue: bool) -> QueueResult<()> {
-        let (id, failure) = (id.to_string(), failure.clone());
+    async fn fail(&self, claim: &Claim, failure: &StageFailure, requeue: bool) -> QueueResult<()> {
+        let (claim, failure) = (claim.clone(), failure.clone());
         self.run(move |parts| {
-            let failed = parts.store.fail(&id, &failure, requeue)?;
+            let failed = parts.store.fail(&claim, &failure, requeue)?;
             parts.report_failed(failed.as_slice());
             // A retry is scheduled with a delay; waking now costs one claim that
             // finds nothing, which is cheaper than a consumer sleeping past it.
@@ -323,11 +330,11 @@ impl QueueClient for TaskQueue {
         .map_err(queue_error)
     }
 
-    async fn release(&self, ids: &[String], delay_seconds: u64) -> QueueResult<()> {
-        let ids = ids.to_vec();
+    async fn release(&self, claims: &[Claim], delay_seconds: u64) -> QueueResult<()> {
+        let claims = claims.to_vec();
         self.run(move |parts| {
-            for id in &ids {
-                parts.store.release(id, delay_seconds)?;
+            for claim in &claims {
+                parts.store.release(claim, delay_seconds)?;
             }
             parts.signal_work();
             Ok(())
@@ -336,9 +343,9 @@ impl QueueClient for TaskQueue {
         .map_err(queue_error)
     }
 
-    async fn heartbeat(&self, ids: &[String], worker_id: &str, lease_seconds: u64) -> QueueResult<()> {
-        let (ids, worker) = (ids.to_vec(), worker_id.to_string());
-        self.run(move |parts| parts.store.heartbeat(&ids, &worker, lease(lease_seconds))).await.map_err(queue_error)
+    async fn heartbeat(&self, claims: &[Claim], lease_seconds: u64) -> QueueResult<()> {
+        let claims = claims.to_vec();
+        self.run(move |parts| parts.store.heartbeat(&claims, lease(lease_seconds))).await.map_err(queue_error)
     }
 
     /// Give a restarted worker's tasks back; the ones it kept
@@ -355,21 +362,23 @@ impl QueueClient for TaskQueue {
         .map_err(queue_error)
     }
 
-    async fn spawn_children(&self, parent_id: &str, children: &[Task]) -> QueueResult<()> {
-        let (parent_id, children) = (parent_id.to_string(), children.to_vec());
-        self.run(move |parts| {
-            let spawned = parts.store.spawn_children(&parent_id, &children);
-            parts.signal_work();
-            spawned
-        })
-        .await
-        .map_err(queue_error)
+    async fn spawn_children(&self, parent: &Claim, children: &[Task]) -> QueueResult<()> {
+        let (parent, children) = (parent.clone(), children.to_vec());
+        let spawned = self
+            .run(move |parts| {
+                let spawned = parts.store.spawn_children(&parent, &children);
+                parts.signal_work();
+                spawned
+            })
+            .await
+            .map_err(queue_error)?;
+        spawned.then_some(()).ok_or_else(|| "the task was handed to another run".to_string())
     }
 
-    async fn complete_child(&self, id: &str, result: &serde_json::Value) -> QueueResult<()> {
-        let (id, report) = (id.to_string(), StageReport::Done(result.clone()));
+    async fn complete_child(&self, child: &Claim, result: &serde_json::Value) -> QueueResult<()> {
+        let (child, report) = (child.clone(), StageReport::Done(result.clone()));
         self.run(move |parts| {
-            let completed = parts.store.complete_child(&id, &report);
+            let completed = parts.store.complete_child(&child, &report);
             parts.signal_work();
             completed
         })
@@ -403,7 +412,7 @@ mod tests {
     fn a_claim_nobody_waits_for_gives_its_tasks_back() {
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(NoOutcomes));
-        let task = Task { id: "a".to_string(), kind: TaskKind::RagIndex, payload: serde_json::json!({"uuid": "a"}) };
+        let task = Task { id: "a".to_string(), kind: TaskKind::RagIndex, payload: serde_json::json!({"uuid": "a"}), claim_token: String::new() };
         store.enqueue(&task).unwrap();
         let handed = |queue: &TaskQueue| {
             let claimed = store.claim(&[TaskKind::RagIndex.queue().to_string()], "w", 60).unwrap();

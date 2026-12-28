@@ -218,7 +218,7 @@ impl Engine {
     pub fn open(app: &crate::services::context::AppContext, data_dir: &Path) -> super::error::Result<Self> {
         let settings = app.settings.clone();
         let config = Config::from_settings(&settings.current(), data_dir);
-        let db = Db::new(app.ai_chat_store.database());
+        let db = Db::new(app.ai_chat_store.database(), app.ai_chat_store.copies_turn());
         let files = Files::open(db.clone(), config.files.clone())?;
         let clients = rag_core::http::ChatClients::new().map_err(super::error::Error::Invalid)?;
         let liveness = Liveness::new(app.liveness.clone());

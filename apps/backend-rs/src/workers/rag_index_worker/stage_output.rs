@@ -67,7 +67,7 @@ pub(super) async fn complete_child_for(backend: &BackendClient, task: &Task, out
     let staged = task.payload::<RagStagePayload>()?;
     let body = StageReportBody { analyzed_version: staged.analyzed_version, output };
     let result = serde_json::to_value(&body).map_err(|error| error.to_string())?;
-    backend.complete_child(&task.id, &result).await
+    backend.complete_child(&task.claim(), &result).await
 }
 
 /// Report a child's output, logging when the report does not go through.
@@ -105,7 +105,7 @@ pub(super) async fn report_stage_unless_down(
 ) {
     if let Some(failure) = output.failure() {
         if !answers.await {
-            if let Err(error) = backend.fail(&task.id, &StageFailure::processing(failure), true).await {
+            if let Err(error) = backend.fail(&task.claim(), &StageFailure::processing(failure), true).await {
                 tracing::error!(task_id = task.id, %error, "RAG index worker failed to requeue a stage task");
             }
             return;

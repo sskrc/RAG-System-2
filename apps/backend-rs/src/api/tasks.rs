@@ -48,24 +48,24 @@ pub async fn task_depth(State(state): State<Arc<super::ApiState>>, Json(request)
 }
 
 pub async fn complete_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<CompleteRequest>) -> Response {
-    done(QueueClient::complete(state.task_queue.as_ref(), &request.id, request.ack).await)
+    done(QueueClient::complete(state.task_queue.as_ref(), &request.claim, request.ack).await)
 }
 
 /// A task that used up its retries is parked; what that says about its
 /// file is recorded by the queue's outcomes (rag_index_state.rs).
 pub async fn fail_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<FailRequest>) -> Response {
-    done(QueueClient::fail(state.task_queue.as_ref(), &request.id, &request.failure, request.requeue).await)
+    done(QueueClient::fail(state.task_queue.as_ref(), &request.claim, &request.failure, request.requeue).await)
 }
 
 /// Give claimed tasks back without counting an attempt: the assigned AI
 /// service is unreachable, or every group the stage can use is busy. The
 /// work is kept as it is until it can run.
 pub async fn release_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<ReleaseRequest>) -> Response {
-    done(QueueClient::release(state.task_queue.as_ref(), &request.ids, request.delay_seconds).await)
+    done(QueueClient::release(state.task_queue.as_ref(), &request.claims, request.delay_seconds).await)
 }
 
 pub async fn heartbeat_tasks(State(state): State<Arc<super::ApiState>>, Json(request): Json<HeartbeatRequest>) -> Response {
-    done(QueueClient::heartbeat(state.task_queue.as_ref(), &request.ids, &request.worker_id, request.lease_seconds).await)
+    done(QueueClient::heartbeat(state.task_queue.as_ref(), &request.claims, request.lease_seconds).await)
 }
 
 /// Called by a worker on startup so tasks and slots left over from its
@@ -79,11 +79,11 @@ pub async fn reset_worker(State(state): State<Arc<super::ApiState>>, Json(reques
 }
 
 pub async fn spawn_children(State(state): State<Arc<super::ApiState>>, Json(request): Json<SpawnChildrenRequest>) -> Response {
-    done(QueueClient::spawn_children(state.task_queue.as_ref(), &request.parent_id, &request.children).await)
+    done(QueueClient::spawn_children(state.task_queue.as_ref(), &request.parent, &request.children).await)
 }
 
 pub async fn complete_child_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<CompleteChildRequest>) -> Response {
-    done(QueueClient::complete_child(state.task_queue.as_ref(), &request.id, &request.result).await)
+    done(QueueClient::complete_child(state.task_queue.as_ref(), &request.claim, &request.result).await)
 }
 
 pub async fn get_child_results(Query(query): Query<ChildResultsQuery>, State(state): State<Arc<super::ApiState>>) -> Response {
@@ -361,6 +361,7 @@ mod tests {
             id: TaskKind::RagIndex.file_task_id(uuid),
             kind: TaskKind::RagIndex,
             payload: serde_json::json!({"uuid": uuid, "filename": "f", "path": "/f"}),
+            claim_token: String::new(),
         };
         state.task_queue.enqueue(&task("bomb")).await.unwrap();
         state.task_queue.enqueue(&task("next")).await.unwrap();
@@ -403,12 +404,13 @@ mod tests {
             id: id.clone(),
             kind: TaskKind::RagIndex,
             payload: serde_json::json!({"uuid": "blob-a", "filename": "f", "path": "/f"}),
+            claim_token: String::new(),
         };
         state.task_queue.enqueue(&task).await.unwrap();
         let queues = vec![TaskKind::RagIndex.queue().to_string()];
         claim_one(&state, &queues).await.unwrap();
         let failure = crate::stores::task_kind::StageFailure::abandoned("the service is down");
-        QueueClient::fail(state.task_queue.as_ref(), &id, &failure, false).await.unwrap();
+        QueueClient::fail(state.task_queue.as_ref(), &state.task_queue.claim_for_tests(&id), &failure, false).await.unwrap();
         let recorded = |status: &str| state.system.get_rag_index_state("blob-a").unwrap().is_some_and(|row| row.status == status);
         assert!(recorded("failed"));
         let failed = |status: QueueStatus| status.queues.iter().map(|queue| queue.failed).sum::<i64>();
@@ -425,7 +427,7 @@ mod tests {
         assert_eq!(failed(queue_status_snapshot(&state).await.unwrap()), 0);
 
         assert_eq!(claim_one(&state, &queues).await.as_deref(), Some(id.as_str()));
-        QueueClient::complete(state.task_queue.as_ref(), &id, Ack { status: AckStatus::Ok, indexed_version: Some(0), frames: None, unserved: Vec::new() }).await.unwrap();
+        QueueClient::complete(state.task_queue.as_ref(), &state.task_queue.claim_for_tests(&id), Ack { status: AckStatus::Ok, indexed_version: Some(0), frames: None, unserved: Vec::new() }).await.unwrap();
         assert!(recorded("ok"));
         // Neither, or both, is no request.
         for wrong in [serde_json::json!({}), serde_json::json!({"id": "a", "queue": "b"})] {
@@ -452,6 +454,7 @@ mod tests {
                 id: TaskKind::RagIndex.file_task_id(uuid),
                 kind: TaskKind::RagIndex,
                 payload: serde_json::json!({"uuid": uuid, "filename": "f", "path": "/f"}),
+                claim_token: String::new(),
             };
             state.task_queue.enqueue(&task).await.unwrap();
         }
@@ -467,8 +470,37 @@ mod tests {
         assert!(!QueueClient::wait(state.task_queue.as_ref(), &WaitRequest { queues, wait_seconds: 0 }).await.unwrap());
         // The ack of blob-a's task is recorded against its file by the queue.
         let id = TaskKind::RagIndex.file_task_id("blob-a");
-        QueueClient::complete(state.task_queue.as_ref(), &id, Ack { status: AckStatus::Ok, indexed_version: Some(0), frames: None, unserved: Vec::new() }).await.unwrap();
+        QueueClient::complete(state.task_queue.as_ref(), &state.task_queue.claim_for_tests(&id), Ack { status: AckStatus::Ok, indexed_version: Some(0), frames: None, unserved: Vec::new() }).await.unwrap();
         let recorded = state.system.get_rag_index_state("blob-a").unwrap();
         assert_eq!(recorded.map(|row| row.status).as_deref(), Some("ok"));
+    }
+
+    /// metadata-architecture-fixes-2026-12-28.md M5: the end of an index task
+    /// that ran while the index was made again does not say the file is
+    /// indexed; the task runs once more, and that end does.
+    #[tokio::test]
+    async fn a_task_that_ran_through_a_rebuild_runs_once_more() {
+        let state = crate::api::test_support::test_state();
+        let mut inode = crate::api::test_support::make_inode(20, crate::common::metadata::ROOT_INODE, "f", crate::common::inode::FileKind::File, 1000);
+        inode.file_uuid = "blob-a".into();
+        state.metadata.save_inode(Arc::new(inode)).unwrap();
+        let task = crate::stores::task_kind::Task::new(
+            TaskKind::RagIndex,
+            TaskKind::RagIndex.file_task_id("blob-a"),
+            &serde_json::json!({"uuid": "blob-a", "filename": "f", "path": "/f"}),
+        );
+        state.task_queue.enqueue(&task).await.unwrap();
+        let queue = TaskKind::RagIndex.queue();
+        let done = || Ack { status: AckStatus::Ok, indexed_version: Some(0), frames: None, unserved: Vec::new() };
+
+        let before = state.task_queue.claim_one_for_tests(queue, "w").unwrap();
+        state.system.clear_all_rag_index_state().unwrap();
+        QueueClient::complete(state.task_queue.as_ref(), &before.claim(), done()).await.unwrap();
+        assert!(state.system.get_rag_index_state("blob-a").unwrap().is_none());
+
+        let after = state.task_queue.claim_one_for_tests(queue, "w").unwrap();
+        QueueClient::complete(state.task_queue.as_ref(), &after.claim(), done()).await.unwrap();
+        assert!(state.system.get_rag_index_state("blob-a").unwrap().is_some());
+        assert!(state.task_queue.claim_one_for_tests(queue, "w").is_none());
     }
 }

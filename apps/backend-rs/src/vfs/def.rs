@@ -380,7 +380,9 @@ impl VirtualFS {
 
     /// At the start, before the mount: the files the last run was writing
     /// when it stopped ([`TreeStore::mark_writing`]) get the size their
-    /// content has. The row had the size of up to a second before, and the
+    /// content has and a new version, though the size be the same: the bytes
+    /// may not (metadata-architecture-fixes-2026-12-28.md M1). The row had the
+    /// size of up to a second before, and the
     /// kernel believes the row, so the end of the file could not be read
     /// (fuse-terminal-audit-2026-12-15.md F12). Only the native store's: a
     /// mount's source is compared when its folder is listed. The news of the
@@ -404,8 +406,8 @@ impl VirtualFS {
                     .flatten()
                     .and_then(|content| std::fs::metadata(content.path()).ok())
                     .map(|meta| meta.len());
-                if let Some(size) = on_disk.filter(|size| *size != inode.size) {
-                    tracing::warn!(ino, row = inode.size, content = size, "a write was cut off when the backend stopped; the size is the content's");
+                if let Some(size) = on_disk {
+                    tracing::warn!(ino, row = inode.size, content = size, "a file was being written when the backend stopped; the row follows the content");
                     let writer = metadata.get_content_writer(ino).ok().flatten().unwrap_or(inode.owner_uid);
                     let ctx = crate::fsops::OpCtx::new(
                         crate::fsops::Actor::Local { uid: writer, gid: writer },
@@ -413,7 +415,11 @@ impl VirtualFS {
                     );
                     match files.content_size(ino, Some(size)) {
                         Ok(()) => files.finished_writing(&ctx, ino),
-                        Err(error) => tracing::warn!(ino, %error, "the size of a cut-off write could not be set"),
+                        Err(error) => {
+                            // The mark stays, for the next start.
+                            tracing::warn!(ino, %error, "the size of a cut-off write could not be set");
+                            continue;
+                        }
                     }
                 }
             }
@@ -1992,8 +1998,14 @@ pub(super) mod tests {
 
         // The backend stops here; the next one starts on the same store.
         let next = VirtualFS::new(vfs.files.clone(), Arc::new(AuditLevelHandle::new(AuditLevel::Off)));
-        assert_eq!(next.metadata.get_inode(21).unwrap().unwrap().size, 10);
+        let settled = next.metadata.get_inode(21).unwrap().unwrap();
+        assert_eq!(settled.size, 10);
         assert!(next.metadata.marked_writing().unwrap().is_empty());
+
+        // The same size says nothing of the bytes: the version moves.
+        next.metadata.mark_writing(21).unwrap();
+        let next = VirtualFS::new(vfs.files.clone(), Arc::new(AuditLevelHandle::new(AuditLevel::Off)));
+        assert!(next.metadata.get_inode(21).unwrap().unwrap().content_version > settled.content_version);
 
         let fh = next.open_inner(&owner, 21, libc::O_WRONLY).unwrap();
         next.write_inner(&owner, 21, fh, 10, b"ab").unwrap();

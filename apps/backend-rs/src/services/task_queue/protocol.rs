@@ -6,7 +6,7 @@
 //! operation is one request type, one route and one method of each side,
 //! not five hand copies that drifted apart (AR-45).
 
-use crate::stores::task_kind::{Stage, StageFailure, Task};
+use crate::stores::task_kind::{Claim, Stage, StageFailure, Task};
 use serde::{Deserialize, Serialize};
 
 pub use crate::stores::task_kind::ChildResult;
@@ -124,14 +124,14 @@ impl Ack {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompleteRequest {
-    pub id: String,
+    pub claim: Claim,
     #[serde(default)]
     pub ack: Ack,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FailRequest {
-    pub id: String,
+    pub claim: Claim,
     /// What went wrong. A child out of attempts reports it to its parent.
     pub failure: StageFailure,
     /// Retry (an attempt spent) rather than park.
@@ -142,15 +142,14 @@ pub struct FailRequest {
 /// `delay_seconds`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReleaseRequest {
-    pub ids: Vec<String>,
+    pub claims: Vec<Claim>,
     #[serde(default)]
     pub delay_seconds: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HeartbeatRequest {
-    pub ids: Vec<String>,
-    pub worker_id: String,
+    pub claims: Vec<Claim>,
     pub lease_seconds: u64,
 }
 
@@ -161,7 +160,7 @@ pub struct ResetWorkerRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpawnChildrenRequest {
-    pub parent_id: String,
+    pub parent: Claim,
     /// Each goes to its kind's queue.
     pub children: Vec<Task>,
 }
@@ -170,7 +169,7 @@ pub struct SpawnChildrenRequest {
 /// it back with (the report's `done`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompleteChildRequest {
-    pub id: String,
+    pub claim: Claim,
     pub result: serde_json::Value,
 }
 
@@ -184,20 +183,21 @@ pub type QueueResult<T> = Result<T, String>;
 
 /// The queue's operations, as a worker sees them: the backend's own queue
 /// ([`super::TaskQueue`]) and the index worker's HTTP client both implement
-/// it.
+/// it. What ends a run names it by its [`Claim`]; one that no longer holds
+/// its task changes nothing.
 #[async_trait::async_trait]
 pub trait QueueClient: Send + Sync {
     async fn claim(&self, request: &ClaimRequest) -> QueueResult<Vec<Task>>;
     async fn wait(&self, request: &WaitRequest) -> QueueResult<bool>;
     /// The tasks due on `queue` now, and the age of the oldest.
     async fn depth(&self, queue: &str) -> QueueResult<Depth>;
-    async fn complete(&self, id: &str, ack: Ack) -> QueueResult<()>;
-    async fn fail(&self, id: &str, failure: &StageFailure, requeue: bool) -> QueueResult<()>;
-    async fn release(&self, ids: &[String], delay_seconds: u64) -> QueueResult<()>;
-    async fn heartbeat(&self, ids: &[String], worker_id: &str, lease_seconds: u64) -> QueueResult<()>;
+    async fn complete(&self, claim: &Claim, ack: Ack) -> QueueResult<()>;
+    async fn fail(&self, claim: &Claim, failure: &StageFailure, requeue: bool) -> QueueResult<()>;
+    async fn release(&self, claims: &[Claim], delay_seconds: u64) -> QueueResult<()>;
+    async fn heartbeat(&self, claims: &[Claim], lease_seconds: u64) -> QueueResult<()>;
     async fn reset_worker(&self, worker_id: &str) -> QueueResult<()>;
-    async fn spawn_children(&self, parent_id: &str, children: &[Task]) -> QueueResult<()>;
-    async fn complete_child(&self, id: &str, result: &serde_json::Value) -> QueueResult<()>;
+    async fn spawn_children(&self, parent: &Claim, children: &[Task]) -> QueueResult<()>;
+    async fn complete_child(&self, child: &Claim, result: &serde_json::Value) -> QueueResult<()>;
     async fn child_results(&self, parent_id: &str) -> QueueResult<Vec<ChildResult>>;
 }
 

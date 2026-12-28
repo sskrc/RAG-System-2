@@ -5,6 +5,58 @@ use super::*;
 
 /// The key prefix of [`TreeStore::mark_writing`]'s rows.
 const WRITING_MARK: &str = "fuse-writing:";
+/// The key prefix of [`TreeStore::begin_content_change`]'s rows.
+const CHANGING_MARK: &str = "content-changing:";
+/// The waits between the tries to put a change of content on the row.
+const RECORD_WAITS: [std::time::Duration; 2] = [std::time::Duration::from_millis(50), std::time::Duration::from_millis(250)];
+
+/// A change of a file's content that is under way
+/// ([`TreeStore::begin_content_change`]). Dropped without a word, its mark
+/// stays, and the next start gives the row the content's size and a new version.
+#[must_use]
+pub struct ContentChange {
+    tree: Arc<TreeStore>,
+    ino: u64,
+    key: String,
+}
+
+impl ContentChange {
+    /// The content changed: `update`, which says so, on the row. Tried a few
+    /// times, as the content is there already. `false`: the file is gone.
+    /// `settled`: the content on the disk stays what it is now, and the mark
+    /// goes; otherwise the next start looks at it again.
+    pub fn record(self, update: &crate::common::metadata::InodeUpdate, settled: bool) -> Result<bool, BoxError> {
+        let mut waits = RECORD_WAITS.iter();
+        let found = loop {
+            match (self.tree.update_inode(self.ino, update), waits.next()) {
+                (Ok(found), _) => break found,
+                (Err(error), Some(wait)) => {
+                    tracing::warn!(ino = self.ino, %error, "a file's new content could not be recorded; trying again");
+                    std::thread::sleep(*wait);
+                }
+                (Err(error), None) => {
+                    tracing::error!(ino = self.ino, %error, "a file's new content could not be recorded; the next start does");
+                    return Err(error);
+                }
+            }
+        };
+        if settled || !found {
+            self.unmark();
+        }
+        Ok(found)
+    }
+
+    /// Nothing of the content was changed.
+    pub fn abandon(self) {
+        self.unmark();
+    }
+
+    fn unmark(&self) {
+        if let Err(error) = self.tree.end_content_change(&self.key) {
+            tracing::warn!(ino = self.ino, %error, "could not take the mark of a file's changing content away");
+        }
+    }
+}
 
 impl TreeStore {
     // --- Files the mount is writing ----------------------------------------
@@ -42,6 +94,42 @@ impl TreeStore {
             }
         }
         Ok(inos)
+    }
+
+    // --- Content that is about to change ------------------------------------
+
+    /// Note that the content of `ino` is about to change on the disk, before it
+    /// does: the disk and the row are two stores, and a stop or a failure
+    /// between them leaves new bytes under the old version, which everything
+    /// made of the file goes by (metadata-architecture-fixes-2026-12-28.md M1).
+    /// Without the mark the content is not to be changed. One row of `system_kv`
+    /// for each change, so that one's end is not another's.
+    pub fn begin_content_change(self: &Arc<Self>, ino: u64) -> Result<ContentChange, BoxError> {
+        let key = format!("{CHANGING_MARK}{ino}:{}", uuid::Uuid::new_v4());
+        self.writer().cached_execute("INSERT INTO system_kv (key, value) VALUES (?1, '')", params![key])?;
+        Ok(ContentChange { tree: self.clone(), ino, key })
+    }
+
+    fn end_content_change(&self, key: &str) -> Result<(), BoxError> {
+        self.writer().cached_execute("DELETE FROM system_kv WHERE key = ?1", params![key])?;
+        Ok(())
+    }
+
+    /// The changes of content that did not reach the row, for the start to put
+    /// there.
+    pub fn unfinished_content_changes(self: &Arc<Self>) -> Result<Vec<(u64, ContentChange)>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare("SELECT key FROM system_kv WHERE key LIKE ?1 ORDER BY key")?;
+        let keys = stmt.query_map(params![format!("{CHANGING_MARK}%")], |row| row.get::<_, String>(0))?;
+        let mut changes = Vec::new();
+        for key in keys {
+            let key = key?;
+            let ino = key.strip_prefix(CHANGING_MARK).and_then(|rest| rest.split(':').next()).and_then(|ino| ino.parse().ok());
+            if let Some(ino) = ino {
+                changes.push((ino, ContentChange { tree: self.clone(), ino, key }));
+            }
+        }
+        Ok(changes)
     }
 
     // --- Rich metadata ----------------------------------------------------

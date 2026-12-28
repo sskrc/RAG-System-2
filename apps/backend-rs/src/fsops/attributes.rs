@@ -17,6 +17,7 @@ use crate::common::inode::{Acl, FileKind, Inode, Permission};
 use crate::common::metadata::InodeUpdate;
 use crate::fsops::effects::Op;
 use crate::fsops::{FileOps, OpCtx};
+use crate::storage::tree::ContentChange;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -79,10 +80,18 @@ impl FileOps {
         }
     }
 
-    /// [`Self::content_size`] and [`Self::wrote`] at once: a truncation on
-    /// open, a preallocation.
-    pub fn content_written(&self, ctx: &OpCtx, ino: u64, size: Option<u64>) -> Result<(), FsError> {
-        self.content_size(ino, size)?;
+    /// A truncation on open emptied `ino`: [`Self::content_size`] and
+    /// [`Self::wrote`] at once, ending `change`, begun before it.
+    pub fn emptied(&self, ctx: &OpCtx, ino: u64, change: Option<ContentChange>) -> Result<(), FsError> {
+        match change {
+            Some(change) => {
+                let update = InodeUpdate::content_written(Some(0), SystemTime::now());
+                if !change.record(&update, true).map_err(FsError::from_store)? {
+                    return Err(FsError::NotFound);
+                }
+            }
+            None => self.content_size(ino, Some(0))?,
+        }
         self.wrote(ctx, ino);
         Ok(())
     }
@@ -156,9 +165,16 @@ impl FileOps {
         };
         let access_changed = update.mode.is_some() || update.owner_uid.is_some() || update.owner_gid.is_some();
         let mut content_changed = false;
+        let mut begun = None;
         if let Some(size) = change.size {
             if size != inode.size {
-                self.sources().truncate(&inode, size)?;
+                begun = self.sources().begin_content_change(&inode)?;
+                if let Err(error) = self.sources().truncate(&inode, size) {
+                    if let Some(begun) = begun {
+                        begun.abandon();
+                    }
+                    return Err(error);
+                }
                 update.size = Some(size);
                 update.new_content = true;
                 content_changed = true;
@@ -169,7 +185,11 @@ impl FileOps {
         }
         let times_changed = update.atime.is_some() || update.mtime.is_some() || update.crtime.is_some() || change.flags;
         update.ctime = Some(change.ctime.unwrap_or(now));
-        if !self.metadata().update_inode(ino, &update).map_err(FsError::from_store)? {
+        let found = match begun {
+            Some(begun) => begun.record(&update, true),
+            None => self.metadata().update_inode(ino, &update),
+        };
+        if !found.map_err(FsError::from_store)? {
             return Err(FsError::NotFound);
         }
         let inode = self.inode(ino)?;

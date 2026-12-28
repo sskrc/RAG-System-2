@@ -58,6 +58,35 @@ impl Native {
         Ok(())
     }
 
+    /// The changes of content the last run did not get on the row
+    /// ([`TreeStore::begin_content_change`]) are put there, before anything is
+    /// served: the size the newest copy has and a new version, whether or not
+    /// the size is another, for the bytes may be. How many.
+    pub fn settle_unfinished_changes(&self) -> BackendResult<usize> {
+        let changes = self.metadata.unfinished_content_changes()?;
+        let found = changes.len();
+        for (ino, change) in changes {
+            let Some(inode) = self.metadata.get_inode(ino)?.filter(|inode| inode.kind == FileKind::File) else {
+                change.abandon();
+                continue;
+            };
+            let newest = self
+                .storage
+                .get_existing_paths(&inode.file_uuid)
+                .into_iter()
+                .filter_map(|path| fs::metadata(&path).ok().and_then(|meta| Some((meta.modified().ok()?, meta.len(), path))))
+                .max();
+            // Its pools may be away: the mark waits for them.
+            let Some((_, size, path)) = newest else {
+                continue;
+            };
+            self.storage.mark_pending(&path);
+            tracing::warn!(ino, row = inode.size, content = size, "a change of a file's content was cut off; the row follows the content");
+            change.record(&crate::common::metadata::InodeUpdate::content_written(Some(size), SystemTime::now()), true)?;
+        }
+        Ok(found)
+    }
+
     /// Inodes no directory entry names (a file that was open when its last
     /// name went, then a crash) go with their blobs, before anything is
     /// served (PA-69, PA-78).
@@ -406,13 +435,15 @@ pub enum Mtime {
 
 impl Native {
     /// Replace the blob of `ino` in place (the uuid stays) through `write`,
-    /// which stages and renames every mirror, then record the new size.
+    /// which stages and renames every mirror, then record the new size. Marked
+    /// first, so that the row follows the content whatever fails in between
+    /// ([`TreeStore::begin_content_change`]).
     fn replace_blob(
         &self,
         ino: u64,
         size: u64,
         mtime: Mtime,
-        write: &dyn Fn(&[std::path::PathBuf]) -> std::io::Result<()>,
+        write: &dyn Fn(&[std::path::PathBuf]) -> std::io::Result<super::durable::Replaced>,
     ) -> BackendResult<Arc<Inode>> {
         let inode_arc = self
             .metadata
@@ -432,10 +463,21 @@ impl Native {
         // failure leaves the old contents whole (PA-30). The uuid stays, so
         // links, shares and everything derived from it keep pointing here.
         let written_at = SystemTime::now();
-        write(&paths)?;
+        let change = self.metadata.begin_content_change(ino)?;
+        let replaced = match write(&paths) {
+            Ok(replaced) => replaced,
+            Err(error) => {
+                change.abandon();
+                return Err(error.into());
+            }
+        };
         // Every mirror has this content now; a FUSE write recorded after it
         // started still counts (PA-100).
         self.storage.clear_pending(uuid, Some(written_at));
+        if !replaced.everywhere {
+            // The mirror sync brings the others along.
+            self.storage.mark_pending(&paths[0]);
+        }
 
         // The content columns alone: the inode was read before the (slow)
         // write, and a chmod or ACL change in between stays (PA-86).
@@ -443,7 +485,7 @@ impl Native {
             Mtime::Now => crate::common::metadata::InodeUpdate::content_written(Some(size), SystemTime::now()),
             Mtime::Keep => crate::common::metadata::InodeUpdate::content_rewritten(Some(size), SystemTime::now()),
         };
-        self.metadata.update_inode(ino, &update)?;
+        change.record(&update, replaced.synced)?;
         let mut expected = (*inode_arc).clone();
         update.apply_to(&mut expected);
         Ok(self.metadata.get_inode(ino)?.unwrap_or_else(|| Arc::new(expected)))
@@ -532,6 +574,10 @@ mod tests {
 
     /// A backend over one mirrored pair of pools in a temp directory.
     fn mirrored_backend() -> (Native, std::path::PathBuf) {
+        mirrored_backend_over(Arc::new(crate::stores::db::Database::open_temp().unwrap()))
+    }
+
+    fn mirrored_backend_over(db: Arc<crate::stores::db::Database>) -> (Native, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("rag-objstore-{}", uuid::Uuid::new_v4()));
         let pools = ["a", "b"]
             .iter()
@@ -544,7 +590,6 @@ mod tests {
                 }
             })
             .collect();
-        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
         let metadata = Arc::new(TreeStore::new(db).unwrap());
         (Native::new(metadata, Storage::new_with_pools(pools)), root)
     }
@@ -640,6 +685,52 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(names, vec![uuid.clone()], "{pool}");
         }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// metadata-architecture-fixes-2026-12-28.md M1: wherever a save fails, the
+    /// row and the content are of the same version, at once or from the next
+    /// start on.
+    #[test]
+    fn a_save_that_fails_part_way_leaves_no_new_content_under_the_old_version() {
+        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+        let (backend, root) = mirrored_backend_over(db.clone());
+        let source = root.join("upload");
+        fs::write(&source, b"first").unwrap();
+        let file = backend.import_file(ROOT_INODE, "doc.txt", &source, 1000, 1000, 0o644, Acl::default()).unwrap();
+        let blob = |pool: &str| root.join(pool).join(&file.file_uuid);
+        let row = || {
+            let inode = backend.tree().get_inode(file.id).unwrap().unwrap();
+            (inode.content_version, inode.size)
+        };
+        let sql = |text: &str| db.writer().execute_batch(text).unwrap();
+        let (version, _) = row();
+
+        // No mark, no save.
+        sql("CREATE TRIGGER no_mark BEFORE INSERT ON system_kv BEGIN SELECT RAISE(ABORT, 'full'); END");
+        assert!(backend.replace_file_contents(file.id, b"unmarked", Mtime::Now).is_err());
+        sql("DROP TRIGGER no_mark");
+        assert_eq!((fs::read(blob("a")).unwrap(), row()), (b"first".to_vec(), (version, 5)));
+
+        // A mirror that does not take it: saved, and that copy is the one to sync from.
+        fs::remove_file(blob("b")).unwrap();
+        fs::create_dir(blob("b")).unwrap();
+        backend.replace_file_contents(file.id, b"second!", Mtime::Now).unwrap();
+        assert_eq!((fs::read(blob("a")).unwrap(), row()), (b"second!".to_vec(), (version + 1, 7)));
+        assert_eq!(backend.storage().pending_path(&file.file_uuid), Some(blob("a")));
+        fs::remove_dir(blob("b")).unwrap();
+        assert_eq!(backend.settle_unfinished_changes().unwrap(), 0, "it ended");
+
+        // The row cannot be written: an error, and the next start puts it
+        // right though the size is the same.
+        sql("CREATE TRIGGER no_row BEFORE UPDATE ON inodes BEGIN SELECT RAISE(ABORT, 'full'); END");
+        assert!(backend.replace_file_contents(file.id, b"third!!", Mtime::Now).is_err());
+        assert!(backend.settle_unfinished_changes().is_err(), "still full");
+        sql("DROP TRIGGER no_row");
+        assert_eq!((fs::read(blob("a")).unwrap(), row()), (b"third!!".to_vec(), (version + 1, 7)));
+        assert_eq!(backend.settle_unfinished_changes().unwrap(), 1);
+        assert_eq!(row(), (version + 2, 7));
+        assert_eq!(backend.settle_unfinished_changes().unwrap(), 0);
         let _ = fs::remove_dir_all(&root);
     }
 

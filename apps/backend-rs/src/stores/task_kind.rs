@@ -294,15 +294,37 @@ pub struct Task {
     #[serde(rename = "task_type")]
     pub kind: TaskKind,
     pub payload: serde_json::Value,
+    /// Of the claim that handed it out; empty for one not claimed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub claim_token: String,
+}
+
+/// One run of a task: what every report of its end names. The queue takes a
+/// report only from the run it last handed the task to
+/// (metadata-architecture-fixes-2026-12-28.md M3).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Claim {
+    pub id: String,
+    pub token: String,
 }
 
 impl Task {
+    /// The run this task was handed out for.
+    pub fn claim(&self) -> Claim {
+        Claim { id: self.id.clone(), token: self.claim_token.clone() }
+    }
+
+    pub fn claims(tasks: &[Self]) -> Vec<Claim> {
+        tasks.iter().map(Self::claim).collect()
+    }
+
     pub fn new(kind: TaskKind, id: impl Into<String>, payload: &impl Serialize) -> Self {
         Self {
             id: id.into(),
             kind,
             // The payloads are plain structs of strings and numbers.
             payload: serde_json::to_value(payload).expect("a task payload serializes"),
+            claim_token: String::new(),
         }
     }
 

@@ -170,7 +170,7 @@ pub(super) async fn process_yomitoku_batch(backend: &BackendClient, tasks: &[Tas
                             release_batch(backend, &tasks[index..], "AI-Router's OCR became unreachable").await;
                             return;
                         }
-                        if let Err(error) = backend.fail(&task.id, &StageFailure::processing(failure), true).await {
+                        if let Err(error) = backend.fail(&task.claim(), &StageFailure::processing(failure), true).await {
                             tracing::error!(task_id = task.id, %error, "RAG index worker failed to requeue an OCR task");
                         }
                         continue;

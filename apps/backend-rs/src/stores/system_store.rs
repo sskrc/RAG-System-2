@@ -320,10 +320,59 @@ impl SystemStore {
     }
 
     /// Every file's: the index is made again (the embedding model changed), so
-    /// no file counts as indexed and the reconcile finds them all.
+    /// no file counts as indexed and the reconcile finds them all. The index
+    /// tasks that run now began against the index as it was: each runs once
+    /// more, and its first end records nothing
+    /// (metadata-architecture-fixes-2026-12-28.md M5).
     pub fn clear_all_rag_index_state(&self) -> Result<usize, BoxError> {
-        let conn = self.writer();
-        Ok(conn.execute("DELETE FROM rag_index_state", [])?)
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let cleared = tx.execute("DELETE FROM rag_index_state", [])?;
+        tx.execute(
+            "UPDATE task_queue SET rerun = 1 WHERE task_type = ?1 AND status = 'running'",
+            [crate::stores::task_kind::TaskKind::RagIndex.as_str()],
+        )?;
+        tx.commit()?;
+        Ok(cleared)
+    }
+
+    /// Every file's index recorded `seconds` earlier than it was.
+    #[cfg(test)]
+    pub fn age_rag_index_state_for_tests(&self, seconds: i64) {
+        self.writer().execute("UPDATE rag_index_state SET indexed_at = indexed_at - ?1", [seconds]).unwrap();
+    }
+
+    /// Forgets the index state of the files recorded as indexed before
+    /// `before_secs` whose words are kept but whose uuid `held` (what the
+    /// vector store holds) does not have: the store lost their vectors, and
+    /// the reconcile finds them again. A file with no words may well have no
+    /// vectors, so it is not judged. How many were forgotten.
+    pub fn forget_unheld_rag_index_state(
+        &self,
+        held: &std::collections::BTreeSet<String>,
+        before_secs: i64,
+    ) -> Result<usize, BoxError> {
+        const STEP: usize = 1000;
+        let lost: Vec<String> = {
+            let conn = self.reader();
+            let mut statement = conn.prepare_cached(
+                "SELECT r.blob_id FROM rag_index_state r
+                  WHERE r.status IN ('ok', 'partial') AND r.indexed_at < ?1
+                    AND EXISTS (SELECT 1 FROM rag_unit_texts t WHERE t.blob_id = r.blob_id)",
+            )?;
+            let recorded = statement.query_map([before_secs], |row| row.get::<_, String>(0))?;
+            recorded.filter(|uuid| !matches!(uuid, Ok(uuid) if held.contains(uuid))).collect::<Result<_, _>>()?
+        };
+        let mut forgotten = 0;
+        for step in lost.chunks(STEP) {
+            // One indexed again since then is not forgotten.
+            forgotten += self.writer().execute(
+                "DELETE FROM rag_index_state
+                  WHERE blob_id IN (SELECT value FROM json_each(?1)) AND indexed_at < ?2",
+                params![serde_json::to_string(step)?, before_secs],
+            )?;
+        }
+        Ok(forgotten)
     }
 
     /// The words of units of one file, for the lexical search
@@ -507,8 +556,11 @@ impl SystemStore {
             .optional()?;
         Ok(row)
     }
+    /// The files after `after_ino` whose index is missing or stale, in the
+    /// order of their inodes.
     pub fn list_rag_stale_inos(
         &self,
+        after_ino: u64,
         modified_before_ns: i64,
         limit: usize,
         served: &[Stage],
@@ -533,6 +585,7 @@ impl SystemStore {
                FROM inodes i
                LEFT JOIN rag_index_state r ON r.blob_id = i.uuid
               WHERE i.kind = 0
+                AND i.ino > ?4
                 AND i.mtime_ns < ?1
                 AND (r.blob_id IS NULL
                      OR r.indexed_version <> i.content_version
@@ -541,7 +594,7 @@ impl SystemStore {
               ORDER BY i.ino
               LIMIT ?2"
         ))?;
-        let rows = stmt.query_map(params![modified_before_ns, limit as i64, retry_partial_before], |row| Ok(row.get::<_, i64>(0)? as u64))?;
+        let rows = stmt.query_map(params![modified_before_ns, limit as i64, retry_partial_before, after_ino as i64], |row| Ok(row.get::<_, i64>(0)? as u64))?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
     pub fn get_system_param(&self, key: &str) -> Result<Option<String>, BoxError> {
@@ -839,7 +892,7 @@ mod tests {
         inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "a.jpg").unwrap();
         let stale = |system: &SystemStore| {
-            system.list_rag_stale_inos(i64::MAX, 10, &[]).unwrap()
+            system.list_rag_stale_inos(0, i64::MAX, 10, &[]).unwrap()
         };
 
         system.record_rag_index_state("blob-10", "ok", 0, None, &[]).unwrap();
@@ -867,7 +920,7 @@ mod tests {
         inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "v.mp4").unwrap();
         let stale = |system: &SystemStore| {
-            system.list_rag_stale_inos(i64::MAX, 10, &[]).unwrap()
+            system.list_rag_stale_inos(0, i64::MAX, 10, &[]).unwrap()
         };
         let superseded = |system: &SystemStore| system.get_rag_index_state("blob-10").unwrap().unwrap().frames_superseded;
 
@@ -899,7 +952,7 @@ mod tests {
         inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "a.jpg").unwrap();
         let stale = |system: &SystemStore, served: &[Stage]| {
-            system.list_rag_stale_inos(i64::MAX, 10, served).unwrap()
+            system.list_rag_stale_inos(0, i64::MAX, 10, served).unwrap()
         };
 
         system.record_rag_index_state("blob-10", "ok", 0, None, &[Stage::Caption, Stage::Ocr]).unwrap();

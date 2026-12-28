@@ -553,6 +553,17 @@ async fn run_photo_work_item(
         }
         kind => kind,
     };
+    // Its new name is no photo's: the asset made under the old one goes
+    // (metadata-architecture-fixes-2026-12-28.md M6).
+    let kind = match kind {
+        PhotoWorkKind::Upsert
+            if matches!(metadata.get_inode(ino), Ok(Some(inode))
+                if inode.kind == FileKind::File && media_kind_for_name(&inode.name).is_none()) =>
+        {
+            PhotoWorkKind::Delete
+        }
+        kind => kind,
+    };
     // Its name says a video and its bytes say a song (a WebM of sound alone): no photo, and an
     // asset made of it before goes (webm-audio-only-2026-12-15.md W2).
     let kind = match kind {
@@ -860,6 +871,29 @@ mod tests {
         assert!(wanted());
         save(false);
         assert!(!wanted());
+    }
+
+    /// metadata-architecture-fixes-2026-12-28.md M6: a photo renamed to what
+    /// is no photo leaves the photos, by its event and by the walk alike.
+    #[tokio::test]
+    async fn a_photo_renamed_to_no_photo_leaves_the_photos() {
+        let (state, metadata) = test_state_for_workers();
+        for (ino, name) in [(10, "a.jpg"), (11, "b.jpg"), (12, "c.jpg")] {
+            seed_photo_asset(&state, ino, name, "image", None);
+        }
+        state.metadata.rename_entry(1, "a.jpg", 1, "a.txt").unwrap();
+        run(&state, &metadata, 10, PhotoWorkKind::Upsert).await;
+        assert!(state.photo_store.get_asset(10).unwrap().is_none());
+
+        state.metadata.rename_entry(1, "b.jpg", 1, "b.txt").unwrap();
+        let ai_off = crate::common::settings::Settings { ai_processing_enabled: false, ..Default::default() };
+        let items = catch_up_items(metadata.as_ref(), &state.photo_store, &state.task_queue, &ai_off);
+        assert_eq!(items, vec![PhotoWorkItem::Delete(11)]);
+        run(&state, &metadata, 11, PhotoWorkKind::Delete).await;
+        assert!(state.photo_store.get_asset(11).unwrap().is_none());
+        // The file itself, and a photo that stays one, are left alone.
+        assert!(state.metadata.get_inode(11).unwrap().is_some());
+        assert!(state.photo_store.get_asset(12).unwrap().is_some());
     }
 
     /// PA-64: the catch-up pass finds, without events, a media file with no

@@ -119,6 +119,9 @@ pub enum PhotoStoreError {
     PersonNameTaken,
     /// The photo is not in the store: deleted since the caller looked.
     AssetGone,
+    /// The file was written since the photo was read for its analysis: what
+    /// was found is of a content that is no more.
+    AnalysisOvertaken,
     /// A face cluster a person was to have is not in the store: merged or
     /// tidied away since the caller looked. Nothing was changed.
     ClusterGone,
@@ -136,6 +139,7 @@ impl std::fmt::Display for PhotoStoreError {
         match self {
             Self::PersonNameTaken => write!(f, "a person with that name already exists"),
             Self::AssetGone => write!(f, "photo asset not found"),
+            Self::AnalysisOvertaken => write!(f, "the file was written since it was analysed"),
             Self::ClusterGone => write!(f, "face cluster not found"),
         }
     }
@@ -208,6 +212,8 @@ pub struct PhotoIndexResult {
 pub struct AnalysisOnRecord {
     pub image_embedding_model: Option<String>,
     pub faces_analyzed: bool,
+    /// The content version it is of; none: not analysed.
+    pub analyzed_version: Option<i64>,
 }
 
 /// The most faces taken from one image's analysis. A crowd has hundreds; the
@@ -1286,6 +1292,40 @@ mod tests {
 
         assert_eq!(fx.store.clear_clip_published().unwrap(), 1);
         assert_eq!(fx.store.count_unpublished_clip().unwrap(), 1);
+    }
+
+    /// metadata-architecture-fixes-2026-12-28.md M8: every photo is marked
+    /// again, those past the first step too.
+    #[test]
+    fn a_change_to_every_photo_reaches_past_a_step() {
+        let fx = fixture();
+        let count = 2001;
+        {
+            let mut conn = fx.store.db.writer();
+            let tx = conn.transaction().unwrap();
+            for ino in 1000..1000 + count {
+                tx.execute(
+                    "INSERT INTO inodes (ino, uuid, kind, uid, gid, mode, size, atime_ns, mtime_ns, ctime_ns, crtime_ns)
+                     VALUES (?1, 'u' || ?1, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
+                    [ino],
+                )
+                .unwrap();
+                tx.execute(
+                    "INSERT INTO photo_assets (ino, extension, image_embedding, image_embedding_model, clip_published_model, created_at, updated_at)
+                     VALUES (?1, 'jpg', x'00000000', 'm', 'm', 0, 0)",
+                    [ino],
+                )
+                .unwrap();
+            }
+            tx.commit().unwrap();
+        }
+        let marks = || -> i64 { fx.store.reader().query_row("SELECT count(*) FROM photo_vector_dirty", [], |row| row.get(0)).unwrap() };
+        assert_eq!(marks(), 0);
+        assert_eq!(fx.store.clear_clip_published().unwrap(), count as usize);
+        assert_eq!(marks(), count);
+        fx.store.writer().execute("DELETE FROM photo_vector_dirty", []).unwrap();
+        assert_eq!(fx.store.mark_unpublished_vectors().unwrap(), count as usize);
+        assert_eq!(marks(), count);
     }
 
     /// PA-123: `_` and `%` in what was typed are matched as themselves.
@@ -3148,6 +3188,70 @@ mod tests {
         let clip_only = PhotoIndexResult { faces: None, perceptual_hash: Some("phash64:0f0f".to_string()), ..base };
         store.apply_index_result(asset.id, clip_only).unwrap();
         assert_eq!(store.list_asset_faces(asset.id).unwrap().len(), 1);
+    }
+
+    /// metadata-architecture-fixes-2026-12-28.md M4: what is on record is of
+    /// the content the file has. A result of an earlier content is not taken,
+    /// and one of the content written since clears what its stages did not
+    /// make again; a video's moments go with every analysis of its pictures.
+    #[test]
+    fn an_analysis_is_of_the_content_the_file_has() {
+        let fx = fixture();
+        let store = &fx.store;
+        let asset = fx.seed(test_asset_upsert("clip", 901, "clip.mp4")).unwrap();
+        let version = |by: i64| {
+            store.writer().execute("UPDATE inodes SET content_version = content_version + ?1 WHERE ino = 901", [by]).unwrap();
+            store.reader().query_row("SELECT content_version FROM inodes WHERE ino = 901", [], |row| row.get::<_, i64>(0)).unwrap()
+        };
+        let result = |source_version: i64, value: serde_json::Value| {
+            let mut result: PhotoIndexResult = serde_json::from_value(value).unwrap();
+            result.source_version = Some(source_version);
+            result
+        };
+        let on_record = || {
+            store
+                .reader()
+                .query_row(
+                    "SELECT image_embedding IS NOT NULL, perceptual_hash, faces_analyzed, analyzed_version,
+                            (SELECT COUNT(*) FROM photo_asset_frames f WHERE f.ino = a.ino)
+                       FROM photo_assets a WHERE ino = 901",
+                    [],
+                    |row| Ok((row.get::<_, bool>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, bool>(2)?, row.get::<_, Option<i64>>(3)?, row.get::<_, i64>(4)?)),
+                )
+                .unwrap()
+        };
+        let whole = || {
+            serde_json::json!({
+                "status": "ready", "image_embedding_model": "m", "image_embedding": [0.5], "perceptual_hash": "phash64:0",
+                "clip_analyzed": true, "faces": [], "frame_embeddings": [{"frame_ms": 0, "embedding": [0.5]}, {"frame_ms": 9000, "embedding": [0.5]}],
+            })
+        };
+        let first = version(0);
+        store.apply_index_result(asset.id, result(first, whole())).unwrap();
+        assert_eq!(on_record(), (true, Some("phash64:0".into()), true, Some(first), 2));
+
+        // Written again: the late result of the old content is not taken.
+        let second = version(1);
+        let late = store.apply_index_result(asset.id, result(first, whole())).unwrap_err();
+        assert!(PhotoStoreError::is(&*late, PhotoStoreError::AnalysisOvertaken));
+        // Of the new content only the faces were looked for.
+        store.apply_index_result(asset.id, result(second, serde_json::json!({ "status": "ready", "clip_analyzed": false, "faces": [] }))).unwrap();
+        assert_eq!(on_record(), (false, None, true, Some(second), 0));
+
+        // A stage that did not run on the same content leaves what is there.
+        store.apply_index_result(asset.id, result(second, whole())).unwrap();
+        store.apply_index_result(asset.id, result(second, serde_json::json!({ "status": "ready", "clip_analyzed": false }))).unwrap();
+        assert_eq!(on_record(), (true, Some("phash64:0".into()), true, Some(second), 2));
+        // The pictures looked at again and no moment kept: the old ones go.
+        store
+            .apply_index_result(asset.id, result(second, serde_json::json!({ "status": "ready", "image_embedding_model": "m", "clip_analyzed": true })))
+            .unwrap();
+        assert_eq!(on_record(), (false, None, true, Some(second), 0));
+        // Skipped, of a content written since: nothing of the old one stays.
+        store.apply_index_result(asset.id, result(second, whole())).unwrap();
+        let third = version(1);
+        store.apply_index_result(asset.id, result(third, serde_json::json!({ "status": "skipped", "clip_analyzed": false }))).unwrap();
+        assert_eq!(on_record(), (false, None, false, Some(third), 0));
     }
 
     /// `count_assets_for_index_catalog` replaced a Rust-side

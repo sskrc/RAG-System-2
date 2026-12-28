@@ -41,7 +41,7 @@
 pub mod sniff;
 
 use crate::ai_chat::turns::config::FilesConfig;
-use crate::ai_chat::turns::db::Db;
+use crate::ai_chat::turns::db::{CopiesTurn, Db};
 use crate::ai_chat::turns::error::Result;
 use crate::ai_chat::turns::caller::Caller;
 use crate::ai_chat::turns::wire::FileObject;
@@ -497,15 +497,22 @@ impl Files {
         }
         if marked {
             crate::ai_chat::turns::db::hold_private(&marker, 0o600)?;
-        } else {
+        }
+        // Which store it is, for the rows to say whose copies they name.
+        let mut id = if marked { std::fs::read_to_string(&marker)? } else { String::new() };
+        if id.is_empty() {
+            use std::io::Write;
             use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&marker)?;
+            id = crate::ai_chat::turns::util::random_hex(16);
+            let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&marker)?;
+            file.write_all(id.as_bytes())?;
+            file.sync_all()?;
         }
         let store = Self { db, root, config, intake: Arc::default() };
         for entry in std::fs::read_dir(store.tmp_dir())? {
             let _ = std::fs::remove_file(entry?.path());
         }
-        let (rows, copies) = store.reconcile()?;
+        let (rows, copies) = store.reconcile(&id)?;
         if rows + copies > 0 {
             tracing::warn!(rows, copies, "files whose rows and copies did not match were removed");
         }
@@ -525,39 +532,61 @@ impl Files {
     }
 
     /// The files whose copy is gone and the copies no file holds, removed: how many
-    /// of each. Under the writer throughout: an engine that this one replaces may
-    /// still be keeping files here, and a copy it put in place is not to be read as
-    /// one without a row.
-    fn reconcile(&self) -> Result<(usize, usize)> {
-        self.db.with(|conn| {
-            let mut copies = self.let_go(conn)?;
-            let known: std::collections::HashSet<String> = conn.prepare("SELECT blob FROM ai_chat_engine_blobs")?.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-            let mut on_disk = std::collections::HashSet::new();
-            if let Ok(shards) = std::fs::read_dir(self.root.join("blobs")) {
-                for shard in shards.flatten() {
-                    crate::ai_chat::turns::db::hold_private(&shard.path(), 0o700)?;
-                    for entry in std::fs::read_dir(shard.path())?.flatten() {
-                        let name = entry.file_name().to_string_lossy().to_string();
-                        if known.contains(&name) {
-                            crate::ai_chat::turns::db::hold_private(&entry.path(), 0o600)?;
-                            on_disk.insert(name);
-                        } else {
-                            // Renamed into place by a write that was never committed.
-                            let _ = std::fs::remove_file(entry.path());
-                            copies += 1;
-                        }
-                    }
+    /// of each. The copies are not touched by another meanwhile ([`Db::copies_turn`]): an
+    /// engine that this one replaces may still be keeping files here. A directory
+    /// that cannot be read says nothing of what is in it, and ends the look with
+    /// its error; and a file goes only when its copy is not there in the store its
+    /// row was written for (`its_own`), not in an empty directory where that store
+    /// is not mounted (metadata-architecture-fixes-2026-12-28.md M2).
+    fn reconcile(&self, id: &str) -> Result<(usize, usize)> {
+        let disk = self.db.copies_turn();
+        let mut copies = self.let_go(&disk)?;
+        let (mut missing, its_own) = self.db.read(|conn| {
+            let known: std::collections::HashSet<String> =
+                conn.prepare("SELECT blob FROM ai_chat_engine_blobs")?.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let written_for: Option<String> = conn.query_row("SELECT value FROM system_kv WHERE key = ?1", [STORE_ID_KEY], |row| row.get(0)).optional()?;
+            Ok((known, written_for.as_deref() == Some(id)))
+        })?;
+        for shard in std::fs::read_dir(self.root.join("blobs"))? {
+            let shard = shard?.path();
+            crate::ai_chat::turns::db::hold_private(&shard, 0o700)?;
+            for entry in std::fs::read_dir(&shard)? {
+                let entry = entry?;
+                if missing.remove(entry.file_name().to_string_lossy().as_ref()) {
+                    crate::ai_chat::turns::db::hold_private(&entry.path(), 0o600)?;
+                } else {
+                    // Renamed into place by a write that was never committed.
+                    let _ = std::fs::remove_file(entry.path());
+                    copies += 1;
                 }
             }
+        }
+        for blob in &missing {
+            match std::fs::symlink_metadata(self.blob_path(blob)) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+                Ok(_) => return Err(std::io::Error::other("a copy of the chat's files was not listed and is there").into()),
+            }
+        }
+        if !its_own && !missing.is_empty() {
+            tracing::warn!(files = missing.len(), "the chat's file store is not the one its files were written to: they are kept until they run out");
+            return Ok((0, copies));
+        }
+        let rows = self.db.with(|conn| {
             let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let mut rows = 0;
-            for blob in known.iter().filter(|blob| !on_disk.contains(*blob)) {
+            for blob in &missing {
                 rows += tx.execute("DELETE FROM ai_chat_engine_files WHERE blob = ?1", [blob])?;
                 tx.execute("DELETE FROM ai_chat_engine_blobs WHERE blob = ?1", [blob])?;
             }
+            tx.execute(
+                "INSERT INTO system_kv (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![STORE_ID_KEY, id],
+            )?;
             tx.commit()?;
-            Ok((rows, copies))
-        })
+            Ok(rows)
+        })?;
+        Ok((rows, copies))
     }
 
     /// A new temporary path in the store's own directory, for a file to be written
@@ -710,15 +739,27 @@ impl Files {
 
     async fn commit(&self, spooled: Spooled, incoming: Incoming) -> std::result::Result<FileRecord, FileError> {
         let store = self.clone();
-        self.db.run(move |db| db.with(|conn| store.commit_in(conn, spooled, incoming))).await?
+        self.db
+            .run(move |db| {
+                let disk = db.copies_turn();
+                let kept = db.with(|conn| store.commit_in(&disk, conn, spooled, incoming))?;
+                // The file is kept: a copy that could not be let go of is the sweep's.
+                if kept.is_ok() {
+                    if let Err(error) = store.let_go(&disk) {
+                        tracing::warn!(%error, "copies no file of the chat's holds could not be removed");
+                    }
+                }
+                Ok(kept)
+            })
+            .await?
     }
 
     /// The room taken and the file recorded, in one transaction: the user's room,
     /// the whole store's limit and the count of files are read and written with
-    /// nothing in between. The copies no file holds any longer are removed once it
-    /// is committed, never before (a transaction that is given up keeps its rows and
-    /// their copies).
-    fn commit_in(&self, conn: &mut Connection, mut spooled: Spooled, incoming: Incoming) -> Result<std::result::Result<FileRecord, FileError>> {
+    /// nothing in between. The copies no file holds any longer are let go of by the
+    /// caller once it is committed, never before (a transaction that is given up
+    /// keeps its rows and their copies).
+    fn commit_in(&self, _disk: &CopiesTurn<'_>, conn: &mut Connection, mut spooled: Spooled, incoming: Incoming) -> Result<std::result::Result<FileRecord, FileError>> {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let now = now_secs();
         let holder = &incoming.holder;
@@ -803,8 +844,9 @@ impl Files {
         record.seq = tx.last_insert_rowid();
         // The rows are written: the copy goes in place last, so that nothing but the
         // commit can fail after it.
+        // A copy the row says there is and the disk has lost is put back.
         let path = self.blob_path(&record.blob);
-        if !shared {
+        if !shared || !path.exists() {
             if let Some(shard) = path.parent() {
                 crate::ai_chat::turns::db::make_private_dir(shard)?;
             }
@@ -817,35 +859,40 @@ impl Files {
             }
             return Err(error.into());
         }
-        // The file is kept: a copy that could not be let go of is the sweep's.
-        if let Err(error) = self.let_go(conn) {
-            tracing::warn!(%error, "copies no file of the chat's holds could not be removed");
-        }
         Ok(Ok(record))
     }
 
     /// The copies no file holds, removed from the disk and then their rows: how
-    /// many. Called under the writer and after the files' rows were committed away,
-    /// so none is taken back meanwhile. One the disk would not remove keeps its row
-    /// and is tried again.
-    fn let_go(&self, conn: &mut Connection) -> Result<usize> {
-        let unheld: Vec<String> = conn
-            .prepare("SELECT blob FROM ai_chat_engine_blobs b WHERE NOT EXISTS (SELECT 1 FROM ai_chat_engine_files f WHERE f.blob = b.blob)")?
-            .query_map([], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+    /// many. Nothing takes one back meanwhile, which only a holder of `disk` does
+    /// ([`Self::commit_in`]), so the writer is not held while the disk works
+    /// (metadata-architecture-fixes-2026-12-28.md M8). One the disk would not
+    /// remove keeps its row and is tried again.
+    fn let_go(&self, _disk: &CopiesTurn<'_>) -> Result<usize> {
+        let mut unheld: Vec<String> = self.db.read(|conn| {
+            Ok(conn
+                .prepare("SELECT blob FROM ai_chat_engine_blobs b WHERE NOT EXISTS (SELECT 1 FROM ai_chat_engine_files f WHERE f.blob = b.blob)")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?)
+        })?;
+        unheld.retain(|blob| match std::fs::remove_file(self.blob_path(blob)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                tracing::warn!(%error, "a copy no file of the chat's holds could not be removed");
+                false
+            }
+            _ => true,
+        });
         if unheld.is_empty() {
             return Ok(0);
         }
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let mut gone = 0;
-        for blob in &unheld {
-            match std::fs::remove_file(self.blob_path(blob)) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => tracing::warn!(%error, "a copy no file of the chat's holds could not be removed"),
-                _ => gone += tx.execute("DELETE FROM ai_chat_engine_blobs WHERE blob = ?1", [blob])?,
+        self.db.with(|conn| {
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let mut gone = 0;
+            for blob in &unheld {
+                gone += tx.execute("DELETE FROM ai_chat_engine_blobs WHERE blob = ?1", [blob])?;
             }
-        }
-        tx.commit()?;
-        Ok(gone)
+            tx.commit()?;
+            Ok(gone)
+        })
     }
 
     /// Remove what has run out, rows and copies. How many files went.
@@ -854,11 +901,9 @@ impl Files {
         let swept = self
             .db
             .run(move |db| {
-                db.with(|conn| {
-                    let removed = remove_expired(conn, now_secs())?;
-                    store.let_go(conn)?;
-                    Ok(removed)
-                })
+                let removed = db.with(|conn| Ok(remove_expired(conn, now_secs())?))?;
+                store.let_go(&db.copies_turn())?;
+                Ok(removed)
             })
             .await;
         swept.unwrap_or_else(|error| {
@@ -872,7 +917,7 @@ impl Files {
     /// the user's files holds stays. How many went.
     pub async fn sweep_orphans(&self) -> usize {
         let store = self.clone();
-        let swept = self.db.run(move |db| db.with(|conn| store.let_go(conn))).await;
+        let swept = self.db.run(move |db| store.let_go(&db.copies_turn())).await;
         swept.unwrap_or_else(|error| {
             tracing::warn!(%error, "the copies no file of the chat's holds could not be swept");
             0
@@ -1016,6 +1061,9 @@ impl Used {
 
 /// The file that says a directory is the chat's file store (`Files::open`).
 pub const MARKER: &str = ".ai-chat-files";
+/// The store the files' rows were written for (`system_kv`): what its `MARKER` says.
+const STORE_ID_KEY: &str = "ai_chat_files_store";
+
 
 #[cfg(test)]
 mod tests {
@@ -1139,6 +1187,49 @@ mod tests {
         assert!(store.get_now(ALICE, &lost.id).is_none() && !stray.exists());
         assert_eq!(store.read_now(ALICE, &kept.id).unwrap(), b"kept");
         assert_eq!((store.copies(), store.known_copies(), store.held()), (1, 1, 4));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// metadata-architecture-fixes-2026-12-28.md M2: a store that is not mounted
+    /// (an empty directory in its place, at one start and at the next) takes no
+    /// file's row, and the files are there again with the store.
+    #[tokio::test]
+    async fn a_store_that_is_away_loses_no_file() {
+        let (store, db, config, dir) = store(|_| {});
+        let kept = put(&store, &holder(ALICE, "a"), b"kept").await.unwrap();
+        drop(store);
+        let (place, away) = (config.place(), dir.join("away"));
+        std::fs::rename(&place, &away).unwrap();
+        for _ in 0..2 {
+            let empty = Files::open(db.clone(), config.clone()).unwrap();
+            assert!(empty.get_now(ALICE, &kept.id).is_some());
+        }
+        // The same content kept there meanwhile has its bytes.
+        let empty = Files::open(db.clone(), config.clone()).unwrap();
+        let again = put(&empty, &holder(ALICE, "b"), b"kept").await.unwrap();
+        assert_eq!(empty.read_now(ALICE, &again.id).unwrap(), b"kept");
+        std::fs::remove_dir_all(&place).unwrap();
+        std::fs::rename(&away, &place).unwrap();
+        let store = Files::open(db, config).unwrap();
+        assert_eq!(store.read_now(ALICE, &kept.id).unwrap(), b"kept");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// M2: a directory that cannot be read is no directory without files.
+    #[tokio::test]
+    async fn a_directory_that_cannot_be_read_loses_no_file() {
+        let (store, db, config, dir) = store(|_| {});
+        let kept = put(&store, &holder(ALICE, "a"), b"kept").await.unwrap();
+        let shard = store.path_of(&kept).parent().unwrap().to_path_buf();
+        let aside = dir.join("aside");
+        std::fs::rename(&shard, &aside).unwrap();
+        // A file in the shard's place cannot be listed, whoever runs the test.
+        std::fs::write(&shard, b"").unwrap();
+        assert!(Files::open(db.clone(), config.clone()).is_err());
+        std::fs::remove_file(&shard).unwrap();
+        std::fs::rename(&aside, &shard).unwrap();
+        let store = Files::open(db, config).unwrap();
+        assert_eq!(store.read_now(ALICE, &kept.id).unwrap(), b"kept");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -124,7 +124,23 @@ impl VirtualFS {
             return Err(libc::EACCES);
         }
 
-        let backend_file = self.sources.open(&inode, flags)?;
+        let truncated = (flags & libc::O_TRUNC) != 0 && (access_mask & WRITE_MASK) != 0;
+        // An empty file is emptied by nothing: no change to begin (every file
+        // a `cp` makes is opened so).
+        let change = if truncated && inode.size > 0 {
+            self.sources.begin_content_change(&inode).map_err(|error| error.errno())?
+        } else {
+            None
+        };
+        let backend_file = match self.sources.open(&inode, flags) {
+            Ok(file) => file,
+            Err(errno) => {
+                if let Some(change) = change {
+                    change.abandon();
+                }
+                return Err(errno);
+            }
+        };
         // Opening for writing writes nothing: the author is recorded where
         // the content changes (`write`, `fallocate`, a size change in
         // `setattr`), and here only for the truncation, which empties the
@@ -132,9 +148,8 @@ impl VirtualFS {
         // without writing take over a reference another user had written
         // into it, and made the reference resolve to what only the opener
         // can read (SE-18).
-        let truncated = (flags & libc::O_TRUNC) != 0 && (access_mask & WRITE_MASK) != 0;
         if truncated {
-            self.files.content_written(&Self::ctx(req), ino, Some(0)).map_err(|error| error.errno())?;
+            self.files.emptied(&Self::ctx(req), ino, change).map_err(|error| error.errno())?;
         }
 
         let writable = (access_mask & WRITE_MASK) != 0;

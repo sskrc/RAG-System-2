@@ -8,7 +8,7 @@ use crate::common::video_frames::FrameSource;
 use crate::stores::task_kind::{
     RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageFailure, StageMedia, TaskKind,
 };
-use crate::stores::task_kind::Task;
+use crate::stores::task_kind::{Claim, Task};
 use futures::StreamExt;
 use image::ImageFormat;
 use regex::Regex;
@@ -222,7 +222,7 @@ async fn coordinate_or_finalize(
         return finalize_without_children(config, backend, qdrant, task, remote_flags).await;
     }
 
-    match backend.spawn_children(&task.id, &children).await {
+    match backend.spawn_children(&task.claim(), &children).await {
         Ok(()) => CoordinationOutcome::SpawnedChildren,
         // The models run only in the child tasks, which hold the GPU slot
         // and count their attempts. Running them here instead, as this
@@ -272,7 +272,7 @@ async fn stage_payload(backend: &BackendClient, task: &Task) -> Option<RagStageP
         Ok(payload) => Some(payload),
         Err(error) => {
             tracing::error!(task_id = task.id, %error, "RAG index worker cannot read a stage task");
-            let _ = backend.fail(&task.id, &StageFailure::processing(error), false).await;
+            let _ = backend.fail(&task.claim(), &StageFailure::processing(error), false).await;
             None
         }
     }
@@ -287,8 +287,8 @@ pub(super) const WORK_KIND: &str = "index";
 /// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
 /// 空結果で完了させず、仕事をそのまま保存して復帰を待つ。
 async fn release_batch(backend: &BackendClient, tasks: &[Task], reason: &str) {
-    let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
-    if let Err(error) = backend.release(&ids, UNREACHABLE_RELEASE_DELAY_SECONDS).await {
+    let claims = Task::claims(tasks);
+    if let Err(error) = backend.release(&claims, UNREACHABLE_RELEASE_DELAY_SECONDS).await {
         tracing::error!(%error, "RAG index worker failed to release its tasks");
     }
     tracing::warn!(
@@ -671,7 +671,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
         if !coordinated.is_empty() {
             progressed = true;
-            let _leases = LeaseKeeper::start(queue.clone(), &coordinated, &worker_id, TASK_LEASE_SECONDS);
+            let _leases = LeaseKeeper::start(queue.clone(), &coordinated, TASK_LEASE_SECONDS);
             coordinate_batch(&config, &backend, &qdrant, &coordinated, &remote_flags, &mut gate).await;
         }
 
@@ -923,8 +923,8 @@ impl IngestionGate {
 /// with `failure`.
 async fn settle(queue: &impl QueueClient, task: &Task, ack: Option<Ack>, failure: &str) {
     let settled = match ack {
-        Some(ack) => queue.complete(&task.id, ack).await,
-        None => queue.fail(&task.id, &StageFailure::processing(failure), true).await,
+        Some(ack) => queue.complete(&task.claim(), ack).await,
+        None => queue.fail(&task.claim(), &StageFailure::processing(failure), true).await,
     };
     if let Err(error) = settled {
         tracing::error!(task_id = task.id, %error, "RAG index worker failed to ack a task");

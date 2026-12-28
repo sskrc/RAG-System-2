@@ -239,6 +239,8 @@ pub struct AiChatStore {
     db: Arc<Database>,
     /// Each write of a conversation is told to its owner's other screens (chat-live-sync-2026-12-15.md).
     news: UserNews,
+    /// See [`Self::copies_turn`].
+    copies: Arc<parking_lot::Mutex<()>>,
 }
 
 /// How many matching messages the search reads before folding them into one
@@ -577,8 +579,14 @@ impl AiChatStore {
         self.db.clone()
     }
 
+    /// The turn at the copies of the chat's files, of every turn engine over
+    /// this store (`turns::db::Db::copies_turn`).
+    pub fn copies_turn(&self) -> Arc<parking_lot::Mutex<()>> {
+        self.copies.clone()
+    }
+
     pub fn new(db: Arc<Database>) -> StoreResult<Self> {
-        Ok(Self { db, news: UserNews::default() })
+        Ok(Self { db, news: UserNews::default(), copies: Arc::default() })
     }
 
     /// The store, telling its writes on the app's bus rather than one of its own.

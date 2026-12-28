@@ -11,11 +11,25 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct Db {
     database: Arc<Database>,
+    copies: Arc<parking_lot::Mutex<()>>,
 }
 
+/// See [`Db::copies_turn`].
+pub type CopiesTurn<'a> = parking_lot::MutexGuard<'a, ()>;
+
 impl Db {
-    pub fn new(database: Arc<Database>) -> Self {
-        Self { database }
+    /// `copies`: the one turn at the copies of the chat's files
+    /// ([`Self::copies_turn`]) of every engine over this database.
+    pub fn new(database: Arc<Database>, copies: Arc<parking_lot::Mutex<()>>) -> Self {
+        Self { database, copies }
+    }
+
+    /// Held by what puts a copy of the chat's files in its place and by what
+    /// removes one, so that a copy no file holds stays so until it is off the
+    /// disk. Taken before the writer, never under it. An engine and the one it
+    /// replaces keep their files in the same place, and share it.
+    pub fn copies_turn(&self) -> CopiesTurn<'_> {
+        self.copies.lock()
     }
 
     /// Run `work` on the shared writer. Nothing slow goes inside: a hash, a
@@ -44,7 +58,7 @@ impl Db {
     pub fn open_in_memory() -> Self {
         let database = Database::open_temp().expect("a metadata database");
         // The temp directory goes when the database does; a test holds it.
-        Self { database: Arc::new(database) }
+        Self::new(Arc::new(database), Arc::default())
     }
 }
 

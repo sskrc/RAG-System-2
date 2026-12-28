@@ -17,7 +17,7 @@ use crate::storage::file::{BackendFile, StdFile};
 use crate::storage::local_dir::LocalDir;
 use crate::storage::local_read::LocalRead;
 use crate::storage::native::{Mtime, Native};
-use crate::storage::tree::TreeStore;
+use crate::storage::tree::{ContentChange, TreeStore};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -390,6 +390,16 @@ impl Sources {
         self.tree.update_inode(inode.id, &update).map_err(FsError::from_store)?;
         self.tree.record_external(inode.id, &written.key, &written.version).map_err(FsError::from_store)?;
         self.tree.get_inode(inode.id).map_err(FsError::from_store)?.ok_or(FsError::NotFound)
+    }
+
+    /// Before the content of `inode` is changed in place, outside
+    /// [`Self::replace`] (a truncation): what records the change when it is
+    /// done. `None` for a mount, whose source is compared when it is listed.
+    pub fn begin_content_change(&self, inode: &Inode) -> Result<Option<ContentChange>, FsError> {
+        match self.place(inode)? {
+            Place::Native => self.tree.begin_content_change(inode.id).map(Some).map_err(FsError::from_store),
+            _ => Ok(None),
+        }
     }
 
     /// Cut or lengthen the file `inode` (the mount's truncate).

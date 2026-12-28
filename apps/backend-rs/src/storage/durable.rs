@@ -60,14 +60,15 @@ fn staging_path(path: &Path) -> PathBuf {
 /// sees the old bytes or the new ones, never a truncated mix. The in-place
 /// `fs::write` this replaced truncated first: an ENOSPC half way lost the old
 /// document, and the rebuild sweep then copied the broken mirror, the newest,
-/// over the healthy ones.
-pub fn replace_all(paths: &[PathBuf], content: &[u8]) -> io::Result<()> {
+/// over the healthy ones. An error says that nothing was replaced; once one
+/// file has the new bytes, how far it went is said ([`Replaced`]).
+pub fn replace_all(paths: &[PathBuf], content: &[u8]) -> io::Result<Replaced> {
     replace_all_with(paths, &|file| file.write_all(content))
 }
 
 /// [`replace_all`] with the new bytes read from `source`, for a body that was
 /// streamed to disk rather than held in memory (WebDAV PUT, PA-46).
-pub fn replace_all_from_file(paths: &[PathBuf], source: &Path) -> io::Result<()> {
+pub fn replace_all_from_file(paths: &[PathBuf], source: &Path) -> io::Result<Replaced> {
     replace_all_with(paths, &|file| copy_from(source, file))
 }
 
@@ -75,7 +76,18 @@ fn copy_from(source: &Path, file: &mut File) -> io::Result<()> {
     io::copy(&mut File::open(source)?, file).map(|_| ())
 }
 
-fn replace_all_with(paths: &[PathBuf], fill: &dyn Fn(&mut File) -> io::Result<()>) -> io::Result<()> {
+/// How far a replacement went that the first file has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub struct Replaced {
+    /// Every other file has the new bytes too. When not, the first is the one
+    /// to copy from.
+    pub everywhere: bool,
+    /// The directories are synced: a crash does not bring the old bytes back.
+    pub synced: bool,
+}
+
+fn replace_all_with(paths: &[PathBuf], fill: &dyn Fn(&mut File) -> io::Result<()>) -> io::Result<Replaced> {
     let mut staged: Vec<PathBuf> = Vec::with_capacity(paths.len());
     let mut write_all = || -> io::Result<()> {
         for path in paths {
@@ -97,18 +109,28 @@ fn replace_all_with(paths: &[PathBuf], fill: &dyn Fn(&mut File) -> io::Result<()
         }
         return Err(error);
     }
+    let mut replaced = Replaced { everywhere: true, synced: true };
     for (index, (temp, path)) in staged.iter().zip(paths).enumerate() {
-        if let Err(error) = fs::rename(temp, path) {
-            for temp in &staged[index..] {
+        let Err(error) = fs::rename(temp, path) else {
+            continue;
+        };
+        if index == 0 {
+            for temp in &staged {
                 let _ = fs::remove_file(temp);
             }
             return Err(error);
         }
+        tracing::error!(path = %path.display(), %error, "a mirror did not take a file's new content");
+        let _ = fs::remove_file(temp);
+        replaced.everywhere = false;
     }
     for path in paths {
-        sync_parent_dir(path)?;
+        if let Err(error) = sync_parent_dir(path) {
+            tracing::error!(path = %path.display(), %error, "a file's new content is in place, and its directory could not be synced");
+            replaced.synced = false;
+        }
     }
-    Ok(())
+    Ok(replaced)
 }
 
 /// [`replace_all`] for one file that is a user's own (the local-directory
@@ -215,7 +237,7 @@ mod tests {
         }
         let source = src.join("payload");
         fs::write(&source, b"streamed").unwrap();
-        replace_all_from_file(&paths, &source).unwrap();
+        assert_eq!(replace_all_from_file(&paths, &source).unwrap(), Replaced { everywhere: true, synced: true });
         for path in &paths {
             assert_eq!(fs::read(path).unwrap(), b"streamed");
         }
@@ -236,7 +258,7 @@ mod tests {
         for path in &paths {
             fs::write(path, b"old contents").unwrap();
         }
-        replace_all(&paths, b"new").unwrap();
+        assert_eq!(replace_all(&paths, b"new").unwrap(), Replaced { everywhere: true, synced: true });
         for path in &paths {
             assert_eq!(fs::read(path).unwrap(), b"new");
         }
@@ -260,6 +282,27 @@ mod tests {
         let _ = fs::remove_dir_all(&a);
     }
 
+    /// metadata-architecture-fixes-2026-12-28.md M1: once the first mirror has
+    /// the new bytes the content has changed, whatever the next ones say; a
+    /// first one that refuses leaves everything as it was.
+    #[test]
+    fn a_mirror_that_refuses_its_rename_is_told_of_not_an_error() {
+        let (a, b) = (temp_dir(), temp_dir());
+        let paths = vec![a.join("blob"), b.join("blob")];
+        fs::write(&paths[0], b"old contents").unwrap();
+        // A file is not renamed over a directory.
+        fs::create_dir(&paths[1]).unwrap();
+        assert_eq!(replace_all(&paths, b"new").unwrap(), Replaced { everywhere: false, synced: true });
+        assert_eq!(fs::read(&paths[0]).unwrap(), b"new");
+        assert_eq!(entries(&b), ["blob"], "nothing staged is left");
+
+        let refused = [paths[1].clone(), paths[0].clone()];
+        assert!(replace_all(&refused, b"newer").is_err());
+        assert_eq!(fs::read(&paths[0]).unwrap(), b"new");
+        assert_eq!((entries(&a), entries(&b)), (vec!["blob".to_string()], vec!["blob".to_string()]));
+        let _ = (fs::remove_dir_all(&a), fs::remove_dir_all(&b));
+    }
+
     /// A reader that opened the blob before the replace keeps reading the old
     /// bytes whole, instead of a file truncated under it.
     #[test]
@@ -269,7 +312,7 @@ mod tests {
         let path = a.join("blob");
         fs::write(&path, b"old contents").unwrap();
         let mut reader = File::open(&path).unwrap();
-        replace_all(std::slice::from_ref(&path), b"new").unwrap();
+        let _ = replace_all(std::slice::from_ref(&path), b"new").unwrap();
         let mut seen = String::new();
         reader.read_to_string(&mut seen).unwrap();
         assert_eq!(seen, "old contents");

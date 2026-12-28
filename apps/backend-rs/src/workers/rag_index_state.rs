@@ -105,12 +105,15 @@ impl RagIndexOutcomes {
 
 impl TaskOutcomes for RagIndexOutcomes {
     /// An index ack is recorded against the content the worker read; a
-    /// delete's ack clears the file's state.
+    /// delete's ack clears the file's state. An index task that runs again
+    /// records nothing until then: what ended was made for a content, or an
+    /// index, that is no more.
     fn completed(&self, task: &FinishedTask, ack: Ack) {
         let Some(uuid) = task_file_uuid(&task.payload) else {
             return;
         };
         match task.kind {
+            Some(TaskKind::RagIndex) if task.requeued => {}
             Some(TaskKind::RagIndex) => record_index_ack(self.system.as_ref(), &uuid, ack),
             Some(TaskKind::RagDelete) => {
                 if let Err(error) = self.system.clear_rag_index_state(&uuid) {

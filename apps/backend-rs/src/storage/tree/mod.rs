@@ -28,6 +28,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod attributes;
+pub use attributes::ContentChange;
 mod entries;
 mod inodes;
 mod mounts;

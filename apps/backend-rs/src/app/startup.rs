@@ -9,6 +9,12 @@ use crate::services::context::AppContext;
 /// Before anything is served (the mount, the API): what decides what a
 /// reader sees.
 pub fn before_serving(app: &AppContext) {
+    // Saves that stopped between the content and its row.
+    match app.files.sources().native().settle_unfinished_changes() {
+        Ok(0) => {}
+        Ok(settled) => tracing::info!(settled, "files whose content was being changed when the backend stopped were looked at"),
+        Err(e) => tracing::error!(error = %e, "failed to look at the files whose content was being changed"),
+    }
     // Inodes no name reaches (a file that was open when its last name went,
     // then a crash) take space forever otherwise (PA-69, PA-78).
     match app.files.sources().native().remove_nameless_inodes() {

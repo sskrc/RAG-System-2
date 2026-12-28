@@ -7,7 +7,7 @@ use crate::stores::settings_store::SettingsStore;
 use crate::stores::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore, PhotoStoreError};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
-use crate::stores::task_kind::{PhotoIndexPayload, Stage, TaskKind};
+use crate::stores::task_kind::{Claim, PhotoIndexPayload, Stage, TaskKind};
 use crate::stores::task_kind::Task;
 use crate::services::task_queue::protocol::{Ack, ChildResult, ClaimRequest, QueueClient, WaitRequest};
 use crate::workers::stage_batch::{fail_batch, release_unfinished, StageProcessor, StageRunner, StageWork, WindowTurn, BLOCKED_RETRY, UNREACHABLE_RELEASE_DELAY_SECONDS};
@@ -57,7 +57,7 @@ struct PhotoAnalyzeInput {
 struct PreparedPhotoTask {
     /// 元の `batch` 内の位置 (サービス断でまとめて返すときに使う)。
     batch_index: usize,
-    task_id: String,
+    claim: Claim,
     context: PhotoIndexTaskContext,
     inputs: Vec<PhotoAnalyzeInput>,
 }
@@ -325,7 +325,8 @@ async fn apply_index_result(
             .await
             .map_err(|error| PhotoTaskError::Failed(error.to_string()))?
             .map_err(|error| {
-                if PhotoStoreError::is(&*error, PhotoStoreError::AssetGone) {
+                let gone = [PhotoStoreError::AssetGone, PhotoStoreError::AnalysisOvertaken];
+                if gone.into_iter().any(|which| PhotoStoreError::is(&*error, which)) {
                     PhotoTaskError::Gone
                 } else {
                     PhotoTaskError::Failed(error.to_string())
@@ -985,8 +986,10 @@ enum PhotoCoordinationOutcome {
 /// How a photo task that did not finish ended.
 #[derive(Debug)]
 enum PhotoTaskError {
-    /// The photo is gone (deleted while queued): nothing is left to do, and
-    /// the task completes instead of waiting as a failure.
+    /// The photo is gone (deleted while queued), or the content that was
+    /// analysed is (the file was written since, which queues it again, and
+    /// the walk finds it if that news was lost): nothing is left to do, and the
+    /// task completes instead of waiting as a failure.
     Gone,
     Failed(String),
 }
@@ -1098,11 +1101,7 @@ async fn coordinate_photo_task(
     }
 
     let mut children: Vec<Task> = Vec::new();
-    let spawn = |stage: Stage| Task {
-        id: format!("{}-{}", task.id, stage),
-        kind: TaskKind::Stage(stage),
-        payload: task.payload.clone(),
-    };
+    let spawn = |stage: Stage| Task::new(TaskKind::Stage(stage), format!("{}-{}", task.id, stage), &task.payload);
     if work.face {
         children.push(spawn(Stage::Face));
     }
@@ -1114,7 +1113,7 @@ async fn coordinate_photo_task(
             apply_skip("no Photo Explorer analysis features are enabled".to_string()).await,
         );
     }
-    match queue.spawn_children(&task.id, &children).await {
+    match queue.spawn_children(&task.claim(), &children).await {
         Ok(()) => PhotoCoordinationOutcome::SpawnedChildren,
         Err(error) => PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(format!(
             "failed to spawn photo child tasks: {error}"
@@ -1128,8 +1127,8 @@ async fn coordinate_photo_task(
 /// サービスが落ちたタスクを渡すと、その入力が落とし続けても数えられない
 /// (SE-56)。
 async fn release_photo_tasks(queue: &dyn QueueClient, tasks: &[Task], reason: &str) {
-    let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
-    if let Err(error) = queue.release(&ids, UNREACHABLE_RELEASE_DELAY_SECONDS).await {
+    let claims = Task::claims(tasks);
+    if let Err(error) = queue.release(&claims, UNREACHABLE_RELEASE_DELAY_SECONDS).await {
         tracing::error!(%error, "photo index worker failed to release its tasks");
     }
     tracing::warn!(
@@ -1269,10 +1268,10 @@ async fn settle_photo_results(
         match outcome {
             Ok(output) => {
                 let result = photo_report(output, &prepared_task.context);
-                if let Err(error) = queue.complete_child(&prepared_task.task_id, &result).await {
+                if let Err(error) = queue.complete_child(&prepared_task.claim, &result).await {
                     tracing::error!(
                         queue = %stage,
-                        task_id = prepared_task.task_id,
+                        task_id = prepared_task.claim.id,
                         %error,
                         "photo index worker failed to report a result"
                     );
@@ -1289,9 +1288,9 @@ async fn settle_photo_results(
                 // error result so the parent still finalizes. The attempt
                 // stays counted even when the service is gone now: this
                 // task's own request is what it stopped answering after.
-                if let Err(error) = queue.fail(&prepared_task.task_id, &StageFailure::processing(error), true).await {
+                if let Err(error) = queue.fail(&prepared_task.claim, &StageFailure::processing(error), true).await {
                     // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
-                    tracing::warn!(task_id = %prepared_task.task_id, %error, "photo index worker: the queue did not take a task's outcome");
+                    tracing::warn!(task_id = %prepared_task.claim.id, %error, "photo index worker: the queue did not take a task's outcome");
                 }
                 // 落とした 1 枚の後ろは、まだ何も送っていない。リトライを
                 // 消費せずキューへ返して復帰を待つ。境目は round が持つ
@@ -1357,7 +1356,7 @@ pub async fn start_photo_index_worker(
         for task in coordinator_batch {
             progressed = true;
             if task.kind != TaskKind::PhotoIndex {
-                if let Err(error) = queue.fail(&task.id, &StageFailure::processing("unsupported task type"), false).await {
+                if let Err(error) = queue.fail(&task.claim(), &StageFailure::processing("unsupported task type"), false).await {
                     // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
                     tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
                 }
@@ -1376,12 +1375,12 @@ pub async fn start_photo_index_worker(
             .await
             {
                 PhotoCoordinationOutcome::Completed(Ok(())) => {
-                    if let Err(error) = queue.complete(&task.id, Ack::OK).await {
+                    if let Err(error) = queue.complete(&task.claim(), Ack::OK).await {
                         tracing::error!(task_id = task.id, %error, "photo index worker failed to ack a task");
                     }
                 }
                 PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Gone)) => {
-                    if let Err(error) = queue.complete(&task.id, Ack::OK).await {
+                    if let Err(error) = queue.complete(&task.claim(), Ack::OK).await {
                         // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
                         tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
                     }
@@ -1392,7 +1391,7 @@ pub async fn start_photo_index_worker(
                     // photo scan holds a write lock) must not park the task on
                     // the first hit: requeue with backoff until the queue's
                     // attempt limit parks it for inspection.
-                    if let Err(error) = queue.fail(&task.id, &StageFailure::processing(error), true).await {
+                    if let Err(error) = queue.fail(&task.claim(), &StageFailure::processing(error), true).await {
                         // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
                         tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
                     }
@@ -1522,7 +1521,7 @@ impl StageProcessor for PhotoStages {
                 let (context, inputs) = match prepared_inputs {
                     Ok(prepared) => prepared,
                     Err(error) => {
-                        if let Err(error) = self.queue.fail(&task.id, &StageFailure::processing(error), false).await {
+                        if let Err(error) = self.queue.fail(&task.claim(), &StageFailure::processing(error), false).await {
                             // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
                             tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
                         }
@@ -1538,7 +1537,7 @@ impl StageProcessor for PhotoStages {
                             .sum::<usize>();
                         prepared.push(PreparedPhotoTask {
                             batch_index,
-                            task_id: task.id.clone(),
+                            claim: task.claim(),
                             context,
                             inputs,
                         });
@@ -1548,7 +1547,7 @@ impl StageProcessor for PhotoStages {
                         // went with it): nothing to look at, now or later.
                         if matches!(self.photo_store.get_asset(context.asset_id), Ok(None)) {
                             tracing::debug!(queue = %stage, filename = context.filename, "photo deleted before its analysis");
-                            if let Err(error) = self.queue.fail(&task.id, &StageFailure::input("the file was deleted"), false).await {
+                            if let Err(error) = self.queue.fail(&task.claim(), &StageFailure::input("the file was deleted"), false).await {
                                 // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
                                 tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
                             }
@@ -1560,7 +1559,7 @@ impl StageProcessor for PhotoStages {
                             %error,
                             "photo input preparation failed"
                         );
-                        if let Err(error) = self.queue.fail(&task.id, &StageFailure::input(error), true).await {
+                        if let Err(error) = self.queue.fail(&task.claim(), &StageFailure::input(error), true).await {
                             // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
                             tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
                         }
@@ -2184,6 +2183,7 @@ mod photo_service_loss_tests {
             id: format!("{id}:face"),
             kind: TaskKind::Stage(Stage::Face),
             payload: serde_json::json!({ "bytes": String::from_utf8_lossy(bytes) }),
+            claim_token: String::new(),
         }
     }
 
@@ -2203,7 +2203,7 @@ mod photo_service_loss_tests {
             .enumerate()
             .map(|(index, task)| PreparedPhotoTask {
                 batch_index: index,
-                task_id: task.id.clone(),
+                claim: task.claim(),
                 context: PhotoIndexTaskContext {
                     asset_id: index as i64,
                     file_uuid: task.id.clone(),
@@ -2278,6 +2278,7 @@ mod photo_service_loss_tests {
                 id: name.to_string(),
                 kind: TaskKind::PhotoIndex,
                 payload: serde_json::json!({}),
+                claim_token: String::new(),
             };
             store.enqueue(&parent).unwrap();
         }
@@ -2286,7 +2287,7 @@ mod photo_service_loss_tests {
         for name in names {
             let bytes: &[u8] = if name == "p2" { POISON } else { b"fine-image" };
             store
-                .spawn_children(name, &[child(name, bytes)])
+                .spawn_children(&store.claim_for_tests(name), &[child(name, bytes)])
                 .unwrap();
         }
 
@@ -2336,13 +2337,13 @@ mod photo_service_loss_tests {
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for name in ["p1", "p2"] {
             store
-                .enqueue(&Task { id: name.to_string(), kind: TaskKind::PhotoIndex, payload: serde_json::json!({}) })
+                .enqueue(&Task { id: name.to_string(), kind: TaskKind::PhotoIndex, payload: serde_json::json!({}), claim_token: String::new() })
                 .unwrap();
         }
         store.claim_many("tasks:photo_index", "parent", 60, 2).unwrap();
         for name in ["p1", "p2"] {
             store
-                .spawn_children(name, &[child(name, b"fine-image")])
+                .spawn_children(&store.claim_for_tests(name), &[child(name, b"fine-image")])
                 .unwrap();
         }
         for pass in 0..(DEFAULT_MAX_ATTEMPTS as usize + 2) {
@@ -2373,11 +2374,11 @@ mod photo_service_loss_tests {
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for (name, bytes) in [("p1", BROKEN), ("p2", POISON)] {
             store
-                .enqueue(&Task { id: name.to_string(), kind: TaskKind::PhotoIndex, payload: serde_json::json!({}) })
+                .enqueue(&Task { id: name.to_string(), kind: TaskKind::PhotoIndex, payload: serde_json::json!({}), claim_token: String::new() })
                 .unwrap();
             store.claim_many("tasks:photo_index", "parent", 60, 1).unwrap();
             store
-                .spawn_children(name, &[child(name, bytes)])
+                .spawn_children(&store.claim_for_tests(name), &[child(name, bytes)])
                 .unwrap();
         }
         let mut passes = 0;

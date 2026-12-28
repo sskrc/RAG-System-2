@@ -68,10 +68,15 @@ type SearchTextRow = (
     String,
 );
 
+/// Photos of one transaction of a change to every photo: the writer goes back
+/// between them (metadata-architecture-fixes-2026-12-28.md M8).
+const PHOTOS_PER_STEP: i64 = 2000;
+
+/// The photos of the inos after `?1` and up to `?2`.
 const MARK_UNPUBLISHED: &str = "
     INSERT INTO photo_vector_dirty (file_uuid, ino, marked_at, stamp)
     SELECT i.uuid, i.ino, unixepoch(), random() FROM photo_assets a JOIN inodes i ON i.ino = a.ino
-    WHERE a.image_embedding IS NOT NULL AND a.clip_published_model IS NULL
+    WHERE a.ino > ?1 AND a.ino <= ?2 AND a.image_embedding IS NOT NULL AND a.clip_published_model IS NULL
     ON CONFLICT(file_uuid) DO UPDATE SET marked_at = excluded.marked_at, stamp = excluded.stamp";
 
 /// A photo whose lexical document is out of date (a row of
@@ -210,20 +215,45 @@ impl PhotoStore {
 
     /// Forget every published mark: the collection is gone, and with it the
     /// points the marks speak for. The assets are marked to be published
-    /// again. Returns how many there were.
+    /// again. Returns how many there were. Stopped part-way, the photos left
+    /// are found by the next look, the collection being gone still.
     pub fn clear_clip_published(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        let changed = tx.execute(
-            "UPDATE photo_assets SET clip_published_model = NULL
-             WHERE clip_published_model IS NOT NULL",
-            [],
-        )?;
-        if changed > 0 {
-            tx.execute(MARK_UNPUBLISHED, [])?;
+        self.over_all_photos(|tx, after, last| {
+            let changed = tx.execute(
+                "UPDATE photo_assets SET clip_published_model = NULL
+                 WHERE ino > ?1 AND ino <= ?2 AND clip_published_model IS NOT NULL",
+                params![after, last],
+            )?;
+            if changed > 0 {
+                tx.execute(MARK_UNPUBLISHED, params![after, last])?;
+            }
+            Ok(changed)
+        })
+    }
+
+    /// `step` over every photo, [`PHOTOS_PER_STEP`] to a transaction: it is
+    /// given the inos it is for, after one and up to another. The sum of what
+    /// the steps say.
+    fn over_all_photos(
+        &self,
+        step: impl Fn(&rusqlite::Transaction<'_>, i64, i64) -> rusqlite::Result<usize>,
+    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let (mut after, mut sum) = (0, 0);
+        loop {
+            let last: Option<i64> = self.reader().query_row(
+                "SELECT MAX(ino) FROM (SELECT ino FROM photo_assets WHERE ino > ?1 ORDER BY ino LIMIT ?2)",
+                [after, PHOTOS_PER_STEP],
+                |row| row.get(0),
+            )?;
+            let Some(last) = last else {
+                return Ok(sum);
+            };
+            let mut conn = self.writer();
+            let tx = crate::stores::db::begin_write(&mut conn)?;
+            sum += step(&tx, after, last)?;
+            tx.commit()?;
+            after = last;
         }
-        tx.commit()?;
-        Ok(changed)
     }
 
     // ------------------------------------------------------------ lexical index
@@ -760,7 +790,7 @@ impl PhotoStore {
     /// Mark every asset with a vector that is not in the collection: the
     /// picture model became known or changed. How many were marked.
     pub fn mark_unpublished_vectors(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(self.writer().execute(MARK_UNPUBLISHED, [])?)
+        self.over_all_photos(|tx, after, last| tx.execute(MARK_UNPUBLISHED, params![after, last]))
     }
 }
 

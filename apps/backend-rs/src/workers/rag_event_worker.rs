@@ -507,6 +507,6 @@ mod tests {
         handle_acl_change(metadata.as_ref(), &state.task_queue, 20).await;
         let tasks = state.task_queue.list_pending_tasks().await.unwrap();
         assert_eq!(repaths(tasks).len(), 2);
-        assert!(state.task_queue.finish_for_tests(&running.id, crate::services::task_queue::protocol::Ack::OK).unwrap(), "the running repath runs once more");
+        assert!(state.task_queue.finish_for_tests(&running.claim(), crate::services::task_queue::protocol::Ack::OK).unwrap(), "the running repath runs once more");
     }
 }
