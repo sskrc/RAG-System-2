@@ -21,3 +21,8 @@
 
 - 直しの単体・保存・API・索引の試験を足した。
 - 画面は模擬の API で、PC・820 px・390 px の幅を明暗の両方で撮って見た。台本は `ex-preview-ocr-correct`・`ex-preview-ocr-corrected`・`vwa-audio-transcript-correct`・`vwa-audio-transcript-outdated`。
+- dev は DB を作り直して入れ替えた。行数と整合は前と同じ。
+
+## 確かめていないこと
+
+- ログインした実際の画面で 1 件直し、索引の作り直しのあと検索に出るところまでは、通して見ていない。それぞれの段は試験で確かめた。
