@@ -1,6 +1,7 @@
 import { Suspense, useEffect } from 'react';
 import { ShortcutHelp, ShortcutProvider } from './shortcuts';
 import ErrorBoundary from './components/common/ErrorBoundary';
+import StatusPane from './components/common/StatusPane';
 import { ThemeProvider } from './theme';
 import { ConfigProvider } from './contexts/ConfigProvider';
 import { useOptionalConfig } from './contexts/ConfigContext';
@@ -71,7 +72,7 @@ function App() {
             {/* Last-resort boundary: without it any uncaught throw (including a
                 lazy chunk that 404s after a deploy) blanks the whole page. */}
             <ErrorBoundary label="app-root">
-              <Suspense fallback={<div className="ui-loading-note">Loading...</div>}>
+              <Suspense fallback={<StatusPane tone="loading" filled={false}>Loading...</StatusPane>}>
                 <Page />
               </Suspense>
             </ErrorBoundary>

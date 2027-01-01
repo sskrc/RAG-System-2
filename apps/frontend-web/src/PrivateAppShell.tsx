@@ -10,6 +10,7 @@ import { FileUploadProvider } from './contexts/FileUploadProvider';
 import { useFileUploadGlobal } from './contexts/FileUploadContext';
 import { useConfig, type ConfigLoadError } from './contexts/ConfigContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
+import StatusPane from './components/common/StatusPane';
 import { isTabAvailable, navigate, tabPath, useActiveTab, type TabAccess, type TabId } from './router';
 import { tabPages } from './tabPages';
 import { usePart } from './utils/lazyPart';
@@ -106,7 +107,7 @@ const AppContent = () => {
 
   if (apiDown) {
     return (
-      <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
+      <Suspense fallback={<StatusPane tone="loading" filled={false}>{t('common.loading')}</StatusPane>}>
         <BackendOffline onRetry={retryConnection} loading={isLoading} status={isOffline ? offlineStatus : configError?.status ?? null} />
       </Suspense>
     );
@@ -114,14 +115,14 @@ const AppContent = () => {
 
   if (setupRequired) {
     return (
-      <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
+      <Suspense fallback={<StatusPane tone="loading" filled={false}>{t('common.loading')}</StatusPane>}>
         <SetupWizard />
       </Suspense>
     );
   }
 
   if (isLoading) {
-    return <div className="ui-loading-note">{t('app.loadingSession')}</div>;
+    return <StatusPane tone="loading" filled={false}>{t('app.loadingSession')}</StatusPane>;
   }
 
   if (!isAuthenticated) {
@@ -139,7 +140,7 @@ const AppContent = () => {
     onMenuClick: () => setIsSidebarOpen(true)
   };
 
-  const tabLoading = <div className="ui-loading-note">{t('common.loading')}</div>;
+  const tabLoading = <StatusPane tone="loading" filled={false}>{t('common.loading')}</StatusPane>;
   const pages: Record<TabId, () => ReactNode> = {
     explorer: () => <FileExplorer {...commonProps} />,
     photos: () => <PhotoExplorer {...commonProps} />,

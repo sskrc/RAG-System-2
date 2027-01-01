@@ -53,9 +53,9 @@ describe('the display\'s palette', () => {
             }
         }
         expect(offenders).toEqual([]);
-        // and the loading line is one of them: it is on the ground, in the on-media ink
-        const css = readFileSync(join(HERE, 'FmMusicViewer.module.css'), 'utf8');
-        const loading = /\.loading\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+        // and so is the pane the loading line is in (StatusPane's `onMedia`): on the ground, in the on-media ink
+        const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+        const loading = /\.status-pane--on-media\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
         expect(loading).toMatch(/background:\s*var\(--media-ground\)/);
         expect(loading).toMatch(/color:\s*var\(--on-media-text-muted\)/);
     });

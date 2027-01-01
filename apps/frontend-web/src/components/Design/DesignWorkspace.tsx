@@ -601,7 +601,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
 
             <div className={styles.body}>
                 {page.status === 'error' && <p className={styles.error} role="status">{t('design.unreadable')}</p>}
-                {page.status === 'loading' && <p className={styles.hint}>{t('design.loading')}</p>}
+                {page.status === 'loading' && <p className={styles.loading} role="status">{t('design.loading')}</p>}
                 {page.status === 'ready' && shown === 'canvas' && (
                     <div className={styles.canvasRow}>
                         <EditedCanvas
@@ -660,7 +660,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                     <div className={styles.code}>
                         {/* The page as it is kept, or would be with the changes (not with the pictures put in), read-only: a change is made by the model or on
                             the canvas (design-code-view-editor-2026-12-15.md). The canvas and the run are its preview. */}
-                        <React.Suspense fallback={<p className={styles.hint}>{t('design.loading')}</p>}>
+                        <React.Suspense fallback={<p className={styles.loading} role="status">{t('design.loading')}</p>}>
                             <TextEditor
                                 key={version.id}
                                 value={currentHtml(page.html).html}

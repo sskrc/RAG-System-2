@@ -831,6 +831,11 @@ export const chatScenarios = {
       await sleep(500);
     },
   },
+  // The design's page still on its way: the note is in the middle of the place the canvas fills.
+  'ch-design-loading': {
+    path: '/chat', shell: SHELL, ready: `document.body.innerText.includes('読み込んでいます…')`,
+    routes: (url, request) => (/\/attachments\/att-design-a4(-v2)?$/.test(url.pathname) ? 'hold' : designRoutes(chatRoutes({ active: designConversation }))(url, request)),
+  },
   'ch-design-paper': {
     path: '/chat', shell: SHELL, routes: designRoutes(chatRoutes({ active: designConversation })), ready: threadReady(4),
     act: async (cdp) => {

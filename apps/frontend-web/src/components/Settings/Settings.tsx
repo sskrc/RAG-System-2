@@ -43,6 +43,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import styles from './Settings.module.css';
 import PageHeader from '../common/PageHeader';
 import SectionNav from '../common/SectionNav';
+import StatusPane from '../common/StatusPane';
 import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface SettingsProps {
@@ -408,7 +409,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
     </div>
   ) : null;
 
-  if (isAdmin && loading) return <div className={`ui-loading-note ${styles.configLoading}`}>{t('common.loading')}</div>;
+  if (isAdmin && loading) return <StatusPane tone="loading" filled={false}>{t('common.loading')}</StatusPane>;
   // The admin's own copy once loaded (it reflects a save at once), the shell
   // config otherwise.
   const photoExplorerEnabled = config?.photo_explorer_enabled ?? shellConfig?.photo_explorer_enabled ?? false;
@@ -611,7 +612,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
 
         {isAdmin && !config && (
           <section className="settings-card">
-            <div className={`ui-loading-note ${styles.configLoadError}`}>{status?.message || t('settings.load_error')}</div>
+            <StatusPane tone="error" filled={false}>{status?.message || t('settings.load_error')}</StatusPane>
           </section>
         )}
 

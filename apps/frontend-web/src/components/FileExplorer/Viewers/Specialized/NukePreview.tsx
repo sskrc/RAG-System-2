@@ -214,7 +214,7 @@ const NukePreview: React.FC<NukePreviewProps> = ({ fileUuid, filename, shareToke
             {tab === 'graph' && (
                 <div className={`${styles.body} ${narrow ? styles.bodyNarrow : ''}`}>
                     <div className={`vw-scroll ${styles.graphPane}`}>
-                        {drawing && <div className={styles.drawing}>{t('preview.loadingPreview')}</div>}
+                        {drawing && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
                         {drawError ? <div className={styles.drawing}>{drawError}</div> : <div ref={hostRef} className={styles.graphHost} />}
                     </div>
                     {panel}

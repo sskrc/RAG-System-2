@@ -157,6 +157,9 @@ const folderReady = `!!(${tab('ダウンロード')}) && ${bodyHas('ZIPでダウ
 
 const shareScenarios = {
   // Loading: the info request never answers.
+  // The session still on its way: the note is in the middle of the window.
+  'misc-session-loading': { path: '/', routes: (url) => (url.pathname === '/api/fs/user/info' ? 'hold' : undefined), ready: bodyHas('セッションを読み込み中...') },
+
   'misc-share-loading': { path: sharePath, routes: shareRoutes({ info: 'hold' }), ready: bodyHas('共有を読み込み中...') },
 
   // Error card: the link is gone (404 with the backend's text under the subtitle).

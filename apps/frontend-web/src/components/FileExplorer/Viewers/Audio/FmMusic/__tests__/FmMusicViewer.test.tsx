@@ -1131,9 +1131,9 @@ describe('what is said while the song loads', () => {
     it('is in the ink of the lit stage it is on: not a chrome colour that sinks into the dark ground', async () => {
         mount({ autoLoad: false });
         await settle();
-        const note = qa('p').find((element) => element.textContent === 'preview.fmMusic.loading')!;
+        const note = qa('.status-pane').find((element) => element.textContent === 'preview.fmMusic.loading')!;
         expect(note).toBeDefined();
-        expect(note.className).not.toMatch(/\bvw-note\b/);
+        expect(note.className).toMatch(/\bstatus-pane--on-media\b/);
     });
 });
 

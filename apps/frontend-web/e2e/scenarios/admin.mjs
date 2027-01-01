@@ -327,6 +327,11 @@ const logsReady = `document.querySelectorAll('.ui-list-scroll .ui-list-row').len
 
 export const adminScenarios = {
   settings: { path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady },
+  // The admin's settings still on their way: the note is in the middle of the page.
+  'settings-loading': {
+    path: '/settings', user: { is_admin: true }, shell: settingsShell, ready: `document.body.innerText.includes('読み込み中...')`,
+    routes: (url, request) => (url.pathname === '/api/fs/config' ? 'hold' : settingsRoutes(url, request)),
+  },
   'settings-smb': {
     path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
     act: async (cdp) => {

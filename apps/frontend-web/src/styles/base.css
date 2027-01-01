@@ -54,16 +54,6 @@
 }
 
 
-/* The note a lazy route or a slow config load shows while it waits. Ten
-   copies of `p-6 text-muted` before this had a name. */
-
-
-.ui-loading-note {
-  padding: var(--space-8);
-  color: var(--text-muted);
-}
-
-
 .text-muted {
   color: var(--text-muted);
 }

@@ -3,6 +3,7 @@ import { Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import BackendOffline from './BackendOffline';
 import UnifiedConfigForm from './Config/UnifiedConfigForm';
+import StatusPane from './common/StatusPane';
 import type { UnifiedConfig } from '../types/config';
 import { checkSetupStatus, describeSettingErrors, getSetupDefaults, setSetupToken, settingErrorsOf, submitSetup } from '../services/configService';
 import { apiUrl, routes } from '../lib/api';
@@ -94,7 +95,7 @@ const SetupWizard: React.FC = () => {
   }
 
   if (loading || !config) {
-    return <div className="ui-loading-note">{t('setup.loading')}</div>;
+    return <StatusPane tone="loading" filled={false}>{t('setup.loading')}</StatusPane>;
   }
 
   if (success) {

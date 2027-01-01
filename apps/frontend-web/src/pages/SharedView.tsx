@@ -14,6 +14,7 @@ import DeleteConfirmModal from '../components/FileExplorer/Modals/DeleteConfirmM
 import RenameModal from '../components/FileExplorer/Modals/RenameModal';
 import ConflictModal from '../components/FileExplorer/Modals/ConflictModal';
 import UploadJobMonitor from '../components/UploadJobMonitor';
+import StatusPane from '../components/common/StatusPane';
 import { FileUploadProvider } from '../contexts/FileUploadProvider';
 import { useFileUploadActions, useUploadConflict, type FileWithOrWithoutPath } from '../contexts/FileUploadContext';
 import useEventCallback from '../hooks/useEventCallback';
@@ -731,7 +732,7 @@ const SharedView: React.FC = () => {
     if (info?.is_chat && token) {
         return (
             <div className={styles.sharedChatScreen}>
-                <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
+                <React.Suspense fallback={<StatusPane tone="loading" filled={false}>{t('common.loading')}</StatusPane>}>
                     <SharedChat token={token} />
                 </React.Suspense>
             </div>
@@ -744,7 +745,7 @@ const SharedView: React.FC = () => {
         return (
             <div className={styles.sharedFileScreen}>
                 <LazyPreviewOverlay
-                    loading={<div className="ui-loading-note">{t('common.loading')}</div>}
+                    loading={<StatusPane tone="loading" filled={false}>{t('common.loading')}</StatusPane>}
                     file={sharedFile}
                     fileUuid={sharedFile.file_uuid || undefined}
                     filename={sharedFile.name}
@@ -995,7 +996,7 @@ const SharedView: React.FC = () => {
                             className={styles.page}
                         >
                             <div className={`vw-stage ${styles.photosStage}`}>
-                                <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
+                                <React.Suspense fallback={<StatusPane tone="loading" onMedia>{t('common.loading')}</StatusPane>}>
                                     <PhotoExplorer shareToken={token} onReadAgain={readInfoAgain} />
                                 </React.Suspense>
                             </div>
@@ -1005,7 +1006,7 @@ const SharedView: React.FC = () => {
 
                 {previewFile && (
                     <LazyPreviewOverlay
-                        loading={<div className="ui-loading-note">{t('common.loading')}</div>}
+                        loading={<StatusPane tone="loading" overlay>{t('common.loading')}</StatusPane>}
                         file={previewFile.file}
                         fileUuid={previewFile.file.file_uuid || undefined}
                         filename={previewFile.file.name}

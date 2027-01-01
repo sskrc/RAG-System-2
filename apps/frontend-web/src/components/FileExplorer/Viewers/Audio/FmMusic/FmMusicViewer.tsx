@@ -4,6 +4,7 @@ import { Music, PanelRight } from 'lucide-react';
 import { focusMediaPlayerRoot, MEDIA_SHORTCUT_ROOT_PROPS, usePlayerShortcuts } from '../../Common/mediaShortcuts';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../../Common/useElementWidth';
 import ViewerPanel from '../../Common/ViewerPanel';
+import StatusPane from '../../../../common/StatusPane';
 import FmAbout from './FmAbout';
 import FmChannelStage from './FmChannelStage';
 import FmNotices from './FmNotices';
@@ -249,7 +250,7 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
                 <div className={styles.main}>
                     <div className={`vw-scroll ${styles.stageScroll}`}>
                         {snapshot.status === 'loading' || snapshot.status === 'idle' ? (
-                            <p className={styles.loading}>{t('preview.fmMusic.loading')}</p>
+                            <StatusPane tone="loading" onMedia>{t('preview.fmMusic.loading')}</StatusPane>
                         ) : (
                             <FmChannelStage
                                 key={songKey}

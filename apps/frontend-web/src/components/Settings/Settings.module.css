@@ -62,10 +62,6 @@
   gap: var(--space-4);
 }
 
-.configLoading {
-  color: var(--text-primary);
-}
-
 .page {
   max-width: 100%;
   margin: 0;
@@ -256,10 +252,6 @@
 .networkDetail {
   font-size: var(--text-3);
   color: var(--text-muted);
-}
-
-.configLoadError {
-  color: var(--danger);
 }
 
 .photoModalBackdrop {
